@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -9,10 +11,17 @@ import * as RelayConfiguration from "../Config.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./ManagedEndpointReaper.ts";
+import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 
 const NOW = "2026-08-25T12:00:00.000Z";
 const NOW_MILLIS = DateTime.makeUnsafe(NOW).epochMilliseconds;
 const PREFIX = "cocoderelay-managedendpoint-prod-";
+
+interface TestTunnel extends ManagedEndpointProvider.ManagedEndpointTunnel {
+  readonly id: string;
+  readonly name: string;
+  readonly status: "down" | "inactive" | "healthy" | "degraded";
+}
 
 function tunnel(input: {
   readonly id: string;
@@ -20,7 +29,7 @@ function tunnel(input: {
   readonly status: "down" | "inactive" | "healthy" | "degraded";
   readonly timestamp?: string | null;
   readonly prefix?: string;
-}): ManagedEndpointProvider.ManagedEndpointTunnel {
+}): TestTunnel {
   return {
     id: input.id,
     name: `${input.prefix ?? PREFIX}${input.suffix}`,
@@ -34,9 +43,9 @@ function tunnel(input: {
 }
 
 function recoverableOwners(
-  tunnels: ReadonlyArray<ManagedEndpointProvider.ManagedEndpointTunnel>,
+  tunnels: ReadonlyArray<TestTunnel>,
 ): ReadonlyArray<ManagedEndpointAllocations.ManagedEndpointTunnelAllocation> {
-  return tunnels.map((entry) => allocation({ tunnelId: entry.id!, recoveryEnabled: true }));
+  return tunnels.map((entry) => allocation({ tunnelId: entry.id, recoveryEnabled: true }));
 }
 
 function allocation(input: {
@@ -59,25 +68,213 @@ function allocation(input: {
   };
 }
 
+function allocationKey(input: { readonly userId: string; readonly environmentId: string }) {
+  return `${input.userId}:${input.environmentId}`;
+}
+
+function makeInMemoryAllocations(
+  initial: ReadonlyArray<ManagedEndpointAllocations.ManagedEndpointTunnelAllocation>,
+) {
+  const allocations = new Map<string, ManagedEndpointAllocations.ManagedEndpointAllocation>();
+  const recoveryEnabled = new Set<string>();
+  let mutationCount = 0;
+
+  for (const entry of initial) {
+    const { recoveryEnabled: recoverable, ...stored } = entry;
+    const key = allocationKey(stored);
+    allocations.set(key, stored);
+    if (recoverable) {
+      recoveryEnabled.add(key);
+    }
+  }
+
+  const mutate = (
+    key: string,
+    change: (
+      current: ManagedEndpointAllocations.ManagedEndpointAllocation,
+    ) => ManagedEndpointAllocations.ManagedEndpointAllocation,
+  ) => {
+    const current = allocations.get(key);
+    if (current !== undefined) {
+      allocations.set(key, {
+        ...change(current),
+        generation: current.generation + 1,
+        updatedAt: `generation-${++mutationCount}`,
+      });
+    }
+  };
+
+  return ManagedEndpointAllocations.ManagedEndpointAllocations.of({
+    getByTunnelName: (tunnelName) =>
+      Effect.sync(
+        () => [...allocations.values()].find((entry) => entry.tunnelName === tunnelName) ?? null,
+      ),
+    get: (input) => Effect.sync(() => allocations.get(allocationKey(input)) ?? null),
+    reserve: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const existing = allocations.get(key) ?? {
+          ...input,
+          tunnelId: null,
+          dnsRecordId: null,
+          readyAt: null,
+          origin: null,
+          updatedAt: `generation-${++mutationCount}`,
+          generation: 0,
+          tunnelReleasedAt: null,
+        };
+        allocations.set(key, existing);
+        return existing;
+      }),
+    recordTunnel: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current?.generation !== input.generation) {
+          return null;
+        }
+        mutate(key, (entry) => ({
+          ...entry,
+          tunnelId: input.tunnelId,
+          tunnelReleasedAt: null,
+          readyAt: entry.tunnelId === input.tunnelId ? entry.readyAt : null,
+        }));
+        return allocations.get(key)?.generation ?? null;
+      }),
+    recordDns: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current?.generation !== input.generation || current.tunnelId !== input.tunnelId) {
+          return null;
+        }
+        mutate(key, (entry) => ({
+          ...entry,
+          dnsRecordId: input.dnsRecordId,
+        }));
+        return allocations.get(key)?.generation ?? null;
+      }),
+    markReady: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current?.generation !== input.generation || current.tunnelId !== input.tunnelId) {
+          return false;
+        }
+        mutate(key, (entry) => ({
+          ...entry,
+          readyAt: NOW,
+          origin: input.origin,
+        }));
+        return true;
+      }),
+    enableRecovery: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current?.tunnelId !== input.tunnelId) {
+          return false;
+        }
+        recoveryEnabled.add(key);
+        return true;
+      }),
+    listByTunnelNames: (tunnelNames) =>
+      Effect.sync(() =>
+        [...allocations.values()]
+          .filter((entry) => tunnelNames.includes(entry.tunnelName))
+          .map((entry) => ({
+            ...entry,
+            recoveryEnabled: recoveryEnabled.has(allocationKey(entry)),
+          })),
+      ),
+    claimRelease: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (
+          current === undefined ||
+          current.tunnelId !== input.tunnelId ||
+          current.generation !== input.generation
+        ) {
+          return null;
+        }
+        mutate(key, (entry) => ({
+          ...entry,
+          ...(input.markReleased === true ? { tunnelReleasedAt: NOW } : {}),
+        }));
+        return allocations.get(key)?.generation ?? null;
+      }),
+    withClaimedTunnel: (input, effect) =>
+      Effect.suspend(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        return current?.tunnelId === input.tunnelId && current.generation === input.generation
+          ? effect.pipe(
+              Effect.asSome,
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  allocations.set(key, current);
+                }),
+              ),
+            )
+          : Effect.succeedNone;
+      }),
+    claimDeprovision: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current === undefined || current.generation !== input.generation) {
+          return null;
+        }
+        mutate(key, (entry) => entry);
+        return allocations.get(key)?.generation ?? null;
+      }),
+    removeClaimed: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (current === undefined || current.generation !== input.generation) {
+          return false;
+        }
+        allocations.delete(key);
+        recoveryEnabled.delete(key);
+        return true;
+      }),
+  });
+}
+
+function makeInMemoryDnsClient() {
+  const records = new Map<string, { readonly id: string; readonly name: string }>();
+  let nextId = 1;
+  return ManagedEndpointProvider.ManagedEndpointDnsClient.of({
+    listRecords: (hostname) =>
+      Effect.sync(() => [...records.values()].filter((record) => record.name === hostname)),
+    createRecord: (request) =>
+      Effect.sync(() => {
+        const record = { id: `dns-${nextId++}`, name: request.name };
+        records.set(record.id, record);
+        return { id: record.id };
+      }),
+    updateRecord: (dnsRecordId, request) =>
+      Effect.sync(() => {
+        records.set(dnsRecordId, { id: dnsRecordId, name: request.name });
+      }),
+    deleteRecord: (dnsRecordId) =>
+      Effect.sync(() => {
+        records.delete(dnsRecordId);
+      }),
+  });
+}
+
 function harness(input?: {
-  readonly tunnels?: ReadonlyArray<ManagedEndpointProvider.ManagedEndpointTunnel>;
+  readonly tunnels?: ReadonlyArray<TestTunnel>;
   readonly allocations?: ReadonlyArray<ManagedEndpointAllocations.ManagedEndpointTunnelAllocation>;
   readonly namespace?: string;
-  readonly failTunnelId?: string;
   readonly rateLimitedTunnelId?: string;
   readonly rateLimitCause?: unknown;
-  readonly failAllDeletes?: boolean;
-  readonly failDeleteWhen?: (tunnelId: string) => boolean;
-  readonly missingOnDeleteTunnelId?: string;
-  readonly missingOnGetTunnelId?: string;
-  readonly reserveOnGetTunnelId?: string;
-  readonly refreshedTunnels?: ReadonlyMap<string, ManagedEndpointProvider.ManagedEndpointTunnel>;
-  readonly skipTunnelId?: string;
   readonly cleanupMode?: RelayConfiguration.ManagedEndpointCleanupMode;
   readonly legacyCleanupMode?: RelayConfiguration.ManagedEndpointCleanupMode;
   readonly legacyTunnelGraceMinutes?: number;
-  readonly releaseDelayMs?: number;
-  readonly listDelayMs?: number;
 }) {
   const listRequests: ManagedEndpointProvider.ManagedEndpointTunnelListRequest[] = [];
   const deleted: string[] = [];
@@ -85,25 +282,19 @@ function harness(input?: {
     Parameters<ManagedEndpointProvider.ManagedEndpointProvider["Service"]["release"]>[0]
   > = [];
   const remaining = [...(input?.tunnels ?? [])];
+  const configurations = new Map<
+    string,
+    { readonly ingress: ReadonlyArray<{ readonly hostname?: string; readonly service: string }> }
+  >();
+  let nextCreatedTunnelId = 1;
   const recorded = (input?.allocations ?? []).map((entry) => {
     const matching = remaining.find((candidate) => candidate.id === entry.tunnelId);
-    return typeof matching?.name === "string" ? { ...entry, tunnelName: matching.name } : entry;
+    return matching !== undefined ? { ...entry, tunnelName: matching.name } : entry;
   });
   const tunnelClient = ManagedEndpointProvider.ManagedEndpointTunnelClient.of({
     get: (tunnelId) =>
       Effect.suspend(() => {
-        if (tunnelId === input?.missingOnGetTunnelId) {
-          return Effect.fail(
-            new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
-              operation: "get",
-              tunnelId,
-              cause: { _tag: "NotFound" },
-            }),
-          );
-        }
-        const found =
-          input?.refreshedTunnels?.get(tunnelId) ??
-          remaining.find((candidate) => candidate.id === tunnelId);
+        const found = remaining.find((candidate) => candidate.id === tunnelId);
         if (found === undefined) {
           return Effect.fail(
             new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
@@ -113,21 +304,14 @@ function harness(input?: {
             }),
           );
         }
-        if (tunnelId === input?.reserveOnGetTunnelId && typeof found.name === "string") {
-          recorded.push({
-            ...allocation({ tunnelId, recoveryEnabled: false }),
-            tunnelName: found.name,
-          });
-        }
         return Effect.succeed(found);
       }),
     list: (request) =>
-      Effect.gen(function* () {
-        if (input?.listDelayMs !== undefined) {
-          yield* TestClock.adjust(input.listDelayMs);
-        }
+      Effect.sync(() => {
         listRequests.push(request);
-        const matching = remaining.filter((entry) => entry.status === request.status);
+        const matching = remaining.filter((entry) =>
+          request.status === undefined ? true : entry.status === request.status,
+        );
         const start = ((request.page ?? 1) - 1) * (request.perPage ?? 100);
         return {
           result: matching.slice(start, start + (request.perPage ?? 100)),
@@ -138,32 +322,37 @@ function harness(input?: {
           },
         };
       }),
-    create: () => Effect.die("unused"),
-    putConfiguration: () => Effect.die("unused"),
-    getConfiguration: () => Effect.die("unused"),
-    getToken: () => Effect.die("unused"),
+    create: (request) =>
+      Effect.sync(() => {
+        const created: TestTunnel = {
+          id: `created-${nextCreatedTunnelId++}`,
+          name: request.name,
+          status: "inactive",
+          createdAt: NOW,
+        };
+        remaining.push(created);
+        return created;
+      }),
+    putConfiguration: (tunnelId, tunnelConfig) =>
+      Effect.sync(() => {
+        configurations.set(tunnelId, tunnelConfig);
+      }),
+    getConfiguration: (tunnelId) =>
+      Effect.sync(() => configurations.get(tunnelId) ?? { ingress: [] }),
+    getToken: (tunnelId) => Effect.succeed(`connector-token-${tunnelId}`),
     delete: (tunnelId) =>
-      input?.failAllDeletes === true ||
-      input?.failDeleteWhen?.(tunnelId) === true ||
-      tunnelId === input?.failTunnelId ||
-      tunnelId === input?.rateLimitedTunnelId ||
-      tunnelId === input?.missingOnDeleteTunnelId
+      tunnelId === input?.rateLimitedTunnelId
         ? Effect.fail(
             new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
               operation: "delete",
               tunnelId,
-              cause:
-                tunnelId === input?.missingOnDeleteTunnelId
-                  ? { _tag: "NotFound" }
-                  : tunnelId === input?.rateLimitedTunnelId
-                    ? (input.rateLimitCause ?? {
-                        cause: {
-                          _tag: "TooManyRequests",
-                          message: "Cloudflare rate limit exceeded",
-                          retryAfter: 60,
-                        },
-                      })
-                    : "Cloudflare refused the deletion",
+              cause: input.rateLimitCause ?? {
+                cause: {
+                  _tag: "TooManyRequests",
+                  message: "Cloudflare rate limit exceeded",
+                  retryAfter: 60,
+                },
+              },
             }),
           )
         : Effect.sync(() => {
@@ -174,52 +363,7 @@ function harness(input?: {
             }
           }),
   });
-  const allocationService = ManagedEndpointAllocations.ManagedEndpointAllocations.of({
-    getByTunnelName: () => Effect.die("unused"),
-    get: () => Effect.die("unused"),
-    reserve: () => Effect.die("unused"),
-    recordTunnel: () => Effect.die("unused"),
-    recordDns: () => Effect.die("unused"),
-    markReady: () => Effect.die("unused"),
-    enableRecovery: () => Effect.die("unused"),
-    listByTunnelNames: (tunnelNames) =>
-      Effect.succeed(recorded.filter((entry) => tunnelNames.includes(entry.tunnelName))),
-    claimRelease: () => Effect.die("unused"),
-    withClaimedTunnel: () => Effect.die("unused"),
-    claimDeprovision: () => Effect.die("unused"),
-    removeClaimed: () => Effect.die("unused"),
-  });
-  const provider = ManagedEndpointProvider.ManagedEndpointProvider.of({
-    provision: () => Effect.die("unused"),
-    reconcileOrigin: () => Effect.die("unused"),
-    prepareDeprovision: () => Effect.die("unused"),
-    deprovision: () => Effect.die("unused"),
-    release: (request) =>
-      Effect.gen(function* () {
-        releases.push(request);
-        if (input?.releaseDelayMs !== undefined) {
-          yield* TestClock.adjust(input.releaseDelayMs);
-        }
-        if (request.expectedTunnelId === input?.skipTunnelId) {
-          return false;
-        }
-        if (request.expectedTunnelId !== undefined) {
-          yield* tunnelClient.delete(request.expectedTunnelId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ManagedEndpointProvider.ManagedEndpointDeprovisioningFailed({
-                  stage: "delete-tunnel",
-                  userId: request.userId,
-                  environmentId: request.environmentId,
-                  tunnelId: request.expectedTunnelId!,
-                  cause,
-                }),
-            ),
-          );
-        }
-        return true;
-      }),
-  });
+  const allocationService = makeInMemoryAllocations(recorded);
   const config = RelayConfiguration.RelayConfiguration.of({
     relayIssuer: "https://relay.example.test",
     apns: {
@@ -245,19 +389,35 @@ function harness(input?: {
       : { legacyTunnelGraceMinutes: input.legacyTunnelGraceMinutes }),
   });
 
+  const baseDependencies = Layer.mergeAll(
+    RelayConfiguration.layer(config),
+    NodeCrypto.layer,
+    ManagedEndpointProvider.layerTunnelClient(tunnelClient),
+    ManagedEndpointProvider.layerDnsClient(makeInMemoryDnsClient()),
+    Layer.succeed(ManagedEndpointAllocations.ManagedEndpointAllocations, allocationService),
+    Layer.succeed(ManagedTunnelLimits.ManagedTunnelLimits, {
+      withCapacity: (_limitInput, reserve) => reserve,
+    }),
+  );
+
+  const realProviderLayer = ManagedEndpointProvider.layer.pipe(Layer.provide(baseDependencies));
+  const observedProviderLayer = Layer.effect(
+    ManagedEndpointProvider.ManagedEndpointProvider,
+    Effect.map(ManagedEndpointProvider.ManagedEndpointProvider, (real) => ({
+      ...real,
+      release: (request) =>
+        Effect.sync(() => {
+          releases.push(request);
+        }).pipe(Effect.andThen(real.release(request))),
+    })),
+  ).pipe(Layer.provide(realProviderLayer));
+
   return {
     listRequests,
     deleted,
     releases,
     layer: ManagedEndpointReaper.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          RelayConfiguration.layer(config),
-          ManagedEndpointProvider.layerTunnelClient(tunnelClient),
-          Layer.succeed(ManagedEndpointProvider.ManagedEndpointProvider, provider),
-          Layer.succeed(ManagedEndpointAllocations.ManagedEndpointAllocations, allocationService),
-        ),
-      ),
+      Layer.provide(Layer.merge(baseDependencies, observedProviderLayer)),
     ),
   };
 }
@@ -408,7 +568,7 @@ describe("ManagedEndpointReaper", () => {
       }),
     ];
     const legacyOwners = legacyTunnels.map((entry) =>
-      allocation({ tunnelId: entry.id!, recoveryEnabled: false }),
+      allocation({ tunnelId: entry.id, recoveryEnabled: false }),
     );
 
     it.effect("deletes only legacy tunnels past the grace period", () => {
@@ -438,7 +598,7 @@ describe("ManagedEndpointReaper", () => {
       ({ stage, expected }) => {
         const stageLegacyTunnels = legacyTunnels.map((entry) => ({
           ...entry,
-          name: entry.name!.replace(PREFIX, `cocoderelay-managedendpoint-${stage}-`),
+          name: entry.name.replace(PREFIX, `cocoderelay-managedendpoint-${stage}-`),
         }));
         const state = harness({
           namespace: stage,
@@ -508,7 +668,7 @@ describe("ManagedEndpointReaper", () => {
     const state = harness({
       tunnels: entries,
       allocations: entries.map((entry, index) =>
-        allocation({ tunnelId: entry.id!, recoveryEnabled: index < 50 || index >= 100 }),
+        allocation({ tunnelId: entry.id, recoveryEnabled: index < 50 || index >= 100 }),
       ),
     });
 
@@ -572,7 +732,7 @@ describe("ManagedEndpointReaper", () => {
       const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
       yield* TestClock.setTime(NOW_MILLIS);
       yield* reaper.sweep;
-      const firstStatus = state.deleted[0]!.split("-")[0];
+      const firstStatus = requirePresent(state.deleted[0]).split("-")[0];
       expect(state.deleted).toHaveLength(limit);
       expect(state.deleted.every((id) => id.startsWith(`${firstStatus}-`))).toBe(true);
 

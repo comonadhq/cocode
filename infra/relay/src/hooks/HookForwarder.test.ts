@@ -1,10 +1,13 @@
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@cocode/contracts";
 import { RelayApi, RelayHookDeliveryProofPayload } from "@cocode/contracts/relay";
+import { RELAY_HOOK_DELIVERY_TYP, verifyRelayJwt } from "@cocode/shared/relayJwt";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -26,12 +29,14 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as RelayConfiguration from "../Config.ts";
+import * as RelayDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
 import { RELAY_HTTP_ROUTER_CONFIG, traceRelayHttpRequestWith } from "../http/Api.ts";
 import * as RelayHttpApi from "../http/Api.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import { relayEnvironmentLinks, relayManagedEndpointAllocations } from "../persistence/schema.ts";
 import * as HookForwarder from "./HookForwarder.ts";
-import { RELAY_HOOK_DELIVERY_TYP, verifyRelayJwt } from "@cocode/shared/relayJwt";
 import * as HeldHooks from "./HeldHooks.ts";
 import * as HookInbox from "./HookInbox.ts";
 import type { HeldHook } from "./HookInboxStore.ts";
@@ -73,7 +78,7 @@ const readyAllocation: ManagedEndpointAllocations.ManagedEndpointAllocation = {
 
 const managedLink = {
   userId: "user_1",
-  environmentId: environmentId as never,
+  environmentId: EnvironmentId.make(environmentId),
   label: "Hook env",
   endpoint: {
     httpBaseUrl: "https://env.example.test/",
@@ -96,96 +101,141 @@ interface Harness {
   readonly inboxCapacity?: number;
 }
 
-function makeHarness(options: Harness = {}) {
-  const sent: Array<HttpClientRequest.HttpClientRequest> = [];
-  const rateLimitKeys: Array<string> = [];
+function makeInMemoryHookInbox(capacity: number) {
+  const byEndpoint = new Map<string, Array<HeldHook & { readonly baseUrl: string }>>();
   const held: Array<HeldHook & { readonly baseUrl: string }> = [];
-  const execute =
-    options.execute ??
-    ((request: HttpClientRequest.HttpClientRequest) =>
-      Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          new Response("ok", { status: 200, headers: { "content-type": "text/plain" } }),
-        ),
-      ));
-  const layerForwarder = HookForwarder.layer.pipe(
-    Layer.provideMerge(HeldHooks.layer),
-    Layer.provide(CloudMintSigner.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(RelayConfiguration.RelayConfiguration, settings),
-        Layer.mock(EnvironmentLinks.EnvironmentLinks, {
-          findActiveManagedForEnvironment: (input) =>
-            Effect.succeed(
-              (options.links ?? [managedLink]).filter(
-                (link) =>
-                  link.environmentId === input.environmentId &&
-                  (input.userId === undefined || link.userId === input.userId),
-              ),
-            ),
-        }),
-        Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {
-          getByTunnelName: (tunnelName) => {
-            const allocation =
-              options.allocation === undefined ? readyAllocation : options.allocation;
-            return Effect.succeed(allocation?.tunnelName === tunnelName ? allocation : null);
-          },
-        }),
-        Layer.succeed(
-          HttpClient.HttpClient,
-          HttpClient.make((request) => {
-            sent.push(request);
-            return execute(request);
+  const service = HookInbox.HookInbox.of({
+    hold: ({ endpointKey, hook, baseUrl }) =>
+      Effect.sync(() => {
+        if (held.length >= capacity) return false;
+        const entry = { ...hook, baseUrl };
+        held.push(entry);
+        const list = byEndpoint.get(endpointKey) ?? [];
+        list.push(entry);
+        byEndpoint.set(endpointKey, list);
+        return true;
+      }),
+    wake: ({ endpointKey }) => Effect.sync(() => (byEndpoint.get(endpointKey)?.length ?? 0) > 0),
+    clear: ({ endpointKey }) =>
+      Effect.sync(() => {
+        byEndpoint.delete(endpointKey);
+      }),
+  });
+  return { held, layer: Layer.succeed(HookInbox.HookInbox, service) };
+}
+
+function makeHarness(options: Harness = {}) {
+  return Effect.gen(function* () {
+    const sent: Array<HttpClientRequest.HttpClientRequest> = [];
+    const rateLimitKeys: Array<string> = [];
+    const inbox = makeInMemoryHookInbox(options.inboxCapacity ?? Infinity);
+    const execute =
+      options.execute ??
+      ((request: HttpClientRequest.HttpClientRequest) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response("ok", { status: 200, headers: { "content-type": "text/plain" } }),
+          ),
+        ));
+    const linksToSeed = options.links ?? [managedLink];
+    const allocationToSeed =
+      options.allocation === undefined ? readyAllocation : options.allocation;
+    const seededDb = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        if (linksToSeed.length > 0) {
+          yield* db.insert(relayEnvironmentLinks).values(
+            linksToSeed.map((link) => ({
+              userId: link.userId,
+              environmentId: link.environmentId,
+              environmentLabel: link.label,
+              environmentPublicKey: link.environmentPublicKey,
+              endpointHttpBaseUrl: link.endpoint.httpBaseUrl,
+              endpointWsBaseUrl: link.endpoint.wsBaseUrl,
+              endpointProviderKind: link.endpoint.providerKind,
+              managedTunnelsEnabled: true,
+              holdWebhooksWhileOffline: link.holdWebhooksWhileOffline,
+              createdAt: link.linkedAt,
+              updatedAt: link.linkedAt,
+            })),
+          );
+        }
+        if (allocationToSeed !== null) {
+          yield* db.insert(relayManagedEndpointAllocations).values({
+            userId: allocationToSeed.userId,
+            environmentId: allocationToSeed.environmentId,
+            hostname: allocationToSeed.hostname,
+            tunnelId: allocationToSeed.tunnelId,
+            tunnelName: allocationToSeed.tunnelName,
+            dnsRecordId: allocationToSeed.dnsRecordId,
+            readyAt: allocationToSeed.readyAt,
+            tunnelReleasedAt: allocationToSeed.tunnelReleasedAt,
+            origin: allocationToSeed.origin,
+            generation: allocationToSeed.generation,
+            createdAt: allocationToSeed.updatedAt,
+            updatedAt: allocationToSeed.updatedAt,
+          });
+        }
+      }),
+    ).pipe(Layer.provideMerge(PgliteRelayDb.layerMigrated));
+
+    const layerForwarder = HookForwarder.layer.pipe(
+      Layer.provideMerge(HeldHooks.layer),
+      Layer.provide(CloudMintSigner.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          RelayConfiguration.layer(settings),
+          EnvironmentLinks.layer,
+          ManagedEndpointAllocations.layer,
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              sent.push(request);
+              return execute(request);
+            }),
+          ),
+          inbox.layer,
+          EffectNodeCrypto.layer,
+          Layer.succeed(HookForwarder.HookRateLimiter, {
+            allowHook: (key) =>
+              Effect.sync(() => {
+                rateLimitKeys.push(key);
+                return options.allow ? options.allow(key) : true;
+              }),
+            allowEndpoint: (key) =>
+              Effect.sync(() => (options.allowEndpoint ? options.allowEndpoint(key) : true)),
           }),
         ),
-        Layer.mock(HookInbox.HookInbox, {
-          hold: ({ hook, baseUrl }) =>
-            Effect.sync(() => {
-              if (held.length >= (options.inboxCapacity ?? Infinity)) return false;
-              held.push({ ...hook, baseUrl });
-              return true;
-            }),
-        }),
-        EffectNodeCrypto.layer,
-        Layer.succeed(HookForwarder.HookRateLimiter, {
-          allowHook: (key) =>
-            Effect.sync(() => {
-              rateLimitKeys.push(key);
-              return options.allow ? options.allow(key) : true;
-            }),
-          allowEndpoint: (key) =>
-            Effect.sync(() => (options.allowEndpoint ? options.allowEndpoint(key) : true)),
-        }),
       ),
-    ),
-  );
-  const httpEffect = HttpRouter.toHttpEffect(
-    Layer.mergeAll(
-      HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.hooks)).pipe(
-        Layer.provide(HookForwarder.layerApi.pipe(Layer.provide(layerForwarder))),
-        Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]),
-      ),
-      RelayHttpApi.layerNotFoundRoute,
-      RelayHttpApi.layerCors,
-    ),
-  ).pipe(Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG));
-  // Use the Workers request path so pre-response handlers apply.
-  const send = (request: Request) =>
-    Effect.gen(function* () {
-      const handler = yield* httpEffect;
-      const sent = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
-      yield* HttpEffect.toHandled(handler, (_request, response) =>
-        Deferred.succeed(sent, response),
-      ).pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(request),
+      Layer.provide(seededDb),
+    );
+    const handler = yield* HttpRouter.toHttpEffect(
+      Layer.mergeAll(
+        HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.hooks)).pipe(
+          Layer.provide(HookForwarder.layerApi.pipe(Layer.provide(layerForwarder))),
+          Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]),
         ),
-      );
-      return yield* Deferred.await(sent);
-    });
-  return { sent, rateLimitKeys, held, send, httpEffect };
+        RelayHttpApi.layerNotFoundRoute,
+        RelayHttpApi.layerCors,
+      ),
+    ).pipe(Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG));
+    // Use the Workers request path so pre-response handlers apply.
+    const send = (request: Request) =>
+      Effect.gen(function* () {
+        const responseDeferred = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
+        yield* HttpEffect.toHandled(handler, (_request, response) =>
+          Deferred.succeed(responseDeferred, response),
+        ).pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(request),
+          ),
+        );
+        return yield* Deferred.await(responseDeferred);
+      });
+    return { sent, rateLimitKeys, held: inbox.held, send, handler };
+  });
 }
 
 const hookUrl = (path = "hook-1/secret-token", query = "") =>
@@ -204,7 +254,7 @@ const requestBytes = (request: HttpClientRequest.HttpClientRequest) =>
 describe("HookForwarder", () => {
   it.effect("forwards the exact body bytes, query and filtered headers", () =>
     Effect.gen(function* () {
-      const harness = makeHarness();
+      const harness = yield* makeHarness();
       const body = new Uint8Array([0, 255, 10, 13, 0x7b, 0x22, 0xc3, 0x28]);
       const response = yield* harness.send(
         new Request(hookUrl("hook-1/tok%2Fen", "?a=1&b=two%20words"), {
@@ -225,7 +275,7 @@ describe("HookForwarder", () => {
       );
       expect(response.status).toBe(200);
       expect(harness.sent).toHaveLength(1);
-      const sent = harness.sent[0]!;
+      const sent = requirePresent(harness.sent[0]);
       expect(sent.method).toBe("POST");
       expect(sent.url).toBe("https://env.example.test/api/hooks/hook-1/tok%2Fen?a=1&b=two%20words");
       expect(Array.from(requestBytes(sent))).toEqual(Array.from(body));
@@ -246,12 +296,12 @@ describe("HookForwarder", () => {
       expect(sent.headers["content-length"]).toBe(String(body.length));
       expect(harness.rateLimitKeys).toHaveLength(1);
       expect(harness.rateLimitKeys[0]).toMatch(/^[0-9a-f]{64}$/);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("signs each forward for the environment, replacing any copy a sender sent", () =>
     Effect.gen(function* () {
-      const harness = makeHarness();
+      const harness = yield* makeHarness();
       yield* harness.send(
         new Request(hookUrl("hook-1/tok"), {
           method: "POST",
@@ -259,10 +309,10 @@ describe("HookForwarder", () => {
           body: "{}",
         }),
       );
-      const sent = harness.sent[0]!;
+      const sent = requirePresent(harness.sent[0]);
       const payload = yield* verifyRelayJwt(RelayHookDeliveryProofPayload, {
         publicKey: mintKeys.publicKey,
-        token: sent.headers["x-cocode-relay-delivery"]!,
+        token: requirePresent(sent.headers["x-cocode-relay-delivery"]),
         typ: RELAY_HOOK_DELIVERY_TYP,
         issuer: settings.relayIssuer,
         audience: `cocode-env:${environmentId}`,
@@ -274,12 +324,12 @@ describe("HookForwarder", () => {
         receivedAt: sent.headers["x-cocode-relay-received-at"],
       });
       expect(sent.headers["x-cocode-relay-delivery-id"]).not.toBe("forged");
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("passes upstream status, body and content-type through", () =>
     Effect.gen(function* () {
-      const harness = makeHarness({
+      const harness = yield* makeHarness({
         execute: (request) =>
           Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -300,12 +350,12 @@ describe("HookForwarder", () => {
       expect(response.headers["content-security-policy"]).toBe("sandbox; default-src 'none'");
       expect(new TextDecoder().decode(yield* readBody(response))).toBe('{"error":"bad_signature"}');
       expect(harness.sent[0]?.method).toBe("GET");
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("rejects bodies over 1 MiB by content-length and while reading", () =>
     Effect.gen(function* () {
-      const harness = makeHarness();
+      const harness = yield* makeHarness();
       const declared = yield* harness.send(
         new Request(hookUrl(), {
           method: "POST",
@@ -329,7 +379,7 @@ describe("HookForwarder", () => {
       expect(streamed.status).toBe(413);
       expect(yield* readJson(streamed)).toEqual({ error: "payload_too_large" });
       expect(harness.sent).toHaveLength(0);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("forwards only to the link that owns the endpoint key", () =>
@@ -340,40 +390,40 @@ describe("HookForwarder", () => {
         environmentPublicKey: "attacker-key",
         endpoint: { ...managedLink.endpoint, httpBaseUrl: "https://attacker.example.test/" },
       };
-      const harness = makeHarness({ links: [intruder, managedLink] });
+      const harness = yield* makeHarness({ links: [intruder, managedLink] });
       const response = yield* harness.send(new Request(hookUrl(), { method: "POST", body: "{}" }));
       expect(response.status).toBe(200);
       expect(harness.sent.map((request) => new URL(request.url).host)).toEqual([
         "env.example.test",
       ]);
 
-      const orphaned = makeHarness({ links: [intruder] });
+      const orphaned = yield* makeHarness({ links: [intruder] });
       const orphanedResponse = yield* orphaned.send(
         new Request(hookUrl(), { method: "POST", body: "{}" }),
       );
       expect(orphanedResponse.status).toBe(404);
       expect(orphaned.sent).toHaveLength(0);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("gives requests with a wrong token their own budget", () =>
     Effect.gen(function* () {
-      const harness = makeHarness();
+      const harness = yield* makeHarness();
       yield* harness.send(
         new Request(hookUrl("hook-1/real-token"), { method: "POST", body: "{}" }),
       );
       yield* harness.send(new Request(hookUrl("hook-1/guessed"), { method: "POST", body: "{}" }));
       expect(new Set(harness.rateLimitKeys).size).toBe(2);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("returns 429 when the hook's budget is spent", () =>
     Effect.gen(function* () {
-      const harness = makeHarness({ allow: () => false });
+      const harness = yield* makeHarness({ allow: () => false });
       const response = yield* harness.send(new Request(hookUrl(), { method: "POST" }));
       expect(response.status).toBe(429);
       expect(harness.sent).toHaveLength(0);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("never records the token in the server span", () =>
@@ -386,10 +436,9 @@ describe("HookForwarder", () => {
           return span;
         },
       });
-      const harness = makeHarness();
-      const handler = yield* harness.httpEffect;
+      const harness = yield* makeHarness();
       const response = yield* traceRelayHttpRequestWith(
-        handler,
+        harness.handler,
         Layer.succeed(Tracer.Tracer, tracer),
       ).pipe(
         Effect.provideService(
@@ -416,7 +465,7 @@ describe("HookForwarder", () => {
       expect(server?.attributes.get("url.path")).toBe(`/v1/hooks/${endpointKey}/hook-1/redacted`);
 
       spans.length = 0;
-      const failing = makeHarness({
+      const failing = yield* makeHarness({
         execute: (request) =>
           Effect.fail(
             new HttpClientError.HttpClientError({
@@ -425,7 +474,7 @@ describe("HookForwarder", () => {
           ),
       });
       const unavailable = yield* traceRelayHttpRequestWith(
-        yield* failing.httpEffect,
+        failing.handler,
         Layer.succeed(Tracer.Tracer, tracer),
       ).pipe(
         Effect.provideService(
@@ -443,7 +492,7 @@ describe("HookForwarder", () => {
       );
       expect(failures.join("\n")).toContain("upstream.sendUpstream: ");
       expect(failures.join("\n")).not.toContain("super-secret-token");
-    }),
+    }).pipe(Effect.scoped),
   );
 
   describe("holding requests while the environment is offline", () => {
@@ -457,34 +506,36 @@ describe("HookForwarder", () => {
     it.effect("holds when cloudflared answers that the local server is down", () =>
       Effect.gen(function* () {
         for (const status of [502, 503, 504, 530]) {
-          const harness = makeHarness({
-            links: [{ ...managedLink, holdWebhooksWhileOffline: true }],
-            execute: (request) =>
-              Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status }))),
-          });
-          const response = yield* harness.send(
-            new Request(hookUrl(), { method: "POST", body: "{}" }),
-          );
-          expect(response.status).toBe(202);
-          expect(harness.held).toHaveLength(1);
+          yield* Effect.gen(function* () {
+            const harness = yield* makeHarness({
+              links: [{ ...managedLink, holdWebhooksWhileOffline: true }],
+              execute: (request) =>
+                Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status }))),
+            });
+            const response = yield* harness.send(
+              new Request(hookUrl(), { method: "POST", body: "{}" }),
+            );
+            expect(response.status).toBe(202);
+            expect(harness.held).toHaveLength(1);
+          }).pipe(Effect.scoped);
         }
       }),
     );
 
     it.effect("stays a plain proxy when the environment has not opted in", () =>
       Effect.gen(function* () {
-        const harness = makeHarness({ execute: offline });
+        const harness = yield* makeHarness({ execute: offline });
         const response = yield* harness.send(
           new Request(hookUrl(), { method: "POST", body: "{}" }),
         );
         expect(response.status).toBe(503);
         expect(harness.held).toHaveLength(0);
-      }),
+      }).pipe(Effect.scoped),
     );
 
     it.effect("holds the exact request and answers 202 once opted in", () =>
       Effect.gen(function* () {
-        const harness = makeHarness({
+        const harness = yield* makeHarness({
           execute: offline,
           links: [{ ...managedLink, holdWebhooksWhileOffline: true }],
         });
@@ -506,7 +557,7 @@ describe("HookForwarder", () => {
         expect(hook?.hookKey).toBe("hook-1");
         expect(hook?.headers["x-cocode-relay-delivery-id"]).toBeUndefined();
         expect(hook?.id).not.toBe("forged");
-      }),
+      }).pipe(Effect.scoped),
     );
   });
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Node-only migration runner. pg stays out of the Worker bundle.
+// oxlint-disable effecttsgo/node-builtin-import -- Node-only migration runner. pg stays out of the Worker bundle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

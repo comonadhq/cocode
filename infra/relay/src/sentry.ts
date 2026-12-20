@@ -35,7 +35,7 @@ export interface RelayErrorEvent {
 }
 
 export function buildEnvelope(dsn: ParsedDsn, event: RelayErrorEvent, sentAt: string): string {
-  // @effect-diagnostics-next-line cryptoRandomUUID:off - Pure helper, called outside any Effect service context.
+  // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Pure helper, called outside any Effect service context.
   const eventId = crypto.randomUUID().replaceAll("-", "");
   const payload = {
     event_id: eventId,
@@ -65,7 +65,7 @@ export const reportRelayEvent = (event: RelayErrorEvent): Effect.Effect<void> =>
     ? Effect.void
     : Effect.flatMap(DateTime.now, (now) =>
         Effect.promise(() =>
-          // @effect-diagnostics-next-line globalFetchInEffect:off - Best-effort reporting must not add HttpClient to every request's requirements.
+          // oxlint-disable-next-line effecttsgo/global-fetch-in-effect -- Best-effort reporting must not add HttpClient to every request's requirements.
           fetch(dsn.url, {
             method: "POST",
             signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),

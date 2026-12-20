@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -25,7 +26,11 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import * as RelayDb from "../db.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../persistence/schema.ts";
 import * as SharedContextHttp from "./http.ts";
+import * as Tables from "./schema.ts";
 import * as SharedContextLedger from "./SharedContextLedger.ts";
 
 const principal = {
@@ -34,25 +39,103 @@ const principal = {
   environmentPublicKey: "http-env-key",
   credentialId: "http-credential",
 };
-const view = Schema.decodeSync(Sc.BindingView)({
-  accountId: principal.accountId,
-  environmentId: principal.environmentId,
-  bindingId: principal.credentialId,
-  enabled: true,
-  epoch: 1,
-  head: 3,
-  headChangeId: "change-three",
-});
 const cursor = Schema.decodeSync(Sc.SyncCursor)({
   epoch: 1,
   revision: 3,
   changeId: "change-three",
 });
 const bindingUrl = "https://relay.test/v1/shared-context/environment/binding";
+const decodeControlEnvelope = Schema.decodeSync(Sc.ControlEnvelope);
 const decodeSuppression = Schema.decodeSync(Sc.Suppression);
 const encodeSuppression = Schema.encodeSync(Sc.Suppression);
-const decodeControlReceipt = Schema.decodeSync(Sc.ControlReceipt);
-const decodePublicationReceipt = Schema.decodeSync(Sc.PublicationReceipt);
+
+interface LedgerObservers {
+  readonly onBinding?: (cursor: Sc.SyncCursor | null) => void;
+  readonly onQuery?: (query: Sc.AccountQuery) => void;
+  readonly onControl?: (envelope: Sc.DirectAccountControlEnvelope) => void;
+  readonly onPublish?: () => void;
+  readonly suppressions?: ReadonlyArray<Sc.Suppression>;
+}
+
+function makeLedgerLayer(observers: LedgerObservers = {}) {
+  const realLedgerLayer = SharedContextLedger.layerWith({ threadCaptureExclusion: true }).pipe(
+    Layer.provideMerge(PgliteRelayDb.layerMigrated),
+    Layer.provide(NodeCrypto.layer),
+  );
+
+  return Layer.effect(
+    SharedContextLedger.SharedContextLedger,
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const real = yield* SharedContextLedger.SharedContextLedger;
+      const now = "2026-01-01T00:00:00.000Z";
+      yield* db.insert(relayEnvironmentLinks).values({
+        userId: principal.accountId,
+        environmentId: principal.environmentId,
+        environmentPublicKey: principal.environmentPublicKey,
+        endpointHttpBaseUrl: "https://fixture.invalid",
+        endpointWsBaseUrl: "wss://fixture.invalid",
+        endpointProviderKind: "local",
+        createdAt: now,
+        updatedAt: now,
+      });
+      yield* db.insert(relayEnvironmentCredentials).values({
+        credentialId: principal.credentialId,
+        userId: principal.accountId,
+        environmentId: principal.environmentId,
+        environmentPublicKey: principal.environmentPublicKey,
+        credentialHash: principal.credentialId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const actor = yield* SharedContextLedger.controlActorFrom({
+        userId: principal.accountId,
+        token: "fixture-user-session",
+      });
+      yield* real.control(
+        actor,
+        decodeControlEnvelope({
+          idempotencyKey: "seed-enable-shared-context",
+          command: { _tag: "enable-shared-context", limitBytes: 26214400 },
+        }),
+      );
+      if (observers.suppressions && observers.suppressions.length > 0) {
+        yield* db.insert(Tables.relayScSuppressions).values(
+          observers.suppressions.map((suppression) => ({
+            accountId: principal.accountId,
+            suppressionId: suppression.suppressionId,
+            recordId: suppression.record.recordId,
+            recordRevision: suppression.record.revision,
+            unitIds: suppression.units.map((unit) => unit.sourceUnitId),
+            claimFingerprint: suppression.claimFingerprint,
+            state: suppression.state,
+            changedAt: suppression.changedAt,
+          })),
+        );
+      }
+
+      return SharedContextLedger.SharedContextLedger.of({
+        ...real,
+        binding: (env, sent) =>
+          Effect.sync(() => {
+            observers.onBinding?.(sent);
+          }).pipe(Effect.andThen(real.binding(env, sent))),
+        query: (actorInput, query) =>
+          Effect.sync(() => {
+            observers.onQuery?.(query);
+          }).pipe(Effect.andThen(real.query(actorInput, query))),
+        control: (actorInput, envelope) =>
+          Effect.sync(() => {
+            observers.onControl?.(envelope);
+          }).pipe(Effect.andThen(real.control(actorInput, envelope))),
+        publish: (env, envelope) =>
+          Effect.sync(() => {
+            observers.onPublish?.();
+          }).pipe(Effect.andThen(real.publish(env, envelope))),
+      });
+    }).pipe(Effect.orDie),
+  ).pipe(Layer.provide(realLedgerLayer));
+}
 
 it.effect(
   "[control:sc-synced-binding-query] the binding endpoint hands the ledger the decoded cursor query key, and no key as no cursor",
@@ -65,12 +148,10 @@ it.effect(
         ).pipe(
           Layer.provide(SharedContextHttp.layerSharedContextEnvironmentApi),
           Layer.provide([
-            Layer.mock(SharedContextLedger.SharedContextLedger, {
-              binding: (_env, sent) =>
-                Effect.sync(() => {
-                  received.push(sent);
-                  return view;
-                }),
+            makeLedgerLayer({
+              onBinding: (sent) => {
+                received.push(sent);
+              },
             }),
             Layer.succeed(RelaySharedContextEnvironmentAuth, {
               environmentBearer: (effect) =>
@@ -104,7 +185,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const received: Array<Sc.AccountQuery> = [];
-      const suppression = decodeSuppression({
+      const suppressionOne = decodeSuppression({
         suppressionId: "sup-1",
         record: { recordId: "rec-1", revision: 1 },
         units: [{ sourceUnitId: "src-1" }],
@@ -112,25 +193,25 @@ it.effect(
         state: "active",
         changedAt: 4,
       });
+      const suppressionTwo = decodeSuppression({
+        suppressionId: "sup-2",
+        record: { recordId: "rec-2", revision: 1 },
+        units: [{ sourceUnitId: "src-2" }],
+        claimFingerprint: "1".repeat(64),
+        state: "active",
+        changedAt: 3,
+      });
       const httpEffect = yield* HttpRouter.toHttpEffect(
         HttpApiBuilder.layer(
           HttpApi.make("RelayApi").add(RelayApi.groups.sharedContextAccount),
         ).pipe(
           Layer.provide(SharedContextHttp.layerSharedContextAccountApi),
           Layer.provide([
-            Layer.mock(SharedContextLedger.SharedContextLedger, {
-              query: (_actor, query) =>
-                Effect.sync(() => {
-                  received.push(query);
-                  if (query._tag === "suppressions") {
-                    return {
-                      _tag: "suppressions",
-                      suppressions: [suppression],
-                      next: query.after === null ? suppression.suppressionId : null,
-                    } satisfies Sc.AccountQueryResult;
-                  }
-                  return { _tag: "not-enabled" } satisfies Sc.AccountQueryResult;
-                }),
+            makeLedgerLayer({
+              suppressions: [suppressionOne, suppressionTwo],
+              onQuery: (query) => {
+                received.push(query);
+              },
             }),
             Layer.succeed(RelayClientAuth, {
               clientBearer: (effect) =>
@@ -148,7 +229,7 @@ it.effect(
         { query: { _tag: "overview" } },
         { query: { _tag: "overview", summary: false } },
         { query: { _tag: "overview", summary: true } },
-        { query: { _tag: "suppressions", after: null, limit: 50 } },
+        { query: { _tag: "suppressions", after: null, limit: 1 } },
         { query: { _tag: "suppressions", after: "sup-1", limit: 10 } },
       ];
       const replies: Array<{ readonly status: number; readonly body: unknown }> = [];
@@ -176,17 +257,17 @@ it.effect(
         { _tag: "overview" },
         { _tag: "overview", summary: false },
         { _tag: "overview", summary: true },
-        { _tag: "suppressions", after: null, limit: 50 },
+        { _tag: "suppressions", after: null, limit: 1 },
         { _tag: "suppressions", after: "sup-1", limit: 10 },
       ]);
       expect(replies[3]?.body).toEqual({
         _tag: "suppressions",
-        suppressions: [encodeSuppression(suppression)],
+        suppressions: [encodeSuppression(suppressionOne)],
         next: "sup-1",
       });
       expect(replies[4]?.body).toEqual({
         _tag: "suppressions",
-        suppressions: [encodeSuppression(suppression)],
+        suppressions: [encodeSuppression(suppressionTwo)],
         next: null,
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -212,25 +293,13 @@ it.effect(
                 SharedContextHttp.layerSharedContextEnvironmentApi,
               ]),
               Layer.provide([
-                Layer.mock(SharedContextLedger.SharedContextLedger, {
-                  control: (actor, envelope) =>
-                    Effect.sync(() => {
-                      controlled.push(envelope);
-                      return decodeControlReceipt({
-                        actor: actor.accountId,
-                        accountRevision: 2,
-                        outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
-                      });
-                    }),
-                  publish: () =>
-                    Effect.sync(() => {
-                      publishCalls += 1;
-                      return decodePublicationReceipt({
-                        accountRevision: 2,
-                        replayed: false,
-                        items: [],
-                      });
-                    }),
+                makeLedgerLayer({
+                  onControl: (envelope) => {
+                    controlled.push(envelope);
+                  },
+                  onPublish: () => {
+                    publishCalls += 1;
+                  },
                 }),
                 Layer.succeed(RelayClientAuth, {
                   clientBearer: (effect, { credential }) =>
@@ -369,16 +438,10 @@ it.effect(
         ).pipe(
           Layer.provide(SharedContextHttp.layerSharedContextAccountApi),
           Layer.provide([
-            Layer.mock(SharedContextLedger.SharedContextLedger, {
-              control: (_actor, envelope) =>
-                Effect.sync(() => {
-                  received.push(envelope);
-                  return decodeControlReceipt({
-                    actor: "http-account",
-                    accountRevision: 2,
-                    outcome: { _tag: "applied", refs: [] },
-                  });
-                }),
+            makeLedgerLayer({
+              onControl: (envelope) => {
+                received.push(envelope);
+              },
             }),
             Layer.succeed(RelayClientAuth, {
               clientBearer: (effect) =>
@@ -428,7 +491,6 @@ it.effect(
       const controlled: Array<Sc.DirectAccountControlEnvelope> = [];
       const queried: Array<Sc.AccountQuery> = [];
       let publishCalls = 0;
-      const digest = "b".repeat(64);
       const app = yield* Effect.acquireRelease(
         Effect.sync(() =>
           HttpRouter.toWebHandler(
@@ -442,43 +504,16 @@ it.effect(
                 SharedContextHttp.layerSharedContextEnvironmentApi,
               ]),
               Layer.provide([
-                Layer.mock(SharedContextLedger.SharedContextLedger, {
-                  control: (_actor, envelope) =>
-                    Effect.sync(() => {
-                      controlled.push(envelope);
-                      return decodeControlReceipt({
-                        actor: "http-account",
-                        accountRevision: 4,
-                        outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
-                      });
-                    }),
-                  query: (_actor, query) =>
-                    Effect.sync(() => {
-                      queried.push(query);
-                      return {
-                        _tag: "forget-batch-preview" as const,
-                        preview: {
-                          records: [
-                            {
-                              recordId: Sc.RecordId.make("rec-1"),
-                              revision: Sc.RecordRevision.make(1),
-                            },
-                          ],
-                          units: [],
-                          collateral: [],
-                          digest: Sc.ContentDigest.make(digest),
-                        },
-                      };
-                    }),
-                  publish: () =>
-                    Effect.sync(() => {
-                      publishCalls += 1;
-                      return {
-                        accountRevision: Sc.AccountRevision.make(1),
-                        replayed: false,
-                        items: [],
-                      };
-                    }),
+                makeLedgerLayer({
+                  onControl: (envelope) => {
+                    controlled.push(envelope);
+                  },
+                  onQuery: (query) => {
+                    queried.push(query);
+                  },
+                  onPublish: () => {
+                    publishCalls += 1;
+                  },
                 }),
                 Layer.succeed(RelayClientAuth, {
                   clientBearer: (effect, { credential }) =>

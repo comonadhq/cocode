@@ -1,3 +1,4 @@
+import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import {
   approveDeviceCode,
   COCODE_CLI_OAUTH_CLIENT_ID,
@@ -16,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient } from "effect/http";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -23,17 +25,35 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as AgentActivityRows from "../agentActivity/AgentActivityRows.ts";
+import * as ApnsClient from "../agentActivity/ApnsClient.ts";
+import * as ApnsDeliveries from "../agentActivity/ApnsDeliveries.ts";
+import * as ApnsDeliveryQueue from "../agentActivity/ApnsDeliveryQueue.ts";
+import * as ApnsProviderTokens from "../agentActivity/ApnsProviderTokens.ts";
 import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
+import * as FcmAssertionSigner from "../agentActivity/FcmAssertionSigner.ts";
+import * as FcmClient from "../agentActivity/FcmClient.ts";
+import * as FcmDeliveries from "../agentActivity/FcmDeliveries.ts";
+import * as FcmDeliveryQueueSender from "../agentActivity/FcmDeliveryQueueSender.ts";
+import * as LiveActivities from "../agentActivity/LiveActivities.ts";
 import * as RelayConfiguration from "../Config.ts";
 import { runRelayMaintenanceCron } from "../cron.ts";
 import * as RelayDb from "../db.ts";
+import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
+import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
+import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HostRequests from "../environments/HostRequests.ts";
+import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
+import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "../environments/ManagedEndpointReaper.ts";
+import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import { relayCliLoginCodes } from "../persistence/schema.ts";
+import * as WebCrypto from "../WebCrypto.ts";
 import * as CliLogin from "./CliLogin.ts";
+import * as CloudMintSigner from "./CloudMintSigner.ts";
 import * as DpopProofs from "./DpopProofs.ts";
+import * as RelayTokens from "./RelayTokens.ts";
 
 const configLayer = RelayConfiguration.layer({
   relayIssuer: "https://relay.example.test",
@@ -109,54 +129,152 @@ function insertRecord(record: LoginCodeRecord, expiresAtOverride?: string) {
   });
 }
 
-const EMPTY_SWEEP_RESULT: ManagedEndpointReaper.ManagedEndpointSweepResult = {
-  mode: "off",
-  legacyMode: "off",
-  listRequests: 0,
-  scanned: 0,
-  attempted: 0,
-  deleted: 0,
-  wouldDelete: 0,
-  wouldDeleteLegacy: 0,
-  deletedLegacy: 0,
-  skippedLegacy: 0,
-  legacyOver7Days: 0,
-  legacyOver30Days: 0,
-  legacyOver90Days: 0,
-  skippedOrphan: 0,
-  skippedReplaced: 0,
-  skippedUnrecorded: 0,
-  totalDown: 0,
-  totalInactive: 0,
-  failed: 0,
-  truncated: false,
-};
+function makeInMemoryCloudflareClients() {
+  const tunnels = new Map<string, { readonly id: string; readonly name: string }>();
+  const configurations = new Map<
+    string,
+    { readonly ingress: ReadonlyArray<{ readonly hostname?: string; readonly service: string }> }
+  >();
+  const dnsRecords = new Map<string, { readonly id: string; readonly name: string }>();
+  let nextId = 1;
+  return Layer.mergeAll(
+    ManagedEndpointProvider.layerTunnelClient({
+      get: (tunnelId) =>
+        Effect.suspend(() => {
+          const found = tunnels.get(tunnelId);
+          return found === undefined
+            ? Effect.fail(
+                new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+                  operation: "get",
+                  tunnelId,
+                  cause: { _tag: "NotFound" },
+                }),
+              )
+            : Effect.succeed({ ...found, status: "down" });
+        }),
+      list: (request) =>
+        Effect.sync(() => ({
+          result: [...tunnels.values()].filter(
+            (entry) => request.name === undefined || entry.name === request.name,
+          ),
+        })),
+      create: (request) =>
+        Effect.sync(() => {
+          const created = { id: `tunnel-${nextId++}`, name: request.name };
+          tunnels.set(created.id, created);
+          return created;
+        }),
+      putConfiguration: (tunnelId, tunnelConfig) =>
+        Effect.sync(() => {
+          configurations.set(tunnelId, tunnelConfig);
+        }),
+      getConfiguration: (tunnelId) =>
+        Effect.sync(() => configurations.get(tunnelId) ?? { ingress: [] }),
+      getToken: (tunnelId) => Effect.succeed(`connector-token-${tunnelId}`),
+      delete: (tunnelId) =>
+        Effect.sync(() => {
+          tunnels.delete(tunnelId);
+          configurations.delete(tunnelId);
+        }),
+    }),
+    ManagedEndpointProvider.layerDnsClient({
+      listRecords: (hostname) =>
+        Effect.sync(() => [...dnsRecords.values()].filter((record) => record.name === hostname)),
+      createRecord: (request) =>
+        Effect.sync(() => {
+          const record = { id: `dns-${nextId++}`, name: request.name };
+          dnsRecords.set(record.id, record);
+          return { id: record.id };
+        }),
+      updateRecord: (dnsRecordId, request) =>
+        Effect.sync(() => {
+          dnsRecords.set(dnsRecordId, { id: dnsRecordId, name: request.name });
+        }),
+      deleteRecord: (dnsRecordId) =>
+        Effect.sync(() => {
+          dnsRecords.delete(dnsRecordId);
+        }),
+    }),
+  );
+}
 
 function makeCronSiblings(options?: { readonly failDpop?: boolean }) {
+  const apnsQueue: Array<unknown> = [];
+  const fcmQueue: Array<unknown> = [];
+  const dpopLayer = options?.failDpop
+    ? Layer.effect(
+        DpopProofs.DpopProofReplay,
+        Effect.map(DpopProofs.DpopProofReplay, (dpop) => ({
+          ...dpop,
+          pruneExpired: Effect.die(new Error("simulated sibling sweep failure")),
+        })),
+      ).pipe(Layer.provide(DpopProofs.layer))
+    : DpopProofs.layer;
+
+  const baseLayers = Layer.mergeAll(
+    configLayer,
+    NodeCryptoLayer.layer,
+    FetchHttpClient.layer,
+    Layer.succeed(WebCrypto.WebCrypto, { subtle: globalThis.crypto.subtle }),
+    makeInMemoryCloudflareClients(),
+    Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
+      send: (job) =>
+        Effect.sync(() => {
+          apnsQueue.push(job);
+        }),
+    }),
+    Layer.succeed(FcmDeliveryQueueSender.FcmDeliveryQueueSender, {
+      send: (job) =>
+        Effect.sync(() => {
+          fcmQueue.push(job);
+        }),
+    }),
+    Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: () => Effect.succeed(true),
+    }),
+  );
+
+  const storageLayers = Layer.mergeAll(
+    dpopLayer,
+    AgentActivityRows.layer,
+    DeliveryAttempts.layer,
+    EnvironmentLinks.layer,
+    EnvironmentCredentials.layer,
+    LiveActivities.layer,
+    ManagedEndpointAllocations.layer,
+    ManagedTunnelLimits.layer,
+    RelayTokens.layer.pipe(Layer.provide(CloudMintSigner.layer)),
+  ).pipe(Layer.provideMerge(baseLayers));
+
+  const managedProviderLayer = ManagedEndpointProvider.layer.pipe(
+    Layer.provideMerge(storageLayers),
+  );
+  const environmentLinkerLayer = EnvironmentLinker.layer.pipe(
+    Layer.provideMerge(managedProviderLayer),
+  );
+  const apnsDeliveriesLayer = ApnsDeliveries.layer.pipe(
+    Layer.provide(ApnsClient.layer.pipe(Layer.provide(ApnsProviderTokens.layer))),
+    Layer.provide(ApnsDeliveryQueue.layer),
+    Layer.provideMerge(storageLayers),
+  );
+  const fcmDeliveriesLayer = FcmDeliveries.layer.pipe(
+    Layer.provide(FcmClient.layer.pipe(Layer.provide(FcmAssertionSigner.layer))),
+    Layer.provideMerge(storageLayers),
+  );
+
   return Layer.mergeAll(
-    Layer.mock(DpopProofs.DpopProofReplay, {
-      pruneExpired: options?.failDpop
-        ? Effect.die(new Error("simulated sibling sweep failure"))
-        : Effect.void,
-    }),
-    Layer.mock(AgentActivityRows.AgentActivityRows, {
-      pruneTerminal: () => Effect.void,
-    }),
-    Layer.mock(DeliveryAttempts.DeliveryAttempts, {
-      pruneExpired: Effect.succeed(0),
-    }),
-    Layer.mock(McpClientSnapshots.McpClientSnapshots, {
-      prune: Effect.succeed(0),
-    }),
-    Layer.mock(HostRequests.HostRequests, {
-      pruneExpired: Effect.succeed(0),
-    }),
-    Layer.mock(ManagedEndpointReaper.ManagedEndpointReaper, {
-      sweep: Effect.succeed(EMPTY_SWEEP_RESULT),
-    }),
-    Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {
-      endIdleLiveActivities: Effect.void,
-    }),
+    storageLayers,
+    McpClientSnapshots.layer.pipe(Layer.provide(storageLayers)),
+    HostRequests.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(HostRequests.layerStore, HostRequests.layerSupabaseAccountAddresses),
+      ),
+      Layer.provide(environmentLinkerLayer),
+    ),
+    ManagedEndpointReaper.layer.pipe(Layer.provide(managedProviderLayer)),
+    AgentActivityPublisher.layer.pipe(
+      Layer.provide(Layer.merge(apnsDeliveriesLayer, fcmDeliveriesLayer)),
+    ),
   );
 }
 
@@ -318,19 +436,14 @@ describe("CLI device sign-in routes", () => {
 
         // Inject a transient DB failure on one cron tick, then verify the next tick clears the row.
         yield* TestClock.setTime(startMs + 60_000 + DEVICE_CODE_TTL_MS);
-        const failingDb = {
-          ...db,
-          delete: () => {
-            throw new Error("transient delete failure");
-          },
-        } as unknown as RelayDb.RelayDb["Service"];
-        yield* runRelayMaintenanceCron().pipe(
-          Effect.provide(
-            Layer.merge(makeCronSiblings(), Layer.succeed(RelayDb.RelayDb, failingDb)),
-          ),
-        );
+        yield* db.$client`CREATE FUNCTION reject_cli_login_delete() RETURNS trigger LANGUAGE plpgsql AS
+        'BEGIN RAISE EXCEPTION ''transient delete failure''; END'`;
+        yield* db.$client`CREATE TRIGGER reject_cli_login_delete BEFORE DELETE ON relay_cli_login_codes
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_cli_login_delete()`;
+        yield* runRelayMaintenanceCron().pipe(Effect.provide(makeCronSiblings()));
         expect((yield* db.select().from(relayCliLoginCodes)).length).toBe(2);
 
+        yield* db.$client`DROP TRIGGER reject_cli_login_delete ON relay_cli_login_codes`;
         yield* runRelayMaintenanceCron().pipe(Effect.provide(makeCronSiblings()));
         expect(yield* db.select().from(relayCliLoginCodes)).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(PgliteRelayDb.layerMigrated)),
