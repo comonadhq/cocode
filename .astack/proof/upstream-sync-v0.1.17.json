@@ -56,6 +56,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": ".gitleaks.toml",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "apps/desktop/gnome-extension/metadata.json",
       "obligation": "V17-SELECTION"
     },
@@ -977,6 +981,10 @@
     },
     {
       "path": "apps/mobile/modules/cocode-composer-editor/android/src/main/java/expo/modules/cocodecomposereditor/CoCodeComposerEditorModule.kt",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-composer-editor/android/src/main/java/expo/modules/cocodecomposereditor/CoCodeComposerEditorView.kt",
       "obligation": "V17-SELECTION"
     },
     {
@@ -2416,11 +2424,19 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "apps/mobile/src/features/intents/intentAuthorization.ts",
+      "obligation": "V17-EXPO-WIDGETS"
+    },
+    {
       "path": "apps/mobile/src/features/intents/intentCatalog.test.ts",
       "obligation": "V17-EXPO-WIDGETS"
     },
     {
       "path": "apps/mobile/src/features/intents/intentCatalog.ts",
+      "obligation": "V17-EXPO-WIDGETS"
+    },
+    {
+      "path": "apps/mobile/src/features/intents/intentsRuntime.test.ts",
       "obligation": "V17-EXPO-WIDGETS"
     },
     {
