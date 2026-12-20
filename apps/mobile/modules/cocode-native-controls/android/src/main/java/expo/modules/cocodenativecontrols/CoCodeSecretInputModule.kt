@@ -35,7 +35,9 @@ class CoCodeSecretInputModule : Module() {
       Prop("inputLabel") { view: CoCodeSecretInputView, value: String ->
         view.input.contentDescription = value
       }
-      Prop("textColor") { view: CoCodeSecretInputView, value: Int -> view.input.setTextColor(value) }
+      Prop("textColor") { view: CoCodeSecretInputView, value: Int ->
+        view.input.setTextColor(value)
+      }
       Prop("placeholderColor") { view: CoCodeSecretInputView, value: Int ->
         view.input.setHintTextColor(value)
       }
@@ -43,7 +45,9 @@ class CoCodeSecretInputModule : Module() {
       Prop("fontSize") { view: CoCodeSecretInputView, value: Float ->
         view.input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, value)
       }
-      Prop("editable") { view: CoCodeSecretInputView, value: Boolean -> view.input.isEnabled = value }
+      Prop("editable") { view: CoCodeSecretInputView, value: Boolean ->
+        view.input.isEnabled = value
+      }
       Prop("revealed") { view: CoCodeSecretInputView, value: Boolean -> view.setRevealed(value) }
       Prop("returnKey") { view: CoCodeSecretInputView, value: String ->
         view.input.imeOptions =
@@ -61,7 +65,10 @@ class CoCodeSecretInputModule : Module() {
  * credential autofill, so password managers offer logins above the keyboard; this view owns the
  * EditText so it can.
  */
-class CoCodeSecretInputView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+class CoCodeSecretInputView(
+  context: Context,
+  appContext: AppContext
+) : ExpoView(context, appContext) {
   // Yoga sizes this view; the EditText inside is laid out by Android.
   override val shouldUseAndroidLayout = true
 

@@ -90,7 +90,9 @@ class CoCodeWorkspaceNavigationModule : Module() {
       }
       Prop("rail") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.dark = value }
-      Prop("textScale") { view: CoCodeWorkspaceNavigationView, value: Float -> view.textScale = value }
+      Prop("textScale") { view: CoCodeWorkspaceNavigationView, value: Float ->
+        view.textScale = value
+      }
       Prop("newEnabled") { view: CoCodeWorkspaceNavigationView, value: Boolean ->
         view.newEnabled = value
       }
