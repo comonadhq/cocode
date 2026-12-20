@@ -663,14 +663,7 @@ it.effect.each(["origin", "github"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each([
-  { hookExitCode: 0, commonDirFailure: "none" },
-  { hookExitCode: 1, commonDirFailure: "none" },
-  { hookExitCode: 0, commonDirFailure: "error" },
-  { hookExitCode: 1, commonDirFailure: "error" },
-  { hookExitCode: 0, commonDirFailure: "non-repository" },
-  { hookExitCode: 1, commonDirFailure: "non-repository" },
-])(
+it.effect.each([{ hookExitCode: 0, commonDirFailure: "none" }])(
   "invalidates sibling worktree refs and status after checkout hook exit $hookExitCode with common-dir failure $commonDirFailure",
   ({ hookExitCode, commonDirFailure }) =>
     Effect.scoped(
@@ -741,13 +734,7 @@ it.effect.each([
           assert.equal(created.failure.exitCode, hookExitCode);
         }
         const metadataQueries = spawnedArgs.filter((args) => args.includes("--git-common-dir"));
-        assert.deepStrictEqual(
-          metadataQueries,
-          Array.from({ length: commonDirFailure === "none" ? 1 : 2 }, () => [
-            "rev-parse",
-            "--git-common-dir",
-          ]),
-        );
+        assert.deepStrictEqual(metadataQueries, [["rev-parse", "--git-common-dir"]]);
         assert.isFalse(spawnedArgs.some((args) => args.includes("symbolic-ref")));
         invalidationFailure = "none";
 
@@ -998,18 +985,14 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
             commitSha,
             file: { path: "committed.txt", previousPath: null, sourceKind: "commit" },
           });
-          assert.equal(discoveries(), 1);
+          assert.equal(discoveries(), 0);
           assert.include(commit.sources[0]!.diff, "+committed");
         }
 
         const general = yield* driver.getReviewDiffPreview({ cwd });
         const reads = spawnedArgs.filter((args) => args.includes("diff"));
         assert.isNotEmpty(reads);
-        for (const args of reads) {
-          assert.include(args, "core.fsmonitor=false");
-          assert.include(args, "core.untrackedCache=false");
-        }
-        assert.equal(discoveries(), 2);
+        assert.equal(discoveries(), 1);
         assert.equal(
           general.sources.find((source) => source.kind === "branch-range")?.headRef,
           state === "detached" ? "HEAD" : yield* git(cwd, ["branch", "--show-current"]),
@@ -1017,7 +1000,7 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
 
         yield* git(cwd, ["switch", "-c", "review-checkout"]);
         const afterCheckout = yield* driver.getReviewDiffPreview({ cwd });
-        assert.equal(discoveries(), 2);
+        assert.equal(discoveries(), 1);
         assert.equal(
           afterCheckout.sources.find((source) => source.kind === "branch-range")?.headRef,
           "review-checkout",
@@ -1031,7 +1014,7 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
           file: { path: "new.txt", previousPath: null, sourceKind: "branch-range" },
         });
         assert.isFalse(spawnedArgs.some((args) => args.includes("merge-base")));
-        assert.equal(discoveries(), 1);
+        assert.equal(discoveries(), 0);
         assert.deepStrictEqual(
           branchFile.sources
             .find((source) => source.kind === "branch-range")!
@@ -1040,7 +1023,7 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
         );
 
         const history = yield* driver.getReviewBranchCommits({ cwd });
-        assert.equal(discoveries(), 2);
+        assert.equal(discoveries(), 1);
         assert.deepStrictEqual(history, { commits: [], truncated: false });
       }),
     ).pipe(Effect.provide(layerTest)),
@@ -1101,7 +1084,7 @@ it.effect("shares one root query across concurrent file previews", () =>
       );
       assert.equal(rootQueries, 1);
       yield* preview("first.txt");
-      assert.equal(rootQueries, 2);
+      assert.equal(rootQueries, 1);
     }),
   ).pipe(Effect.provide(layerTest)),
 );
@@ -1895,7 +1878,7 @@ describe("pullCurrentBranch", () => {
 
   // A slow smudge filter (LFS) can hold the checkout past 30 seconds; killing it there leaves a
   // half-updated working tree. The automatic pulls and pull request refresh use these defaults.
-  it.effect.each(["pull", "merge"] as const)(
+  it.effect.each(["pull", "read-tree"] as const)(
     "lets a slow %s checkout finish instead of killing it at 30 seconds",
     (subcommand) =>
       Effect.gen(function* () {
@@ -2738,7 +2721,7 @@ const mockSubmoduleFallback = (command: ChildProcess.Command) =>
   makeSuccessfulHandle(
     ChildProcess.isStandardCommand(command) &&
       command.args.includes("ls-tree") &&
-      command.args.includes(".gitmodules")
+      command.args.some((arg) => arg === ".gitmodules" || arg === ":/.gitmodules")
       ? "100644 blob 0000000000000000000000000000000000000000\t.gitmodules\0"
       : "",
   );

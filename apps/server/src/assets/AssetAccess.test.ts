@@ -1715,7 +1715,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         expect(fetched.at(-1)?.headers).toEqual(validators);
         expect(unchanged.status).toBe(304);
         expect(unchanged.headers.etag).toBe('"image"');
-        expect(unchanged.headers["cache-control"]).toBe("private, no-cache");
+        expect(unchanged.headers["cache-control"]).toBe("private, no-store");
         const stale = yield* sourceControlMediaResponse({ ...asset, expiresAt: 0 }, validators);
         expect(stale.headers["cache-control"]).toBe("private, no-store");
         expect(unchanged.headers["last-modified"]).toBe(validators["if-modified-since"]);

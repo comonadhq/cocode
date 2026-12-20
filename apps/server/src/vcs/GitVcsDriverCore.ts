@@ -3075,11 +3075,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     ) {
       return null;
     }
-    const repository = yield* resolveRepositoryPaths(cwd);
+    const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+    const repository = yield* resolveRepositoryPaths(physicalCwd);
     if (repository?.worktreeRoot == null) return null;
     // The cached branch outlives a checkout made outside CoCode, so it is read fresh.
     const currentBranch = needsCurrentBranch
-      ? yield* readCurrentBranch("GitVcsDriver.review.currentBranch", cwd)
+      ? yield* readCurrentBranch("GitVcsDriver.review.currentBranch", physicalCwd)
       : null;
     return { worktreeRoot: repository.worktreeRoot, currentBranch };
   });
@@ -3586,26 +3587,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   // The status fetch does not prune, so the tracking ref outlives a branch deleted elsewhere.
-  // `ls-remote --exit-code` exits 2 only when the remote answers and has no such branch, and it
-  // writes no ref: an unreachable remote proves nothing.
-  const remoteBranchGone = Effect.fn("GitVcsDriver.pushCurrentBranch.remoteBranchGone")(
-    function* (cwd: string, remoteName: string, branchName: string) {
-      const result = yield* executeGitWithStableDiagnostics(
-        "GitVcsDriver.pushCurrentBranch.remoteBranchGone",
-        cwd,
-        ["ls-remote", "--exit-code", "--heads", "--", remoteName, `refs/heads/${branchName}`],
-        { timeoutMs: FETCH_REMOTE_TIMEOUT_MS, allowNonZeroExit: true },
-      );
-      if (result.exitCode === 2) return true;
-      // The pattern also matches a longer ref that ends with it.
-      return (
-        result.exitCode === 0 &&
-        !result.stdoutTruncated &&
-        !result.stdout.split("\n").some((line) => line.endsWith(`\trefs/heads/${branchName}`))
-      );
-    },
-    Effect.orElseSucceed(() => false),
-  );
+  // Propagate transport failures instead of misreporting an offline remote as up to date.
+  const remoteBranchGone = Effect.fn("GitVcsDriver.pushCurrentBranch.remoteBranchGone")(function* (
+    cwd: string,
+    remoteName: string,
+    branchName: string,
+  ) {
+    const ref = `refs/heads/${branchName}`;
+    const operation = "GitVcsDriver.pushCurrentBranch.remoteBranchGone";
+    const args = ["ls-remote", "--heads", "--", remoteName, ref];
+    const result = yield* executeGitWithStableDiagnostics(operation, cwd, args, {
+      timeoutMs: FETCH_REMOTE_TIMEOUT_MS,
+    });
+    if (result.stdoutTruncated) {
+      return yield* new GitCommandError({
+        ...gitCommandContext({ operation, cwd, args }),
+        detail: "Could not verify the branch because Git returned an incomplete list.",
+      });
+    }
+    return !result.stdout.split("\n").some((line) => line.endsWith(`\t${ref}`));
+  });
 
   // A fetch reads only the remote's first url, while a push writes every push URL (pushurl, else
   // each url). A fetched ref is evidence of the push destination only when those are the same one.
@@ -5564,7 +5565,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const stagedPatch = yield* runGitStdoutWithOptions(
             "GitVcsDriver.prepareCommitContext.stagedPatch",
             cwd,
-            [...diffCached, "--no-color", "--patch", "--minimal"],
+            [...diffCached, "--no-color", "--patch", ...PATCH_RENDER_PREFIX_ARGS, "--minimal"],
             {
               env,
               maxOutputBytes: PREPARED_COMMIT_PATCH_MAX_OUTPUT_BYTES,
@@ -6594,6 +6595,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             "--no-ext-diff",
             "--no-textconv",
             "--patch",
+            ...PATCH_RENDER_PREFIX_ARGS,
             "--minimal",
             "--end-of-options",
             diffRange,

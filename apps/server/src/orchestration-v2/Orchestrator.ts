@@ -19013,10 +19013,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
               ),
             );
+          const pendingQuestionnaires = projection.runtimeRequests.filter(
+            (request) =>
+              request.status === "pending" && runtimeRequestDelivery(request) === "mcp_tool_call",
+          );
+          let deletionProjection = projection;
+          if (pendingQuestionnaires.length > 0) {
+            const loadedNodeIds = new Set(projection.nodes.map((node) => node.id));
+            const missingNodeIds = pendingQuestionnaires
+              .map((request) => request.nodeId)
+              .filter((nodeId) => !loadedNodeIds.has(nodeId));
+            const loadedTurnItemIds = new Set(projection.turnItems.map((item) => item.id));
+            const extra = yield* projectionStore
+              .getThreadRecords(deletion.threadId, ["nodes", "turnItems"], {
+                nodeIds: missingNodeIds,
+                turnItemRequestIds: pendingQuestionnaires.map((request) => request.id),
+                turnItemTypes: ["user_input_request"],
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
+                ),
+              );
+            deletionProjection = {
+              ...projection,
+              nodes: [...projection.nodes, ...extra.nodes],
+              turnItems: [
+                ...projection.turnItems,
+                ...extra.turnItems.filter((item) => !loadedTurnItemIds.has(item.id)),
+              ],
+            };
+          }
           return yield* mapDispatchError(command)(
             planThreadDeletion({
               command: deletion,
-              projection,
+              projection: deletionProjection,
               attachmentIds: yield* projectionStore
                 .getThreadAttachmentIds(deletion.threadId)
                 .pipe(mapDispatchError(command)),
