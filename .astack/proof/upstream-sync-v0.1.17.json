@@ -27224,6 +27224,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/build-libghostty-wasm.test.mjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/build-npm-launcher.test.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27237,6 +27241,14 @@
     },
     {
       "path": "scripts/cocode-rename.mjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/cocode-rename.rules.json",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/cocode-rename.test.mjs",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27273,6 +27285,10 @@
     },
     {
       "path": "scripts/lib/cli-executable-imports.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/cli-external-packages.test.ts",
       "obligation": "V17-SELECTION"
     },
     {
