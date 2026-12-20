@@ -22,6 +22,7 @@ import type {
   ServerProvider,
 } from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useMemo } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -63,6 +64,7 @@ export function ThreadMovedDivider(props: {
   toEnvironmentId: EnvironmentId;
   iconColor: ColorValue;
 }) {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const find = (id: EnvironmentId | undefined) =>
     environments.find((environment) => environment.environmentId === id);
@@ -87,11 +89,11 @@ export function ThreadMovedDivider(props: {
       <ThreadContextDivider
         icon="arrow.up.right"
         iconColor={props.iconColor}
-        label={from !== undefined && arrives === null ? "Thread moved from" : "Thread moved"}
+        label={from !== undefined && arrives === null ? gt`Thread moved from` : gt`Thread moved`}
       >
         <View className="flex-row flex-wrap items-center justify-center gap-1.5">
           {from === undefined ? (
-            <Text className="text-xs text-foreground-muted">from another machine</Text>
+            <Text className="text-xs text-foreground-muted">{gt`from another machine`}</Text>
           ) : (
             endpoint(from)
           )}
@@ -107,6 +109,7 @@ export function ThreadMovedDivider(props: {
   );
 }
 
+/** A same-harness model or effort change. Shows only what changed. */
 export function ThreadModelSwitchDivider(props: {
   environmentId: EnvironmentId;
   modelSwitch: OrchestrationV2ModelSwitch;
@@ -139,6 +142,7 @@ export function ThreadHandoffRow(props: {
   iconColor: ColorValue;
   surfaceColor: string;
 }) {
+  const gt = useGT();
   const { item } = props.projectedItem;
   const endpointsAtom = useMemo(
     () => handoffEndpointsAtom(props.environmentId, props.projectedItem),
@@ -153,7 +157,7 @@ export function ThreadHandoffRow(props: {
       endpoints={endpoints}
       iconColor={color}
       surfaceColor={props.surfaceColor}
-      label="Context handoff"
+      label={gt`Context handoff`}
       failed={item.status === "failed"}
     />
   );
@@ -222,6 +226,7 @@ function HandoffEndpoint(props: {
   providers: ReadonlyArray<HandoffProvider>;
   surfaceColor: string;
 }) {
+  const gt = useGT();
   const provider = props.providers.find((candidate) => candidate.instanceId === props.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === props.model);
   const label =
@@ -234,7 +239,7 @@ function HandoffEndpoint(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint="Show provider account"
+      accessibilityHint={gt`Show provider account`}
       className="min-h-6 max-w-full flex-row items-center justify-center gap-1.5"
       hitSlop={{ top: 8, bottom: 8 }}
       onPress={() =>

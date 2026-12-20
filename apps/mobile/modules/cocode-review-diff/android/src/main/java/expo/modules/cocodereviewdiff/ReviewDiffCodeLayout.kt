@@ -89,6 +89,7 @@ internal fun createCodeLines(text: CharSequence, paint: TextPaint, width: Int): 
 
 internal class CodeLayoutCache {
   private data class Entry(val row: DiffRow, val tokens: List<DiffToken>?, val lines: CodeLines)
+
   private var entries = emptyMap<String, Entry>()
   private var previousStyle: DiffStyle? = null
   private var previousTheme: DiffTheme? = null
@@ -182,7 +183,7 @@ internal class CodeLayoutCache {
         }
       }
     }
-    row.cutNoteStartUtf16?.takeIf { it in 0 until text.length }?.let { start ->
+    row.noteStart?.takeIf { it in 0 until text.length }?.let { start ->
       text.setSpan(
         ForegroundColorSpan(theme.warningText),
         start,

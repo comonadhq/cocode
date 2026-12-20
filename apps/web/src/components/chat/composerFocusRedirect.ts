@@ -1,5 +1,6 @@
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { eventDocument, isElementOfAnyWindow } from "~/lib/ownerWindow";
+import { splitTransferredFiles } from "./workspaceFileDrop";
 
 export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   "input",
@@ -9,8 +10,9 @@ export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   '[contenteditable="plaintext-only"]',
   '[role="textbox"]',
 ].join(",");
-export const SPACE_ACTIVATED_SELECTOR = [
+const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
   "button",
+  "a[href]",
   "summary",
   "audio[controls]",
   "video[controls]",
@@ -23,7 +25,6 @@ export const SPACE_ACTIVATED_SELECTOR = [
   '[role="switch"]',
   '[role="tab"]',
 ].join(",");
-const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = `a[href],${SPACE_ACTIVATED_SELECTOR}`;
 // Closed popups can stay mounted; match only open or closing layers.
 export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',
@@ -37,20 +38,34 @@ export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
   '[data-slot="popover-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="combobox-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="autocomplete-popup"]:is([data-open],[data-ending-style])',
+  '[data-context-menu="true"]',
 ].join(",");
+
+/** Thread find leaves Escape to a focused terminal or preview and to an open model picker. */
+export const threadFindTakesEscape = (context: {
+  terminalFocus: boolean;
+  previewFocus: boolean;
+  modelPickerOpen: boolean;
+}) => !context.terminalFocus && !context.previewFocus && !context.modelPickerOpen;
+
+/** Layers that dismiss on Escape before it reaches window-level shortcuts. */
+export const ESCAPE_LAYER_SELECTOR = `${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR},[data-composer-stash-drawer="true"],[data-mcp-app-fullscreen]`;
 
 export function eventPathContainsSelector(event: Event, selector: string): boolean {
   const path = event.composedPath();
   if (path.length === 0) {
     return isElementOfAnyWindow(event.target) && event.target.closest(selector) !== null;
   }
-  let last: Element | null = null;
+  let lastElement: Element | null = null;
   for (const target of path) {
     if (!isElementOfAnyWindow(target)) continue;
     if (target.matches(selector)) return true;
-    last = target;
+    lastElement = target;
   }
-  return last !== null && last.parentElement !== null && last.closest(selector) !== null;
+  // Real browser paths end at the root element (`parentElement === null`); truncated mocks fall back to `closest`.
+  return lastElement !== null && lastElement.parentElement !== null
+    ? lastElement.closest(selector) !== null
+    : false;
 }
 
 const SECRET_REQUEST_SELECTOR = '[data-v2-item-type="secret_request"]';
@@ -69,12 +84,16 @@ function isSurfaceLauncherKey(event: KeyboardEvent): boolean {
   return key !== null && (launcherKeys?.includes(key) ?? false);
 }
 
+// ComposerPendingUserInputPanel listens on document bubble for 1-9 option
+// shortcuts, so leave active option digits alone instead of typing into the composer.
 function isPendingUserInputOptionKey(event: KeyboardEvent): boolean {
   if (!/^[1-9]$/.test(event.key)) return false;
-  const count = eventDocument(event)
+  const rawCount = eventDocument(event)
     .querySelector(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`)
     ?.getAttribute(PENDING_USER_INPUT_OPTIONS_ATTRIBUTE);
-  return Number(event.key) <= Number(count);
+  if (!rawCount) return false;
+  const optionCount = Number.parseInt(rawCount, 10);
+  return Number.isInteger(optionCount) && Number.parseInt(event.key, 10) <= optionCount;
 }
 
 function isKeyClaimedInPath(event: KeyboardEvent): boolean {
@@ -89,7 +108,7 @@ function isKeyClaimedInPath(event: KeyboardEvent): boolean {
     );
 }
 
-export function shouldRedirectInputToComposer(event: KeyboardEvent | ClipboardEvent): boolean {
+export function shouldRedirectInputToComposer(event: Event): boolean {
   if (event.defaultPrevented) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   // Never persist or send secret-request typing through the composer.
@@ -102,9 +121,9 @@ export function shouldRedirectInputToComposer(event: KeyboardEvent | ClipboardEv
 }
 
 export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
-  if (event.isComposing) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  if (event.key.length !== 1) return false;
+  if (!/^.$/u.test(event.key)) return false;
   if (!shouldRedirectInputToComposer(event)) return false;
   if (isSurfaceLauncherKey(event)) return false;
   if (isPendingUserInputOptionKey(event)) return false;
@@ -113,9 +132,11 @@ export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
   return true;
 }
 
-export function pasteTextToFocusComposer(event: ClipboardEvent): string | null {
-  if (!event.clipboardData || event.clipboardData.files.length > 0) return null;
-  if (!shouldRedirectInputToComposer(event)) return null;
-  const text = event.clipboardData.getData("text/plain");
-  return text.length > 0 ? text : null;
+export function shouldPasteToFocusComposer(event: ClipboardEvent): boolean {
+  const clipboardData = event.clipboardData;
+  if (!clipboardData) return false;
+  if (!shouldRedirectInputToComposer(event)) return false;
+  if (clipboardData.getData("text/plain").length > 0) return true;
+  const { files, folders, unreadyImages } = splitTransferredFiles(clipboardData);
+  return files.length > 0 || folders.length > 0 || unreadyImages > 0;
 }

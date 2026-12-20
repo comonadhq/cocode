@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
   redirect,
+  type ParsedLocation,
 } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -13,6 +14,7 @@ import {
   validateSettingsRouteSearch,
 } from "./settingsScopeNavigation";
 
+import { Route as ProvidersRoute } from "../../routes/_chat.settings.providers";
 import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
 
 const checkoutSearch = {
@@ -41,14 +43,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
   const providers = createRoute({
     getParentRoute: () => settings,
     path: "providers",
-    validateSearch: (raw: Record<string, unknown>) => ({
-      ...(typeof raw.environmentId === "string" && raw.environmentId.trim()
-        ? { environmentId: EnvironmentId.make(raw.environmentId) }
-        : {}),
-      ...(typeof raw.instanceId === "string" && raw.instanceId.trim()
-        ? { instanceId: ProviderInstanceId.make(raw.instanceId) }
-        : {}),
-    }),
+    validateSearch: ProvidersRoute.options.validateSearch,
   });
   const scheduledTasks = createRoute({
     getParentRoute: () => settings,
@@ -83,40 +78,38 @@ function createSettingsRouter(initialEntry = "/settings/general") {
 }
 
 describe("settings scope navigation", () => {
-  it("[control:sync-fix-53477] redirects trailing slashes for root and moved settings pages", () => {
-    const current = createSettingsRouter().state.location;
-    const entry =
-      (pathname: string, hash = "") =>
-      () =>
-        redirectSettingsEntry({ location: { ...current, pathname, hash } });
-    for (const path of ["/settings", "/settings/"]) {
-      expect(entry(path)).toThrow(
-        expect.objectContaining({
-          options: expect.objectContaining({ to: "/settings/general", replace: true }),
-        }),
-      );
-    }
-    expect(entry("/settings/integrations/")).toThrow(
-      expect.objectContaining({
-        options: expect.objectContaining({
-          to: "/settings/browser",
-          search: true,
-          hash: true,
-          replace: true,
-        }),
-      }),
+  it.each([
+    ["/settings", "/settings/general"],
+    ["/settings/", "/settings/general"],
+    ["/settings/integrations/", "/settings/browser"],
+  ])("[control:sync-fix-53477] redirects %s to %s", (pathname, to) => {
+    const location = { pathname, hash: "" } as ParsedLocation;
+    expect(() => redirectSettingsEntry({ location })).toThrow(
+      expect.objectContaining({ options: expect.objectContaining({ to }) }),
     );
-    expect(entry("/settings/general/", "authorized-clients")).toThrow(
-      expect.objectContaining({
-        options: expect.objectContaining({
-          to: "/settings/access",
-          search: true,
-          hash: true,
-          replace: true,
-        }),
-      }),
-    );
-    expect(entry("/settings/general/")).not.toThrow();
+  });
+
+  it("sends a root settings link to the page that holds its anchor", async () => {
+    const root = createRootRoute();
+    const settings = createRoute({
+      getParentRoute: () => root,
+      path: "settings",
+      beforeLoad: redirectSettingsEntry,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        settings.addChildren(
+          ["general", "access"].map((path) =>
+            createRoute({ getParentRoute: () => settings, path }),
+          ),
+        ),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/settings/access"] }),
+    });
+    await router.navigate({ href: "/settings#authorized-clients" });
+    expect(router.state.redirect?.options.href).toBe("/settings/general#authorized-clients");
+    await router.navigate({ href: "/settings/general#authorized-clients" });
+    expect(router.state.redirect?.options.href).toBe("/settings/access#authorized-clients");
   });
 
   it("clears a checkout when selecting all environments and all projects", async () => {
@@ -144,7 +137,7 @@ describe("settings scope navigation", () => {
     expect(router.state.location.search).toEqual(checkoutSearch);
   });
 
-  it.each(["/settings/projects", "/settings/scheduled-tasks"] as const)(
+  it.each(["/settings/scheduled-tasks"] as const)(
     "keeps %s when regrouping or selecting a target from the shared settings layout",
     async (to) => {
       const router = createSettingsRouter();

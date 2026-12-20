@@ -1,30 +1,35 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, type ScopedThreadRef } from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+import {
+  EnvironmentId,
+  type IssueTrackerKind,
+  ProjectId,
+  type ScopedThreadRef,
+  type ThreadPullRequestLink,
+} from "@cocode/contracts";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { type M, mSource, useMessages } from "gt-react";
 import { useContext } from "react";
 
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
+import type { MessageResolver } from "../i18n/messages";
 import {
   resolveActiveReferenceCopyTarget,
   type ActiveReferenceCopyTarget,
-  type ResolveActiveReferenceCopyTargetInput,
 } from "../lib/copyThreadReference";
 import {
   previewNavStatus,
-  type ThreadPreviewState,
   readThreadPreviewState,
   useThreadPreviewState,
 } from "../previewStateStore";
 import {
   ISSUES_PANEL_REF,
-  type RightPanelSurface,
-  issueSurfaceReference,
   PULL_REQUESTS_PANEL_REF,
   selectActiveRightPanelSurface,
   useRightPanelStore,
 } from "../rightPanelStore";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useQuietThreadShell, useServerConfigs } from "../state/entities";
 import { issueEnvironment } from "../state/issues";
 import { useEnvironmentQuery } from "../state/query";
@@ -35,127 +40,230 @@ import {
   useOpenPanelPullRequestUrl,
 } from "./useOpenPanelPullRequestUrl";
 
-interface UseActiveCopyReferenceTargetInput {
+export interface UseActiveCopyReferenceTargetInput {
+  /** Thread or page sentinel ref owning the right panel, or null when no right panel is rendered. */
   readonly panelRef: ScopedThreadRef | null;
+  /** Fallback environment when a sentinel page panel's surface omits `environmentId`. */
   readonly fallbackEnvironmentId?: EnvironmentId | null | undefined;
+  /** Known URL for an open issue surface before its detail query resolves (e.g. from the list). */
   readonly fallbackIssueUrl?: string | null | undefined;
+  /** Workspace root for formatting relative/root file and folder paths. */
   readonly workspaceRoot?: string | null | undefined;
-  readonly thread: ResolveActiveReferenceCopyTargetInput["thread"];
+  /** Thread fallback when the right panel is closed or has no copyable surface target. */
+  readonly thread: {
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string;
+    readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+    readonly linkedPullRequestUrl?: string | null | undefined;
+  } | null;
 }
 
-function panelOwner({ panelRef, fallbackEnvironmentId }: UseActiveCopyReferenceTargetInput) {
-  const id = panelRef?.environmentId;
-  return id && id !== PULL_REQUESTS_PANEL_REF.environmentId && id !== ISSUES_PANEL_REF.environmentId
-    ? id
-    : (fallbackEnvironmentId ?? null);
-}
-
-function browserUrl(surface: RightPanelSurface | null, preview: ThreadPreviewState | null) {
-  if (surface?.kind !== "preview" || !surface.resourceId || !preview) return null;
-  const status = previewNavStatus(
-    preview.sessions[surface.resourceId] ?? null,
-    preview.desktopByTabId[surface.resourceId] ?? null,
+function isSentinelPanelEnvironmentId(environmentId: EnvironmentId): boolean {
+  return (
+    environmentId === PULL_REQUESTS_PANEL_REF.environmentId ||
+    environmentId === ISSUES_PANEL_REF.environmentId
   );
-  return status._tag === "Idle" ? null : status.url;
 }
 
-function sideThread(surface: RightPanelSurface | null, environmentId: EnvironmentId | null) {
-  return surface?.kind === "thread" && environmentId
-    ? scopeThreadRef(environmentId, surface.threadId)
-    : null;
-}
+/**
+ * Synchronously reads the active `thread.copyReference` target on demand without subscribing
+ * the caller to right-panel, preview, diff, or query updates.
+ */
+function readActiveCopyReferenceTarget(
+  input: UseActiveCopyReferenceTargetInput,
+  options?: {
+    readonly registry?: AtomRegistry.AtomRegistry | undefined;
+    readonly resolve?: MessageResolver | undefined;
+  },
+  m: M = mSource,
+): ActiveReferenceCopyTarget | null {
+  const registry = options?.registry ?? appAtomRegistry;
+  const resolve = options?.resolve ?? m;
+  const { panelRef, fallbackEnvironmentId, fallbackIssueUrl, workspaceRoot, thread } = input;
+  const activeSurface = selectActiveRightPanelSurface(
+    useRightPanelStore.getState().byThreadKey,
+    panelRef,
+  );
+  const panelEnvironmentId =
+    panelRef && !isSentinelPanelEnvironmentId(panelRef.environmentId)
+      ? panelRef.environmentId
+      : (fallbackEnvironmentId ?? null);
 
-function issueQuery(
-  surface: RightPanelSurface | null,
-  panelEnvironmentId: EnvironmentId | null,
-  configs: ReturnType<typeof useServerConfigs>,
-) {
-  if (surface?.kind !== "issue") return null;
-  const environmentId = surface.environmentId
-    ? EnvironmentId.make(surface.environmentId)
-    : panelEnvironmentId;
-  return environmentId && configs.get(environmentId)?.environment.capabilities.issues === true
-    ? issueEnvironment.detail({ environmentId, input: issueSurfaceReference(surface) })
-    : null;
-}
+  const browserUrl = (() => {
+    if (
+      activeSurface?.kind !== "preview" ||
+      activeSurface.resourceId === null ||
+      panelRef === null
+    ) {
+      return null;
+    }
+    const previewState = readThreadPreviewState(panelRef);
+    const snapshot = previewState.sessions[activeSurface.resourceId] ?? null;
+    const desktopOverlay = previewState.desktopByTabId[activeSurface.resourceId] ?? null;
+    const navStatus = previewNavStatus(snapshot, desktopOverlay);
+    return navStatus._tag === "Idle" ? null : navStatus.url;
+  })();
 
-export function useActiveCopyReferenceReader(
-  input: UseActiveCopyReferenceTargetInput & { readonly activeSurface: RightPanelSurface | null },
-) {
-  const registry = useContext(RegistryContext);
-  return () => {
-    const { activeSurface, panelRef, thread, workspaceRoot, fallbackIssueUrl } = input;
-    const panelEnvironmentId = panelOwner(input);
-    const sideRef = sideThread(activeSurface, panelEnvironmentId);
-    const issue =
-      activeSurface?.kind === "issue"
-        ? issueQuery(activeSurface, panelEnvironmentId, registry.get(environmentServerConfigsAtom))
+  const pullRequestUrl =
+    activeSurface?.kind === "pull-request"
+      ? readOpenPanelPullRequestUrl(panelRef, registry)
+      : undefined;
+
+  const diffSelection =
+    activeSurface?.kind === "diff" && panelRef
+      ? selectThreadDiffPanelSelection(useDiffPanelStore.getState(), panelRef)
+      : null;
+
+  const sideThreadTitle =
+    activeSurface?.kind === "thread" && panelEnvironmentId !== null
+      ? (registry.get(
+          environmentThreadShells.threadShellAtom(
+            scopeThreadRef(panelEnvironmentId, activeSurface.threadId),
+          ),
+        )?.title ?? null)
+      : null;
+
+  const openPanelIssueUrl = (() => {
+    if (activeSurface?.kind !== "issue") return undefined;
+    const issueEnvironmentId = activeSurface.environmentId
+      ? EnvironmentId.make(activeSurface.environmentId)
+      : panelEnvironmentId;
+    const issuesSupported =
+      issueEnvironmentId !== null &&
+      registry.get(environmentServerConfigsAtom).get(issueEnvironmentId)?.environment.capabilities
+        .issues === true;
+    const issueDetail =
+      issueEnvironmentId !== null && issuesSupported
+        ? AsyncResult.getOrElse(
+            registry.get(
+              issueEnvironment.detail({
+                environmentId: issueEnvironmentId,
+                input: {
+                  projectId: ProjectId.make(activeSurface.projectId),
+                  tracker: activeSurface.tracker as IssueTrackerKind,
+                  ...(activeSurface.host ? { host: activeSurface.host } : {}),
+                  scope: activeSurface.scope,
+                  key: activeSurface.key,
+                },
+              }),
+            ),
+            () => null,
+          )
         : null;
-    const detail = issue ? AsyncResult.getOrElse(registry.get(issue), () => null) : null;
-    return resolveActiveReferenceCopyTarget({
+    return issueDetail?.url ?? activeSurface.url ?? fallbackIssueUrl ?? null;
+  })();
+
+  return resolveActiveReferenceCopyTarget(
+    {
       activeSurface,
+      browserUrl,
+      pullRequestUrl,
+      issueUrl: openPanelIssueUrl,
+      workspaceRoot,
+      diffSelection,
+      sideThreadTitle,
       panelEnvironmentId,
       thread,
-      workspaceRoot,
-      browserUrl: browserUrl(
-        activeSurface,
-        activeSurface?.kind === "preview" && panelRef ? readThreadPreviewState(panelRef) : null,
-      ),
-      pullRequestUrl:
-        activeSurface?.kind === "pull-request"
-          ? readOpenPanelPullRequestUrl(activeSurface, panelRef, registry)
-          : null,
-      issueUrl:
-        activeSurface?.kind === "issue"
-          ? (detail?.url ?? activeSurface.url ?? fallbackIssueUrl)
-          : null,
-      diffSelection:
-        activeSurface?.kind === "diff" && panelRef
-          ? selectThreadDiffPanelSelection(useDiffPanelStore.getState(), panelRef)
-          : null,
-      sideThreadTitle: sideRef
-        ? registry.get(environmentThreadShells.threadShellAtom(sideRef))?.title
-        : null,
       hostedAppUrl: configuredHostedAppUrl(),
-    });
-  };
+    },
+    resolve,
+  );
 }
 
+/**
+ * Returns an imperative reader for shortcut handlers so views like `ChatView` do not subscribe
+ * to right-panel, preview, diff, or query updates just to handle `Cmd+Shift+C`.
+ */
+export function useActiveCopyReferenceReader(
+  input: UseActiveCopyReferenceTargetInput,
+): () => ActiveReferenceCopyTarget | null {
+  const registry = useContext(RegistryContext);
+  const messages = useMessages();
+  return () => readActiveCopyReferenceTarget(input, { registry, resolve: messages }, messages);
+}
+
+/**
+ * Reactively resolves the active `thread.copyReference` target for UI surfaces that display
+ * the active target label (such as the Command Palette).
+ */
 export function useActiveCopyReferenceTarget(
   input: UseActiveCopyReferenceTargetInput,
 ): ActiveReferenceCopyTarget | null {
-  const { panelRef, thread, workspaceRoot, fallbackIssueUrl } = input;
+  const messages = useMessages();
+  const { panelRef, fallbackEnvironmentId, fallbackIssueUrl, workspaceRoot, thread } = input;
   const activeSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, panelRef),
   );
-  const panelEnvironmentId = panelOwner(input);
-  const preview = useThreadPreviewState(activeSurface?.kind === "preview" ? panelRef : null);
-  const pullRequestUrl = useOpenPanelPullRequestUrl(
-    activeSurface?.kind === "pull-request" ? activeSurface : null,
-    panelRef,
+  const previewState = useThreadPreviewState(activeSurface?.kind === "preview" ? panelRef : null);
+  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(
+    activeSurface?.kind === "pull-request" ? panelRef : null,
   );
   const diffSelection = useDiffPanelStore((state) =>
     activeSurface?.kind === "diff" && panelRef
       ? selectThreadDiffPanelSelection(state, panelRef)
       : null,
   );
-  const side = useQuietThreadShell(sideThread(activeSurface, panelEnvironmentId));
-  const issue = useEnvironmentQuery(
-    issueQuery(activeSurface, panelEnvironmentId, useServerConfigs()),
+  const panelEnvironmentId =
+    panelRef && !isSentinelPanelEnvironmentId(panelRef.environmentId)
+      ? panelRef.environmentId
+      : (fallbackEnvironmentId ?? null);
+  const sideThreadRef =
+    activeSurface?.kind === "thread" && panelEnvironmentId !== null
+      ? scopeThreadRef(panelEnvironmentId, activeSurface.threadId)
+      : null;
+  const sideThreadShell = useQuietThreadShell(sideThreadRef);
+
+  const issueEnvironmentId =
+    activeSurface?.kind === "issue"
+      ? activeSurface.environmentId
+        ? EnvironmentId.make(activeSurface.environmentId)
+        : panelEnvironmentId
+      : null;
+  const serverConfigs = useServerConfigs();
+  const issuesSupported =
+    issueEnvironmentId !== null &&
+    serverConfigs.get(issueEnvironmentId)?.environment.capabilities.issues === true;
+  const issueDetail = useEnvironmentQuery(
+    activeSurface?.kind === "issue" && issueEnvironmentId !== null && issuesSupported
+      ? issueEnvironment.detail({
+          environmentId: issueEnvironmentId,
+          input: {
+            projectId: ProjectId.make(activeSurface.projectId),
+            tracker: activeSurface.tracker as IssueTrackerKind,
+            ...(activeSurface.host ? { host: activeSurface.host } : {}),
+            scope: activeSurface.scope,
+            key: activeSurface.key,
+          },
+        })
+      : null,
   ).data;
-  return resolveActiveReferenceCopyTarget({
-    activeSurface,
-    panelEnvironmentId,
-    thread,
-    workspaceRoot,
-    browserUrl: browserUrl(activeSurface, preview),
-    pullRequestUrl,
-    issueUrl:
-      activeSurface?.kind === "issue"
-        ? (issue?.url ?? activeSurface.url ?? fallbackIssueUrl)
-        : null,
-    diffSelection,
-    sideThreadTitle: side?.title,
-    hostedAppUrl: configuredHostedAppUrl(),
-  });
+
+  const browserUrl = (() => {
+    if (activeSurface?.kind !== "preview" || activeSurface.resourceId === null) return null;
+    const snapshot = previewState.sessions[activeSurface.resourceId] ?? null;
+    const desktopOverlay = previewState.desktopByTabId[activeSurface.resourceId] ?? null;
+    const navStatus = previewNavStatus(snapshot, desktopOverlay);
+    return navStatus._tag === "Idle" ? null : navStatus.url;
+  })();
+
+  const openPanelIssueUrl =
+    activeSurface?.kind === "issue"
+      ? (issueDetail?.url ?? activeSurface.url ?? fallbackIssueUrl ?? null)
+      : undefined;
+
+  return resolveActiveReferenceCopyTarget(
+    {
+      activeSurface,
+      browserUrl,
+      pullRequestUrl: openPanelPullRequestUrl,
+      issueUrl: openPanelIssueUrl,
+      workspaceRoot,
+      diffSelection,
+      sideThreadTitle: sideThreadShell?.title ?? null,
+      panelEnvironmentId,
+      thread,
+      hostedAppUrl: configuredHostedAppUrl(),
+    },
+    messages,
+  );
 }

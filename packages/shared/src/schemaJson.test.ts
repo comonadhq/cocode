@@ -38,9 +38,9 @@ Done.`),
     expect(extractJsonObject('The 5" screen: {"subject":"x","body":"{}"}')).toBe(
       '{"subject":"x","body":"{}"}',
     );
-    expect(extractJsonObject(`${"{".repeat(8_000)}{ /* value */ "ok": true, }`)).toBe(
-      '{ /* value */ "ok": true, }',
-    );
+    expect(
+      extractJsonObject('The options object stays {}.\n{"subject":"fix(web): ok","body":""}'),
+    ).toBe('{"subject":"fix(web): ok","body":""}');
     expect(extractJsonObject("loaded nvm {default}\n{oops} {")).toBe("{default}");
   });
 

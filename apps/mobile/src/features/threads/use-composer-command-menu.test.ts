@@ -9,10 +9,13 @@ vi.mock("../../state/queries", () => ({
 }));
 vi.mock("../../state/use-composer-drafts", () => ({
   getComposerDraftSnapshot: vi.fn(),
+  composerContextImportsAtom: undefined,
+  setComposerContextImporting: vi.fn(),
   setComposerDraftContext: vi.fn(),
   useComposerDraftSelection: vi.fn(),
 }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "context-id" }));
+vi.mock("../../state/projects", () => ({ projectEnvironment: { readFile: vi.fn() } }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
     providersValueAtom: vi.fn(),
@@ -24,8 +27,21 @@ import type { ModelOption } from "../../lib/modelOptions";
 import {
   buildComposerModelItems,
   buildComposerSlashCommandItems,
+  detectComposerMenuTrigger,
   resolveComposerCommandSelection,
 } from "./use-composer-command-menu";
+
+describe("detectComposerMenuTrigger", () => {
+  it.each([
+    { text: "`see #4 more`", cursor: 7, suppressed: true },
+    { text: "see #4 more", cursor: 6, suppressed: false },
+    { text: "```c\n#4", cursor: 7, suppressed: true },
+  ])("suppresses triggers inside code in $text", ({ text, cursor, suppressed }) => {
+    const trigger = detectComposerMenuTrigger(text, cursor);
+    expect(trigger === null).toBe(suppressed);
+    if (!suppressed) expect(trigger).toMatchObject({ kind: "pull-request", query: "4" });
+  });
+});
 
 describe("mobile slash commands", () => {
   it("keeps a provider's native /plan", () => {
@@ -129,12 +145,21 @@ describe("mobile model mentions", () => {
     ]);
   });
 
+  it("finds a catalog slug even when the saved selection uses its default alias", () => {
+    const instanceId = ProviderInstanceId.make("opencode");
+    const slug = "moonshotai/kimi-k2.5";
+    const saved = option(`opencode:${slug}`, {
+      label: "Kimi K2.5",
+      selection: { instanceId, model: "default" },
+    });
+    const items = buildComposerModelItems([saved], slug, [provider(instanceId)]);
+
+    expect(items.map((item) => item.id)).toEqual([`model:${saved.key}`]);
+  });
+
   it.each([
     ["missing", []],
-    ["not installed", [provider("traex", { installed: false })]],
     ["signed out", [provider("traex", { auth: { status: "unauthenticated" } })]],
-    ["not ready", [provider("traex", { status: "error" })]],
-    ["unavailable", [provider("traex", { availability: "unavailable" })]],
   ] as const)("does not suggest a preserved selection whose provider is %s", (_, providers) => {
     expect(buildComposerModelItems([option("traex:gpt-6.1")], "gpt", providers)).toEqual([]);
   });

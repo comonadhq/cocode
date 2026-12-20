@@ -1,7 +1,8 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import type { UnifiedSettings } from "@cocode/contracts";
+import { createModelSelection, normalizeSelectionOptions } from "@cocode/shared/model";
+import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
-import { createModelSelection } from "@cocode/shared/model";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
@@ -26,7 +27,7 @@ import {
 import {
   composerTargetKey,
   type DraftThreadEnvMode,
-  isSameComposerModel,
+  isSameModel,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
@@ -85,6 +86,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus,
   } = input;
+  const messages = useMessages();
   const navigate = useNavigate();
   const setStickyComposerModelSelection = useComposerDraftStore(
     (store) => store.setStickyModelSelection,
@@ -127,6 +129,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           currentProviderInstanceId: runtimeProviderInstanceId,
         }
       : null,
+    messages,
   );
 
   const onProviderModelSelect = (
@@ -164,6 +167,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         return;
       }
     }
+    // The picker lists an unavailable or hidden model only as the active selection, so re-picking keeps it.
     const resolvedModel = resolveAppModelSelectionForInstance(
       instanceId,
       settings,
@@ -200,29 +204,35 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     }
     const rememberedOptions =
       useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
-    const storedSelection = activeThread.modelSelection;
-    const storedOptions =
-      storedSelection.instanceId === instanceId &&
-      entry !== undefined &&
-      isSameComposerModel(
-        { providers: providerStatuses, selectedProvider: entry.driver, settings },
-        storedSelection,
-        { instanceId, model: resolvedModel },
-      )
-        ? storedSelection.options
-        : undefined;
-    const nextModelSelection = createModelSelection(
-      instanceId,
-      resolvedModel,
-      rememberedOptions?.length ? rememberedOptions : storedOptions,
+    const threadSelection = activeThread.modelSelection;
+    // This pick replaces the stored options, so the thread's own model carries them over.
+    const pickOptions =
+      rememberedOptions !== undefined && rememberedOptions.length > 0
+        ? rememberedOptions
+        : threadSelection.instanceId === instanceId &&
+            entry !== undefined &&
+            isSameModel(
+              { providers: providerStatuses, selectedProvider: entry.driver, settings },
+              threadSelection,
+              { instanceId, model: resolvedModel },
+            )
+          ? threadSelection.options
+          : undefined;
+    const nextModelSelection = normalizeSelectionOptions(
+      createModelSelection(instanceId, resolvedModel, pickOptions),
+      entry?.driver,
+      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
     );
-    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: activeRuntime !== null,
-      supportsProviderSwitchingViaHandoff,
-      currentModelSelection: activeThread.modelSelection,
-      currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
-      nextModelSelection,
-    });
+    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
+      {
+        hasStartedSession: activeRuntime !== null,
+        supportsProviderSwitchingViaHandoff,
+        currentModelSelection: activeThread.modelSelection,
+        currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+        nextModelSelection,
+      },
+      messages,
+    );
     if (modelChangeBlockReason) {
       toastManager.add({
         type: "warning",

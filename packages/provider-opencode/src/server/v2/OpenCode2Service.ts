@@ -35,6 +35,10 @@ function isRegisteredService(registeredUrl: string, serverUrl: string): boolean 
   );
 }
 
+/**
+ * Replaces the way the TUI's restart does, which hands persistent terminals to the new process.
+ * `opencode service restart` shuts them down instead.
+ */
 export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdatedService")(
   function* (input: {
     readonly binaryPath: string;

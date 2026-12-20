@@ -146,6 +146,7 @@ const QUIC_OUTAGES_BEFORE_HTTP2 = 3;
 const QUIC_OUTAGE_SPAN_MS = 10_000;
 const QUIC_STALLS_BEFORE_HTTP2 = 30;
 const QUIC_STALL_WINDOW_MS = 5 * 60_000;
+const QUIC_STARTUP_FAILURES_BEFORE_HTTP2 = 3;
 const HTTP2_FALLBACK_TTL_MS = 24 * 60 * 60_000;
 const HTTP2_FALLBACK_STATE = "cloud-endpoint-http2-fallback";
 const Http2Fallback = Schema.fromJsonString(Schema.Struct({ fellBackAt: Schema.Number }));
@@ -170,6 +171,13 @@ function needsPinnedRelayClient(executable: RelayClient.RelayClientStatus): bool
 function isQuicTimeoutOutput(line: string): boolean {
   return /\btimeout: (?:no recent network activity|handshake did not complete in time)\b/u.test(
     line,
+  );
+}
+
+function isQuicRegistrationTimeoutOutput(line: string): boolean {
+  return (
+    line.includes("initial tunnel connection failed") &&
+    /context deadline exceeded|rpc: connection closed/u.test(line)
   );
 }
 
@@ -294,6 +302,7 @@ export const make = Effect.gen(function* () {
     hasLiveFallback ? "saved" : "none",
   );
   const quicStallsRef = yield* Ref.make<ReadonlyArray<number>>([]);
+  const quicStartupFailuresRef = yield* Ref.make(0);
   let reconcileConfig: CloudManagedEndpointRuntime["Service"]["applyConfig"];
 
   const { logsDir } = yield* ServerConfig.ServerConfig;
@@ -449,7 +458,7 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const previous = yield* Ref.getAndSet(activeRef, null);
         const status = yield* restore(reconcileConfig(desiredConfig)).pipe(
-          Effect.onExit((exit) => (Exit.isFailure(exit) ? stopConnector(previous) : Effect.void)),
+          Effect.onError(() => stopConnector(previous)),
         );
         const next = yield* Ref.get(activeRef);
         if (!next) {
@@ -458,16 +467,19 @@ export const make = Effect.gen(function* () {
             return;
           }
           yield* Effect.logWarning("Relay client did not start after the update", status);
-          // The supervisor skips exits while detached; request recovery explicitly.
-          const previousRunning = previous
-            ? yield* previous.child.isRunning.pipe(Effect.orElseSucceed(() => false))
-            : false;
-          if (previous && previousRunning) {
+          // Restore ownership before probing so the supervisor cannot miss an exit.
+          if (previous) {
             yield* Ref.set(activeRef, previous);
-          } else {
-            yield* stopConnector(previous);
-            yield* Queue.offer(recoveryRequests, desiredConfig);
+            const previousRunning = yield* previous.child.isRunning.pipe(
+              Effect.orElseSucceed(() => false),
+            );
+            if (previousRunning) {
+              return;
+            }
+            yield* Ref.update(activeRef, (current) => (current === previous ? null : current));
           }
+          yield* stopConnector(previous);
+          yield* Queue.offer(recoveryRequests, desiredConfig);
           return;
         }
         if (previous) {
@@ -666,6 +678,7 @@ export const make = Effect.gen(function* () {
   ) {
     yield* Ref.set(http2Ref, false);
     yield* Ref.set(quicStallsRef, []);
+    yield* Ref.set(quicStartupFailuresRef, 0);
     yield* Effect.logWarning("Relay client did not connect over HTTP/2 and will return to auto", {
       reason,
     });
@@ -718,6 +731,21 @@ export const make = Effect.gen(function* () {
       yield* Queue.offer(recoveryRequests, desiredConfig);
     }
   }, reconcileSemaphore.withPermits(1));
+
+  const noteQuicStartupFailure = Effect.fnUntraced(function* (connector: ActiveConnector) {
+    if (transportChosenByUser || (yield* Ref.get(http2Ref))) return;
+    if ((yield* Ref.get(activeRef)) !== connector) return;
+    yield* keepSuspectHint;
+    const failures = yield* Ref.updateAndGet(quicStartupFailuresRef, (count) => count + 1);
+    if (failures < QUIC_STARTUP_FAILURES_BEFORE_HTTP2) return;
+    yield* Ref.set(quicStartupFailuresRef, 0);
+    yield* Ref.set(http2Ref, true);
+    yield* Effect.logWarning("Relay client keeps failing QUIC registration; switching to HTTP/2", {
+      pid: Number(connector.child.pid),
+      tunnelId: connector.config.tunnelId,
+      tunnelName: connector.config.tunnelName,
+    });
+  });
 
   const observeConnectorOutput = (connector: ActiveConnector) => {
     let rejectedRegistrations = 0;
@@ -783,9 +811,14 @@ export const make = Effect.gen(function* () {
         switch (classifyRelayClientOutput(line)) {
           case "connected": {
             rejectedRegistrations = 0;
-            quicOutageOpen = false;
             const protocol = RELAY_CLIENT_PROTOCOL.exec(line)?.[1] ?? null;
             return Deferred.succeed(connector.registered, undefined).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  quicOutageOpen = false;
+                }),
+              ),
+              Effect.andThen(Ref.set(quicStartupFailuresRef, 0)),
               Effect.andThen(Ref.set(connector.protocol, protocol)),
               Effect.andThen(
                 Ref.get(activeRef).pipe(
@@ -822,6 +855,13 @@ export const make = Effect.gen(function* () {
           case "warning":
             if (isQuicTimeoutOutput(line)) {
               return noteQuicStall(line).pipe(
+                Effect.andThen(
+                  Effect.logWarning("Relay client reported a transport warning", attributes),
+                ),
+              );
+            }
+            if (isQuicRegistrationTimeoutOutput(line)) {
+              return noteQuicStartupFailure(connector).pipe(
                 Effect.andThen(
                   Effect.logWarning("Relay client reported a transport warning", attributes),
                 ),
@@ -1016,11 +1056,7 @@ export const make = Effect.gen(function* () {
           ...(config.tunnelId ? { tunnelId: config.tunnelId } : {}),
           ...(config.tunnelName ? { tunnelName: config.tunnelName } : {}),
         } satisfies CloudManagedEndpointRuntimeStatus;
-      }).pipe(
-        Effect.onExit((exit) =>
-          Exit.isFailure(exit) ? Scope.close(connectorScope, exit) : Effect.void,
-        ),
-      ),
+      }).pipe(Effect.onError((cause) => Scope.close(connectorScope, Exit.failCause(cause)))),
     );
   });
 

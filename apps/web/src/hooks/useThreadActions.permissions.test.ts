@@ -59,6 +59,10 @@ const state = vi.hoisted(() => ({
   sessionLookupFails: false,
 }));
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
@@ -581,18 +585,32 @@ describe("thread action permissions", () => {
         sideChat: true,
       }),
     ];
-    state.worktreeThreadIds = [];
+    state.worktreeThreadIds = [target.threadId, archivedSideChatId];
     await expectWorktreeDelete("removed");
     expect(state.localEffects).toContain("clear-draft:archived-side-chat");
 
+    const subagentId = ThreadId.make("subagent");
     state.archivedThreads = [
       archivedTarget,
-      archivedShell(ThreadId.make("subagent"), "/worktrees/archived-shared", {
+      archivedShell(subagentId, "/worktrees/archived-shared", {
         parentThreadId: target.threadId,
         relationshipToParent: "subagent",
         rootThreadId: target.threadId,
       }),
     ];
+    state.worktreeThreadIds = [target.threadId, subagentId];
+    await expectWorktreeDelete("removed");
+
+    const forkId = ThreadId.make("fork");
+    state.archivedThreads = [
+      archivedTarget,
+      archivedShell(forkId, "/worktrees/archived-shared", {
+        parentThreadId: target.threadId,
+        relationshipToParent: "fork",
+        rootThreadId: target.threadId,
+      }),
+    ];
+    state.worktreeThreadIds = [target.threadId, forkId];
     await expectWorktreeDelete("kept");
     state.archivedThreads = [archivedTarget];
 

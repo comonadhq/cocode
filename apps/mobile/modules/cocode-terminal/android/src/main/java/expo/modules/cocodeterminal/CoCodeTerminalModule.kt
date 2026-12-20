@@ -19,6 +19,9 @@ class CoCodeTerminalModule : Module() {
         view.writeOutput(data, reset)
       }
 
+      // The Android input field already clears after every change.
+      AsyncFunction("resetInput") { _: CoCodeTerminalView -> }
+
       Prop("terminalKey") { view: CoCodeTerminalView, terminalKey: String ->
         view.terminalKey = terminalKey
       }
@@ -70,7 +73,15 @@ class CoCodeTerminalModule : Module() {
       Prop("captureRequest") { view: CoCodeTerminalView, request: Double ->
         view.captureRequest = request
       }
+
+      Prop("sharedGrid") { view: CoCodeTerminalView, sharedGrid: List<Int> ->
+        view.sharedGrid = sharedGrid
+      }
       Events("onInput", "onResize", "onCapture")
+
+      OnViewDidUpdateProps { view: CoCodeTerminalView ->
+        view.applyPendingBuffer()
+      }
 
       OnViewDestroys { view: CoCodeTerminalView ->
         view.cleanup()

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-
 import { applySnoozePickerDate } from "./customSnoozeDate";
 
 describe("custom snooze calendar conversion", () => {

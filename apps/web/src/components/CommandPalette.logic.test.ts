@@ -1,4 +1,3 @@
-import { threadKey } from "@cocode/client-runtime/state/entities";
 import { describe, expect, it } from "vite-plus/test";
 import {
   EnvironmentId,
@@ -10,6 +9,7 @@ import {
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  buildProjectActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
@@ -194,13 +194,34 @@ describe("buildThreadActionItems", () => {
     expect(labels("pnpm up")).toEqual(["Threads"]);
   });
 
-  it("hides subagent threads and tasks shown under their parent but keeps forks", () => {
+  it("reuses a thread's search subject across builds", () => {
+    const threads = [makeThread({ title: "Upgrade to pnpm 12" })];
+    const build = () =>
+      buildThreadActionItems({
+        threads,
+        projectByKey: new Map(),
+        icon: null,
+        runThread: async () => undefined,
+      })[0]?.threadSearch;
+
+    expect(build()).toBe(build());
+  });
+
+  it("hides subagent threads and delegated tasks but keeps forks", () => {
     const parentId = ThreadId.make("parent");
     const delegatedId = ThreadId.make("delegated");
     const items = buildThreadActionItems({
       threads: [
         makeThread({ id: parentId, title: "Parent" }),
-        makeThread({ id: delegatedId, title: "Delegated task" }),
+        makeThread({
+          id: delegatedId,
+          title: "Delegated task",
+          delegatedFrom: {
+            environmentId: LOCAL_ENVIRONMENT_ID,
+            threadId: parentId,
+            title: "Parent",
+          },
+        }),
         makeThread({
           id: ThreadId.make("subagent"),
           title: "Subagent",
@@ -220,9 +241,6 @@ describe("buildThreadActionItems", () => {
           },
         }),
       ],
-      delegatedUnderParent: new Set([
-        threadKey({ environmentId: LOCAL_ENVIRONMENT_ID, threadId: delegatedId }),
-      ]),
       projectByKey: new Map(),
       icon: null,
       runThread: async () => undefined,
@@ -232,6 +250,93 @@ describe("buildThreadActionItems", () => {
       "thread:environment-local:fork",
       "thread:environment-local:parent",
     ]);
+  });
+
+  it("excludes orphan remote delegates and departed handoff copies even outside delegatedUnderParent", () => {
+    const items = buildThreadActionItems({
+      threads: [
+        makeThread({ id: ThreadId.make("listed"), title: "Deploy fix" }),
+        makeThread({
+          id: ThreadId.make("orphan-delegate"),
+          title: "Deploy fix",
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("env-remote"),
+            threadId: ThreadId.make("archived-parent"),
+            title: "Deploy fix",
+          },
+        }),
+        makeThread({
+          id: ThreadId.make("departed-copy"),
+          title: "Deploy fix",
+          handoff: {
+            handoffId: "h-1",
+            state: "departed",
+            environmentId: EnvironmentId.make("env-remote"),
+            label: "Remote",
+            threadId: ThreadId.make("continued"),
+          },
+        }),
+      ],
+      projectByKey: new Map(),
+      icon: null,
+      runThread: async () => undefined,
+    });
+
+    expect(items.map((item) => item.value)).toEqual(["thread:environment-local:listed"]);
+  });
+
+  it("strips home-directory prefixes from project search terms while preserving description", () => {
+    const project = {
+      id: PROJECT_ID,
+      environmentId: LOCAL_ENVIRONMENT_ID,
+      title: "Web App",
+      displayName: "Web App",
+      workspaceRoot: "/Users/theo/code/web-app",
+      repositoryIdentity: null,
+      defaultModelSelection: null,
+      createdAt: "2026-03-01T00:00:00.000Z",
+      updatedAt: "2026-03-01T00:00:00.000Z",
+      scripts: [],
+    };
+    const [item] = buildProjectActionItems({
+      projects: [project],
+      valuePrefix: "project",
+      icon: () => null,
+      runProject: async () => undefined,
+    });
+
+    expect(item?.description).toBe("/Users/theo/code/web-app");
+    expect(item?.searchTerms).toContain("code/web-app");
+    expect(item?.searchTerms.join(" ").toLowerCase()).not.toContain("theo");
+    expect(item?.searchTerms.join(" ").toLowerCase()).not.toContain("users");
+  });
+
+  it("does not match scratch threads on the 'No project' placeholder title", () => {
+    const scratchProjectId = ProjectId.make("scratch");
+    const items = buildThreadActionItems({
+      threads: [
+        makeThread({
+          id: ThreadId.make("scratch-1"),
+          projectId: scratchProjectId,
+          title: "Quick investigation",
+        }),
+      ],
+      projectByKey: new Map([
+        [`${LOCAL_ENVIRONMENT_ID}:${scratchProjectId}`, { title: "No project", isScratch: true }],
+      ]),
+      icon: null,
+      runThread: async () => undefined,
+    });
+
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "project",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: items,
+    });
+
+    expect(groups).toEqual([]);
   });
 
   it("ranks word-start title matches above newer mid-word matches", () => {
@@ -284,10 +389,10 @@ it("[control:sync-fix-53091-web] shows a linked issue from a thread shell with t
           {
             tracker: IssueTrackerKind.make("github"),
             host: "github.com",
-            scope: "pingdotgg/cocode",
+            scope: "comonadhq/cocode",
             key: "41",
             projectId: PROJECT_ID,
-            url: "https://github.com/pingdotgg/cocode/issues/41",
+            url: "https://github.com/comonadhq/cocode/issues/41",
             source: "manual",
             linkedAt: "2026-09-08T00:00:00Z",
             displayKey: "#41",
@@ -314,8 +419,8 @@ it("[control:sync-fix-53091-web] shows a linked issue from a thread shell with t
 it.each([
   "#10839",
   "10839",
-  "pingdotgg/cocode#10839",
-  "https://github.com/pingdotgg/cocode/pull/10839",
+  "comonadhq/cocode#10839",
+  "https://github.com/comonadhq/cocode/pull/10839",
 ])("finds linked threads from PR query %s", (query) => {
   const items = buildThreadActionItems({
     threads: [
@@ -324,9 +429,9 @@ it.each([
         pullRequests: [
           {
             host: "github.com",
-            repository: "pingdotgg/cocode",
+            repository: "comonadhq/cocode",
             number: 10839,
-            url: "https://github.com/pingdotgg/cocode/pull/10839",
+            url: "https://github.com/comonadhq/cocode/pull/10839",
             source: "manual",
             linkedAt: "2026-09-08T00:00:00Z",
             snapshot: null,

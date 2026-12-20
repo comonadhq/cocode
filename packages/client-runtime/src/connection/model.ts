@@ -2,6 +2,8 @@ import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@cocode/cont
 import { RelayEnvironmentEndpointFailure } from "@cocode/contracts/relay";
 import * as Schema from "effect/Schema";
 
+import { MarkedText } from "../errors/translatable.ts";
+
 const ConnectionTargetBase = {
   environmentId: EnvironmentId,
   label: Schema.String,
@@ -13,7 +15,6 @@ export class PrimaryConnectionTarget extends Schema.TaggedClass<PrimaryConnectio
     ...ConnectionTargetBase,
     httpBaseUrl: Schema.String,
     wsBaseUrl: Schema.String,
-    preferUncompressedSocket: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 
@@ -116,7 +117,9 @@ export class ConnectionTransientError extends Schema.TaggedError<ConnectionTrans
   {
     reason: ConnectionTransientReason,
     detail: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     traceId: Schema.optionalKey(Schema.String),
+    /** The code this device shows while the host decides whether to trust it. */
     verificationCode: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
   },
@@ -131,6 +134,7 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
   {
     reason: ConnectionBlockedReason,
     detail: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     traceId: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
 
@@ -170,6 +174,7 @@ export interface PreparedConnection {
   readonly label: string;
   readonly httpBaseUrl: string;
   readonly socketUrl: string;
+  readonly socketHeaders?: Readonly<Record<string, string>>;
   readonly httpAuthorization: PreparedHttpAuthorization | null;
   readonly target: ConnectionTarget;
   /** What the server said about itself while this connection was prepared. */
@@ -195,6 +200,7 @@ export interface SupervisorConnectionState {
   readonly generation: number;
   readonly lastFailure: ConnectionAttemptError | null;
   readonly retryAt: number | null;
+  /** While connected: saved routes whose host refused this device's credential on the way. */
   readonly refusedRouteIds: ReadonlyArray<string>;
   /**
    * Counts returns of the app from the background after which the live socket answered its

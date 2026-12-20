@@ -1,18 +1,17 @@
-import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
-import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
+import { OtlpExporter, OtlpSerialization } from "effect/observability";
 
 import { settleAsyncResult, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { safeErrorLogAttributes } from "@cocode/client-runtime/errors";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { releaseChannelOf, releaseResourceAttributes } from "@cocode/shared/releaseResource";
-import { browserTraceGzipAtom } from "../state/browserTraceUpload";
+import { browserTraceUploadAtom } from "../state/browserTraceUpload";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { encodeBrowserTraceRequest } from "./browserTraceExporter";
+import { makeBrowserTraceExporter } from "./browserTraceExporter";
 import * as ClientTracer from "./clientTracer";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import { isElectron } from "../env";
@@ -66,16 +65,7 @@ const CLIENT_TRACING_RESOURCE = {
 } as const;
 
 const layerDelegateRuntime = Layer.mergeAll(
-  Layer.effect(
-    HttpClient.HttpClient,
-    Effect.map(HttpClient.HttpClient, (client) =>
-      client.pipe(
-        HttpClient.mapRequestEffect((request) =>
-          encodeBrowserTraceRequest(request, () => appAtomRegistry.get(browserTraceGzipAtom)),
-        ),
-      ),
-    ),
-  ).pipe(Layer.provideMerge(PrimaryEnvironmentHttpLayer.layer)),
+  PrimaryEnvironmentHttpLayer.layer,
   OtlpExporter.layerFlusher,
   OtlpSerialization.layerJson,
   Layer.succeed(HttpClient.TracerDisabledWhen, () => true),
@@ -120,9 +110,22 @@ async function applyClientTracingConfig(): Promise<void> {
   const delegateResult = await settleAsyncResult(() =>
     runtime.runPromiseExit(
       Scope.provide(scope)(
-        OtlpTracer.make({
+        makeBrowserTraceExporter({
           url: otlpTracesUrl,
-          exportInterval: `${exportIntervalMs} millis`,
+          exportIntervalMs,
+          subscribe: (update) =>
+            appAtomRegistry.subscribe(browserTraceUploadAtom, update, { immediate: true }),
+          subscribePageHidden: (update) => {
+            const hide = () => update(true);
+            const show = () => update(false);
+            window.addEventListener("pagehide", hide);
+            window.addEventListener("pageshow", show);
+            return () => {
+              window.removeEventListener("pagehide", hide);
+              window.removeEventListener("pageshow", show);
+            };
+          },
+          storage: window.sessionStorage,
           resource: CLIENT_TRACING_RESOURCE,
         }),
       ),

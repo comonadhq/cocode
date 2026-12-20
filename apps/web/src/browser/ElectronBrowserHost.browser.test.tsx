@@ -68,6 +68,8 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { makeThreadProjectionFixture } from "~/test-fixtures";
 import { ElectronBrowserHost } from "./ElectronBrowserHost";
 
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
 const threadRef = scopeThreadRef(
   EnvironmentId.make("host-webview-order"),
   ThreadId.make("thread-webview-order"),
@@ -180,7 +182,7 @@ describe("ElectronBrowserHost", () => {
       browserDefaultProfileId: "default",
       browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
     });
-    const baseConfig = Schema.decodeSync(ServerConfig)({
+    const baseConfig = decodeServerConfig({
       environment: {
         environmentId: envId,
         label: "Local",

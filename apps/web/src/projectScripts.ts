@@ -79,6 +79,7 @@ const [SCRIPT_RUN_PREFIX, , SCRIPT_RUN_SUFFIX] = SCRIPT_RUN_COMMAND_PATTERN.part
 
 export function projectScriptIdFromCommand(command: string): string | null {
   const trimmed = command.trim();
+  // Shortcut matching calls this on keystrokes, and the schema check is slow.
   if (!trimmed.startsWith(SCRIPT_RUN_PREFIX.literal) || !isScriptRunCommand(trimmed)) {
     return null;
   }

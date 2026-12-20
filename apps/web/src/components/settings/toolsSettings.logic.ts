@@ -5,6 +5,8 @@ import {
   type McpGatewayServer,
   type McpServerConfig,
   type McpServerTransport,
+  type ProjectId,
+  type ServerSettings,
 } from "@cocode/contracts";
 import { fileDisplayName } from "@cocode/shared/path";
 
@@ -40,6 +42,19 @@ export function configOf(
   name: string,
 ): McpServerConfig | undefined {
   return Object.hasOwn(configs, name) ? configs[name] : undefined;
+}
+
+/** A project's own servers. An entry without a transport only switches the environment's server. */
+export function projectMcpServerConfigs(
+  settings: Pick<ServerSettings, "projectSettingsOverrides"> | null,
+  projectId: ProjectId,
+): Readonly<Record<string, McpServerConfig>> {
+  return Object.fromEntries(
+    Object.entries(settings?.projectSettingsOverrides[projectId]?.mcpServers ?? {}).flatMap(
+      ([name, { enabled, transport }]) =>
+        transport === undefined ? [] : [[name, { enabled, transport }]],
+    ),
+  );
 }
 
 /**
@@ -198,7 +213,7 @@ function sameVariables(found: McpServerTransport, saved: McpServerTransport): bo
  * `-<n>` name an import picks when that one is taken; a different server sharing the name is still
  * offered.
  */
-export function isAgentMcpServerInCoCode(
+export function isAgentMcpServerInT3(
   server: AgentMcpServer,
   configs: Readonly<Record<string, McpServerConfig>>,
 ): boolean {
@@ -218,7 +233,7 @@ export function sortAgentMcpServers(
 ): ReadonlyArray<AgentMcpServer> {
   const rank = (server: AgentMcpServer) => {
     if (server.transport === undefined) return 2;
-    return isAgentMcpServerInCoCode(server, configs) ? 1 : 0;
+    return isAgentMcpServerInT3(server, configs) ? 1 : 0;
   };
   return servers.toSorted(
     (left, right) => rank(left) - rank(right) || left.name.localeCompare(right.name),

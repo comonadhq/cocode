@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, type RuntimeMode } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, RuntimeMode } from "@cocode/contracts";
 
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
@@ -28,6 +28,7 @@ const testState = vi.hoisted(() => {
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
   let openDraftGroup: { readonly id: string; readonly name: string } | undefined;
+  let draftHasExplicitModelPick = false;
   const router = {
     state: {
       location: { href: "/" },
@@ -88,6 +89,12 @@ const testState = vi.hoisted(() => {
     disconnect(environmentId: string) {
       connectedEnvironmentIds = connectedEnvironmentIds.filter((id) => id !== environmentId);
     },
+    get draftHasExplicitModelPick() {
+      return draftHasExplicitModelPick;
+    },
+    pickModelInDraft() {
+      draftHasExplicitModelPick = true;
+    },
     get openDraftRoute() {
       return openDraftRoute;
     },
@@ -108,6 +115,7 @@ const testState = vi.hoisted(() => {
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
       openDraftGroup = undefined;
+      draftHasExplicitModelPick = false;
       draftSession = {
         environmentId: "environment-ssh",
         projectId: "project-remote",
@@ -128,6 +136,8 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
+      draftStore.applyStickyState.mockClear();
+      draftStore.setModelSelection.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
@@ -217,8 +227,8 @@ vi.mock("../composerDraftStore", () => {
 });
 vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/chatThreadActions")>()),
-  hasExplicitComposerModelSelection: () => false,
-  resolveNewThreadModelSelectionOverride: () => null,
+  hasExplicitComposerModelSelection: () => testState.draftHasExplicitModelPick,
+  resolveNewThreadModelSelectionOverride: () => ({ instanceId: "codex", model: "project-model" }),
 }));
 vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
 vi.mock("../lib/cocodeProjectFileDefaults", () => ({
@@ -333,13 +343,11 @@ describe("useNewThreadHandler", () => {
 });
 
 describe("useNewThreadHandler with a thread group", () => {
-  const projectRef = {
-    environmentId: EnvironmentId.make("environment-ssh"),
-    projectId: ProjectId.make("project-remote"),
-  };
+  const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
   const group = { id: "group-1", name: "Launch" };
 
   it.each([
+    // An ordinary New thread never takes over the group's open draft, nor the reverse.
     { name: "an ordinary thread from a group draft", open: group, ask: undefined, reuses: false },
     { name: "a group thread from an ordinary draft", open: undefined, ask: group, reuses: false },
     {

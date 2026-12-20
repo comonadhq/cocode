@@ -163,6 +163,8 @@ export function createWorkerClient<M extends Methods>(worker: Worker) {
         ]);
       });
     },
+    /** Whether the worker stopped answering, so every call fails. */
+    failed: () => state.failure !== undefined,
     /** Stops the worker, which frees its engine's memory, and fails every pending call. */
     close() {
       fail(new WorkerClosedError({ message: "The Office engine was closed" }));
@@ -219,6 +221,7 @@ export function serveWorker<M extends Methods>(handlers: {
           id: request.id,
           ok: false,
           superseded: false,
+          // oxlint-disable-next-line cocode/no-untranslated-copy -- internal worker RPC error, never shown
           message: `Unknown method ${request.method}`,
         });
         continue;
@@ -285,6 +288,7 @@ export function serveWorker<M extends Methods>(handlers: {
       const [old] = queue.splice(replaced, 1);
 
       if (old)
+        // oxlint-disable-next-line cocode/no-untranslated-copy -- superseded calls are dropped, never shown
         reply({ id: old.id, ok: false, superseded: true, message: "Replaced by a newer call" });
     }
 

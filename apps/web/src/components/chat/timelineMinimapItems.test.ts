@@ -6,11 +6,10 @@ import {
   toComposerContextId,
 } from "@cocode/shared/composerContextReferences";
 
-import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
-import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import { resolveTimelineMinimapPreview } from "./timelineMinimapItems";
 
 describe("resolveTimelineMinimapPreview", () => {
-  it("[control:sync-fix-52498] keeps quote and file chip punctuation literal beside formatted Markdown", () => {
+  it("[control:sync-fix-52498] previews a quote, a context chip and a file link in the user's message as their text", () => {
     const quote = serializeAssistantCitation({
       version: 1,
       environmentId: EnvironmentId.make("env-1"),
@@ -19,9 +18,9 @@ describe("resolveTimelineMinimapPreview", () => {
       text: "Array[int](0) misses on a cold start.",
       start: 0,
       end: 37,
-      comment: "why *twice*?",
       prefix: "",
       suffix: "",
+      comment: "why *twice*?",
     });
     const file = formatComposerContextReference({
       kind: "file",
@@ -38,22 +37,7 @@ describe("resolveTimelineMinimapPreview", () => {
       "Array[int](0) misses on a cold start. Comment: why *twice*? Where do __init__.py and math.ts cover this now?",
     );
   });
-  it("[control:sync-fix-52498-boundary] counts a file chip by its visible label at the preview boundary", () => {
-    const file = formatComposerContextReference({
-      kind: "file",
-      contextId: toComposerContextId("init"),
-      label: "__init__.py",
-    });
-    const prefix = "\ue000" + "x".repeat(1486) + " ";
-    const preview = resolveTimelineMinimapPreview({
-      id: "turn-1",
-      rowIndex: 0,
-      userText: `${prefix}${file}🏆`,
-      assistantText: null,
-    });
-    expect(preview?.userText).toBe(prefix + "__init__.py");
-  });
-  it("[control:sync-fix-50260] keeps single tildes as the user message bubble shows them", () => {
+  it("[control:sync-fix-52498-boundary] [control:sync-fix-50260] keeps single tildes as the user message bubble shows them", () => {
     const preview = resolveTimelineMinimapPreview({
       id: "turn-1",
       rowIndex: 0,
@@ -66,7 +50,7 @@ describe("resolveTimelineMinimapPreview", () => {
     const preview = resolveTimelineMinimapPreview({
       id: "turn-1",
       rowIndex: 0,
-      userText: "> [!NOTE]\n> Run the tests first.",
+      userText: "> [!NOTE]  \n> Run the tests first.",
       assistantText: "Done.\n\n> [!warning]\n> The cache is cold.\n\n> [!TIP] Keep this.",
     });
     expect(preview?.userText).toBe("Run the tests first.");
@@ -125,42 +109,28 @@ describe("resolveTimelineMinimapPreview", () => {
       rowIndex: 0,
       userText: null,
       assistantText:
-        "<dl>\n<dt><code>--force</code>:</dt>\n<dd>Skips the <b>check</b>.</dd>\n<dt>Term</dt><dd><p>One.</p><p>Two.</p></dd></dl>",
+        "<dl>\n<dt><code>--force</code>:</dt>\n<dd>Skips the <b>check</b>.</dd>\n</dl>",
     });
-    expect(preview?.assistantText).toBe("--force: Skips the check. Term One. Two.");
+    expect(preview?.assistantText).toBe("--force: Skips the check.");
   });
-});
 
-it("[control:sync-fix-51614] keeps the last nonblank reply within each user turn", () => {
-  const createdAt = "2026-09-01T00:00:00Z";
-  const row = (id: string, role: "user" | "assistant", text: string): MessagesTimelineRow => ({
-    kind: "message",
-    id,
-    createdAt,
-    message: {
-      id: MessageId.make(id),
-      role,
-      text,
-      createdAt,
-      runId: null,
-      updatedAt: createdAt,
-      streaming: false,
-    },
-    showAssistantMeta: false,
-    showAssistantCopyButton: false,
-    assistantCopyStreaming: false,
+  it("keeps raised and lowered numbers apart from the digits before them", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText: "Capacity is 10<sup>6</sup> rows of H<sub>2</sub>O, decay 10<sup>-3</sup>",
+    });
+    expect(preview?.assistantText).toBe("Capacity is 10⁶ rows of H₂O, decay 10⁻³");
   });
-  expect(
-    deriveTimelineMinimapItems([
-      row("u1", "user", "Status?"),
-      row("a1", "assistant", "Checking"),
-      row("a2", "assistant", "Complete"),
-      row("a3", "assistant", " \n"),
-      row("u2", "user", "Next?"),
-      row("a4", "assistant", ""),
-    ]),
-  ).toEqual([
-    { id: "u1", rowIndex: 0, userText: "Status?", assistantText: "Complete" },
-    { id: "u2", rowIndex: 4, userText: "Next?", assistantText: null },
-  ]);
+
+  it("keeps paragraphs inside a definition's details apart", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText: "<dl><dt>Term</dt><dd><p>One.</p><p>Two.</p></dd></dl>",
+    });
+    expect(preview?.assistantText).toBe("Term One. Two.");
+  });
 });

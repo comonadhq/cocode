@@ -28,12 +28,13 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as QuestionnaireService from "./QuestionnaireService.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
@@ -42,10 +43,10 @@ import * as ServerSettings from "../serverSettings.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
-const adapter = ProviderAdapter.ProviderAdapterV2.of({
+const adapter = ProviderAdapter.ProviderAdapter.of({
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: Effect.fn("questionnaireTest.openSession")(function* (input) {
     const now = yield* DateTime.now;
@@ -60,7 +61,7 @@ const adapter = ProviderAdapter.ProviderAdapterV2.of({
         status: "ready",
         cwd: process.cwd(),
         model: "test",
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt: now,
         updatedAt: now,
         lastError: null,
@@ -75,7 +76,7 @@ const adapter = ProviderAdapter.ProviderAdapterV2.of({
       readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
       rollbackThread: () => Effect.die("unused rollbackThread"),
       forkThread: () => Effect.die("unused forkThread"),
-    } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    } satisfies ProviderAdapter.ProviderAdapterSessionRuntime;
   }),
 });
 const database = SqlitePersistence.layerMemory;
@@ -415,10 +416,16 @@ it.live(
         const transport = McpHttpServer.layerMcpTransport(registration).pipe(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) =>
-                Effect.succeed(token === "questionnaire-test-token" ? scope : undefined),
-            }),
+            Layer.effect(
+              McpSessionRegistry.McpSessionRegistry,
+              Effect.map(McpSessionRegistry.McpSessionRegistry, (base) =>
+                McpSessionRegistry.McpSessionRegistry.of({
+                  ...base,
+                  resolve: (token) =>
+                    Effect.succeed(token === "questionnaire-test-token" ? scope : undefined),
+                }),
+              ),
+            ).pipe(Layer.provide(McpSessionRegistryTestkit.layer)),
           ),
         );
         yield* HttpRouter.serve(transport, { disableListenLog: true, disableLogger: true }).pipe(

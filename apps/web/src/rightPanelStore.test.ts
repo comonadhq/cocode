@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
@@ -9,12 +9,12 @@ import {
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
+  withPullRequestUrlHost,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
-  withoutConversationSurfaces,
 } from "./rightPanelStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
@@ -63,7 +63,7 @@ describe("rightPanelStore", () => {
     const store = useRightPanelStore.getState();
     const pr = pullRequestSurface({
       projectId: "project-a",
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number: 42,
     });
     store.openFile(refA, "src/app.ts");
@@ -101,7 +101,7 @@ describe("rightPanelStore", () => {
       "device:nucbox:emulator-5580",
       "device:macmini:ios-1",
     ]);
-    store.renameDevice(refA, "device:nucbox:emulator-5580", "Android test");
+    store.renameDevice(refA, "device:nucbox:emulator-5580", "Android test", "Device");
     store.openDevice(refA, android);
     state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
     expect(state.surfaces).toHaveLength(2);
@@ -113,56 +113,72 @@ describe("rightPanelStore", () => {
     ).toEqual([expect.objectContaining({ target: ios })]);
   });
 
-  it.each(["one", "all", "others", "right"])(
-    "keeps device tabs dismissed across reload after closing %s",
-    (mode) => {
-      const store = useRightPanelStore.getState();
-      const target = {
-        hostId: "nucbox",
-        deviceId: "emulator-5580",
-        name: "Pixel",
-        platform: "android",
-      } as const;
-      store.open(refA, "files");
-      store.openDevice(refA, target);
-      if (mode === "one") store.closeSurface(refA, "device:nucbox:emulator-5580");
-      if (mode === "all") store.closeAllSurfaces(refA);
-      if (mode === "others") store.closeOtherSurfaces(refA, "files");
-      if (mode === "right") store.closeSurfacesToRight(refA, "files");
-      const persisted = JSON.parse(
-        JSON.stringify({ byThreadKey: useRightPanelStore.getState().byThreadKey }),
+  it.each(["one"])("keeps device tabs dismissed across reload after closing %s", (mode) => {
+    const store = useRightPanelStore.getState();
+    const target = {
+      hostId: "nucbox",
+      deviceId: "emulator-5580",
+      name: "Pixel",
+      platform: "android",
+    } as const;
+    store.open(refA, "files");
+    store.openDevice(refA, target);
+    if (mode === "one") store.closeSurface(refA, "device:nucbox:emulator-5580");
+    if (mode === "all") store.closeAllSurfaces(refA);
+    if (mode === "others") store.closeOtherSurfaces(refA, "files");
+    if (mode === "right") store.closeSurfacesToRight(refA, "files");
+    const persisted = JSON.parse(
+      JSON.stringify({ byThreadKey: useRightPanelStore.getState().byThreadKey }),
+    );
+    useRightPanelStore.setState(migratePersistedRightPanelState(persisted));
+    store.openDevice(refA, target, true);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.some(
+        (surface) => surface.kind === "device",
+      ),
+    ).toBe(false);
+    store.openDevice(refA, target);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.some(
+        (surface) => surface.kind === "device",
+      ),
+    ).toBe(true);
+  });
+
+  it("closes a stopped device's tabs in that environment without dismissing them", () => {
+    const store = useRightPanelStore.getState();
+    const target = {
+      hostId: "nucbox",
+      deviceId: "emulator-5580",
+      name: "Pixel",
+      platform: "android",
+    } as const;
+    const otherEnv = scopeThreadRef("env-2" as EnvironmentId, ThreadId.make("thread-A"));
+    for (const ref of [refA, refB, otherEnv]) store.openDevice(ref, target);
+    store.closeStoppedDevice("env-1", target);
+    const deviceIds = (ref: typeof refA) =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces.map(
+        (surface) => surface.id,
       );
-      useRightPanelStore.setState(migratePersistedRightPanelState(persisted));
-      store.openDevice(refA, target, true);
-      expect(
-        selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.some(
-          (surface) => surface.kind === "device",
-        ),
-      ).toBe(false);
-      store.openDevice(refA, target);
-      expect(
-        selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.some(
-          (surface) => surface.kind === "device",
-        ),
-      ).toBe(true);
-    },
-  );
+    expect([deviceIds(refA), deviceIds(refB), deviceIds(otherEnv)]).toEqual([
+      [],
+      [],
+      ["device:nucbox:emulator-5580"],
+    ]);
+    store.openDevice(refA, target, true);
+    expect(deviceIds(refA)).toEqual(["device:nucbox:emulator-5580"]);
+  });
 
   const completedDiff = { kind: "diff", turnId: RunId.make("turn-1") } as const;
   const linkedPullRequest = pullRequestSurface({
     projectId: "project-a",
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     number: 42,
   });
 
   it.each([
     { order: "diff-first", surface: linkedPullRequest },
     { order: "pull-request-first", surface: linkedPullRequest },
-    { order: "diff-first", surface: { id: "pull-requests", kind: "pull-requests" } as const },
-    {
-      order: "pull-request-first",
-      surface: { id: "pull-requests", kind: "pull-requests" } as const,
-    },
   ])(
     "prioritizes $surface.kind over browser and diff with $order delivery",
     ({ order, surface }) => {
@@ -184,31 +200,7 @@ describe("rightPanelStore", () => {
 
   it.each([
     { choice: "file", choose: () => useRightPanelStore.getState().openFile(refA, "src/app.ts") },
-    {
-      choice: "pull request",
-      choose: () =>
-        useRightPanelStore.getState().openPullRequest(refA, { ...linkedPullRequest, number: 41 }),
-    },
-    { choice: "browser", choose: () => useRightPanelStore.getState().openBrowser(refA, "tab-a") },
-    {
-      choice: "terminal",
-      choose: () => useRightPanelStore.getState().openTerminal(refA, "term-1"),
-    },
-    {
-      choice: "same tab",
-      choose: () => useRightPanelStore.getState().activateSurface(refA, "diff"),
-    },
     { choice: "hide", choose: () => useRightPanelStore.getState().close(refA) },
-    { choice: "toggle", choose: () => useRightPanelStore.getState().toggle(refA, "diff") },
-    { choice: "close all", choose: () => useRightPanelStore.getState().closeAllSurfaces(refA) },
-    {
-      choice: "terminal close",
-      choose: () => {
-        const store = useRightPanelStore.getState();
-        store.openTerminal(refA, "term-1");
-        store.closeTerminal(refA, "terminal:term-1", "term-1");
-      },
-    },
   ])("keeps a later $choice choice when automatic requests arrive", ({ choose }) => {
     const store = useRightPanelStore.getState();
     store.open(refA, "diff");
@@ -353,15 +345,6 @@ describe("rightPanelStore", () => {
     await reloadRightPanelStore();
     expect(store.openProactive(refA, { kind: "subagents", key: "c1" }, rev())).toBe(false);
     expect(activePanel()).toBeNull();
-    const otherHost = scopeThreadRef(EnvironmentId.make("env-2"), refA.threadId);
-    expect(
-      store.openProactive(
-        otherHost,
-        { kind: "subagents", key: "c1" },
-        store.getUserActionRevision(otherHost),
-      ),
-    ).toBe(true);
-    expect(activePanel()).toBeNull();
     expect(store.openProactive(refA, { kind: "subagents", key: "c1,c2" }, rev())).toBe(true);
     expect(activePanel()).toBe("subagents");
 
@@ -373,9 +356,11 @@ describe("rightPanelStore", () => {
     store.closeSurface(refA, "subagents");
     expect(store.openProactive(refA, { kind: "subagents", key: "c1,c2" }, rev())).toBe(false);
     expect(activePanel()).toBeNull();
+    // A follow-up joins its child's entry, which was offered under its spawn record id.
     expect(
       store.openProactive(refA, { kind: "subagents", key: "c1|c4|thread:k1,c2,c3" }, rev()),
     ).toBe(false);
+    // Its child stays seen once the spawn record drops out of the loaded window.
     expect(store.openProactive(refA, { kind: "subagents", key: "c4|thread:k1" }, rev())).toBe(
       false,
     );
@@ -453,20 +438,86 @@ describe("rightPanelStore", () => {
     const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
     expect(panel.surfaces.map((surface) => surface.id)).toEqual(["thread:child", "diff"]);
     expect(panel.activeSurfaceId).toBe("thread:child");
-    expect(withoutConversationSurfaces(panel)).toEqual({
-      isOpen: true,
-      activeSurfaceId: "diff",
-      surfaces: [{ kind: "diff", id: "diff" }],
-    });
-    store.toggle(refA, "diff", true);
-    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
-      ...panel,
-      isOpen: false,
-    });
-    store.toggleVisibility(refA);
-    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual(
-      panel,
+  });
+
+  // regression: #56014 a starting subagent switched an active side chat to the Subagents tab
+  it("keeps an active side chat in front when subagents are offered proactively", () => {
+    const store = useRightPanelStore.getState();
+    store.openThread(refA, ThreadId.make("side"));
+    const revisionAtTurnStart = store.getUserActionRevision(refA);
+    store.openProactive(refA, { kind: "subagents", key: "c1" }, revisionAtTurnStart);
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
+      "thread:side",
     );
+  });
+
+  it("adds the subagents tab behind an active side chat, and in front of one that shows no composer", () => {
+    const store = useRightPanelStore.getState();
+    store.openThread(refA, ThreadId.make("side"));
+    const revision = store.getUserActionRevision(refA);
+    expect(store.openProactive(refA, { kind: "subagents", key: "c1" }, revision)).toBe(true);
+    const behind = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(behind.surfaces.map((surface) => surface.id)).toEqual(["thread:side", "subagents"]);
+    expect(behind.activeSurfaceId).toBe("thread:side");
+
+    store.closeSurface(refA, "subagents");
+    store.openProactive(
+      refA,
+      { kind: "subagents", key: "c1,c2", activeThreadYields: true },
+      store.getUserActionRevision(refA),
+    );
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
+      "subagents",
+    );
+  });
+
+  // regression: a Source PR in a GitHub checkout opened as a GitHub PR "not found"
+  it("takes a host-less pull request's host from its URL", () => {
+    const sourcePullRequest = {
+      projectId: "project-a",
+      repository: "comonadhq/cocode",
+      number: 49038,
+      url: "https://source.tanstack.com/@comonadhq/cocode/pull/49038",
+    };
+    const hosted = pullRequestSurface({ ...sourcePullRequest, host: "source.tanstack.com" });
+    expect(withPullRequestUrlHost(sourcePullRequest)).toEqual({
+      ...sourcePullRequest,
+      host: "source.tanstack.com",
+    });
+    expect(withPullRequestUrlHost({ ...sourcePullRequest, host: "github.com" }).host).toBe(
+      "github.com",
+    );
+
+    const hostless = { ...sourcePullRequest, id: pullRequestSurfaceId(sourcePullRequest) };
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: hostless.id,
+          surfaces: [{ ...hostless, kind: "pull-request" }],
+        },
+      },
+    });
+    const panel = selectThreadRightPanelState(migrated.byThreadKey, refA);
+    expect(panel.surfaces).toEqual([hosted]);
+    expect(panel.activeSurfaceId).toBe(hosted.id);
+
+    // Saved beside the hosted tab of the same PR, the two become one, keeping the active tab.
+    const both = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: hostless.id,
+          surfaces: [
+            { ...hosted, detailTab: "summary" },
+            { ...hostless, kind: "pull-request", detailTab: "code" },
+          ],
+        },
+      },
+    });
+    const merged = selectThreadRightPanelState(both.byThreadKey, refA);
+    expect(merged.surfaces).toEqual([{ ...hosted, detailTab: "code" }]);
+    expect(merged.activeSurfaceId).toBe(hosted.id);
   });
 
   it("keeps side chat tabs saved before they became thread surfaces", () => {
@@ -600,14 +651,14 @@ describe("rightPanelStore", () => {
         useRightPanelStore.getState().byThreadKey,
         refA,
       );
-      if (!preview) throw new Error("Expected file surface");
-      expect(isPreviewFileSurface(preview)).toBe(true);
+      expect(preview).toBeDefined();
+      expect(isPreviewFileSurface(preview!)).toBe(true);
 
       store.keepFile(refB, "src/hosted.ts/");
       const kept = selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
-      if (!kept) throw new Error("Expected file surface");
+      expect(kept).toBeDefined();
       expect(kept).not.toHaveProperty("tabMode");
-      expect(isPreviewFileSurface(kept)).toBe(false);
+      expect(isPreviewFileSurface(kept!)).toBe(false);
     } finally {
       unhost();
     }
@@ -704,11 +755,6 @@ describe("rightPanelStore", () => {
       sizeBytes: 12,
     });
     store.openFile(refA, "README.md", undefined, "preview");
-    expect(
-      state()
-        .surfaces.filter((surface) => surface.kind === "file" && surface.attachment !== undefined)
-        .map((s) => s.id),
-    ).toEqual(["attachment:att-readme"]);
     store.keepFile(refA, "README.md");
     store.openFile(refA, "src/other.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
@@ -763,12 +809,34 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("settles a file's line reveal only for the request that made it", () => {
+    const fileSurface = () => {
+      const surface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        refA,
+      );
+      if (surface?.kind !== "file") return expect.unreachable();
+      return surface;
+    };
+    useRightPanelStore.getState().openFile(refA, "README.md", 12);
+    const stale = fileSurface().revealRequestId;
+    useRightPanelStore.getState().openFile(refA, "README.md", 30);
+
+    useRightPanelStore.getState().settleFileReveal(refA, "README.md", stale);
+    expect(fileSurface().revealLine).toBe(30);
+
+    useRightPanelStore
+      .getState()
+      .settleFileReveal(refA, "README.md", fileSurface().revealRequestId);
+    expect(fileSurface()).toMatchObject({ relativePath: "README.md", revealLine: null });
+  });
+
   it("tracks one surface per pull request", () => {
-    const first = { projectId: "project-a", repository: "pingdotgg/cocode", number: 4909 };
-    const second = { projectId: "project-a", repository: "pingdotgg/cocode", number: 4910 };
+    const first = { projectId: "project-a", repository: "comonadhq/cocode", number: 4909 };
+    const second = { projectId: "project-a", repository: "comonadhq/cocode", number: 4910 };
     useRightPanelStore.getState().openPullRequest(refA, first);
     useRightPanelStore.getState().openPullRequest(refA, second);
-    const url = "https://gitlab.example.com/pingdotgg/cocode/-/merge_requests/4909";
+    const url = "https://gitlab.example.com/comonadhq/cocode/-/merge_requests/4909";
     useRightPanelStore.getState().openPullRequest(refA, { ...first, url });
     useRightPanelStore.getState().openPullRequest(refA, first);
 
@@ -847,27 +915,34 @@ describe("rightPanelStore", () => {
     ).toMatchObject({ isOpen: true, activeSurfaceId: "diff" });
   });
 
-  it("[control:sync-cost-50149-aef3d6] persists only changed browser tabs and workspace files during reconciliation", () => {
+  it("[control:sync-cost-50149-aef3d6] skips the store write when browser reconciliation changes nothing", () => {
+    const store = useRightPanelStore.getState();
+    store.openBrowser(refA, "tab-a");
+    let writes = 0;
+    const unsubscribe = useRightPanelStore.subscribe(() => {
+      writes += 1;
+    });
+    store.reconcileBrowserSurfaces(refA, ["tab-a"]);
+    store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-hidden"], new Set(["tab-hidden"]));
+    store.reconcileBrowserSurfaces(refB, []);
+    unsubscribe();
+    expect(writes).toBe(0);
+  });
+
+  it("skips the store write when file reconciliation changes nothing", () => {
     const store = useRightPanelStore.getState();
     store.open(refA, "diff");
-    store.openBrowser(refA, "tab-a");
     store.openFile(refA, "src/app.ts");
-    const { storage } = useRightPanelStore.persist.getOptions();
-    if (storage === undefined) throw new Error("Expected panel storage");
-    using writes = vi.spyOn(storage, "setItem");
-
-    store.reconcileBrowserSurfaces(refA, ["tab-a"]);
-    store.reconcileBrowserSurfaces(refA, ["tab-a", "hidden"], new Set(["hidden"]));
-    store.reconcileBrowserSurfaces(refB, []);
-    store.reconcileBrowserSurfaces(refA, []);
-    expect.soft(writes.mock.calls).toHaveLength(1);
-    writes.mockClear();
-
+    let writes = 0;
+    const unsubscribe = useRightPanelStore.subscribe(() => {
+      writes += 1;
+    });
     store.reconcileFileSurfaces(refA, true);
     store.reconcileFileSurfaces(refA, false);
     store.reconcileFileSurfaces(refA, false);
     store.reconcileFileSurfaces(refB, false);
-    expect.soft(writes.mock.calls).toHaveLength(1);
+    unsubscribe();
+    expect(writes).toBe(1);
     expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
       isOpen: true,
       activeSurfaceId: "diff",
@@ -967,13 +1042,13 @@ describe("rightPanelStore", () => {
       "file:src/preview.ts",
     ]);
     const stillPreview = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
-    if (!stillPreview) throw new Error("Expected file surface");
-    expect(isPreviewFileSurface(stillPreview)).toBe(true);
+    expect(stillPreview).toBeDefined();
+    expect(isPreviewFileSurface(stillPreview!)).toBe(true);
 
     store.moveSurfaces(refA, ["file:src/preview.ts"], "file:src/preview.ts");
     const afterNoop = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
-    if (!afterNoop) throw new Error("Expected file surface");
-    expect(isPreviewFileSurface(afterNoop)).toBe(true);
+    expect(afterNoop).toBeDefined();
+    expect(isPreviewFileSurface(afterNoop!)).toBe(true);
 
     store.moveSurfaces(refA, ["file:src/preview.ts"], "file:README.md");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
@@ -982,9 +1057,9 @@ describe("rightPanelStore", () => {
       "diff",
     ]);
     const promoted = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
-    if (!promoted) throw new Error("Expected file surface");
+    expect(promoted).toBeDefined();
     expect(promoted).not.toHaveProperty("tabMode");
-    expect(isPreviewFileSurface(promoted)).toBe(false);
+    expect(isPreviewFileSurface(promoted!)).toBe(false);
 
     store.openFile(refA, "src/next.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([

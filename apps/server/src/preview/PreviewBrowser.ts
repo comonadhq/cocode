@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest.
 import * as EffectNodeStream from "@effect/platform-node/NodeStream";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { openZipArchive } from "@cocode/shared/zipArchive";

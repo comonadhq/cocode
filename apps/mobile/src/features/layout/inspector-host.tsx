@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Split, Stack } from "react-native-screens";
 
@@ -18,10 +19,12 @@ import {
   type InspectorPane,
 } from "./inspector-panes";
 
+// A pane without an AppBar has no bar; one with it gets the glass the workspace's screens get.
 const PANE_HEADER_OPTIONS = { ...GLASS_HEADER_OPTIONS, headerShown: false };
 
 function PaneHeader(props: { readonly store: InspectorBarStore }) {
   const options = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot);
+  // Its own search identity, so opening the inspector doesn't morph the sidebar's search into it.
   return (
     <V5StackHeader
       options={{ ...PANE_HEADER_OPTIONS, ...options }}
@@ -36,13 +39,14 @@ function PaneScreenContent(props: {
   readonly resetKeys: ReadonlyArray<unknown> | undefined;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const { store, slot } = useInspectorBarSlot();
   const content = (
     <WorkspaceSlotOptionsContext value={slot}>
       <RenderErrorBoundary
         resetKeys={props.resetKeys}
         renderFallback={(fallback) => (
-          <RenderFailureView {...fallback} title="The inspector couldn't be displayed" />
+          <RenderFailureView {...fallback} title={gt`The inspector couldn't be displayed`} />
         )}
       >
         {props.pane.render()}
@@ -67,6 +71,7 @@ function PaneScreenContent(props: {
 export function InspectorColumnScreens(props: {
   readonly content: InspectorContent | undefined;
   readonly onClose: () => void;
+  /** Drawn over the active pane. */
   readonly overlay?: ReactNode;
 }) {
   const panes = useMountedInspectorPanes(props.content);
@@ -95,6 +100,7 @@ export function InspectorColumnScreens(props: {
   );
 }
 
+/** The inspector's panes where it has no column: a native stack with the active one attached. */
 export function InspectorPanes(props: {
   readonly content: InspectorContent | undefined;
   readonly onClose: () => void;

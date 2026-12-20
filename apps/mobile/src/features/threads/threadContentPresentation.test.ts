@@ -1,10 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
-import { connectionFloatingStatus } from "./floating-working-status";
+import { connectionFloatingStatus, connectionRetryLabel } from "./floating-working-status";
 import {
   projectThreadContentPresentation,
-  threadConnectionStatusLabel,
   threadSyncStatusLabel,
 } from "./threadContentPresentation";
 
@@ -46,19 +45,17 @@ describe("thread sync subtitle", () => {
     };
     expect(connectionFloatingStatus({ ...connection, connectionState: "reconnecting" })).toBeNull();
     expect(
-      threadConnectionStatusLabel({
+      connectionRetryLabel({
         connectionState: "reconnecting",
-        environmentLabel: connection.environmentLabel,
-        retryError: null,
+        connectionError: null,
       }),
-    ).toBe("Reconnecting to Laptop…");
+    ).toBe("Reconnecting…");
     expect(
-      threadConnectionStatusLabel({
+      connectionRetryLabel({
         connectionState: "reconnecting",
-        environmentLabel: connection.environmentLabel,
-        retryError: connection.connectionError,
+        connectionError: connection.connectionError,
       }),
-    ).toBe("Failed to connect. Retrying Laptop…");
+    ).toBe("Retrying connection…");
     const offline = connectionFloatingStatus({ ...connection, connectionState: "offline" });
     expect(offline).toMatchObject({ kind: "connection", label: "You are offline" });
     if (offline?.kind !== "connection") throw new Error("Expected offline recovery");
@@ -82,48 +79,13 @@ describe("thread sync subtitle", () => {
     });
   });
   it("[control:compat-sync-header] identifies cached history refresh", () => {
-    expect(
-      threadSyncStatusLabel({
-        status: "empty",
-        presentation: "loading",
-        connectionState: "connecting",
-        detailError: null,
-      }),
-    ).toBe("Loading messages…");
-    expect(
-      threadSyncStatusLabel({
-        status: "cached",
-        presentation: "ready",
-        connectionState: "reconnecting",
-        detailError: null,
-      }),
-    ).toBe("Syncing messages…");
+    expect(threadSyncStatusLabel("empty", "loading", false)).toBe("Loading messages…");
+    expect(threadSyncStatusLabel("cached", "ready", false)).toBe("Syncing messages…");
   });
 
-  it("leaves the normal subtitle for live, offline, or failed history", () => {
-    expect(
-      threadSyncStatusLabel({
-        status: "live",
-        presentation: "ready",
-        connectionState: "connected",
-        detailError: null,
-      }),
-    ).toBeNull();
-    expect(
-      threadSyncStatusLabel({
-        status: "cached",
-        presentation: "ready",
-        connectionState: "offline",
-        detailError: null,
-      }),
-    ).toBeNull();
-    expect(
-      threadSyncStatusLabel({
-        status: "cached",
-        presentation: "ready",
-        connectionState: "connected",
-        detailError: "Could not synchronize the thread.",
-      }),
-    ).toBeNull();
+  it("leaves the normal subtitle for live or failed history", () => {
+    expect(threadSyncStatusLabel("live", "ready", false)).toBeNull();
+    expect(threadSyncStatusLabel("cached", "ready", true)).toBe("Could not sync messages");
+    expect(threadSyncStatusLabel("empty", "unavailable", false)).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { VcsProcessExitError } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,6 @@ it.effect("reports activity as rate limited when only the reactions endpoint is"
       Effect.provide(
         GitLabPullRequestCli.layer.pipe(
           Layer.provide(GitLabCli.layer),
-          Layer.provide(FileSystem.layerNoop({})),
           Layer.provide(
             TestSourceControlHost.layer({
               process: {
@@ -35,6 +35,7 @@ it.effect("reports activity as rate limited when only the reactions endpoint is"
               },
             }),
           ),
+          Layer.provide(FileSystem.layerNoop({})),
         ),
       ),
     );
@@ -53,5 +54,5 @@ it.effect("reports activity as rate limited when only the reactions endpoint is"
         cause: { _tag: "GitLabCliRateLimitError" },
       },
     });
-  }),
+  }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 );

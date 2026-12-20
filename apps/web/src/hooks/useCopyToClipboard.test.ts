@@ -4,7 +4,7 @@ import { EnvironmentId, ThreadId, RunId, type ThreadPullRequestLink } from "@coc
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@cocode/shared/composerContextClipboard";
 
 import { toastManager } from "../components/ui/toast";
-import { copyThreadReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
+import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
 
 describe("writeTextToClipboard", () => {
@@ -19,7 +19,7 @@ describe("writeTextToClipboard", () => {
       },
     );
     await expect(
-      writeTextToClipboard("original", "message", {
+      writeTextToClipboard("original", undefined, {
         "text/plain": "replacement",
         "text/html": "<b>original</b>",
       }),
@@ -45,7 +45,7 @@ describe("writeTextToClipboard", () => {
     const rich = "<p><strong>Message</strong></p>";
 
     await expect(
-      writeTextToClipboard("Message", "message", {
+      writeTextToClipboard("Message", undefined, {
         [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment,
         "text/html": rich,
       }),
@@ -96,9 +96,9 @@ describe("resolveActiveReferenceCopyTarget", () => {
   };
   const linkedPr: ThreadPullRequestLink = {
     host: "github.com",
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     number: 99,
-    url: "https://github.com/pingdotgg/cocode/pull/99",
+    url: "https://github.com/comonadhq/cocode/pull/99",
     source: "manual",
     linkedAt: "2026-01-01T00:00:00.000Z",
     snapshot: null,
@@ -159,10 +159,10 @@ describe("resolveActiveReferenceCopyTarget", () => {
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: {
-          id: "pull-request:github.com:pingdotgg/cocode#14",
+          id: "pull-request:github.com:comonadhq/cocode#14",
           kind: "pull-request",
           projectId: "proj-1",
-          repository: "pingdotgg/cocode",
+          repository: "comonadhq/cocode",
           number: 14,
         },
         pullRequestUrl: null,
@@ -350,7 +350,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
   });
 });
 
-describe("copyThreadReference", () => {
+describe("copyActiveReference", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -370,11 +370,11 @@ describe("copyThreadReference", () => {
     });
     if (!target) throw new Error("Missing browser URL");
 
-    await copyThreadReference(target);
+    await copyActiveReference(target);
     expect(writeText).toHaveBeenCalledWith("https://example.com/");
     expect(addSpy).not.toHaveBeenCalled();
 
-    await copyThreadReference(target, { notifySuccess: true });
+    await copyActiveReference(target, { notifySuccess: true });
     expect(addSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "success",
@@ -383,7 +383,7 @@ describe("copyThreadReference", () => {
       }),
     );
 
-    await copyThreadReference(target, { notifySuccess: true });
+    await copyActiveReference(target, { notifySuccess: true });
     expect(closeSpy).toHaveBeenCalledWith("toast-1");
   });
 });

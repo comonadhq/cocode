@@ -14,6 +14,7 @@ import type {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
+import { mSource, msg } from "gt-react";
 
 import { requestSharedContextAction } from "../components/settings/sharedContext/sharedContextActionState";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -153,7 +154,11 @@ const FALLBACK_NEUTRAL_NOTICE: Extract<
   { readonly kind: "neutral" }
 > = {
   kind: "neutral",
-  text: "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
+  text: mSource(
+    msg(
+      "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
+    ),
+  ),
 };
 
 export function combineLocalDeletionDisclosures(
@@ -272,8 +277,8 @@ export function showLocalDeletionToast(input: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Your account changed",
-          description: "Manage shared history under Settings > Shared context.",
+          title: mSource(msg("Your account changed")),
+          description: mSource(msg("Manage shared history under Settings > Shared context.")),
         }),
       );
       return;
@@ -289,10 +294,10 @@ export function showLocalDeletionToast(input: {
   };
 
   const actionLabel = (scope: DeletionScope, index: number) => {
-    if (scopes.length === 1) return "Delete shared history";
+    if (scopes.length === 1) return mSource(msg("Delete shared history"));
     return scope._tag === "shared-project"
-      ? `Delete shared project ${index + 1}`
-      : `Delete shared history ${index + 1}`;
+      ? mSource(msg`Delete shared project ${{ index: index + 1 }}`)
+      : mSource(msg`Delete shared history ${{ index: index + 1 }}`);
   };
 
   const firstScope = scopes[0]!;

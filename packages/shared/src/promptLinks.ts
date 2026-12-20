@@ -1,7 +1,8 @@
-import { trimMessageText } from "./model.ts";
 import { BRAND_PROTOCOL } from "./brand.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import { LEGACY_APP_SCHEME_ALTERNATION } from "./legacyNames.ts";
+import { trimMessageText } from "./model.ts";
+import { parseUrl } from "./url.ts";
 
 export const PROMPT_LINK_MAX_PROMPT_LENGTH = 8_000;
 
@@ -48,13 +49,12 @@ export type NewThreadLink =
       readonly prompt: LinkedPrompt | null;
     };
 
-export type PromptLinkResult<T> =
+export type PromptLinkResult<T, E extends string = string> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: string };
+  | { readonly ok: false; readonly error: E };
 
 // Hidden characters let models read instructions invisible to the person reviewing the prompt.
 const HIDDEN_CHARACTERS =
-  // oxlint-disable-next-line no-misleading-character-class -- these are the characters it removes.
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0D\uFEFF\uFFA0\uFFF0-\uFFFB\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 // Numeric emoji ranges because Hermes lacks Unicode property escapes.
 const isEmojiPart = (codePoint: number | undefined) =>
@@ -126,25 +126,39 @@ function readPullRequest(
     : sourceControl.pullRequest(`${repositoryUrl}/pull/${short[3]}`);
 }
 
-function readPrompt(
+export type PromptLinkError =
+  | "prompt-too-long"
+  | "prompt-only-hidden"
+  | "unreadable-pull-request"
+  | "missing-prompt"
+  | "unreadable-repository";
+
+function englishPromptLinkError(error: PromptLinkError): string {
+  switch (error) {
+    case "prompt-too-long":
+      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so CoCode did not open it.`;
+    case "prompt-only-hidden":
+      return "This prompt had only hidden characters, so it may be malicious. CoCode did not open it.";
+    case "unreadable-pull-request":
+      return "This link names a pull request CoCode cannot read.";
+    case "missing-prompt":
+      return "This link has no prompt.";
+    case "unreadable-repository":
+      return "This link names a repository CoCode cannot read.";
+  }
+}
+
+export function readPrompt(
   params: URLSearchParams,
-  locale: string | undefined,
-): PromptLinkResult<LinkedPrompt | null> {
+): PromptLinkResult<LinkedPrompt | null, PromptLinkError> {
   const raw = params.get("prompt");
   if (raw === null) return { ok: true, value: null };
   if (raw.length > PROMPT_LINK_MAX_PROMPT_LENGTH) {
-    return {
-      ok: false,
-      error: `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString(locale)} characters, so CoCode did not open it.`,
-    };
+    return { ok: false, error: "prompt-too-long" };
   }
   const prompt = sanitizeLinkedPrompt(raw);
   if (prompt.text.length === 0 && prompt.hiddenCharacters > 0) {
-    return {
-      ok: false,
-      error:
-        "This prompt had only hidden characters, so it may be malicious. CoCode did not open it.",
-    };
+    return { ok: false, error: "prompt-only-hidden" };
   }
   return { ok: true, value: prompt.text.length > 0 ? prompt : null };
 }
@@ -154,24 +168,24 @@ const optionalParam = (params: URLSearchParams, key: string) => params.get(key)?
 export function parseNewThreadLink(
   search: string,
   sourceControl: PromptLinkSourceControl,
-  locale?: string,
+  describe: (error: PromptLinkError) => string = englishPromptLinkError,
 ): PromptLinkResult<NewThreadLink> {
   const params = new URLSearchParams(search);
-  const prompt = readPrompt(params, locale);
-  if (!prompt.ok) return prompt;
+  const prompt = readPrompt(params);
+  if (!prompt.ok) return { ok: false, error: describe(prompt.error) };
   const pr = params.get("pr");
   if (pr !== null) {
     const pullRequest = readPullRequest(pr, sourceControl);
     if (pullRequest === null) {
-      return { ok: false, error: "This link names a pull request CoCode cannot read." };
+      return { ok: false, error: describe("unreadable-pull-request") };
     }
     return { ok: true, value: { kind: "pull-request", pullRequest, prompt: prompt.value } };
   }
-  if (prompt.value === null) return { ok: false, error: "This link has no prompt." };
+  if (prompt.value === null) return { ok: false, error: describe("missing-prompt") };
   const repo = params.get("repo");
   const repository = repo === null ? null : readRepository(repo, sourceControl);
   if (repo !== null && repository === null) {
-    return { ok: false, error: "This link names a repository CoCode cannot read." };
+    return { ok: false, error: describe("unreadable-repository") };
   }
   return {
     ok: true,
@@ -187,9 +201,10 @@ export function parseNewThreadLink(
 
 export function parseThreadLinkPrompt(
   search: string,
-  locale?: string,
+  describe: (error: PromptLinkError) => string = englishPromptLinkError,
 ): PromptLinkResult<LinkedPrompt | null> {
-  return readPrompt(new URLSearchParams(search), locale);
+  const prompt = readPrompt(new URLSearchParams(search));
+  return prompt.ok ? prompt : { ok: false, error: describe(prompt.error) };
 }
 
 export function withoutPromptLinkParams(search: string): string {
@@ -224,8 +239,8 @@ export function promptLinkAppPath(
   value: string,
   hostedAppUrl: string = DEFAULT_HOSTED_APP_URL,
 ): string | null {
-  if (!URL.canParse(value)) return null;
-  const url = new URL(value);
+  const url = parseUrl(value);
+  if (!url) return null;
   if (APP_SCHEME.test(url.protocol)) {
     if (url.host === "new" && (url.pathname === "" || url.pathname === "/")) {
       return `/new${url.search}`;
@@ -233,8 +248,9 @@ export function promptLinkAppPath(
     const thread = url.host === "threads" ? THREAD_PATH.exec(url.pathname) : null;
     return thread ? `/${thread[1]}/${thread[2]}${url.search}` : null;
   }
-  if (!URL.canParse(hostedAppUrl) || url.origin !== new URL(hostedAppUrl).origin) return null;
-  if (url.pathname === "/new") return `/new${url.search}`;
+  if (url.origin !== parseUrl(hostedAppUrl)?.origin) return null;
+  if (url.pathname === "/new" || url.pathname === "/new/") return `/new${url.search}`;
+  // The web app's own thread route is a link only with a prompt, so reloading a tab never asks.
   const thread = url.pathname.startsWith("/threads/")
     ? THREAD_PATH.exec(url.pathname.slice("/threads".length))
     : url.searchParams.has("prompt")

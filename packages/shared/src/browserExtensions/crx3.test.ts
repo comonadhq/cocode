@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Builds signed RSA/ECDSA CRX3 test fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds signed RSA/ECDSA CRX3 test fixtures.
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "node:crypto";

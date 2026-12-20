@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import type {
   DesktopPreviewAnnotationVoiceConfig,
@@ -5,18 +8,24 @@ import type {
   ScopedThreadRef,
 } from "@cocode/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef } from "react";
 
-import { speechStatus } from "~/components/chat/ComposerSpeechButton";
+import { resolveSpeechPresentation } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useDictationShortcut, type DictationKeyHandlers } from "~/speech/useDictationShortcut";
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
-import { useProject, useThreadShell } from "~/state/entities";
+import { useProject } from "~/state/entities";
+import { environmentThreadShells } from "~/state/threads";
 import { previewBridge } from "./previewBridge";
 
+/**
+ * The annotation editor lives inside the preview guest, which only forwards trusted gestures
+ * and mirrors state. Recording, consent, and transcription stay in this renderer.
+ */
 export function PreviewAnnotationSpeech({
   threadRef,
   tabId,
@@ -28,10 +37,12 @@ export function PreviewAnnotationSpeech({
   config: DesktopPreviewAnnotationVoiceConfig;
   keybindings: Parameters<typeof useDictationShortcut>[0]["keybindings"];
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const navigate = useNavigate();
-  const thread = useThreadShell(threadRef);
+  const workspace = useAtomValue(environmentThreadShells.threadWorkspaceAtom(threadRef));
   const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
-  const projectId = thread?.projectId ?? draftThread?.projectId ?? null;
+  const projectId = workspace?.projectId ?? draftThread?.projectId ?? null;
   const project = useProject(
     projectId ? scopeProjectRef(threadRef.environmentId, projectId) : null,
   );
@@ -56,7 +67,7 @@ export function PreviewAnnotationSpeech({
     projectName: project?.title,
     ownerKey: JSON.stringify(["preview-annotation", threadRef, tabId, config.sessionId]),
     offerSetup: false,
-    activity: "level",
+    readsLevel: true,
     readDraft: () => ({
       text: draft.current.text,
       selection: { start: draft.current.cursor, end: draft.current.selectionEnd },
@@ -89,7 +100,7 @@ export function PreviewAnnotationSpeech({
     available,
     phase: state.phase,
     errorAction: state.errorAction,
-    status: speechStatus(state),
+    status: resolveSpeechPresentation(state, null, messages).status,
     preview: preview ? preview.committed + preview.tentative : null,
     level,
     shortcutLabel,
@@ -109,8 +120,8 @@ export function PreviewAnnotationSpeech({
         current.current.speech.cancel();
         toastManager.add({
           type: "error",
-          title: "Could not update annotation voice input",
-          description: error instanceof Error ? error.message : String(error),
+          title: gt`Could not update annotation voice input`,
+          description: thrownErrorMessage(error, messages) ?? String(error),
         });
       }
     },
@@ -178,7 +189,6 @@ export function PreviewAnnotationSpeech({
       status={speech.status}
       model={speech.setup.model}
       language={speech.setup.language}
-      recommended={speech.setup.recommended}
       downloading={speech.setup.downloading}
       error={speech.setup.error}
       onOpenChange={speech.setup.setOpen}

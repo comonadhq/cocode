@@ -1,5 +1,6 @@
 import type { IssueAssigneeCandidate, IssueDetail, IssueLabelCandidate } from "@cocode/contracts";
 import { foldSearchText } from "@cocode/shared/path";
+import { foldPullRequestCompletionSearch } from "@cocode/shared/pullRequestComposerTrigger";
 
 import { selectionChanges, type SelectionDraft } from "./pullRequestSelection.ts";
 
@@ -54,14 +55,15 @@ export function issueAssigneeSearchView(input: {
   };
 }
 
-export function matchingIssueLabels(
-  labels: ReadonlyArray<IssueLabelCandidate>,
+/** A label picker's candidates a query matches by name or description, accents ignored, in host order. */
+export function matchingIssueLabels<T extends Pick<IssueLabelCandidate, "name" | "description">>(
+  labels: ReadonlyArray<T>,
   query: string,
-): ReadonlyArray<IssueLabelCandidate> {
-  const needle = foldSearchText(query.trim());
+): ReadonlyArray<T> {
+  const needle = foldPullRequestCompletionSearch(query.trim());
   if (needle.length === 0) return labels;
   return labels.filter((label) =>
-    foldSearchText(`${label.name} ${label.description ?? ""}`).includes(needle),
+    foldPullRequestCompletionSearch(`${label.name} ${label.description ?? ""}`).includes(needle),
   );
 }
 

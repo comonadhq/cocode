@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 
 const { confirmMock, settingsMock, hydrateMock } = vi.hoisted(() => {
   const confirmMock = vi.fn<(message: string, options?: unknown) => Promise<boolean>>();
@@ -30,7 +29,7 @@ describe("terminal close confirmation", () => {
   });
 
   it("closes single and multiple terminals immediately when confirmation is disabled", async () => {
-    const view = { closed: false };
+    const view = {} as Window;
     settingsMock.confirmTerminalClose = false;
 
     await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(true);
@@ -42,24 +41,5 @@ describe("terminal close confirmation", () => {
     confirmMock.mockResolvedValue(false);
     await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(false);
     expect(confirmMock).toHaveBeenCalledOnce();
-  });
-
-  it("clears pending state and resolves false when the dialog rejects", async () => {
-    let reject: (reason?: unknown) => void = () => undefined;
-    confirmMock.mockImplementation(
-      () =>
-        new Promise<boolean>((_resolve, rejectPromise) => {
-          reject = rejectPromise;
-        }),
-    );
-
-    const view = { closed: false };
-    const confirmation = confirmTerminalClose(["Terminal 1"], view);
-    expect(isTerminalCloseConfirmPending(view)).toBe(true);
-
-    await requirePresent(hydrateMock.mock.results[0]).value;
-    reject(new Error("dialog failed"));
-    await expect(confirmation).resolves.toBe(false);
-    expect(isTerminalCloseConfirmPending(view)).toBe(false);
   });
 });

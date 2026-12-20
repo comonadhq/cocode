@@ -39,9 +39,10 @@ const pocketPiEndpoint = {
 
 export const SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS: ReadonlyArray<ConnectedEnvironmentSummary> = [
   {
-    environmentId: EnvironmentId.make("showcase-aurora-gpu"),
-    environmentLabel: "Aurora GPU Pod",
-    displayUrl: "https://aurora-gpu.cocode.sh",
+    environmentId: EnvironmentId.make("showcase-studio-gpu"),
+    // oxlint-disable-next-line cocode/no-untranslated-copy -- showcase fixture data
+    environmentLabel: "Studio GPU Pod",
+    displayUrl: "https://studio-gpu.cocode.sh",
     isRelayManaged: true,
     isEnabled: true,
     isPinned: false,
@@ -55,6 +56,7 @@ export const SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS: ReadonlyArray<RelayEnvironme
   {
     environment: {
       environmentId: pocketPiId,
+      // oxlint-disable-next-line cocode/no-untranslated-copy -- showcase fixture data
       label: "Pocket Pi",
       endpoint: pocketPiEndpoint,
       linkedAt: "2026-07-16T08:00:00.000Z",

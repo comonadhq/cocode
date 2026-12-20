@@ -6,6 +6,7 @@ import { LATEST_DATE_MS, type MuseSubscriptionUsage } from "./protocol.ts";
 
 const isoMillis = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
+/** Muse's account-wide report as Limits windows, with its tier as the plan. */
 export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLimitsReport {
   const tier = usage.tier.trim();
   return {

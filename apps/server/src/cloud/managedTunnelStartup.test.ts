@@ -35,6 +35,7 @@ describe("retryManagedTunnelRegistration", () => {
 describe("watchManagedTunnelOrigin", () => {
   const localOrigin = "http://127.0.0.1:3773";
 
+  /** Runs the watcher for `minutes`, serving each check the next ingress in `ingress`. */
   const watch = (input: {
     readonly ingress: ReadonlyArray<string | null>;
     readonly minutes: number;

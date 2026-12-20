@@ -1,15 +1,24 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Tests kill the server or its helper and watch commands through a FIFO.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as PlatformError from "effect/PlatformError";
+import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 
@@ -124,6 +133,24 @@ describe("runProcess", () => {
     );
   });
 
+  it.effect("hands a shell-mode command line to cmd.exe unquoted", () => {
+    const line = 'node -e "process.exit(0)" && echo "done"';
+    const spawner = makeSpawner((command) =>
+      Effect.sync(() => {
+        expect(command.command).toBe(line);
+        expect(command.args).toEqual([]);
+        expect(command.options.shell).toBe("C:\\Windows\\System32\\cmd.exe");
+        return makeHandle({ stdout: "" });
+      }),
+    );
+
+    return runWith(spawner)({ command: "cmd.exe", args: [line], shell: true }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, { PATH: "C:\\Windows\\System32" }),
+      Effect.provideService(SpawnExecutableResolution, () => "C:\\Windows\\System32\\cmd.exe"),
+    );
+  });
+
   it.effect("fails when output exceeds max buffer in default mode", () =>
     Effect.gen(function* () {
       const spawner = makeSpawner(() => Effect.succeed(makeHandle({ stdout: "x".repeat(2048) })));
@@ -196,6 +223,80 @@ describe("runProcess", () => {
       expect(result.code).toBe(0);
     }),
   );
+
+  it.effect("waits for a healthy process-table poll before taking a fresh snapshot", () =>
+    Effect.gen(function* () {
+      const finish = yield* Deferred.make<void>();
+      let spawns = 0;
+      const spawner = makeSpawner(() =>
+        Effect.sync(() => {
+          spawns += 1;
+          return spawns === 1
+            ? makeHandle({
+                stdout: "idle",
+                exitCode: Deferred.await(finish).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+              })
+            : makeHandle({ stdout: "active" });
+        }),
+      );
+      const run = runWith(spawner);
+      const input = { command: "ps", args: [], pollSemaphore: yield* Semaphore.make(1) };
+      const poll = yield* run(input).pipe(Effect.forkChild);
+      yield* TestClock.adjust(0);
+      const check = yield* run({ ...input, timeout: "1 second" }).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust(0);
+      expect(check.pollUnsafe()).toBeUndefined();
+      expect(spawns).toBe(1);
+      yield* Deferred.succeed(finish, undefined);
+      expect((yield* Fiber.join(poll)).stdout).toBe("idle");
+      expect((yield* Fiber.join(check)).stdout).toBe("active");
+    }),
+  );
+
+  // macOS `U` and Linux `D` states survive SIGKILL, so the spawner's release never sees an exit.
+  it.effect("returns on timeout but does not repeat a poll until the killed child exits", () =>
+    Effect.gen(function* () {
+      const exited = yield* Deferred.make<void>();
+      let spawns = 0;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.suspend(() => {
+          spawns += 1;
+          if (spawns > 1) return Effect.succeed(makeHandle({}));
+          return Effect.acquireRelease(Effect.succeed(makeHandle({ exitCode: Effect.never })), () =>
+            Deferred.await(exited),
+          );
+        }),
+      );
+      const run = runWith(spawner);
+      const poll = {
+        command: "lsof",
+        args: [],
+        timeout: "1 second",
+        pollSemaphore: yield* Semaphore.make(1),
+      } satisfies ProcessRunner.ProcessRunInput;
+      const fiber = yield* run(poll).pipe(Effect.flip, Effect.forkDetach);
+      yield* TestClock.adjust("30 seconds");
+
+      const exit = fiber.pollUnsafe();
+      expect(exit, "run returned within its timeout").toBeDefined();
+      expect(exit && Exit.isSuccess(exit) ? exit.value._tag : exit).toBe("ProcessTimeoutError");
+      const retry = yield* run({ ...poll, timeoutBehavior: "timedOutResult" }).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(retry)).timedOut).toBe(true);
+      expect(spawns).toBe(1);
+      expect((yield* run({ ...poll, pollSemaphore: yield* Semaphore.make(1) })).timedOut).toBe(
+        false,
+      );
+      yield* Deferred.succeed(exited, undefined);
+      yield* TestClock.adjust(0);
+      expect((yield* run(poll)).timedOut).toBe(false);
+      expect(spawns).toBe(3);
+    }),
+  );
 });
 
 // The server's spawner stack, as server.ts builds it.
@@ -217,8 +318,16 @@ describe("ProcessRunner.layer", () => {
       Effect.gen(function* () {
         const runner = yield* ProcessRunner.ProcessRunner;
         const result = yield* runner.run({ command: "sh", args: ["-c", "echo $PPID"] });
+        const helper = expectHelperPid(result.stdout);
 
-        expectHelperPid(result.stdout);
+        // A helper that inherits the server's stdout or stderr shares that file, and a stalled
+        // reader then blocks the server's own writes, so the helper must open its own.
+        for (const fd of [1, 2]) {
+          const own = NodeFS.readlinkSync(`/proc/${process.pid}/fd/${fd}`);
+          // Output discarded to /dev/null matches the helper's own /dev/null, so there is no signal.
+          if (own !== "/dev/null")
+            expect(NodeFS.readlinkSync(`/proc/${helper}/fd/${fd}`)).not.toBe(own);
+        }
       }).pipe(Effect.provide(layerLaunched.pipe(Layer.provide(NodeServices.layer)))),
   );
 
@@ -271,5 +380,117 @@ describe("ProcessRunner.layer", () => {
 
         expect(["gone", "Z"]).toContain(state);
       }).pipe(Effect.provide(layerLaunched.pipe(Layer.provideMerge(NodeServices.layer)))),
+  );
+
+  // External launches unref their command so it outlives the server's graceful shutdown.
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "leaves an unreferenced command running when the server closes the helper",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const childProcess: typeof NodeChildProcess = NodeModule.createRequire(import.meta.url)(
+          "node:child_process",
+        );
+        const spawn = childProcess.spawn;
+        let helper: NodeChildProcess.ChildProcess | undefined;
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            childProcess.spawn = ((
+              command: string,
+              args: ReadonlyArray<string>,
+              ...rest: Array<never>
+            ) => {
+              if (helper !== undefined) return spawn(command, args, ...rest);
+              // Ends the helper right after its disconnect handlers, so its exit means they ran.
+              const preload =
+                "--import=data:text/javascript,process.on('disconnect',()=>setImmediate(()=>process.kill(process.pid,'SIGKILL')))";
+              helper = spawn(command, [preload, ...args], ...rest);
+              return helper;
+            }) as typeof spawn;
+            NodeModule.syncBuiltinESMExports();
+          }),
+          () =>
+            Effect.sync(() => {
+              childProcess.spawn = spawn;
+              NodeModule.syncBuiltinESMExports();
+            }),
+        );
+        const scope = yield* Scope.make();
+        const context = yield* Layer.buildWithScope(ProcessLauncher.layerServer, scope);
+        const spawner = Context.get(context, ChildProcessSpawner.ChildProcessSpawner);
+        const pid = yield* spawner
+          .spawn(
+            ChildProcess.make("sleep", ["1000"], {
+              detached: true,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            }),
+          )
+          .pipe(
+            Effect.tap((handle) => handle.unref),
+            Effect.map((handle) => handle.pid),
+            Effect.scoped,
+          );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            try {
+              process.kill(pid, "SIGKILL");
+            } catch {}
+          }),
+        );
+        const launcher = helper;
+        if (launcher === undefined) return expect.fail("the helper was not started");
+        const exited = Effect.callback<void>((resume) => {
+          if (launcher.exitCode !== null || launcher.signalCode !== null) resume(Effect.void);
+          else launcher.once("exit", () => resume(Effect.void));
+        });
+        yield* Scope.close(scope, Exit.void);
+        yield* exited;
+        // The command may still be starting (running, not sleeping), so look for a kill instead:
+        // SIGKILL pending, or an exit under way. Status is read first so a kill delivered in
+        // between still shows as PF_EXITING (0x4) or a zombie in stat.
+        const status = yield* fs.readFileString(`/proc/${pid}/status`);
+        const stat = yield* fs.readFileString(`/proc/${pid}/stat`);
+        const [state, , , , , , flags] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        const pending = ["SigPnd", "ShdPnd"].map((name) =>
+          BigInt(`0x${new RegExp(`^${name}:\\s*(\\w+)`, "m").exec(status)?.[1]}`),
+        );
+
+        expect(state).not.toMatch(/^[ZX]$/);
+        expect(Number(flags) & 0x4).toBe(0);
+        expect(pending.map((mask) => mask & 0x100n)).toEqual([0n, 0n]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // A host-wide /tmp cleanup can delete the helper's socket directory while the server runs.
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "keeps launching commands after the helper's socket directory is deleted",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpdir = yield* fs.makeTempDirectoryScoped();
+        vi.stubEnv("TMPDIR", tmpdir);
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+        const runner = Context.get(
+          yield* Layer.build(ProcessRunner.layer.pipe(Layer.provide(ProcessLauncher.layerServer))),
+          ProcessRunner.ProcessRunner,
+        );
+        const parentPid = runner
+          .run({ command: "sh", args: ["-c", "echo $PPID"] })
+          .pipe(Effect.map((result) => expectHelperPid(result.stdout)));
+        yield* parentPid;
+        const proxyDirectories = (yield* fs.readDirectory(tmpdir)).filter((name) =>
+          name.startsWith("effect-proxy-"),
+        );
+        expect(proxyDirectories).toHaveLength(1);
+        yield* fs.remove(`${tmpdir}/${proxyDirectories[0]}`, { recursive: true });
+
+        // One failed launch while the loss is noticed is acceptable; a permanent outage is not.
+        yield* Effect.ignore(runner.run({ command: "true", args: [] }));
+        const result = yield* runner.run({ command: "echo", args: ["still launching"] });
+
+        expect(result.stdout.trim()).toBe("still launching");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

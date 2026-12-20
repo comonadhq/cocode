@@ -58,7 +58,7 @@ esac
     expect(result.status, result.stdout + result.stderr).toBe(0);
     return ["ghostty-vt", "ghostty-write-pty"].map((name) =>
       NodeFS.readFileSync(
-        NodePath.join(root, "apps/web/src/terminal/ghostty/vendor", `${name}.wasm`),
+        NodePath.join(root, "packages/terminal-ghostty/src/vendor", `${name}.wasm`),
         "utf8",
       ),
     );

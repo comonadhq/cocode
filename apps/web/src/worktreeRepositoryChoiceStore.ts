@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { createBrowserStorage } from "./lib/storage";
+import { resolveStorage } from "./lib/storage";
 
 interface WorktreeRepositoryChoiceStore {
   /** Per project, the repositories last chosen for a new worktree thread. */
@@ -38,7 +38,9 @@ const useWorktreeRepositoryChoiceStore = create<WorktreeRepositoryChoiceStore>()
     }),
     {
       name: "cocode:worktree-repository-choices:v1",
-      storage: createJSONStorage(createBrowserStorage),
+      storage: createJSONStorage(() =>
+        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+      ),
     },
   ),
 );

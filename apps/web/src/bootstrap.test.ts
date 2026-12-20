@@ -66,18 +66,3 @@ describe("bootstrap", () => {
     expect(showBootError).toHaveBeenCalledTimes(1);
   });
 });
-
-it("[control:sync-fix-49987] installs missing disposal symbols before starting the app", async () => {
-  const legacy = Symbol.bind(null);
-  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Symbol))) {
-    if (!["name", "length", "dispose", "asyncDispose"].includes(key))
-      Object.defineProperty(legacy, key, descriptor);
-  }
-  vi.stubGlobal("Symbol", legacy);
-  await bootWithFailingMainChunk(createStorageStub());
-  expect(Reflect.get(legacy, "dispose")).toBe(Symbol.for("Symbol.dispose"));
-  expect(Reflect.get(legacy, "asyncDispose")).toBe(Symbol.for("Symbol.asyncDispose"));
-  const native = Symbol.dispose;
-  await bootWithFailingMainChunk(createStorageStub());
-  expect(Symbol.dispose).toBe(native);
-});

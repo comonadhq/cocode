@@ -6,8 +6,10 @@ import {
   MessageId,
   RunId,
   type ChatAttachment,
+  type ComposerContextRecord,
   type OrchestrationMessageContext,
 } from "@cocode/contracts";
+import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
 import {
   beginQueuedRunEdit,
@@ -61,20 +63,21 @@ function edit(attachments: ReadonlyArray<ChatAttachment>): QueuedRunEdit {
   };
 }
 
-function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
-  return {
+function record(attachment: ChatAttachment, index: number): ComposerContextRecord {
+  const binding = {
     version: 1,
-    records: attachmentIds.map((attachmentId, index) => ({
-      version: 1,
-      kind: "image",
-      contextId: ComposerContextId.make(`ctx-${index}`),
-      label: `${attachmentId}.png`,
-      attachmentId,
-      name: `${attachmentId}.png`,
-      mimeType: "image/png",
-      sizeBytes: 10,
-    })),
-  };
+    contextId: ComposerContextId.make(`ctx-${index}`),
+    label: attachment.name,
+    attachmentId: attachment.id,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+  } as const;
+  return attachment.type === "image" ? { ...binding, kind: "image" } : { ...binding, kind: "file" };
+}
+
+function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
+  return { version: 1, records: attachmentIds.map((id, index) => record(image(id), index)) };
 }
 
 describe("resolveQueuedEditPayload", () => {
@@ -112,6 +115,21 @@ describe("resolveQueuedEditPayload", () => {
 
     expect(payload.attachments.map((attachment) => attachment.id)).toEqual(["kept"]);
     expect(payload.context?.records).toEqual([expect.objectContaining({ attachmentId: "kept" })]);
+  });
+
+  it("sends an empty context when the user removed the message's only record", () => {
+    const notes: ChatAttachment = { ...image("notes"), type: "file", mimeType: "text/plain" };
+    const chip = record(notes, 0);
+    const originalText = `Summarize ${formatComposerContextReference(chip)}`;
+    const payload = resolveQueuedEditPayload({
+      edit: { ...edit([notes]), originalText, context: { version: 1, records: [chip] } },
+      draftContext: undefined,
+      draftAttachments: [],
+      uploaded: [],
+    });
+
+    expect(payload.attachments).toEqual([]);
+    expect(payload.context).toEqual({ version: 1, records: [] });
   });
 });
 

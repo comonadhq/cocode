@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import type { AuthConnectDevice, EnvironmentId } from "@cocode/contracts";
 import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
 import {
@@ -7,9 +8,11 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import * as DateTime from "effect/DateTime";
+import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import type { ServerPairingLinkRecord } from "~/environments/primary";
+import type { MessageResolver } from "../../i18n/messages";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
@@ -20,14 +23,21 @@ import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 
-function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
+function reportFailure(
+  title: string,
+  result: AtomCommandResult<unknown, unknown>,
+  resolve: MessageResolver = mSource,
+) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add(
     stackedThreadToast({
       type: "error",
       title,
-      description: error instanceof Error ? error.message : "An error occurred.",
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, resolve) ?? error.message)
+          : resolve(msg("An error occurred.")),
     }),
   );
 }
@@ -35,17 +45,18 @@ function reportFailure(title: string, result: AtomCommandResult<unknown, unknown
 export function answerFailedAfterReport(
   failureTitle: string,
   result: AtomCommandResult<boolean, unknown>,
+  resolve: MessageResolver = mSource,
 ): boolean {
   if (result._tag === "Failure") {
-    reportFailure(failureTitle, result);
+    reportFailure(failureTitle, result, resolve);
     return true;
   }
   if (!result.value) {
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: "Request no longer waiting",
-        description: "It expired or was answered elsewhere.",
+        title: resolve(msg("Request no longer waiting")),
+        description: resolve(msg("It expired or was answered elsewhere.")),
       }),
     );
   }
@@ -65,8 +76,11 @@ export function ConnectDeviceApprovalSettings({
   readonly devices: ReadonlyArray<AuthConnectDevice>;
   readonly canWrite: boolean;
   readonly managedReason: string | undefined;
+  /** Revokes now, or first asks to turn approval on when it is off. */
   readonly requestRevoke: (title: string, revoke: () => Promise<void>) => void;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
   const deny = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
@@ -86,7 +100,7 @@ export function ConnectDeviceApprovalSettings({
   });
 
   return (
-    <SettingsSection id="connect-devices" title="CoCode Connect devices">
+    <SettingsSection id="connect-devices" title={gt`CoCode Connect devices`}>
       {managedReason === undefined ? null : (
         <div className={ITEM_ROW_CLASSNAME}>
           <ManagedNotice>{managedReason}</ManagedNotice>
@@ -100,11 +114,18 @@ export function ConnectDeviceApprovalSettings({
               <div className={ITEM_ROW_INNER_CLASSNAME}>
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-sm font-medium text-foreground">
-                    Waiting for approval ·{" "}
-                    <span className="font-mono tabular-nums">{row.verificationCode}</span>
+                    <T>
+                      Waiting for approval ·{" "}
+                      <span className="font-mono tabular-nums">
+                        <Var>{row.verificationCode}</Var>
+                      </span>
+                    </T>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {row.detail}. Approve only if the device in front of you shows this code.
+                    <T>
+                      <Var>{row.detail}</Var>. Approve only if the device in front of you shows this
+                      code.
+                    </T>
                   </p>
                 </div>
                 <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -115,16 +136,17 @@ export function ConnectDeviceApprovalSettings({
                     onClick={() =>
                       void run(row.pairingLinkId, async () => {
                         answerFailedAfterReport(
-                          "Could not deny the device",
+                          gt`Could not deny the device`,
                           mapAtomCommandResult(
                             await deny({ environmentId, input: { id: row.pairingLinkId } }),
                             ({ revoked }) => revoked,
                           ),
+                          resolve,
                         );
                       })
                     }
                   >
-                    Deny
+                    <T>Deny</T>
                   </Button>
                   <ManagedControl
                     reason={row.approve.kind === "managed" ? row.approve.reason : undefined}
@@ -135,7 +157,7 @@ export function ConnectDeviceApprovalSettings({
                       onClick={() =>
                         void run(row.pairingLinkId, async () => {
                           answerFailedAfterReport(
-                            "Could not approve the device",
+                            gt`Could not approve the device`,
                             mapAtomCommandResult(
                               await approve({
                                 environmentId,
@@ -143,11 +165,12 @@ export function ConnectDeviceApprovalSettings({
                               }),
                               ({ approved }) => approved,
                             ),
+                            resolve,
                           );
                         })
                       }
                     >
-                      {busy ? "Saving…" : "Approve"}
+                      {busy ? gt`Saving…` : gt`Approve`}
                     </Button>
                   </ManagedControl>
                 </div>
@@ -165,15 +188,19 @@ export function ConnectDeviceApprovalSettings({
                   <p className="text-sm font-medium text-foreground">{row.detail}</p>
                   {row.current ? (
                     <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
-                      This device
+                      <T>This device</T>
                     </span>
                   ) : null}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">{row.verificationCode}</span>
                   <span aria-hidden> · </span>
-                  Trusted since{" "}
-                  {formatAccessTimestamp(DateTime.formatIso(row.approvedAt), timestampFormat)}
+                  <T>
+                    Trusted since{" "}
+                    <Var>
+                      {formatAccessTimestamp(DateTime.formatIso(row.approvedAt), timestampFormat)}
+                    </Var>
+                  </T>
                 </p>
               </div>
               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -183,20 +210,21 @@ export function ConnectDeviceApprovalSettings({
                     variant="destructive-outline"
                     disabled={row.revoke.kind !== "available" || busy}
                     onClick={() =>
-                      requestRevoke(`Revoke ${row.name}?`, () =>
+                      requestRevoke(gt`Revoke ${{ name: row.name }}?`, () =>
                         run(row.proofKeyThumbprint, async () =>
                           reportFailure(
-                            "Could not revoke the device",
+                            gt`Could not revoke the device`,
                             await revoke({
                               environmentId,
                               input: { proofKeyThumbprint: row.proofKeyThumbprint },
                             }),
+                            resolve,
                           ),
                         ),
                       )
                     }
                   >
-                    {busy ? "Revoking…" : "Revoke"}
+                    {busy ? gt`Revoking…` : gt`Revoke`}
                   </Button>
                 ) : null}
               </div>
@@ -204,6 +232,13 @@ export function ConnectDeviceApprovalSettings({
           </div>
         );
       })}
+      {rows.length === 0 ? (
+        <div className={ITEM_ROW_CLASSNAME}>
+          <p className="text-xs text-muted-foreground/60">
+            <T>No device has connected through CoCode Connect yet.</T>
+          </p>
+        </div>
+      ) : null}
     </SettingsSection>
   );
 }

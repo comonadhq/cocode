@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -21,10 +22,9 @@ import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as PtyAdapter from "@cocode/shared/PtyAdapter";
 import * as ProviderAuthFlow from "@cocode/provider-core/server/providerAuthFlow";
-import { normalizeAcpRegistryAuthMethods, normalizeAcpRegistryWebUrl } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
-import * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
+import type * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
 
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
@@ -57,11 +57,16 @@ const formatFailureDetail = (detail: string, cause?: unknown): string => {
   return error ? appendDetail(detail, error.errorMessage) : detail;
 };
 
-const hasDetails = Schema.is(Schema.Struct({ details: Schema.String }));
-
+// JSON-RPC leaves `data` open. The ACP SDKs put the reason behind a generic message there, as a
+// string or as `details`. It stays in the cause and is only read to present the failed state.
 const describeFailure = (error: ProviderSetupError): string => {
   const data = requestError(error.cause)?.data;
-  const details = typeof data === "string" ? data : hasDetails(data) ? data.details : "";
+  const details =
+    typeof data === "string"
+      ? data
+      : Predicate.hasProperty(data, "details") && typeof data.details === "string"
+        ? data.details
+        : "";
   return error.detail.includes(details.trim()) ? error.detail : appendDetail(error.detail, details);
 };
 
@@ -116,6 +121,13 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       detail: formatFailureDetail(detail, cause),
       cause,
     });
+  // The runtime and probe pull in the ACP client and generated schemas; an instance that never
+  // signs in must not load them.
+  const load = <A>(operation: string, module: () => Promise<A>) =>
+    Effect.tryPromise({
+      try: module,
+      catch: (cause) => failure(operation, "Could not load the ACP runtime.", cause),
+    });
   const resolve = catalog
     .resolve(options.settings, options.cwd, options.environment)
     .pipe(
@@ -127,8 +139,12 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     options.makeRuntime ??
     ((spawn) =>
       Effect.gen(function* () {
+        const AcpRuntime = yield* load(
+          "start",
+          () => import("@cocode/provider-acp/server/AcpSessionRuntime"),
+        );
         const context = yield* Layer.build(
-          AcpSessionRuntime.layer({
+          AcpRuntime.layer({
             spawn,
             cwd: options.cwd,
             authenticateOnAuthRequired: false,
@@ -148,9 +164,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
             ),
           ),
         );
-        return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
-          Effect.provide(context),
-        );
+        return yield* Effect.service(AcpRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
       }).pipe(
         Effect.mapError((cause) =>
           failure("start", "Could not start the selected ACP agent.", cause),
@@ -183,6 +197,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
             failure("methods", "Could not discover this agent's sign-in methods.", cause),
           ),
         );
+      const { normalizeAcpRegistryAuthMethods } = yield* load(
+        "methods",
+        () => import("./probe.ts"),
+      );
       const advertised = normalizeAcpRegistryAuthMethods(initialized.authMethods)
         .filter(
           (method) => method.id.length <= 128 && (method.type !== "terminal" || Option.isSome(pty)),
@@ -311,6 +329,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       return yield* failure("start", "Enable this provider before signing in.");
     const login = Effect.scoped(
       Effect.gen(function* () {
+        const { normalizeAcpRegistryWebUrl } = yield* load("start", () => import("./probe.ts"));
         const resolved = yield* resolve;
         const runtimeScope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(runtimeScope, Exit.void));

@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { act, useLayoutEffect } from "react";
+import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
@@ -37,6 +37,9 @@ const mocks = vi.hoisted(() => ({
   serverConfig: vi.fn(),
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
+  repositoryChoices: vi.fn(),
+  refreshRepositoryChoices: vi.fn(),
+  appActive: new Set<() => void>(),
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -62,7 +65,7 @@ vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: mocks.session },
 }));
 vi.mock("../../state/presentation", () => ({
-  useEnvironmentPresentation: mocks.presentation,
+  useEnvironmentConnection: mocks.presentation,
 }));
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
@@ -113,6 +116,15 @@ vi.mock("../../state/workspace", () => ({
 }));
 vi.mock("../../state/shell", () => ({ useEnvironmentShellReadiness: () => ({}) }));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
+vi.mock("../../lib/appState", () => ({
+  subscribeAppActive: (onActive: () => void) => {
+    mocks.appActive.add(onActive);
+    return () => mocks.appActive.delete(onActive);
+  },
+}));
+vi.mock("../../state/use-worktree-repository-choices", () => ({
+  useWorktreeRepositoryChoices: () => mocks.repositoryChoices(),
+}));
 
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 
@@ -135,14 +147,19 @@ function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   vi.clearAllMocks();
-  mocks.restoreModelOptions.mockReset();
+  mocks.appActive.clear();
+  mocks.repositoryChoices.mockReturnValue({
+    choices: [],
+    tracksGitRepositories: false,
+    refresh: mocks.refreshRepositoryChoices,
+  });
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];
   mocks.projects.mockReturnValue(projects);
   mocks.presentation.mockReturnValue({
     isReady: true,
-    presentation: { connection: { phase: "connected", error: null } },
+    connection: { phase: "connected", error: null },
   });
   const events: string[] = [];
   let checkout = "main";
@@ -217,15 +234,15 @@ function setup() {
   mocks.writeSettings.mockImplementation(write);
   mocks.writeText.mockImplementation((key, text) => write(key, { text }));
   let current: ReturnType<typeof useNewTaskFlow>;
-  let projectToPick: EnvironmentProject | undefined;
-  function Probe() {
+  function Probe(props: { readonly pickOnMount?: EnvironmentProject }) {
     const value = useNewTaskFlow();
     useLayoutEffect(() => {
       current = value;
-      const project = projectToPick;
-      projectToPick = undefined;
-      if (project !== undefined) value.setProject(project);
     });
+    // Mirrors the draft screen applying its route project on mount, before the provider's effects run.
+    useEffect(() => {
+      if (props.pickOnMount) value.setProject(props.pickOnMount);
+    }, []);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -242,7 +259,7 @@ function setup() {
     offline() {
       mocks.presentation.mockReturnValue({
         isReady: true,
-        presentation: { connection: { phase: "offline", error: null } },
+        connection: { phase: "offline", error: null },
       });
       holdStatus = true;
     },
@@ -253,17 +270,20 @@ function setup() {
     get current() {
       return current;
     },
-    async render(active: boolean, pickOnMount?: EnvironmentProject) {
-      projectToPick = pickOnMount;
+    async render(active: boolean, pickOnMount?: EnvironmentProject, routeDraftId?: string) {
       await act(async () =>
         root.render(
           <RegistryContext.Provider value={registry}>
-            <NewTaskFlowProvider active={active} flowKey="test-flow">
-              <Probe />
+            <NewTaskFlowProvider active={active} flowKey="test-flow" routeDraftId={routeDraftId}>
+              <Probe pickOnMount={pickOnMount} />
             </NewTaskFlowProvider>
           </RegistryContext.Provider>,
         ),
       );
+      // The draft screen applies a project whenever it shows without a draft.
+      if (active && current.draftKey === null) {
+        await act(async () => current.setProject(projects[0]!));
+      }
     },
     async emit(cwd: string, branch: string, isRepo = true) {
       await act(async () => emitters.get(cwd)!(branch, isRepo));
@@ -279,20 +299,127 @@ function setup() {
   };
 }
 
-it("[control:int-mobile-outbox-project] keeps the project selected as the draft screen mounts", async () => {
+it("keeps the draft on a project the screen picks as it mounts", async () => {
   using screen = setup();
-  const pairedProject = screen.projects.find((project) => project.environmentId === "two");
-  expect(pairedProject).toBeDefined();
-  await screen.render(true, pairedProject);
-  expect(screen.current.selectedProject).toEqual(pairedProject);
+  await screen.render(true, screen.projects[2]);
+  expect(screen.current.selectedProject).toEqual(screen.projects[2]);
   expect(screen.snapshot(screen.current.draftKey).project).toEqual({
     environmentId: "two",
     projectId: "b",
   });
-  expect(mocks.createDraft).toHaveBeenCalledOnce();
 });
 
-it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {
+it.each(["new", "saved"])("blocks a %s draft after its project is removed", async (source) => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue({
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  const originalProject = screen.projects[0]!;
+  const project = screen.projects[1]!;
+  const routeDraftId =
+    source === "saved"
+      ? mocks.createDraft({
+          environmentId: originalProject.environmentId,
+          projectId: originalProject.id,
+        })
+      : undefined;
+  await screen.render(true, source === "new" ? originalProject : undefined, routeDraftId);
+  const draftId = screen.current.draftKey!;
+  const text = "Update the billing logic in this repository";
+  act(() =>
+    mocks.writeSettings(draftId, {
+      text,
+      modelSelection: { instanceId: "codex", model: "test-model" },
+      workspaceSelection: { mode: "local", branch: "main", worktreePath: null },
+    }),
+  );
+  expect(screen.current.selectedProject).toEqual(originalProject);
+  act(() => screen.current.setProject(project));
+  expect(screen.current.selectedProject).toEqual(project);
+  const metadata = {
+    commandId: "command-1",
+    messageId: "message-1",
+    threadId: "thread-1",
+    createdAt: "2026-10-26T00:00:00Z",
+  };
+  expect(screen.current.buildPendingTaskMessage(metadata)?.creation?.projectId).toBe(project.id);
+
+  mocks.projects.mockReturnValue(screen.projects.filter((candidate) => candidate !== project));
+  await screen.render(true, undefined, routeDraftId);
+
+  expect(screen.snapshot(draftId).project).toEqual({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  });
+  expect(screen.current.buildPendingTaskMessage(metadata)).toBeNull();
+  expect(screen.current.selectedProject).toBeNull();
+  expect(screen.current.unopenableRouteDraft).toEqual({
+    flowKey: "test-flow",
+    kind: "pickProject",
+    draftId,
+  });
+  expect(screen.current.prompt).toBe(text);
+
+  await act(async () => screen.current.switchEnvironment(EnvironmentId.make("two")));
+  expect(screen.current.selectedProject).toBeNull();
+  act(() => screen.current.setProject(originalProject));
+  expect(screen.current.draftKey).toBe(draftId);
+  expect(screen.current.unopenableRouteDraft).toBeNull();
+  expect(screen.current.buildPendingTaskMessage(metadata)).toMatchObject({
+    text,
+    creation: { projectId: originalProject.id },
+  });
+});
+
+it("[control:sync-fix-49927] keeps the first line's indentation in a multiline first message", async () => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue({
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  const project = screen.projects[0]!;
+  const draftId = mocks.createDraft({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  });
+  mocks.writeSettings(draftId, {
+    text: '\n    if ready:\n        print("go")\n',
+    modelSelection: { instanceId: "codex", model: "test-model" },
+    workspaceSelection: { mode: "local", branch: "main", worktreePath: null },
+  });
+  await screen.render(true, undefined, draftId);
+
+  const message = screen.current.buildPendingTaskMessage({
+    commandId: "command-1",
+    messageId: "message-1",
+    threadId: "thread-1",
+    createdAt: "2026-10-26T00:00:00Z",
+  });
+  expect(message?.text).toBe('    if ready:\n        print("go")');
+});
+
+it("[control:int-mobile-outbox-project] owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {
   using screen = setup();
   await screen.render(false);
   expect(screen.current.selectedProject).toEqual(screen.projects[0]);
@@ -315,6 +442,7 @@ it("owns a status stream only while the draft is active, retaining draft choices
     projectId: "b",
   });
   expect(screen.events).toEqual(["start:/a", "start:/b", "start:/b"]);
+  // A late old-project result cannot replace the current environment's checkout.
   await screen.emit("/a", "stale-branch");
   expect(screen.current.currentCheckoutBranchName).toBe("main");
   expect(screen.snapshot(draftKey).workspaceSelection).toBeUndefined();
@@ -352,7 +480,8 @@ it("owns a status stream only while the draft is active, retaining draft choices
   expect(screen.snapshot(draftKey).workspaceSelection).toEqual(chosenWorkspace);
 });
 
-function setAvailableProvider() {
+it("saves the effort chosen in the picker over the previously remembered effort", async () => {
+  using screen = setup();
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
     providers: [
@@ -367,26 +496,6 @@ function setAvailableProvider() {
       },
     ],
   });
-}
-
-it("[control:sync-fix-49927] preserves indentation in the first message of a new task", async () => {
-  using screen = setup();
-  setAvailableProvider();
-  await screen.render(true);
-  act(() => screen.current.setSelectedModelKey("codex:test-model", []));
-  act(() => screen.current.setPrompt('\n    if ready:\n        print("go")\n'));
-  const message = screen.current.buildPendingTaskMessage({
-    commandId: "command-1",
-    messageId: "message-1",
-    threadId: "thread-1",
-    createdAt: "2026-10-26T00:00:00Z",
-  });
-  expect(message?.text).toBe('    if ready:\n        print("go")');
-});
-
-it("saves the effort chosen in the picker over the previously remembered effort", async () => {
-  using screen = setup();
-  setAvailableProvider();
   await screen.render(true);
   const options = [{ id: "reasoningEffort", value: "high" }];
   const selection = { instanceId: "codex", model: "test-model" };

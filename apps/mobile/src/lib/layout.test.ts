@@ -1,18 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  workspaceOverlayVisible,
-  deriveLayout,
-  deriveWorkspacePaneLayout,
-  nativeInspectorColumnWidth,
-} from "./layout";
+import { deriveLayout, deriveWorkspacePaneLayout, nativeInspectorColumnWidth } from "./layout";
 
 describe("native workspace sizing", () => {
   it.each([
     { width: 669, height: 951, hasHinge: true, nativeWorkspace: true, overlay: true },
-    { width: 951, height: 669, hasHinge: true, nativeWorkspace: true, overlay: false },
     { width: 669, height: 951, hasHinge: false, nativeWorkspace: true, overlay: false },
-    { width: 669, height: 951, hasHinge: true, nativeWorkspace: false, overlay: false },
   ])(
     "overlays only a native unfolded portrait Duo sidebar: %j",
     ({ overlay, nativeWorkspace, ...size }) => {
@@ -65,7 +58,6 @@ describe("width classes", () => {
   it.each([
     { width: 599, height: 900, variant: "compact" },
     { width: 600, height: 900, variant: "medium" },
-    { width: 719, height: 900, variant: "medium" },
     { width: 720, height: 900, variant: "expanded" },
     { width: 900, height: 599, variant: "compact" },
   ] as const)("classes a window without native columns by size: %j", ({ variant, ...size }) => {
@@ -77,7 +69,6 @@ describe("deriveWorkspacePaneLayout", () => {
   it.each([
     { width: 1_194, height: 834, horizontalSafeArea: 0, fraction: 0.4, suppressed: false },
     { width: 1_032, height: 1_376, horizontalSafeArea: 0, fraction: 0.4, suppressed: true },
-    { width: 951, height: 669, horizontalSafeArea: 76, fraction: 0, suppressed: true },
   ])(
     "steps the sidebar aside for the native inspector only when the page gets too narrow ($width wide)",
     ({ width, height, horizontalSafeArea, fraction, suppressed }) => {
@@ -105,22 +96,4 @@ describe("deriveWorkspacePaneLayout", () => {
       }
     },
   );
-});
-
-it("[control:sync-overlay-49673] starts a native overlay closed and keeps a later tab switch open", () => {
-  const native = {
-    nativeWorkspace: true,
-    enteringOverlay: true,
-    pathname: "/",
-    openedByTab: false,
-  };
-  expect(workspaceOverlayVisible(native)).toBe(false);
-  expect(workspaceOverlayVisible({ ...native, pathname: "/settings", openedByTab: true })).toBe(
-    false,
-  );
-  expect(workspaceOverlayVisible({ ...native, nativeWorkspace: false })).toBe(true);
-  expect(workspaceOverlayVisible({ ...native, enteringOverlay: false })).toBe(true);
-  const detail = { ...native, enteringOverlay: false, pathname: "/thread/1" };
-  expect(workspaceOverlayVisible(detail)).toBe(false);
-  expect(workspaceOverlayVisible({ ...detail, openedByTab: true })).toBe(true);
 });

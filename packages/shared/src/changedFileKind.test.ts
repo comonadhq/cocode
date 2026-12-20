@@ -4,12 +4,22 @@ import { classifyChangedFile } from "./changedFileKind.ts";
 
 describe("classifyChangedFile", () => {
   it.each([
-    ["api/v1/zz_generated.deepcopy.go", "generated"],
-    ["api/zz_generated.notes.ts", "code"],
+    ["App.xcworkspace/xcshareddata/swiftpm/Package.resolved", "generated"],
+    ["go.work.sum", "generated"],
+    ["MODULE.bazel.lock", "generated"],
+    ["pixi.lock", "generated"],
+    ["gen/user_pb.d.ts", "generated"],
+    ["proto/user_pb2_grpc.pyi", "generated"],
+    ["lib/models/user.freezed.dart", "generated"],
     ["Sources/Proto/user.pb.swift", "generated"],
     ["Sources/Proto/user.grpc.swift", "generated"],
     ["lib/src/user.pbgrpc.dart", "generated"],
     ["api/user.pb.gw.go", "generated"],
+    ["api/v1/zz_generated.deepcopy.go", "generated"],
+    ["Forms/MainForm.Designer.cs", "generated"],
+    ["Models/User.g.cs", "generated"],
+    ["obj/MainWindow.g.i.cs", "generated"],
+    ["Program.cs", "code"],
     ["Sources/App/GrpcClient.swift", "code"],
     ["lib/models/user.freezed.dart", "generated"],
     ["proto/user_pb2_grpc.pyi", "generated"],
@@ -52,6 +62,12 @@ describe("classifyChangedFile", () => {
     ["src/latest_tests_helper.rs", "code"],
     ["README.md", "docs"],
     ["tests/README.md", "tests"],
+    ["README", "docs"],
+    ["packages/example/CHANGELOG", "docs"],
+    ["LICENCE", "docs"],
+    ["__fixtures__/README", "mocks"],
+    ["src/License.ts", "code"],
+    ["bin/readme-tool", "code"],
   ] as const)("[control:sync-diff-kind-50860] %s is %s", (path, kind) => {
     expect(classifyChangedFile(path)).toBe(kind);
   });

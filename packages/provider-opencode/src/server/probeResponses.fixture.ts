@@ -39,8 +39,6 @@ export const OPENCODE_2_WORKSPACE_RESPONSES = {
   },
 } satisfies Record<string, RecordedResponse>;
 
-// OpenCode 2.4.2 `/api/event` data for a project: its scan ends, then a SKILL.md is added to it.
-
 export const OPENCODE_1_RESPONSES = {
   "/api/info": { status: 200, contentType: "text/html", body: SPA_HTML },
   "/global/health": {

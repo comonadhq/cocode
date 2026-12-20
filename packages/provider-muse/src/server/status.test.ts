@@ -12,15 +12,11 @@ import { COMPACT_SLASH_COMMAND } from "@cocode/provider-core/server/snapshotProb
 import { checkMuseProviderStatus } from "./status.ts";
 
 const settings = Schema.decodeSync(MuseSettings);
-const makeHost = (catalog: Record<string, unknown>, profiles?: ReadonlyArray<unknown>) => {
+const makeHost = (catalog: Record<string, unknown>) => {
   const host: MuseSdkHost = {
     initializeResult: { grantedCapabilities: [] },
     connection: {
-      request: vi.fn(async (method: string) => {
-        if (method === "model/list") return catalog;
-        if (method === "permissionProfile/list" && profiles) return { profiles };
-        throw new Error("Method not found");
-      }),
+      request: vi.fn(async () => catalog),
       command: vi.fn(async () => ({})),
       mintCommandId: () => "test-command",
       onNotification: () => {},
@@ -78,65 +74,38 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
     }),
   );
 
-  it.effect("discovers the Meta catalog without treating it as authentication proof", () =>
-    Effect.gen(function* () {
-      const binaryPath = yield* fakeCli();
-      const host = makeHost(metaCatalog);
-      const snapshot = yield* checkMuseProviderStatus(
-        settings({ enabled: true, binaryPath, customModels: ["muse-custom"] }),
-        undefined,
-        undefined,
-        async () => host,
-      );
-      expect(snapshot.status).toBe("ready");
-      expect(snapshot.supportedRuntimeModes).toEqual(["approval-required", "full-access"]);
-      expect(snapshot.message).toBeUndefined();
-      expect(snapshot.slashCommands).toEqual([COMPACT_SLASH_COMMAND]);
-      expect(snapshot.auth).toEqual({ status: "unknown" });
-      expect(snapshot.version).toBe("1.0.3-R2198.1");
-      expect(snapshot.models.map((model) => model.slug)).toEqual([
-        "muse-wonder-1.0",
-        "muse-custom",
-      ]);
-      expect(snapshot.models.map((model) => model.name)).toEqual([
-        "Muse Wonder 1.0",
-        "muse-custom",
-      ]);
-      const descriptor = snapshot.models[0]?.capabilities?.optionDescriptors?.[0];
-      expect(
-        descriptor?.type === "select" && descriptor.options.map((option) => option.id),
-      ).toEqual(["low", "medium", "high", "xhigh", "max"]);
-      expect(host.connection.request).toHaveBeenCalledWith("model/list", {});
-      expect(host.connection.command).not.toHaveBeenCalled();
-      expect(host.close).toHaveBeenCalledOnce();
-    }),
-  );
-
-  it.effect("[control:sync-muse] offers Auto only when Muse admits its automatic reviewer", () =>
-    Effect.gen(function* () {
-      const binaryPath = yield* fakeCli();
-      const auto = { profileId: ":auto-review", reviewerAuthority: "autoReview", available: true };
-      for (const [profile, modes] of [
-        [auto, ["approval-required", "auto", "full-access"]],
-        [
-          { ...auto, available: false, unavailableReasons: ["managedExcluded"] },
-          ["approval-required", "full-access"],
-        ],
-        [{ ...auto, reviewerAuthority: "human" }, ["approval-required", "full-access"]],
-      ] as const) {
-        const host = makeHost(metaCatalog, [profile]);
+  it.effect(
+    "[control:sync-muse] discovers the Meta catalog without treating it as authentication proof",
+    () =>
+      Effect.gen(function* () {
+        const binaryPath = yield* fakeCli();
+        const host = makeHost(metaCatalog);
         const snapshot = yield* checkMuseProviderStatus(
-          settings({ enabled: true, binaryPath }),
+          settings({ enabled: true, binaryPath, customModels: ["muse-custom"] }),
           undefined,
           undefined,
-          async (options) =>
-            options.experimentalApi && options.sessionLogging ? host : makeHost(metaCatalog),
+          async () => host,
         );
         expect(snapshot.status).toBe("ready");
-        expect(snapshot.supportedRuntimeModes).toEqual(modes);
+        expect(snapshot.message).toBeUndefined();
+        expect(snapshot.slashCommands).toEqual([COMPACT_SLASH_COMMAND]);
+        expect(snapshot.auth).toEqual({ status: "unknown" });
+        expect(snapshot.version).toBe("1.0.3-R2198.1");
+        expect(snapshot.models.map((model) => model.slug)).toEqual([
+          "muse-wonder-1.0",
+          "muse-custom",
+        ]);
+        expect(snapshot.models.map((model) => model.name)).toEqual([
+          "Muse Wonder 1.0",
+          "muse-custom",
+        ]);
+        const descriptor = snapshot.models[0]?.capabilities?.optionDescriptors?.[0];
+        expect(
+          descriptor?.type === "select" && descriptor.options.map((option) => option.id),
+        ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+        expect(host.connection.request).toHaveBeenCalledWith("model/list", {});
         expect(host.connection.command).not.toHaveBeenCalled();
         expect(host.close).toHaveBeenCalledOnce();
-      }
-    }),
+      }),
   );
 });

@@ -2,11 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@cocode/contracts";
 import {
   dismissProviderStatusBannerForSession,
-  showProviderStatusBannerForSession,
   getProviderStatusBannerKey,
   getProviderStatusDismissalKey,
-  providerBlocksComposer,
-  providerStatusLabel,
   isProviderStatusBannerDismissedForSession,
   shouldShowProviderStatusBanner,
   welcomeSetupFor,
@@ -88,55 +85,6 @@ describe("banner dismissal", () => {
         getProviderStatusDismissalKey("environment-a", { ...failing, message: "Codex exited." }),
       ),
     ).toBe(false);
-    showProviderStatusBannerForSession(key);
-    expect(isProviderStatusBannerDismissedForSession(key)).toBe(false);
-  });
-});
-
-describe("provider down", () => {
-  const missing: ServerProvider = {
-    ...provider,
-    installed: false,
-    version: null,
-    status: "error",
-    auth: { status: "unknown" },
-    message: "Could not start Codex CLI (`codex`).",
-  };
-  const signedOut: ServerProvider = {
-    ...provider,
-    status: "warning",
-    auth: { status: "unauthenticated" },
-  };
-  const limited: ServerProvider = { ...provider, status: "warning" };
-
-  it.each([
-    {
-      name: "a missing install blocks the composer",
-      status: missing,
-      blocks: true,
-      label: "Codex offline",
-    },
-    {
-      name: "a signed-out provider blocks the composer",
-      status: signedOut,
-      blocks: true,
-      label: "Codex signed out",
-    },
-    {
-      name: "a limited provider can still send",
-      status: limited,
-      blocks: false,
-      label: "Codex limited",
-    },
-  ])("$name", ({ status, blocks, label }) => {
-    expect(providerBlocksComposer(status)).toBe(blocks);
-    expect(providerStatusLabel(status)).toBe(label);
-  });
-
-  it("lets a ready, disabled or unselected provider send", () => {
-    expect(providerBlocksComposer(provider)).toBe(false);
-    expect(providerBlocksComposer({ ...missing, status: "disabled" })).toBe(false);
-    expect(providerBlocksComposer(undefined)).toBe(false);
   });
 });
 
@@ -147,6 +95,7 @@ describe("welcomeSetupFor", () => {
     const signedOut = { status: "error", auth: { status: "unauthenticated" } } as const;
     expect(welcomeSetupFor({ ...provider, ...missing, setup: canSetUp })).toBe("install");
     expect(welcomeSetupFor({ ...provider, ...signedOut, setup: canSetUp })).toBe("signIn");
+    // An older server keeps the usual banner with its PATH advice.
     expect(welcomeSetupFor({ ...provider, ...missing })).toBe(null);
     expect(welcomeSetupFor({ ...provider, ...signedOut })).toBe(null);
     expect(welcomeSetupFor({ ...provider, setup: canSetUp })).toBe(null);

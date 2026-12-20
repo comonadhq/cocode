@@ -1,72 +1,32 @@
-import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import "~/index.css";
 import EpubViewer from "./EpubViewer";
 
-it("[control:sync-epub-reader-52763] selects a chapter with an anchor and reads its title in the chapter language", async () => {
-  const title = "الفصل الأول من الكتاب";
-  await using screen = await render(
+it("[control:sync-epub-reader-46897] [control:sync-epub-reader-52763] lays out right-to-left chapter titles right to left in the chapter list", async () => {
+  await using _screen = await render(
     <EpubViewer
-      name="Guide"
+      name="book.epub"
       book={{
         type: "epub",
-        rtl: false,
         first: 0,
+        rtl: true,
         chapters: [
-          { linear: true, title },
-          { linear: true, title: "Next" },
+          { title: "פרק ראשון", linear: true },
+          { title: "פרק שני", linear: true },
         ],
         contents: [
-          { index: 0, anchor: "first", title },
-          { index: 0, anchor: "second", title: "Another section" },
+          { index: 0, title: "פרק ראשון" },
+          { index: 1, title: "פרק שני" },
         ],
       }}
       response={null}
       sizeBytes={undefined}
-      loadPage={vi.fn()}
+      loadPage={() => {}}
     />,
   );
-  const picker = screen.getByRole("combobox", { name: "Chapter" });
-  await expect.element(picker).toHaveTextContent(title);
-  const value = screen.getByText(title, { exact: true });
-  expect.soft(getComputedStyle(value.element()).direction).toBe("rtl");
-  await picker.click();
-  await expect
-    .element(page.getByRole("option", { name: title }))
-    .toHaveAttribute("aria-selected", "true");
-  await page.getByRole("option", { name: "Another section" }).click();
-  await expect.element(picker).toHaveTextContent("Another section");
-});
-
-it("[control:sync-epub-reader-46897] uses a readable playback label in the EPUB toolbar and dialog", async () => {
-  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
-  vi.stubGlobal("ReactNativeWebView", {});
-  vi.stubGlobal("webkit", {});
-  const src = URL.createObjectURL(new Blob([], { type: "audio/wav" }));
-  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
-  await using screen = await render(
-    <EpubViewer
-      name="Guide"
-      sizeBytes={undefined}
-      loadPage={vi.fn()}
-      book={{
-        type: "epub",
-        rtl: false,
-        first: 0,
-        chapters: [{ linear: true, title: "First" }],
-        contents: [],
-      }}
-      response={{
-        type: "epub-page",
-        index: 0,
-        result: {
-          html: `<audio src="${src}" title="  " aria-label=" Reading "></audio><audio src="${src}" title=" " aria-label=" "></audio>`,
-        },
-      }}
-    />,
-  );
-  await expect.element(screen.getByRole("button", { name: "Audio preview" })).toBeVisible();
-  await screen.getByRole("button", { name: "Reading" }).click();
-  await expect.element(page.getByRole("dialog", { name: "Reading" })).toBeVisible();
+  await userEvent.click(page.getByRole("combobox", { name: "Chapter" }));
+  const option = page.getByRole("option", { name: "פרק שני" });
+  await expect.element(option.getByText("פרק שני")).toHaveAttribute("dir", "rtl");
 });

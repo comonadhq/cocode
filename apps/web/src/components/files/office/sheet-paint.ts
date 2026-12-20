@@ -104,6 +104,7 @@ export function paintCells(
     columns.forEach((column) => {
       if (row.end <= row.start || column.end <= column.start) return;
 
+      // A shifted bitmap's frozen pixels must never enter a scrolling pane.
       const left = Math.round(
         origin.x + Math.max(column.start, column.start + column.shift) * ratio,
       );
@@ -275,7 +276,7 @@ export function paintSelection(
 ) {
   const range = rangeRect(input.grid, input.range);
 
-  if (!range) return;
+  if (!range || range.w <= 0 || range.h <= 0) return;
 
   const active = rangeRect(input.grid, input.active);
 
@@ -358,8 +359,6 @@ function paintHeader(
     context.fillText(header.label, header.x + header.width / 2, header.y + header.height / 2 + 0.5);
   }
 
-  context.restore();
-
   // The line after the header, where the gridline between its cells and the next ones meets it.
   const x = columns ? header.x + header.width : header.x;
   const y = columns ? header.y : header.y + header.height;
@@ -372,6 +371,8 @@ function paintHeader(
     columns ? x : x + header.width,
     columns ? y + header.height : y,
   );
+
+  context.restore();
 }
 
 /** A one-pixel line centred on its coordinates, as the display list draws gridlines, so the two meet. */

@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useEnvironmentQuery } from "../../state/query";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -14,20 +15,20 @@ export function ProviderWizardAuthenticationStep({
   environmentId,
   environmentLabel,
   instanceId,
-  readOnly,
   onFinish,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
-  readonly readOnly: boolean;
   readonly onFinish: () => void;
 }) {
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+  const gt = useGT();
+  const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
+    providers.find((candidate) => candidate.instanceId === instanceId),
+  );
   const query = useEnvironmentQuery(
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } }),
+    useMessages(),
   );
   const auth = query.data;
   const active =
@@ -43,13 +44,14 @@ export function ProviderWizardAuthenticationStep({
       <WizardPanel className="min-h-72">
         <SettingsGroup variant="plain">
           {provider?.setup?.canInstall ? (
+            // Installs the provider's CLI first when it is missing, then signs in.
             <ProviderSetupSection
               environmentId={environmentId}
               environmentLabel={environmentLabel}
               instanceId={instanceId}
               provider={provider}
               enabled={provider.enabled}
-              readOnly={readOnly}
+              readOnly={false}
               onEnable={() => undefined}
               displayName={provider.displayName ?? provider.driver}
             />
@@ -66,22 +68,22 @@ export function ProviderWizardAuthenticationStep({
                   canAuthenticate,
                 },
               }}
-              readOnly={readOnly}
+              readOnly={false}
             />
           ) : (
             <SettingsRow
-              title="Account"
+              title={gt`Account`}
               description={
                 isDiscovering
-                  ? "Discovering sign-in methods…"
+                  ? gt`Discovering sign-in methods…`
                   : (query.error ??
                     auth?.message ??
-                    "No in-app sign-in advertised. Follow the provider's docs to finish setup.")
+                    gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`)
               }
               control={
                 isDiscovering ? (
                   <Button disabled size="sm" variant="outline">
-                    Sign in
+                    <T>Sign in</T>
                   </Button>
                 ) : provider?.setup?.documentationUrl ? (
                   <Button
@@ -91,7 +93,7 @@ export function ProviderWizardAuthenticationStep({
                       <a href={provider.setup.documentationUrl} target="_blank" rel="noreferrer" />
                     }
                   >
-                    Open docs
+                    <T>Open docs</T>
                   </Button>
                 ) : undefined
               }
@@ -106,7 +108,7 @@ export function ProviderWizardAuthenticationStep({
           disabled={active}
           onClick={onFinish}
         >
-          {signedIn ? "Done" : "Skip for now"}
+          {signedIn ? gt`Done` : gt`Skip for now`}
         </Button>
       </WizardFooter>
     </>

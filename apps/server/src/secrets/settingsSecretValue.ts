@@ -9,11 +9,11 @@ import type * as SecretResolver from "@cocode/secret-provider-core/server/Secret
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 
-export function sameCredentialOrigin(left: string, right: string): boolean {
-  const origin = URL.parse(left)?.origin;
-  return origin !== undefined && origin !== "null" && origin === URL.parse(right)?.origin;
-}
-
+/**
+ * Replaces each reference in the slots `schema` declares as `SettingsSecretValue` with the secret
+ * it names, read in one batch. A secret that cannot be read, or reads empty, keeps its reference,
+ * which `requireSettingsSecretLiteral` turns into an error for the consumer of that field.
+ */
 export const resolveSettingsSecrets = Effect.fn("SettingsSecrets.resolve")(function* <
   Settings extends Readonly<Record<string, unknown>>,
 >(resolver: SecretResolver.SecretResolver["Service"], schema: Schema.Top, settings: Settings) {
@@ -29,6 +29,11 @@ export const resolveSettingsSecrets = Effect.fn("SettingsSecrets.resolve")(funct
   );
 });
 
+/**
+ * The secret a credential setting holds or names. A named secret that cannot be read, or reads
+ * empty, fails instead of passing for a missing token, so callers that would fall back to another
+ * credential cannot silently switch accounts.
+ */
 export const requireSettingsSecret = Effect.fn("SettingsSecrets.require")(function* (
   resolver: SecretResolver.SecretResolver["Service"],
   value: SettingsSecretValue,

@@ -1,44 +1,29 @@
-import {
-  type IssueCapabilities,
+import type {
   EnvironmentId,
-  type IssueListEntry,
-  type IssueListResult,
+  IssueListEntry,
+  IssueListResult,
   IssueTrackerKind,
-  type IssueTrackerSummary,
+  IssueTrackerSummary,
   ProjectId,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applyIssueContinuations,
   continueIssuePage,
   groupIssues,
   holdIssuePages,
   issueCursorsForHost,
   issueFilterScopes,
-  issueProjectChoiceKey,
-  issueProjectChoices,
   rereadIssuePage,
 } from "./issueList.ts";
 
-const environmentId = EnvironmentId.make("env-1");
-const api = ProjectId.make("api");
-const selectionCapabilities: IssueCapabilities = {
-  create: false,
-  edit: false,
-  comment: false,
-  labels: true,
-  assignees: true,
-  reactions: false,
-  templates: false,
-  linkedPullRequests: false,
-  events: false,
-  search: false,
-};
+const environmentId = "env-1" as EnvironmentId;
+const api = "api" as ProjectId;
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {
-    tracker: IssueTrackerKind.make("github"),
+    tracker: "github" as IssueTrackerKind,
     host: "github.com",
     scope: "acme/api",
     displayKey: `#${overrides.key}`,
@@ -63,19 +48,15 @@ function answer(overrides: Partial<IssueListResult>): IssueListResult {
 }
 
 function hold(first: IssueListResult) {
-  return requirePresent(holdIssuePages([[environmentId, first]], new Map()).get(environmentId));
+  return holdIssuePages([[environmentId, first]], new Map()).get(environmentId)!;
 }
 
 describe("continueIssuePage", () => {
   const failure = { projectId: api, projectTitle: "api", message: "rate limited" };
-  const firstPageFailure = {
-    projectId: ProjectId.make("web"),
-    projectTitle: "web",
-    message: "boom",
-  };
+  const firstPageFailure = { projectId: "web" as ProjectId, projectTitle: "web", message: "boom" };
   const cursors = { "github.com acme/api": "c1", "linear.app ENG": "l1" };
 
-  it("drops a continuation's error once a retry of the same cursors works", () => {
+  it("[control:issue-retry] drops a continuation's error once a retry of the same cursors works", () => {
     const first = hold(answer({ errors: [firstPageFailure], nextCursors: cursors }));
     const failed = continueIssuePage(
       first,
@@ -138,6 +119,23 @@ describe("holdIssuePages", () => {
     expect(held.entries.map((issue) => issue.key)).toContain("2");
   });
 
+  it("keeps a continuation that answers after a refresh replaced its first page", () => {
+    const cursors = { "github.com acme/api": "page-2" };
+    const first = answer({ entries: [entry({ key: "3" })], nextCursors: cursors });
+    const page = hold(first);
+    const refreshed = answer({
+      entries: [entry({ key: "4" }), entry({ key: "3" })],
+      nextCursors: cursors,
+    });
+    const pages = holdIssuePages([[environmentId, refreshed]], new Map([[environmentId, page]]));
+    const continued = applyIssueContinuations(pages, [[environmentId, refreshed]], "", [
+      { environmentId, page, result: answer({ entries: [entry({ key: "2" })] }), cursors },
+    ]);
+    const held = holdIssuePages([[environmentId, refreshed]], continued).get(environmentId)!;
+    expect(held.entries.map((issue) => issue.key)).toEqual(["3", "2"]);
+    expect(held.rereading).toBe(refreshed);
+  });
+
   it("starts over when the list's filters change", () => {
     const cursors = { "github.com acme/api": "page-2" };
     const first = holdIssuePages(
@@ -154,6 +152,24 @@ describe("holdIssuePages", () => {
     ).get(environmentId)!;
     expect(held.entries.map((issue) => issue.key)).toEqual(["1"]);
     expect(held.nextCursors).toEqual(cursors);
+  });
+
+  it("keeps a machine's loaded pages when another machine joins the list", () => {
+    const cursors = { "github.com acme/api": "page-2" };
+    const first = answer({ entries: [entry({ key: "3" })], nextCursors: cursors });
+    const keys = new Map([[environmentId, "open"]]);
+    const page = holdIssuePages([[environmentId, first]], new Map(), keys).get(environmentId)!;
+    const continued = continueIssuePage(page, answer({ entries: [entry({ key: "2" })] }), cursors);
+    const peer = "env-2" as EnvironmentId;
+    const held = holdIssuePages(
+      [
+        [environmentId, first],
+        [peer, answer({})],
+      ],
+      new Map([[environmentId, continued]]),
+      new Map([...keys, [peer, "open"]]),
+    ).get(environmentId)!;
+    expect(held.entries.map((issue) => issue.key)).toEqual(["3", "2"]);
   });
 
   it("reads the loaded pages again, dropping a continuation ticket closed out of an open list", async () => {
@@ -188,23 +204,24 @@ describe("holdIssuePages", () => {
 });
 
 describe("issueFilterScopes", () => {
-  const tracker = (overrides: Partial<IssueTrackerSummary>): IssueTrackerSummary => ({
-    tracker: IssueTrackerKind.make("linear"),
-    host: "linear.app",
-    projectCount: 1,
-    capabilities: selectionCapabilities,
-    configured: true,
-    detail: null,
-    ...overrides,
-  });
+  const tracker = (overrides: Partial<IssueTrackerSummary>): IssueTrackerSummary =>
+    ({
+      tracker: "linear",
+      host: "linear.app",
+      projectCount: 1,
+      capabilities: { labels: true, assignees: true },
+      configured: true,
+      detail: null,
+      ...overrides,
+    }) as IssueTrackerSummary;
   const linearRow = entry({
     key: "ENG-1",
-    tracker: IssueTrackerKind.make("linear"),
+    tracker: "linear" as IssueTrackerKind,
     host: "linear.app",
     scope: "ENG",
   });
 
-  it("offers a bound standalone tracker's scope, named by the rows it listed", () => {
+  it("[control:sync-ios-project] offers a bound standalone tracker's scope, named by the rows it listed", () => {
     const held = new Map([
       [
         environmentId,
@@ -223,31 +240,18 @@ describe("issueFilterScopes", () => {
       },
     ]);
   });
-
-  it("offers a bound tracker's scope the answer names when a search matches nothing", () => {
-    const scope = {
-      projectId: api,
-      tracker: IssueTrackerKind.make("linear"),
-      host: "linear.app",
-      scope: "ENG",
-    };
-    const held = new Map([
-      [environmentId, hold(answer({ trackers: [tracker({})], entries: [], scopes: [scope] }))],
-    ]);
-    expect(issueFilterScopes(held, [])).toEqual([{ environmentId, input: scope }]);
-  });
 });
 
 describe("groupIssues", () => {
   it("lists an issue once when two environments hold the same repository", () => {
     const github = {
-      tracker: IssueTrackerKind.make("github"),
+      tracker: "github",
       host: "github.com",
       projectCount: 1,
-      capabilities: selectionCapabilities,
+      capabilities: { labels: true, assignees: true },
       configured: true,
       detail: null,
-    } satisfies IssueTrackerSummary;
+    } as IssueTrackerSummary;
     const page = answer({
       trackers: [github],
       entries: [entry({ key: "1" }), entry({ key: "2" })],
@@ -256,112 +260,16 @@ describe("groupIssues", () => {
       [
         [environmentId, page],
         [
-          EnvironmentId.make("env-2"),
+          "env-2" as EnvironmentId,
           answer({
             ...page,
-            entries: page.entries.map((row) => ({ ...row, projectId: ProjectId.make("other") })),
+            entries: page.entries.map((row) => ({ ...row, projectId: "other" as ProjectId })),
           }),
         ],
       ],
       new Map(),
     );
     const [group] = groupIssues(held, "", []);
-    expect(requirePresent(group).rows.map((row) => row.displayKey)).toEqual(["#1", "#2"]);
+    expect(group!.rows.map((row) => row.displayKey)).toEqual(["#1", "#2"]);
   });
-
-  it("keeps same-keyed issues from two Linear workspaces apart", () => {
-    const linear = {
-      tracker: IssueTrackerKind.make("linear"),
-      host: "linear.app",
-      projectCount: 1,
-      capabilities: selectionCapabilities,
-      configured: true,
-      detail: null,
-    } satisfies IssueTrackerSummary;
-    const inWorkspace = (workspace: string) =>
-      answer({
-        trackers: [linear],
-        entries: [
-          entry({
-            tracker: IssueTrackerKind.make("linear"),
-            host: "linear.app",
-            scope: "ENG",
-            key: "ENG-1",
-            url: `https://linear.app/${workspace}/issue/ENG-1`,
-          }),
-        ],
-      });
-    const held = holdIssuePages(
-      [
-        [environmentId, inWorkspace("acme")],
-        [EnvironmentId.make("env-2"), inWorkspace("globex")],
-      ],
-      new Map(),
-    );
-    const [group] = groupIssues(held, "", []);
-    expect(requirePresent(group).rows.map((row) => row.url)).toEqual([
-      "https://linear.app/acme/issue/ENG-1",
-      "https://linear.app/globex/issue/ENG-1",
-    ]);
-  });
-});
-it("[control:sync-ios-project] lists each issues-capable project separately, keeping scratch and selected projects", () => {
-  const local = EnvironmentId.make("env-local");
-  const remote = EnvironmentId.make("env-remote");
-  const offline = EnvironmentId.make("env-offline");
-  const projects = [
-    {
-      id: ProjectId.make("p1"),
-      environmentId: local,
-      title: "app",
-      workspaceRoot: "/work/app-a",
-      repositoryIdentity: { canonicalKey: "github.com/acme/app" },
-    },
-    {
-      id: ProjectId.make("p2"),
-      environmentId: local,
-      title: "app",
-      workspaceRoot: "/work/app-b",
-      repositoryIdentity: { canonicalKey: "github.com/acme/app" },
-    },
-    {
-      id: ProjectId.make("scratch"),
-      environmentId: local,
-      title: "No project",
-      workspaceRoot: "/tmp/scratch",
-      isScratch: true as const,
-      repositoryIdentity: null,
-    },
-    {
-      id: ProjectId.make("p3"),
-      environmentId: remote,
-      title: "api",
-      workspaceRoot: "/srv/api",
-      repositoryIdentity: null,
-    },
-    {
-      id: ProjectId.make("p4"),
-      environmentId: offline,
-      title: "legacy",
-      workspaceRoot: "/old/legacy",
-      repositoryIdentity: null,
-    },
-  ];
-  const labels = new Map([
-    [local, "MacBook"],
-    [remote, "Linux"],
-    [offline, "Old"],
-  ]);
-  const choices = issueProjectChoices(projects, {
-    environmentLabels: labels,
-    servesIssues: (id) => id === local,
-    selected: { environmentId: offline, projectId: ProjectId.make("p4") },
-  });
-  expect(choices.map((project) => [project.environmentId, project.id, project.title])).toEqual([
-    [local, "p1", "app · MacBook · /work/app-a"],
-    [local, "p2", "app · MacBook · /work/app-b"],
-    [offline, "p4", "legacy"],
-    [local, "scratch", "No project"],
-  ]);
-  expect(issueProjectChoiceKey(local, ProjectId.make("p1"))).toBe('["env-local","p1"]');
 });

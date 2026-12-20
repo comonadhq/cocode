@@ -1,5 +1,6 @@
 import { resolveHighlightLanguage } from "../lib/highlightLanguage";
 
+// Fences enriched-markdown colours itself: cpp/highlight/CodeBlockLanguages.cpp entries with a default grammar.
 const NATIVE_HIGHLIGHT_FENCES = new Set([
   "bash",
   "c",
@@ -28,6 +29,7 @@ const NATIVE_HIGHLIGHT_FENCES = new Set([
   "zsh",
 ]);
 
+/** A fenced code block for `code`, with a backtick fence longer than any backtick run inside it. */
 export function fencedCodeMarkdown(code: string, language: string): string {
   let longestRun = 0;
   for (const [run] of code.matchAll(/`+/g)) longestRun = Math.max(longestRun, run.length);

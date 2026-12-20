@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Uses node:crypto for content digests and node:fs/promises lstat for symlink-safe directory staging.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses node:crypto for content digests and node:fs/promises lstat for symlink-safe directory staging.
 import {
   BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
   BROWSER_EXTENSION_MAX_FILE_COUNT,

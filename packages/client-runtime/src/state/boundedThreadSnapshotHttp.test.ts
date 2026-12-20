@@ -145,15 +145,12 @@ describe("boundedThreadSnapshotLoader", () => {
       return Effect.gen(function* () {
         const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
         const result = yield* loader.load(PREPARED, THREAD_ID);
-        const [url] = urls;
-        if (url === undefined) throw new Error("Missing snapshot request");
-        const params = new URL(url).searchParams;
-        expect(params.get("compactTurnItems")).toBe("1");
-        expect(params.get("compactIds")).toBe("1");
-        expect(params.get("pruneOffWindowMessages")).toBe("1");
-        expect(params.get("compactItemBodies")).toBe("1");
-        expect(params.get("deferWork")).toBe("1");
-        expect(params.get("deferTurns")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("compactTurnItems")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("compactIds")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("compactItemBodies")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("pruneOffWindowMessages")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("deferWork")).toBe("1");
+        expect(new URL(urls[0]!).searchParams.get("deferTurns")).toBe("1");
         expect(result._tag).toBe("present");
         if (result._tag !== "present") return;
         expect(result.snapshot.projection.turnItems.map((item) => String(item.id))).toEqual([

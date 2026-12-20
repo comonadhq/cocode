@@ -32,8 +32,7 @@ function browserOriginAllowed(): boolean {
   return hostname === BRAND_HOST || hostname.endsWith(`.${BRAND_HOST}`);
 }
 
-export function hasCloudPublicConfig(): boolean {
-  const config = resolveCloudPublicConfig();
+export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
   if (!config.supabaseUrl || !config.supabasePublishableKey || !config.relayUrl) return false;
   return browserOriginAllowed();
 }

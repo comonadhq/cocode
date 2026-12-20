@@ -1,11 +1,12 @@
-import { useRef } from "react";
+import { useGT, useMessages } from "gt-react-native";
+import { useEffect, useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
-import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
+import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
 import {
   workspaceListFilterIcon,
   type WorkspaceListHeaderProps,
@@ -20,23 +21,23 @@ function SidebarColumnHeader(
     readonly sidebar: NonNullable<WorkspaceListHeaderProps["sidebar"]>;
   },
 ) {
+  const gt = useGT();
+  const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
-  const history = useThreadSearchHistory(
-    (query) => {
-      searchBarRef.current?.setText(query);
-      search.onChangeText(query);
-      searchBarRef.current?.focus();
-    },
-    () => {
-      searchBarRef.current?.setText("");
-      search.onChangeText("");
-    },
-  );
+  const lastNativeQueryRef = useRef(search.value);
+  const rememberSearch = useRememberThreadSearch();
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pushes externally selected recent searches into the native UISearchBar
+  useEffect(() => {
+    if (search.value === lastNativeQueryRef.current) return;
+    lastNativeQueryRef.current = search.value;
+    searchBarRef.current?.setText(search.value);
+  }, [search.value]);
   useHardwareKeyboardCommand("focusSearch", () => {
     const focus = () => searchBarRef.current?.focus();
     if (!sidebar.visible) {
       sidebar.onRequestVisibility();
+      // Focus once the revealed sidebar has slid in.
       setTimeout(focus, 240);
     } else {
       focus();
@@ -45,17 +46,13 @@ function SidebarColumnHeader(
   });
   const items = createWorkspaceListHeaderItems({
     filter: {
-      accessibilityLabel: "Filter threads",
+      accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),
-      title: "Thread list options",
-      items: history.menu
-        ? [
-            ...props.filter.items,
-            { id: "search-history", title: history.menu.title, items: history.menu.items },
-          ]
-        : props.filter.items,
+      title: gt`Thread list options`,
+      items: props.filter.items,
     },
     onOpenSettings: props.onOpenSettings,
+    resolve: m,
   });
 
   return (
@@ -67,6 +64,7 @@ function SidebarColumnHeader(
           trailingItemCount: items.length,
           onOpenEnvironments: props.onOpenEnvironments,
           fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
+          resolve: m,
         }),
         headerSearchBarOptions: {
           ref: searchBarRef,
@@ -76,12 +74,21 @@ function SidebarColumnHeader(
           obscureBackground: false,
           placeholder: search.placeholder,
           placement: "stacked",
-          onCancelButtonPress: () => {
-            history.remember(search.value);
-            search.onChangeText("");
+          onFocus: () => search.onActiveChange?.(true),
+          onBlur: () => {
+            if (lastNativeQueryRef.current.trim().length === 0) search.onActiveChange?.(false);
           },
-          onSearchButtonPress: ({ nativeEvent }) => history.remember(nativeEvent.text),
-          onChangeText: (event) => search.onChangeText(event.nativeEvent.text),
+          onCancelButtonPress: () => {
+            rememberSearch(search.value);
+            lastNativeQueryRef.current = "";
+            search.onChangeText("");
+            search.onActiveChange?.(false);
+          },
+          onChangeText: (event) => {
+            lastNativeQueryRef.current = event.nativeEvent.text;
+            search.onChangeText(event.nativeEvent.text);
+          },
+          onSearchButtonPress: () => rememberSearch(search.value),
         },
         unstable_headerRightItems: () => items,
       }}

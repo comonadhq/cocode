@@ -8,43 +8,46 @@ import {
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
+
+import { searchThreadList } from "./threadList.ts";
 
 import {
-  claimThreadOpen,
   createThreadSearchResultsAtomFamily,
+  makeThreadOpenLedger,
+  filterSearchableThreads,
+  groupProjectIdsByEnvironment,
   makeThreadSearchKey,
+  nextShownOrder,
   threadSearchMatchKey,
-  threadSearchSubject,
   threadTitleMatchesQuery,
 } from "./threadSearch.ts";
 
 const envA = EnvironmentId.make("env-a");
 const envB = EnvironmentId.make("env-b");
 
-it("[control:sync-fix-50683] matches destination titles without accents in either the title or query", () => {
+it("[control:sync-fix-50683] [control:sync-fix-51469] [control:sync-fix-53452] matches thread titles regardless of accents and case, like the server search", () => {
   expect(threadTitleMatchesQuery("Résumé draft", "resume")).toBe(true);
   expect(threadTitleMatchesQuery("Resume draft", " RÉSUMÉ ")).toBe(true);
   expect(threadTitleMatchesQuery("Cafe\u0301 menu", "café")).toBe(true);
-  expect(threadTitleMatchesQuery("İstanbul trip", "istanbul")).toBe(true);
   expect(threadTitleMatchesQuery("Anything", "")).toBe(true);
   expect(threadTitleMatchesQuery("Résumé draft", "invoice")).toBe(false);
-});
+  expect(threadTitleMatchesQuery("Fix mobile sidebar scroll", "fix scroll")).toBe(true);
+  expect(threadTitleMatchesQuery("Fix mobile sidebar scroll", "sidebar  fix")).toBe(true);
+  expect(threadTitleMatchesQuery("Fix mobile sidebar scroll", '"mobile  sidebar"')).toBe(true);
+  expect(threadTitleMatchesQuery("Fix mobile sidebar scroll", '"fix scroll"')).toBe(false);
+  expect(threadTitleMatchesQuery("Fix mobile sidebar scroll", "fix invoice")).toBe(false);
+  expect(threadTitleMatchesQuery("Julius\u2019s PR", "julius's")).toBe(true);
 
-it("[control:sync-fix-51469] searches for the words inside paired destination quotes", () => {
-  expect(threadTitleMatchesQuery("Fix sidebar layout", ' "fix sidebar" ')).toBe(true);
-  expect(threadTitleMatchesQuery("Résumé draft", "“resume draft”")).toBe(true);
-  expect(threadTitleMatchesQuery("Fix the sidebar", '"fix sidebar"')).toBe(false);
-});
-
-it("[control:sync-fix-53452] finds every destination word in any order but keeps quoted words together", () => {
-  const title = "Fix mobile sidebar scroll";
-  expect(threadTitleMatchesQuery(title, "fix scroll")).toBe(true);
-  expect(threadTitleMatchesQuery(title, "sidebar  fix")).toBe(true);
-  expect(threadTitleMatchesQuery(title, '"mobile  sidebar"')).toBe(true);
-  expect(threadTitleMatchesQuery(title, '"fix scroll"')).toBe(false);
-  expect(threadTitleMatchesQuery(title, "fix invoice")).toBe(false);
-  expect(threadTitleMatchesQuery("Julius’s PR", "julius's")).toBe(true);
+  const toLocaleLowerCase = String.prototype.toLocaleLowerCase;
+  String.prototype.toLocaleLowerCase = function () {
+    return toLocaleLowerCase.call(this, "tr");
+  };
+  try {
+    expect(threadTitleMatchesQuery("İstanbul trip", "istanbul")).toBe(true);
+  } finally {
+    String.prototype.toLocaleLowerCase = toLocaleLowerCase;
+  }
 });
 
 it("merges successful environments, and reports a failure only when none answered", () => {
@@ -104,8 +107,10 @@ it("asks environments that omit older settled threads for their rows, with the c
     labelPrefix: "test:thread-search",
   });
   const registry = AtomRegistry.make();
+  const projectA = ProjectId.make("project-a");
+  const projectB = ProjectId.make("project-b");
   const scope = {
-    projectIds: [ProjectId.make("project-a")],
+    projectIdsByEnvironment: { [envA]: [projectA], [envB]: [projectB] },
     environmentLabels: { [envA]: "Laptop" },
   };
 
@@ -121,7 +126,7 @@ it("asks environments that omit older settled threads for their rows, with the c
       {
         query: "ui",
         olderSettledBefore: "2026-10-01T00:00:00.000Z",
-        projectIds: scope.projectIds,
+        projectIds: [projectA],
         environmentLabel: "Laptop",
         titlesOnly: true,
       },
@@ -133,39 +138,207 @@ it("asks environments that omit older settled threads for their rows, with the c
   inputs.length = 0;
   // Message hits stay in the caller's projects without an older settled cut too.
   registry.get(search.results(makeThreadSearchKey([envB], "needle", scope)));
-  expect(inputs).toEqual([[envB, { query: "needle", projectIds: scope.projectIds }]]);
+  expect(inputs).toEqual([[envB, { query: "needle", projectIds: [projectB] }]]);
 
   registry.dispose();
 });
 
-it("ranks recent threads by this client's own latest open", () => {
-  const thread = {
+describe("searchThreadList", () => {
+  const searchThread = (id: string, title: string, latestUserMessageAt: string) => ({
     environmentId: envA,
-    id: ThreadId.make("thread-local"),
-    title: "Local",
+    id: ThreadId.make(id),
+    title,
+    branch: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: latestUserMessageAt,
+    latestUserMessageAt,
+    opens: null,
+  });
+  const threads = [
+    searchThread("thread-1", "Fix workspace search", "2026-10-20T00:00:00.000Z"),
+    searchThread("thread-2", "Review providers", "2026-10-22T00:00:00.000Z"),
+    searchThread("thread-3", "WORKTREE cleanup", "2026-09-01T00:00:00.000Z"),
+    searchThread("thread-4", "Homework notes", "2026-10-22T00:00:00.000Z"),
+  ];
+  const now = Date.parse("2026-10-23T00:00:00.000Z");
+  const contentKeys = (...ids: ReadonlyArray<string>) =>
+    new Set(
+      ids.map((id) => threadSearchMatchKey({ environmentId: envA, threadId: ThreadId.make(id) })),
+    );
+
+  it("ranks word matches by recent use, then lists message matches once", () => {
+    expect(searchThreadList(threads, "work", contentKeys("thread-1", "thread-2"), now)).toEqual({
+      titleMatches: [threads[0], threads[2], threads[3]],
+      contentMatches: [threads[1]],
+    });
+  });
+
+  it("matches project titles and environment labels when provided", () => {
+    const multiEnvThreads = [
+      searchThread("thread-local", "Fix auth", "2026-10-20T00:00:00.000Z"),
+      {
+        ...searchThread("thread-remote", "Fix auth", "2026-10-20T00:00:00.000Z"),
+        environmentId: envB,
+      },
+    ];
+    const result = searchThreadList(multiEnvThreads, "beebox auth", new Set(), now, {
+      projectTitleOf: () => "cocode",
+      environmentLabelOf: (thread) => (thread.environmentId === envB ? "BeeBox" : "MacBook"),
+    });
+    expect(result.titleMatches.map((thread) => thread.id)).toEqual(["thread-remote"]);
+  });
+
+  it("keeps message matches visible when titleLimit trims overflow title matches", () => {
+    const result = searchThreadList(threads, "work", contentKeys("thread-4", "thread-2"), now, {
+      titleLimit: 1,
+    });
+    expect(result.titleMatches.map((thread) => thread.id)).toEqual(["thread-1"]);
+    expect(result.contentMatches.map((thread) => thread.id)).toEqual(["thread-4", "thread-2"]);
+  });
+});
+
+it("filters out subagents, remote delegates, side chats, workflow steps, archived, and departed threads", () => {
+  const listedLineage = {
+    rootThreadId: ThreadId.make("root"),
+    parentThreadId: null,
+    relationshipToParent: null,
+  } as const;
+  const threads = [
+    { id: "ok", archivedAt: null, lineage: listedLineage },
+    { id: "archived", archivedAt: "2026-10-01T00:00:00.000Z", lineage: listedLineage },
+    {
+      id: "subagent",
+      archivedAt: null,
+      lineage: {
+        rootThreadId: ThreadId.make("root"),
+        parentThreadId: ThreadId.make("root"),
+        relationshipToParent: "subagent" as const,
+      },
+    },
+    {
+      id: "side-chat",
+      archivedAt: null,
+      lineage: {
+        rootThreadId: ThreadId.make("root"),
+        parentThreadId: ThreadId.make("root"),
+        relationshipToParent: "fork" as const,
+        sideChat: true,
+      },
+    },
+    {
+      id: "workflow",
+      archivedAt: null,
+      lineage: { ...listedLineage, workflowStep: true },
+    },
+    {
+      id: "remote-delegate",
+      archivedAt: null,
+      lineage: listedLineage,
+      delegatedFrom: {
+        environmentId: envB,
+        threadId: ThreadId.make("parent"),
+        title: "Parent",
+      },
+    },
+    {
+      id: "departed",
+      archivedAt: null,
+      lineage: listedLineage,
+      handoff: {
+        handoffId: "h-1",
+        state: "departed" as const,
+        environmentId: envB,
+        label: "Other",
+        threadId: ThreadId.make("continued"),
+      },
+    },
+  ];
+  expect(filterSearchableThreads(threads).map((thread) => thread.id)).toEqual(["ok"]);
+});
+
+it("skips environments outside projectIdsByEnvironment", () => {
+  const envC = EnvironmentId.make("env-c");
+  const projA = ProjectId.make("proj-a");
+  const projB = ProjectId.make("proj-b");
+  const inputs: Array<readonly [EnvironmentId, OrchestrationV2SearchThreadsInput]> = [];
+  const search = createThreadSearchResultsAtomFamily<Error>({
+    getSearchAtom: (environmentId, input) => {
+      inputs.push([environmentId, input]);
+      return Atom.make(AsyncResult.success({ matches: [] }));
+    },
+    labelPrefix: "test:thread-search-scoped",
+  });
+  const registry = AtomRegistry.make();
+
+  try {
+    const projectIdsByEnvironment = groupProjectIdsByEnvironment([
+      { environmentId: envA, projectId: projA },
+      { environmentId: envA, projectId: projB },
+    ]);
+    registry.get(
+      search.results(
+        makeThreadSearchKey([envA, envB, envC], "compaction", {
+          projectIdsByEnvironment,
+        }),
+      ),
+    );
+    expect(inputs).toEqual([[envA, { query: "compaction", projectIds: [projA, projB] }]]);
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("reranks freely while nextShownOrder is unlocked, then locks on settlement", () => {
+  const fast = Array.from({ length: 12 }, (_, index) => `a${index}`);
+  const first = nextShownOrder(null, "rust", fast, 10, { locked: false });
+  expect(first.keys.slice(0, first.shown)).toEqual(fast.slice(0, 10));
+
+  // While unlocked, slower environments can take top slots instead of being pushed past the limit.
+  const slow = ["b0", "b1", "b2", "b3"];
+  const unlocked = nextShownOrder(first, "rust", [...slow, ...fast], 10, { locked: false });
+  expect(unlocked.keys.slice(0, unlocked.shown)).toEqual([...slow, ...fast.slice(0, 6)]);
+
+  // Unchanged ranking reuses the previous object reference.
+  expect(nextShownOrder(unlocked, "rust", [...slow, ...fast], 10, { locked: false })).toBe(
+    unlocked,
+  );
+
+  // Once locked, shown rows hold their places.
+  const locked = nextShownOrder(unlocked, "rust", ["c0", ...slow, ...fast], 10, { locked: true });
+  expect(locked.keys.slice(0, 10)).toEqual(unlocked.keys.slice(0, 10));
+  expect(locked.keys[10]).toBe("c0");
+});
+
+it("marks untouched automated threads and settled/pinned flags in subjects", () => {
+  const base = {
+    environmentId: envA,
+    id: ThreadId.make("thread-flags"),
+    title: "Automated run",
     branch: null,
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-01T00:00:00.000Z",
-    latestUserMessageAt: null,
-    opens: { openedAt: 1_000, score: 1, picks: [] },
+    latestUserMessageAt: "2026-10-01T00:05:00.000Z",
+    latestUserAuthoredMessageAt: null,
+    opens: null,
+    projectId: ProjectId.make("proj-active"),
+    settledOverride: "settled" as const,
+    pinnedAt: "2026-10-02T00:00:00.000Z",
   };
-  claimThreadOpen(envA, "thread-local", 5_000);
-  expect(threadSearchSubject(thread, null).opens?.openedAt).toBe(5_000);
-  // Also when the server has no record of opens, as an older server would not.
-  claimThreadOpen(envA, "thread-unrecorded", 6_000);
-  expect(
-    threadSearchSubject({ ...thread, id: ThreadId.make("thread-unrecorded"), opens: null }, null)
-      .opens,
-  ).toEqual({ openedAt: 6_000, score: 1, picks: [] });
-  claimThreadOpen(envA, "thread-local", 7_000);
-  expect(threadSearchSubject(thread, null).opens?.openedAt).toBe(7_000);
-  expect(threadSearchSubject(thread, "Project").projectTitle).toBe("Project");
-});
+  const subject = makeThreadOpenLedger().subject(base, "App", "Laptop");
+  expect(subject.untouchedAutomated).toBe(true);
+  expect(subject.settled).toBe(true);
+  expect(subject.pinned).toBe(true);
 
-it("sends one open per thread every ten minutes by this client's clock", () => {
-  const minute = 60_000;
-  expect(claimThreadOpen(envA, "thread-open", 0)).toBe(true);
-  expect(claimThreadOpen(envA, "thread-open", 9 * minute)).toBe(false);
-  expect(claimThreadOpen(envB, "thread-open", 9 * minute)).toBe(true);
-  expect(claimThreadOpen(envA, "thread-open", 10 * minute)).toBe(true);
+  // An empty brand-new thread or a human-authored thread is not marked untouched automated.
+  expect(
+    makeThreadOpenLedger().subject({ ...base, latestUserMessageAt: null }, "App", "Laptop")
+      .untouchedAutomated,
+  ).toBeUndefined();
+  expect(
+    makeThreadOpenLedger().subject(
+      { ...base, latestUserAuthoredMessageAt: "2026-10-01T00:05:00.000Z" },
+      "App",
+      "Laptop",
+    ).untouchedAutomated,
+  ).toBeUndefined();
 });

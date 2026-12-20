@@ -1,4 +1,4 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { SharedContextPage } from "@cocode/client-runtime/relay";
 import {
   lazy,
@@ -12,9 +12,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
+  PlugIcon,
   createLucideIcon,
   CalendarClockIcon,
   FileDiffIcon,
@@ -30,7 +32,6 @@ import {
   LibraryBigIcon,
   MicIcon,
   PaletteIcon,
-  PlugIcon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
@@ -41,11 +42,14 @@ import {
 } from "lucide-react";
 import { resolveEventKeys } from "@cocode/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { T, useGT, useMessages, part, plural } from "gt-react";
 
+import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { PickerRowContent } from "../ui/picker-row-content";
 import {
   SidebarContent,
   SidebarFooter,
@@ -61,12 +65,14 @@ import {
   searchSettings,
   revealSettingsSearchTarget,
   settingsNavGroups,
+  SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchItem,
 } from "./settingsSearch";
 import {
   useAvailableSettingsSearchItems,
+  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
@@ -122,7 +128,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/connections": ServerIcon,
   "/settings/shared-context": LibraryBigIcon,
   "/settings/access": ShieldCheckIcon,
-  "/settings/mcp": PlugIcon,
   "/settings/secrets": KeyRoundIcon,
   "/settings/maintenance": WrenchIcon,
   "/settings/labs": FlaskConicalIcon,
@@ -136,19 +141,20 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/open-source-licenses": "/settings/about",
 };
 
-// Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
 
 function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   const Icon = SETTINGS_SECTION_ICONS[to];
-  return <Icon className="size-4 h-5 shrink-0 text-(--sidebar-icon-color)" />;
+  return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const registry = useContext(RegistryContext);
-  const navArea = workspaceAreaProps("settings-nav", 0, "Settings sections");
+  const gt = useGT();
+  const m = useMessages();
+  const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
   const navigate = useNavigate();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
@@ -160,14 +166,20 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
+  const [scrollActiveResult, setScrollActiveResult] = useState(true);
+  const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
-  const results = searchSettings(query, searchableItems);
+  const navGroups = settingsNavGroups(
+    useHasSecretProvidersEnvironment(),
+    useHasMcpGatewayEnvironment(),
+  );
+  const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
   // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
   if (activeResultIndex > maxResultIndex) {
+    setScrollActiveResult(true);
     setActiveResultIndex(maxResultIndex);
   }
 
@@ -196,7 +208,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             target.tagName === "TEXTAREA" ||
             target.isContentEditable)) ||
           target.closest(
-            '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-keybinding-capture]',
+            '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
           ) !== null)
       ) {
         return;
@@ -231,8 +243,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const clearSearch = () => {
     setQuery("");
+    setScrollActiveResult(true);
     setActiveResultIndex(0);
   };
+  // The narrow nav collapses to an icon strip with no room for results.
   if (isNarrow && isSearching && !compactSearchOpen) clearSearch();
   const handleSearchResultClick = (item: SettingsSearchItem) => {
     setCompactSearchOpen(false);
@@ -272,10 +286,17 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && (query || event.repeat)) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+      return;
+    }
     if (results.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       const next = (activeResultIndex + 1) % results.length;
+      setScrollActiveResult(true);
       setActiveResultIndex(next);
       const result = results[next];
       if (result) preloadSection(result.to);
@@ -284,6 +305,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (event.key === "ArrowUp") {
       event.preventDefault();
       const next = (activeResultIndex - 1 + results.length) % results.length;
+      setScrollActiveResult(true);
       setActiveResultIndex(next);
       const result = results[next];
       if (result) preloadSection(result.to);
@@ -298,26 +320,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleNavKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    const view = event.currentTarget.ownerDocument.defaultView;
-    if (
-      !view ||
-      !(event.target instanceof view.Node) ||
-      !event.currentTarget.contains(event.target)
-    )
-      return;
-    if (isSearching || (event.target === searchInputRef.current && (query || event.repeat))) {
+    if (isSearching && event.target instanceof Node && event.currentTarget.contains(event.target)) {
       event.preventDefault();
       event.stopPropagation();
       clearSearch();
       searchInputRef.current?.focus();
       return;
     }
-    if (!compactSearchOpen || !isNarrow) return;
+    if (!compactSearchOpen || isSearching || !window.matchMedia("(width < 48rem)").matches) return;
     event.preventDefault();
     event.stopPropagation();
-    const fromSearch = event.target === searchInputRef.current;
     flushSync(() => setCompactSearchOpen(false));
-    if (fromSearch) compactSearchButtonRef.current?.focus();
+    if (event.target === searchInputRef.current) compactSearchButtonRef.current?.focus();
   };
 
   return (
@@ -330,9 +344,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           setCompactSearchOpen(false);
         }
       }}
+      // Safari and macOS Firefox do not focus clicked buttons, so a blur would collapse the
+      // overlay before the click lands; keep focus on the search input instead.
       onMouseDown={(event) => {
-        if (isNarrow && compactSearchOpen && event.target !== searchInputRef.current)
-          event.preventDefault();
+        if (compactSearchOpen && event.target !== searchInputRef.current) event.preventDefault();
       }}
       onClick={(event) => {
         if (
@@ -367,12 +382,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.currentTarget.value);
+                  setScrollActiveResult(true);
                   setActiveResultIndex(0);
                 }}
                 onKeyDown={handleSearchKeyDown}
                 onFocus={() => setCompactSearchOpen(true)}
-                placeholder="Search"
-                aria-label="Search settings"
+                placeholder={gt`Search`}
+                aria-label={gt`Search settings`}
                 role="combobox"
                 aria-autocomplete="list"
                 aria-expanded={isSearching && hasResults}
@@ -390,7 +406,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   size="icon-micro"
                   variant="ghost-muted"
                   className="shrink-0"
-                  aria-label="Clear settings search"
+                  aria-label={gt`Clear settings search`}
                   onClick={() => {
                     clearSearch();
                     searchInputRef.current?.focus();
@@ -407,20 +423,24 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 role="status"
                 className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
               >
-                No settings found
+                <T>No settings found</T>
               </p>
             ) : null}
             {isSearching ? (
               <SidebarMenu
                 id={hasResults ? "settings-search-results" : undefined}
                 role={hasResults ? "listbox" : undefined}
-                aria-label={hasResults ? "Settings search results" : undefined}
+                aria-label={hasResults ? gt`Settings search results` : undefined}
               >
                 {results.map((item, index) => (
                   <SidebarMenuItem
                     key={item.id}
                     role="presentation"
-                    ref={index === activeResultIndex ? scrollResultIntoView : undefined}
+                    ref={
+                      scrollActiveResult && index === activeResultIndex
+                        ? scrollResultIntoView
+                        : undefined
+                    }
                   >
                     <SidebarMenuButton
                       id={`settings-search-result-${item.id}`}
@@ -429,20 +449,27 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       tabIndex={-1}
                       size="sm"
                       isActive={index === activeResultIndex}
-                      className="h-auto min-h-10 items-start"
-                      onMouseMove={() => setActiveResultIndex(index)}
+                      className="h-auto min-h-10"
+                      onMouseMove={() => {
+                        setScrollActiveResult(false);
+                        setActiveResultIndex(index);
+                      }}
                       onPointerEnter={() => preloadSection(item.to)}
                       onClick={() => handleSearchResultClick(item)}
                     >
-                      <SettingsSectionIcon to={item.to} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-sidebar-foreground">
-                          {item.title}
-                        </span>
-                        <span className="block truncate text-2xs text-sidebar-muted-foreground/75">
-                          {SETTINGS_SECTION_LABELS[item.to]}
-                        </span>
-                      </span>
+                      <PickerRowContent
+                        icon={<SettingsSectionIcon to={item.to} />}
+                        title={
+                          <span className="truncate text-sm font-medium text-sidebar-foreground">
+                            {m(item.title)}
+                          </span>
+                        }
+                        description={
+                          <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                            {m(SETTINGS_SECTION_LABELS[item.to])}
+                          </span>
+                        }
+                      />
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -454,7 +481,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         ref={compactSearchButtonRef}
-                        aria-label="Search settings"
+                        aria-label={gt`Search settings`}
                         onClick={() => setCompactSearchOpen(true)}
                       >
                         <SearchIcon />
@@ -463,6 +490,57 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
+                  {mcpIssues.map(({ environmentId, label, failures }) => {
+                    const count = new Set(
+                      failures.map(({ definedBy, projectId, name }) =>
+                        JSON.stringify([definedBy, projectId, name]),
+                      ),
+                    ).size;
+                    const message = gt`${plural(
+                      { count },
+                      {
+                        one: part`${{ count }} MCP server needs attention`,
+                        other: part`${{ count }} MCP servers need attention`,
+                      },
+                    )}`;
+                    return (
+                      <SidebarMenu key={environmentId}>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            size="lg"
+                            aria-label={mcpIssues.length > 1 ? `${message} (${label})` : message}
+                            onClick={() => {
+                              setCompactSearchOpen(false);
+                              void navigate({
+                                to: "/settings/tools",
+                                search: { machine: environmentId },
+                                replace: true,
+                              });
+                            }}
+                          >
+                            <span className="shrink-0 text-warning">
+                              <CircleAlertIcon className="size-4" />
+                            </span>
+                            <span
+                              className={cn(
+                                "min-w-0 text-xs",
+                                !compactSearchOpen && "max-md:sr-only",
+                              )}
+                            >
+                              <span className="block whitespace-normal leading-tight">
+                                {message}
+                              </span>
+                              {mcpIssues.length > 1 ? (
+                                <span className="block truncate text-muted-foreground">
+                                  {label}
+                                </span>
+                              ) : null}
+                            </span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                    );
+                  })}
                   {navGroups.map((group, index) => (
                     <div
                       key={group.heading}
@@ -475,7 +553,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
                         )}
                       >
-                        {group.heading}
+                        {m(group.heading)}
                       </h3>
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
@@ -500,7 +578,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       !compactSearchOpen && "max-md:sr-only",
                                     )}
                                   >
-                                    {SETTINGS_SECTION_LABELS[to]}
+                                    {m(SETTINGS_NAV_LABELS[to])}
                                   </span>
                                 </SidebarMenuButton>
                               </SidebarMenuItem>

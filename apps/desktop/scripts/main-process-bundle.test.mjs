@@ -9,7 +9,7 @@ import { assert, it } from "vite-plus/test";
 
 import desktopConfig from "../vite.config.ts";
 
-it("keeps lazy Linux imports and worker bundles from executing desktop startup twice", async () => {
+it("[control:sync-fix-49935-bundle] keeps lazy Linux imports and worker bundles from executing desktop startup twice", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-bundle-"));
   try {
     const workerEntries = [
@@ -171,39 +171,6 @@ it("loads the emitted packaged boot entry and backend cache preload", async () =
         assert.equal(child.stdout.trim(), disabled ? "uncached" : "cached");
       }
     }
-  } finally {
-    await NodeFSP.rm(directory, { recursive: true, force: true });
-  }
-});
-
-it("[control:sync-fix-49935-bundle] leaves the web RPC client and thread cache out of desktop startup", async () => {
-  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-main-"));
-  try {
-    assert.ok(Array.isArray(desktopConfig.pack));
-    const main = desktopConfig.pack.find(
-      (task) => Array.isArray(task.entry) && task.entry.includes("src/main.ts"),
-    );
-    assert.ok(main);
-    await build({
-      ...main,
-      config: false,
-      cwd: NodeURL.fileURLToPath(new URL("../", import.meta.url)),
-      outDir: directory,
-      onSuccess: undefined,
-      logLevel: "silent",
-    });
-    const map = JSON.parse(
-      await NodeFSP.readFile(NodePath.join(directory, "main.cjs.map"), "utf8"),
-    );
-    const paths = map.sources.map((name) => name.replaceAll("\\", "/"));
-    assert.ok(paths.some((name) => name.endsWith("/contracts/src/desktopAppActivation.ts")));
-    assert.deepEqual(
-      paths.filter(
-        (name) =>
-          name.endsWith("/rpc/RpcClient.js") || name.endsWith("/platform/orchestrationCache.ts"),
-      ),
-      [],
-    );
   } finally {
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }

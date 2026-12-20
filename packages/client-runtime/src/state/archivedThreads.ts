@@ -74,6 +74,7 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
         if (snapshot !== null) {
           snapshots.push({ environmentId, snapshot });
         }
+        // A page that has not arrived still counts, so its tags apply to children elsewhere.
         environments.push({
           environmentId,
           threads: snapshot?.threads ?? [],
@@ -85,6 +86,8 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
         }
       }
 
+      // One pass over every environment's page, so archived tasks follow parents archived elsewhere.
+      // Any connected machine may hide an unloaded parent, so the global flag decides, not the scope.
       const hidingAnywhere = get(options.anyEnvironmentHidingAtom);
       const live = new Set(get(options.liveThreadRefsAtom).map(threadKey));
       const hidden = hiddenThreadKeys(
@@ -93,6 +96,8 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
         hidingAnywhere ? live : undefined,
         hidingAnywhere,
       );
+      // Unarchiving is not a shell removal, so this page is not refetched when another client
+      // unarchives a thread; the thread is live again and no longer belongs here.
       const shown = (environmentId: EnvironmentId, thread: { readonly id: ThreadId }) => {
         const key = threadKey({ environmentId, threadId: thread.id });
         return !hidden.has(key) && !live.has(key);

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the home migration rewrites sqlite files and gitdir text on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the home migration rewrites sqlite files and gitdir text on disk.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

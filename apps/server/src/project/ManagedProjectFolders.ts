@@ -7,7 +7,6 @@ import {
   type ThreadId,
   VcsProcessSpawnError,
 } from "@cocode/contracts";
-import { BRAND_HOSTED_APP_URL } from "@cocode/shared/brand";
 import { foldLatinDiacritics, newProjectFolderName } from "@cocode/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -29,7 +28,6 @@ import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { scratchFolderRoot } from "./scratchFolderRoot.ts";
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
   "ScratchUnavailableError",
@@ -69,6 +67,10 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
     return "Failed to create the project for threads without a project.";
   }
 }
+
+/** Where No project threads keep their folders, whether or not this CoCode home allows them. */
+export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
+  path.resolve(baseDir, "scratch");
 
 export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
 
@@ -112,6 +114,7 @@ export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
+    /** Like scratchRoot, but waits out failed Git checks until Git answers. */
     readonly settledScratchRoot: Effect.Effect<Option.Option<string>>;
     readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
@@ -203,7 +206,7 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    `Created in [CoCode](${BRAND_HOSTED_APP_URL}).`,
+    "Created in [CoCode](https://code.comonad.co.uk).",
     "",
   ].join("\n");
 }
@@ -279,6 +282,7 @@ const make = Effect.gen(function* () {
         },
       ),
     ),
+    // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.
     Exit.match({ onSuccess: () => Duration.infinity, onFailure: () => Duration.zero }),
   );
   const scratchProbe = probe.pipe(
@@ -289,16 +293,15 @@ const make = Effect.gen(function* () {
     ),
     Effect.onInterrupt(() => invalidate),
   );
+  // A symlinked scratch folder lets the No project live at either the link or its target.
   const scratchProjectRoot = (root: string) =>
     fileSystem.realPath(root).pipe(
-      Effect.flatMap(
-        Effect.fn("ManagedProjectFolders.resolveScratchProjectRoot")(function* (target) {
-          if (target === root) return root;
-          if (Option.isSome(yield* projects.getByWorkspaceRoot(target))) return target;
-          const link = yield* fileSystem.readLink(root);
-          const linkedRoot = path.resolve(path.dirname(root), link);
-          return Option.isSome(yield* projects.getByWorkspaceRoot(linkedRoot)) ? linkedRoot : root;
-        }),
+      Effect.flatMap((target) =>
+        target === root
+          ? Effect.succeed(root)
+          : projects
+              .getByWorkspaceRoot(target)
+              .pipe(Effect.map((project) => (Option.isSome(project) ? target : root))),
       ),
       Effect.orElseSucceed(() => root),
     );
@@ -308,6 +311,7 @@ const make = Effect.gen(function* () {
       : Effect.succeedNone;
   const scratchRoot = scratchProbe.pipe(Effect.flatMap(rootFromProbe));
   const settledScratchRoot = probe.pipe(
+    // oxlint-disable-next-line cocode/no-unbounded-retry -- the scratch folder can appear at any time; backs off to a minute until the scope closes
     Effect.retry({ schedule: settledProbeRetry }),
     Effect.orElseSucceed(() =>
       Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir })),
@@ -498,7 +502,7 @@ const make = Effect.gen(function* () {
       random
         .uuidV4()
         .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause }))),
-    ]).pipe(Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : removeFolder)));
+    ]).pipe(Effect.onError(() => removeFolder));
     const [commitError, id] = prepared;
     const project = yield* projects
       .create({

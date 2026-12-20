@@ -1,6 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { TextInputWrapper } from "expo-paste-input";
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, ScrollView, View, useWindowDimensions } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -15,6 +16,7 @@ import { cn } from "../../lib/cn";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
 import type { ComposerMediaSource, DraftComposerImageAttachment } from "../../lib/composerImages";
 import { convertPastedImagesToAttachments, pickComposerImages } from "../../lib/composerImages";
+import { loadResizeImageAttachments } from "../../state/preferences";
 import { useNativePaste } from "../../lib/useNativePaste";
 import { scheduleUnusedComposerAttachmentCleanup } from "../../state/use-composer-drafts";
 import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
@@ -30,9 +32,10 @@ import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCo
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { changeTone, DiffTokenText, ReviewChangeBar } from "./reviewDiffRendering";
 import { highlightReviewSelectedLines } from "./highlightReviewSelectedLines";
+import type { ReviewRenderableLineRow } from "./reviewModel";
 
 const REVIEW_COMMENT_PREVIEW_MAX_LINES = 5;
-const NO_LINES: ReturnType<typeof getSelectedReviewCommentLines> = [];
+const NO_LINES: ReadonlyArray<ReviewRenderableLineRow> = [];
 const NO_HIGHLIGHTS: ReturnType<typeof highlightReviewSelectedLines> = {};
 
 type ReviewCommentComposerSheetProps = StaticScreenProps<{
@@ -41,7 +44,9 @@ type ReviewCommentComposerSheetProps = StaticScreenProps<{
 }>;
 
 export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProps) {
+  const m = useMessages();
   const navigation = useNavigation();
+  const gt = useGT();
   const { width } = useWindowDimensions();
   const { themeAppearance: selectedTheme } = useAppearancePreferences();
   const target = useReviewCommentTarget();
@@ -98,11 +103,17 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
   const selectionLabel =
     selectedLines.length === 1
       ? firstNumber !== null
-        ? `Line ${firstNumber}`
-        : "File comment"
+        ? gt`Line ${{ line: firstNumber }}`
+        : gt`File comment`
       : firstNumber !== null && lastNumber !== null && firstNumber < lastNumber
-        ? `Lines ${firstNumber}-${lastNumber}`
-        : `${selectedLines.length} lines selected`;
+        ? gt`Lines ${{ first: firstNumber }}-${{ last: lastNumber }}`
+        : gt`${plural(
+            { count: selectedLines.length },
+            {
+              one: part`${{ count: selectedLines.length }} lines selected`,
+              other: part`${{ count: selectedLines.length }} lines selected`,
+            },
+          )}`;
   const previewHeight = Math.max(
     Math.min(selectedLines.length, REVIEW_COMMENT_PREVIEW_MAX_LINES) * codeSurface.rowHeight,
     codeSurface.rowHeight,
@@ -117,6 +128,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       const result = await convertPastedImagesToAttachments({
         uris,
         existingCount: attachmentsRef.current.length,
+        resizeImages: await loadResizeImageAttachments(),
       }).catch((error: unknown) => {
         console.error("[review comment] error converting pasted images", error);
         return null;
@@ -124,17 +136,21 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       if (result === null) return;
       appendImages(result.attachments);
       if (result.error && isMountedRef.current) {
-        Dialog.alert("Could not paste image", result.error);
+        Dialog.alert(gt`Could not paste image`, result.error);
       }
     })();
   });
 
   function handlePickImages(source: ComposerMediaSource): Promise<void> {
     setPickingImages(true);
-    return pickComposerImages({
-      source,
-      existingCount: attachmentsRef.current.length,
-    })
+    return loadResizeImageAttachments()
+      .then((resizeImages) =>
+        pickComposerImages({
+          source,
+          existingCount: attachmentsRef.current.length,
+          resizeImages,
+        }),
+      )
       .then((result) => {
         appendImages(result.images);
         if (result.error && isMountedRef.current) {
@@ -144,18 +160,21 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       .finally(() => setPickingImages(false));
   }
 
-  const handleQuote = () => {
+  const commitReviewComment = (text: string) => {
     if (!canQuote) {
       return;
     }
 
     if (
-      !appendReviewCommentToDraft({
-        environmentId,
-        threadId,
-        draft: reviewCommentComposerDraft(target, commentText),
-        attachments: attachmentsRef.current,
-      })
+      !appendReviewCommentToDraft(
+        {
+          environmentId,
+          threadId,
+          draft: reviewCommentComposerDraft(target, text),
+          attachments: attachmentsRef.current,
+        },
+        m,
+      )
     ) {
       return;
     }
@@ -164,8 +183,15 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
     dismissComposer();
   };
 
+  const handleQuote = () => {
+    commitReviewComment(commentText);
+  };
+
   const handleSubmit = () => {
-    if (canSubmit) handleQuote();
+    if (commentText.trim().length === 0) {
+      return;
+    }
+    commitReviewComment(commentText);
   };
 
   return (
@@ -176,14 +202,14 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="interactive"
         contentContainerClassName="gap-4 px-5 pb-4 pt-2"
-        header={<SheetHeader title="Add Comment" onClose={dismissComposer} />}
+        header={<SheetHeader title={gt`Add Comment`} onClose={dismissComposer} />}
         footer={
           target ? (
             <View className="flex-row items-center gap-3">
               <ComposerAttachmentButton disabled={pickingImages} onPickMedia={handlePickImages}>
                 <ControlPill
                   disabled={pickingImages}
-                  accessibilityLabel="Add image"
+                  accessibilityLabel={gt`Add image`}
                   icon="plus"
                   onPress={
                     Platform.OS === "ios" ? undefined : () => void handlePickImages("library")
@@ -192,16 +218,18 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
               </ComposerAttachmentButton>
               <View className="flex-1" />
               <ControlPill
-                accessibilityLabel="Quote"
+                accessibilityLabel={gt({
+                  context: "verb, quotes selected code into the prompt",
+                })`Quote`}
                 icon={{ ios: "quote.bubble", android: "chat_bubble" }}
-                label="Quote"
+                label={gt({ context: "verb, quotes selected code into the prompt" })`Quote`}
                 disabled={!canQuote}
                 onPress={handleQuote}
               />
               <ControlPill
-                accessibilityLabel="Comment"
+                accessibilityLabel={gt({ context: "verb, submit button" })`Comment`}
                 icon="arrow.up"
-                label="Comment"
+                label={gt({ context: "verb, submit button" })`Comment`}
                 variant="primary"
                 disabled={!canSubmit}
                 onPress={handleSubmit}
@@ -212,9 +240,11 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       >
         {!target ? (
           <View className="rounded-[22px] border border-border bg-card px-4 py-5">
-            <Text className="text-base font-cocode-bold text-foreground">No selection</Text>
+            <Text className="text-base font-cocode-bold text-foreground">
+              <T>No selection</T>
+            </Text>
             <Text className="mt-1 text-sm leading-normal text-foreground-muted">
-              Select a diff line or range first.
+              <T>Select a diff line or range first.</T>
             </Text>
           </View>
         ) : (
@@ -281,7 +311,9 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
             </View>
 
             <View className="gap-2">
-              <Text className="text-sm font-cocode-bold text-foreground">Comment</Text>
+              <Text className="text-sm font-cocode-bold text-foreground">
+                <T context="noun, field label">Comment</T>
+              </Text>
               <View className="min-h-[132px] overflow-hidden rounded-[20px] border border-border bg-card">
                 <View className="px-4 py-3.5">
                   <TextInputWrapper onPaste={handleNativePaste}>
@@ -289,8 +321,8 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                       autoFocus
                       multiline
                       scrollEnabled={false}
-                      accessibilityLabel="Comment"
-                      placeholder="Leave a comment..."
+                      accessibilityLabel={gt({ context: "noun, field label" })`Comment`}
+                      placeholder={gt`Leave a comment...`}
                       textAlignVertical="top"
                       value={commentText}
                       onChangeText={setCommentText}

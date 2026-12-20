@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - one-time home directory rename runs before the Effect runtime exists.
+// oxlint-disable effecttsgo/node-builtin-import -- one-time home directory rename runs before the Effect runtime exists.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

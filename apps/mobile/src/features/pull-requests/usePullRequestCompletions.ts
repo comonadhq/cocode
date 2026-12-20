@@ -17,19 +17,28 @@ import { useDebouncedValue } from "../../state/queries";
 
 const COMPLETION_SUGGESTION_LIMIT = 6;
 
+/** Completes `@login`, `#123` and GitLab `!123` in a pull request text input. */
 export function usePullRequestCompletions(input: {
   readonly environmentId: string;
   readonly projectId: string;
   readonly value: string;
   readonly onChangeValue: (value: string) => void;
+  /** What the pull request's host completes (its `capabilities`); null where the field takes none. */
   readonly support: PullRequestCompletionSupport | null;
 }) {
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  // Set only right after an insertion, so the native input keeps its own caret otherwise.
   const [placed, setPlaced] = useState<{ start: number; end: number } | null>(null);
-  const trigger =
+  // A mention completed before `)` leaves the caret where it still triggers; the list stays
+  // closed there until the text changes.
+  const [closed, setClosed] = useState<{ value: string; rangeStart: number } | null>(null);
+  if (closed !== null && closed.value !== input.value) setClosed(null);
+  const detected =
     input.support === null || selection === null || selection.start !== selection.end
       ? null
       : detectPullRequestComposerTrigger(input.value, selection.start, input.support);
+  const trigger =
+    closed?.value === input.value && closed.rangeStart === detected?.rangeStart ? null : detected;
   const key = pullRequestCompletionKey(trigger);
   const sentKey = useDebouncedValue(key, 250);
   const sent =
@@ -54,6 +63,7 @@ export function usePullRequestCompletions(input: {
                 },
         }),
   );
+  // Older answers stay useful while the debounced search catches up, narrowed to what is typed now.
   const candidates = pullRequestCompletions(trigger, hosted.data, COMPLETION_SUGGESTION_LIMIT);
 
   return {
@@ -71,6 +81,7 @@ export function usePullRequestCompletions(input: {
       if (trigger === null) return;
       const next = insertPullRequestCompletion(input.value, trigger, completion.token);
       input.onChangeValue(next.text);
+      setClosed(next.stillTriggers ? { value: next.text, rangeStart: trigger.rangeStart } : null);
       setSelection({ start: next.cursor, end: next.cursor });
       setPlaced({ start: next.cursor, end: next.cursor });
     },

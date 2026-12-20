@@ -1,12 +1,14 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { type EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { useRouter } from "@tanstack/react-router";
+import { type M, useMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { currentClientMetadata } from "~/connection/platform";
@@ -19,11 +21,15 @@ import { useScratchProject } from "./useScratchProject";
 
 export const TRIAGE_CLI_COMMAND = `npx ${BRAND_NPM_PACKAGE} triage`;
 
-const copyTriageCliCommand = () =>
-  writeTextToClipboard(TRIAGE_CLI_COMMAND, "command").catch(() =>
+const copyTriageCliCommand = (m: M) =>
+  writeTextToClipboard(TRIAGE_CLI_COMMAND, {
+    target: "command",
+    unavailableMessage: msg("Clipboard API is unavailable while copying command."),
+    failureMessage: msg("Failed to copy command to the clipboard."),
+  }).catch(() =>
     toastManager.add({
       type: "error",
-      title: `Could not copy. Type ${TRIAGE_CLI_COMMAND} instead.`,
+      title: m(msg`Could not copy. Type ${{ command: TRIAGE_CLI_COMMAND }} instead.`),
     }),
   );
 
@@ -34,6 +40,7 @@ const copyTriageCliCommand = () =>
  * the problem.
  */
 export function useStartTriage() {
+  const m = useMessages();
   const router = useRouter();
   const { scratchWorkspaceRootFor } = useScratchProject();
   const handleNewThread = useNewThreadHandler();
@@ -45,10 +52,15 @@ export function useStartTriage() {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not start triage",
-        description: `${description} Run ${TRIAGE_CLI_COMMAND} in a terminal on that machine instead.`,
+        title: m(msg("Could not start triage")),
+        description: m(
+          msg`${{ description }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that machine instead.`,
+        ),
         timeout: 0,
-        actionProps: { children: "Copy command", onClick: () => void copyTriageCliCommand() },
+        actionProps: {
+          children: m(msg("Copy command")),
+          onClick: () => void copyTriageCliCommand(m),
+        },
         // "Copy command" is the copy that helps here, not the error text.
         data: { hideCopyButton: true },
       }),
@@ -58,7 +70,7 @@ export function useStartTriage() {
   ) => {
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
-    fail(error instanceof Error ? error.message : "An error occurred.");
+    fail(thrownErrorMessage(error, m) ?? m(msg("An error occurred.")));
   };
 
   // `routeChanged` tells the steps the user went elsewhere while they waited;
@@ -75,12 +87,12 @@ export function useStartTriage() {
     // A null result means the user went elsewhere; only a throw is a failure.
     await handleNewThread(scopeProjectRef(project.value.environmentId, project.value.id), {
       prompt: prepared.value.prompt,
-    }).catch(() => fail("CoCode could not open a new thread."));
+    }).catch(() => fail(m(msg("CoCode could not open a new thread."))));
   };
 
   return async (environmentId: EnvironmentId) => {
     if (scratchWorkspaceRootFor(environmentId) === null) {
-      fail("This machine cannot start threads without a project.");
+      fail(m(msg("This machine cannot start threads without a project.")));
       return;
     }
     const requestingRouteHref = router.state.location.href;
@@ -90,7 +102,7 @@ export function useStartTriage() {
     const pendingTimer = setTimeout(() => {
       pendingToastId = toastManager.add({
         type: "loading",
-        title: "Starting triage…",
+        title: m(msg("Starting triage…")),
         timeout: 0,
       });
     }, 400);

@@ -1,4 +1,4 @@
-import type { IssueState } from "@cocode/contracts";
+import type { IssueDetail, IssueState } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { issueWriteAccess } from "./issuePresentation.ts";
@@ -12,35 +12,14 @@ const workflow: ReadonlyArray<IssueState> = [
   { category: "closed", name: "Duplicate", closeReason: "duplicate" },
 ];
 
-function issue(overrides: {
-  writable?: boolean;
-  setState?: boolean;
-  states?: typeof workflow;
-}): Parameters<typeof issueWriteAccess>[0] {
+function issue(overrides: { writable?: boolean; setState?: boolean; states?: typeof workflow }) {
   return {
     writable: overrides.writable ?? true,
     state: { category: "open", name: "Todo" },
     states: overrides.states ?? workflow,
-    capabilities: {
-      create: false,
-      edit: false,
-      comment: false,
-      labels: false,
-      assignees: false,
-      reactions: false,
-      templates: false,
-      linkedPullRequests: false,
-      events: false,
-      search: false,
-    },
-    viewerPermissions: {
-      setState: overrides.setState ?? true,
-      comment: false,
-      edit: false,
-      labels: false,
-      assignees: false,
-    },
-  };
+    capabilities: {},
+    viewerPermissions: { setState: overrides.setState ?? true },
+  } as unknown as IssueDetail;
 }
 
 describe("issueWriteAccess", () => {

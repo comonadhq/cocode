@@ -5,9 +5,6 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as TestClock from "effect/testing/TestClock";
-import { vi } from "vite-plus/test";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -22,21 +19,6 @@ import {
 import * as ProcessRunner from "./processRunner.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as ServerRuntimeState from "./serverRuntimeState.ts";
-
-const monitor = vi.hoisted(() => vi.fn<(path: string) => Promise<void>>());
-vi.mock("node:fs", async (importOriginal) => {
-  const fs = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...fs,
-    promises: {
-      ...fs.promises,
-      stat: async (...args: Parameters<typeof fs.promises.stat>) => {
-        if (String(args[0]).endsWith("server-owner.sqlite")) await monitor(String(args[0]));
-        return fs.promises.stat(...args);
-      },
-    },
-  };
-});
 
 const startBesideBootService = Effect.fn("test.startBesideBootService")(function* (input: {
   readonly platform: "darwin" | "linux";
@@ -64,7 +46,7 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
     yield* fs.writeFileString(
       path.join(serviceHome, "runtime", "service-state.json"),
       JSON.stringify({
-        protocol: input.pendingUpdateProtocol ?? (input.npmRuntime ? 2 : 3),
+        protocol: input.pendingUpdateProtocol ?? (input.npmRuntime ? 2 : SERVICE_LAUNCHER_PROTOCOL),
         activeVersion,
         update:
           input.pendingUpdateProtocol !== undefined
@@ -183,51 +165,44 @@ describe("server ownership", () => {
   });
 
   it.effect(
-    "[control:sync-fix-50583] checks the lock asynchronously and reports a replaced state directory once",
-    () => {
-      const messages: string[] = [];
-      const logger = Logger.make(({ message }) => messages.push(String(message)));
-      return Effect.gen(function* () {
+    "[control:sync-fix-50583] lets only one of two racing starts own a state directory",
+    () =>
+      Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-stat-" });
-        yield* ServerOwnership.acquireServerOwnership(path.join(root, "server-runtime.json"));
-        monitor
-          .mockReset()
-          .mockRejectedValueOnce(Object.assign(new Error("Not a directory"), { code: "ENOTDIR" }));
-        yield* TestClock.adjust("10 seconds");
-        const lock = path.join(root, "server-owner.sqlite");
-        assert.deepEqual(monitor.mock.calls, [[lock]]);
-        assert.equal(
-          messages.filter((message) =>
-            message.includes(`Server ownership lock at ${lock} was deleted or replaced.`),
-          ).length,
-          1,
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-race-" });
+        const statePath = path.join(root, "server-runtime.json");
+        const attempts = yield* Effect.all(
+          [
+            ServerOwnership.acquireServerOwnership(statePath).pipe(Effect.result),
+            ServerOwnership.acquireServerOwnership(statePath).pipe(Effect.result),
+          ],
+          { concurrency: "unbounded" },
         );
-      }).pipe(
-        Effect.provide(
-          Layer.merge(layerOwnership, Logger.layer([logger], { mergeWithExisting: false })),
-        ),
-      );
-    },
+        assert.equal(attempts.filter((result) => result._tag === "Success").length, 1);
+        const refused = attempts.find((result) => result._tag === "Failure");
+        assert.equal(refused?.failure._tag, "ServerAlreadyRunningError");
+      }).pipe(Effect.provide(layerOwnership)),
   );
 
-  it.effect("lets only one of two racing starts own a state directory", () =>
+  it.effect("reports a server running on the other state directory of a base directory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-race-" });
-      const statePath = path.join(root, "server-runtime.json");
-      const attempts = yield* Effect.all(
-        [
-          ServerOwnership.acquireServerOwnership(statePath).pipe(Effect.result),
-          ServerOwnership.acquireServerOwnership(statePath).pipe(Effect.result),
-        ],
-        { concurrency: "unbounded" },
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-owner-base-" });
+      const userdata = path.join(baseDir, "userdata");
+      const dev = path.join(baseDir, "dev");
+      assert.isFalse(ServerOwnership.isOtherServerOnBaseDir(baseDir, dev));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* ServerOwnership.holdServerOwnershipLock(
+            path.join(userdata, "server-runtime.json"),
+          );
+          assert.isTrue(ServerOwnership.isOtherServerOnBaseDir(baseDir, dev));
+          assert.isFalse(ServerOwnership.isOtherServerOnBaseDir(baseDir, userdata));
+        }),
       );
-      assert.equal(attempts.filter((result) => result._tag === "Success").length, 1);
-      const refused = attempts.find((result) => result._tag === "Failure");
-      assert.equal(refused?.failure._tag, "ServerAlreadyRunningError");
+      assert.isFalse(ServerOwnership.isOtherServerOnBaseDir(baseDir, dev));
     }).pipe(Effect.provide(layerOwnership)),
   );
 
@@ -281,17 +256,15 @@ describe("server ownership", () => {
   );
 
   describe("beside an installed boot service", () => {
-    it.effect.each(["active", "deactivating"])(
-      "[control:sync-fix-54027] keeps a service home reserved during a legacy update (%s)",
-      (status) =>
+    it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL] as const)(
+      "[control:sync-fix-54027] reserves the home between children during a protocol %i update",
+      (pendingUpdateProtocol) =>
         Effect.gen(function* () {
           const { result } = yield* startBesideBootService({
             platform: "linux",
             activeVersion: "0.1.14",
-            pendingUpdateProtocol: 3,
-            outputs: {
-              "systemctl is-active": { code: status === "active" ? 0 : 3, stdout: status },
-            },
+            pendingUpdateProtocol,
+            outputs: { "systemctl is-active": { code: 0, stdout: "active\n" } },
           });
           assert.equal(result._tag, "Failure");
           if (result._tag !== "Failure") return;
@@ -356,7 +329,6 @@ describe("server ownership", () => {
         for (const fixture of [
           {
             platform: "linux",
-            pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL,
             outputs: { "systemctl is-active": { code: 0, stdout: "active\n" } },
           },
           {
@@ -391,7 +363,7 @@ describe("server ownership", () => {
             outputs,
             environment: { [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" },
             connected: true,
-            pendingUpdateProtocol: 3,
+            pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL,
           },
           {
             platform: "darwin",
@@ -405,6 +377,7 @@ describe("server ownership", () => {
           },
           {
             platform: "linux",
+            pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL,
             outputs: {
               "systemctl is-active": { code: 3, stdout: "inactive\n" },
               "systemctl is-enabled": { code: 1, stdout: "disabled\n" },

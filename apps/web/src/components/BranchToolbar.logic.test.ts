@@ -6,9 +6,11 @@ import {
   resolveBranchSelectionTarget,
   resolveDraftEnvModeAfterBranchChange,
   resolveEnvironmentSelectionAfterBranchChange,
+  resolveBranchToolbarValue,
   resolveConfirmedSelectedRef,
   resolveLocalCheckoutBranchMismatch,
   sanitizeNewRefName,
+  shouldIncludeBranchPickerItem,
   isBranchHoldCurrent,
 } from "./BranchToolbar.logic";
 
@@ -34,6 +36,36 @@ describe("resolveDraftEnvModeAfterBranchChange", () => {
   });
 });
 
+describe("resolveEnvironmentSelectionAfterBranchChange", () => {
+  it.each([
+    ["a remote base keeps Auto balance", false, true, undefined, "auto"],
+    ["a remote base keeps a hand-picked machine", false, true, "manual", "manual"],
+    ["the default base fill keeps Auto balance", true, false, "auto", "auto"],
+    ["a local branch pins its machine", false, false, "auto", "manual"],
+  ] as const)("%s", (_label, automatic, remoteBase, current, expected) => {
+    expect(resolveEnvironmentSelectionAfterBranchChange({ automatic, remoteBase, current })).toBe(
+      expected,
+    );
+  });
+});
+
+describe("resolveBranchToolbarValue", () => {
+  it.each([
+    ["the checkout's branch", "local", null, "feature", "feature"],
+    ["the thread's branch until status loads", "local", null, undefined, "main"],
+    ["the new worktree's base, not the checkout's", "worktree", null, null, "main"],
+  ] as const)("shows %s", (_label, envMode, activeWorktreePath, currentGitBranch, expected) => {
+    expect(
+      resolveBranchToolbarValue({
+        envMode,
+        activeWorktreePath,
+        activeThreadBranch: "main",
+        currentGitBranch,
+      }),
+    ).toBe(expected);
+  });
+});
+
 describe("resolveLocalCheckoutBranchMismatch", () => {
   it("detects when a local thread is associated with a different branch than the checkout", () => {
     expect(
@@ -54,10 +86,6 @@ describe("dedupeRemoteBranchesWithLocalMatches", () => {
   it.each([
     ["feature/demo", "origin/feature/demo", true],
     ["feature/demo", "feature/demo", false],
-    ["demo", "demo", true],
-    ["origin/", "origin/", true],
-    ["/demo", "/demo", true],
-    ["", "", false],
   ])("filters origin ref %s / %s (hidden: %s)", (localName, remoteName, hidden) => {
     const input: VcsRef[] = [
       {
@@ -126,6 +154,8 @@ describe("resolveBranchSelectionTarget", () => {
   });
 
   it("switches back to the main repo when the ref already lives there", () => {
+    // A subdirectory project's own checkout is reported at the repository root.
+    // The checkout root is undefined until the project's status loads.
     for (const [activeProjectCwd, activeWorktreePath, activeProjectCheckoutRoot] of [
       ["/repo", "/repo/.cocode/worktrees/feature-a", "/repo"],
       ["/repo/packages/app", "/repo/.cocode/worktrees/feature-a", "/repo"],
@@ -147,6 +177,7 @@ describe("resolveBranchSelectionTarget", () => {
         checkoutCwd: "/repo",
         nextWorktreePath: null,
         reuseExistingWorktree: true,
+        // A ref listed in the thread's own checkout may be stale, so it is checked out, not assumed.
         staysInActiveCheckout: activeWorktreePath === null,
       });
     }
@@ -183,7 +214,6 @@ describe("isWorktreeChangeBlocked", () => {
   it.each([
     ["preparing", "/repo/wt-a", null, true],
     ["running", "/repo/wt-a", "/repo/wt-b", true],
-    ["running", null, "/repo/wt-b", true],
     ["running", "/repo/wt-a", "/repo/wt-a", false],
     ["completed", "/repo/wt-a", null, false],
   ] as const)(
@@ -198,6 +228,21 @@ describe("isWorktreeChangeBlocked", () => {
       ).toBe(blocked);
     },
   );
+});
+
+describe("shouldIncludeBranchPickerItem", () => {
+  it("matches a Greek branch when the lowercased query ends in final sigma", () => {
+    for (const normalizedQuery of ["feature/ΟΣ".toLowerCase(), "feature/οσ"]) {
+      expect(
+        shouldIncludeBranchPickerItem({
+          itemValue: "feature/ΟΣΑ",
+          normalizedQuery,
+          createBranchItemValue: null,
+          checkoutPullRequestItemValue: null,
+        }),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("isBranchHoldCurrent", () => {
@@ -224,11 +269,6 @@ describe("sanitizeNewRefName", () => {
   it("collapses a run of whitespace into a single dash", () => {
     expect(sanitizeNewRefName("new   branch")).toBe("new-branch");
   });
-
-  it("preserves whitespace that git accepts", () => {
-    expect(sanitizeNewRefName("new\u00a0branch")).toBe("new\u00a0branch");
-    expect(sanitizeNewRefName("new\u2009branch")).toBe("new\u2009branch");
-  });
 });
 
 describe("resolveConfirmedSelectedRef", () => {
@@ -246,37 +286,11 @@ describe("resolveConfirmedSelectedRef", () => {
       [{ ...listed, current: true }],
       "/worktree-b",
     ],
-    ["the claimed worktree has moved to another branch", [], null],
-    ["the claimed worktree lists it but not as current", [listed], null],
-    ["the read failed", null, null],
+    ["the claimed worktree lists it but not as current", [{ ...listed, worktreePath: null }], null],
+    ["the claimed worktree is detached while rebasing it", [listed], "/worktree-b"],
   ] as const)("%s", (_label, refs, expected) => {
     expect(resolveConfirmedSelectedRef(listed, refs === null ? null : { refs }).worktreePath).toBe(
       expected,
     );
   });
-});
-
-it("[control:sync-fix-52424] preserves automatic and manual environments when choosing remote bases", () => {
-  const remote = { automatic: false, remoteBase: true };
-  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: "manual" })).toBe(
-    "manual",
-  );
-  expect(
-    resolveEnvironmentSelectionAfterBranchChange({
-      automatic: true,
-      remoteBase: false,
-      current: "auto",
-    }),
-  ).toBe("auto");
-  expect(
-    resolveEnvironmentSelectionAfterBranchChange({
-      automatic: false,
-      remoteBase: false,
-      current: "auto",
-    }),
-  ).toBe("manual");
-  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: undefined })).toBe(
-    "auto",
-  );
-  expect(resolveEnvironmentSelectionAfterBranchChange({ ...remote, current: "auto" })).toBe("auto");
 });

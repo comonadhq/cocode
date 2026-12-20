@@ -1,6 +1,6 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
 import { ProjectId, type VcsStatusResult } from "@cocode/contracts";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolveDisplayedThreadPr,
@@ -21,7 +21,7 @@ function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
     pr: {
       number: 42,
       title: "PR branch",
-      url: "https://github.com/pingdotgg/cocode/pull/42",
+      url: "https://github.com/comonadhq/cocode/pull/42",
       baseRef: "main",
       headRef: "feature/current",
       state: "open",
@@ -34,7 +34,7 @@ function mergedFeaturePr(): NonNullable<VcsStatusResult["pr"]> {
   return {
     number: 42,
     title: "Feature PR",
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     baseRef: "main",
     headRef: "feature/current",
     state: "merged",
@@ -46,9 +46,9 @@ describe("resolveDisplayedThreadPr", () => {
   const mergedPr = mergedFeaturePr();
   const linkedPullRequest = {
     projectId: ProjectId.make("project-1"),
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     number: 42,
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
   };
   const provider = {
     kind: SourceControlProviderKind.make("github"),
@@ -84,11 +84,32 @@ describe("resolveDisplayedThreadPr", () => {
     },
   );
 
+  it("hides the open branch PR once it is unlinked from the thread", () => {
+    const branchPr = { ...mergedPr, state: "open" as const };
+    const dismissed = {
+      host: "github.com",
+      repository: "comonadhq/cocode",
+      number: branchPr.number,
+      url: branchPr.url,
+      source: "stack-dismissed" as const,
+      linkedAt: "2026-09-03T00:00:00.000Z",
+      snapshot: null,
+      stack: null,
+    };
+    expect(
+      resolveDisplayedThreadPr({
+        threadBranch: featureBranch,
+        gitStatus: status({ pr: branchPr }),
+        pullRequests: [dismissed],
+      }),
+    ).toBeNull();
+  });
+
   it("never attaches a PR reported by main to the feature thread", () => {
     const mainPr = {
       number: 99,
       title: "Unrelated main PR",
-      url: "https://github.com/pingdotgg/cocode/pull/99",
+      url: "https://github.com/comonadhq/cocode/pull/99",
       baseRef: "develop",
       headRef: "main",
       state: "merged" as const,

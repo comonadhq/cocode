@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Serves a fake release feed over real HTTP to install.sh.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real shell installer against a local GitHub fixture.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, it } from "@effect/vitest";

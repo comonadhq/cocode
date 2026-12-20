@@ -20,7 +20,7 @@ import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAut
 import { createEnvironmentCommand } from "./runtime.ts";
 
 const MINT_TIMEOUT_MS = 8_000;
-export const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
+const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
 const MCP_APPROVAL_CODE_LABEL = "App sign-in";
 
 interface PairingCodeRequest {
@@ -110,7 +110,7 @@ export function createPeerPairingCodeCommand<R, E>(
 ) {
   return createEnvironmentCommand(runtime, {
     label: "environment-data:peer-pairing-code:mint",
-    execute: Effect.fn(function* (request: PairingCodeRequest) {
+    execute: Effect.fn(function* (input: AuthMcpClientAccess | PairingCodeRequest) {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const prepared = yield* SubscriptionRef.get(supervisor.prepared);
       if (Option.isNone(prepared)) {
@@ -119,6 +119,10 @@ export function createPeerPairingCodeCommand<R, E>(
           cause: "The environment is not connected.",
         });
       }
+      const request: PairingCodeRequest =
+        typeof input === "string"
+          ? { access: input, label: PEER_LINK_PAIRING_CODE_LABEL, purpose: "peer-link" }
+          : input;
       return yield* mintPeerPairingCode(prepared.value, request);
     }),
   });

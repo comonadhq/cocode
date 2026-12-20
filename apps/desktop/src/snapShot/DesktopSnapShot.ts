@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Capture timeouts and Electron overlay animation timers run at native callback boundaries outside Effect fibers.
+// oxlint-disable effecttsgo/global-timers -- Capture timeouts and Electron overlay animation timers run at native callback boundaries outside Effect fibers.
 
 import { pipe } from "effect/Function";
 import {
@@ -51,6 +51,7 @@ import { niriSocketPath } from "./NiriSnapShot.ts";
 import { CaptureShortcutConfig, niriCaptureConfigPath } from "./CaptureShortcutConfig.ts";
 import type { PortalCaptureShortcut } from "./PortalCaptureShortcut.ts";
 import {
+  CaptureSetupRequiredError,
   isGnomeCaptureSession,
   niriCaptureBinding,
   portalShortcutTrigger,
@@ -94,6 +95,8 @@ import {
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { readImageDimensions } from "@cocode/shared/imageDimensions";
 
+const isCaptureSetupRequiredError = Schema.is(CaptureSetupRequiredError);
+
 const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
 const SHORTCUT_COOLDOWN_NS = 200_000_000n;
@@ -129,6 +132,7 @@ const DesktopSnapShotOperation = Schema.Literals([
   "disabled",
   "no-window-selected",
   "window-unavailable",
+  "setup-required",
   "capture",
 ]);
 
@@ -156,6 +160,8 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
         return "No window was selected.";
       case "window-unavailable":
         return "The active window is not available for capture.";
+      case "setup-required":
+        return "Finish SnapShot setup in Settings → SnapShots.";
       case "capture":
         return "Could not capture the active window.";
     }
@@ -176,9 +182,9 @@ class SnapShotShortcutError extends Schema.TaggedError<SnapShotShortcutError>()(
 const shortcutFailure = (cause: unknown) => new SnapShotShortcutError({ cause });
 
 function captureFailure(cause: unknown, captureId?: string): DesktopSnapShotError {
-  return isDesktopSnapShotError(cause)
-    ? cause
-    : new DesktopSnapShotError({ operation: "capture", captureId, cause });
+  if (isDesktopSnapShotError(cause)) return cause;
+  const operation = isCaptureSetupRequiredError(cause) ? "setup-required" : "capture";
+  return new DesktopSnapShotError({ operation, captureId, cause });
 }
 
 export class DesktopSnapShot extends Context.Service<
@@ -773,6 +779,7 @@ export const make = Effect.gen(function* () {
   });
   const snapshotMutex = yield* Semaphore.make(1);
   const configurationMutex = yield* Semaphore.make(1);
+  // Early IPC reads wait for saved shortcut state; later permission dialogs must not block them.
   const startupReady = yield* Latch.make(true);
   const context = yield* Effect.context<
     DesktopEnvironment.DesktopEnvironment | DesktopWindow.DesktopWindow
@@ -781,6 +788,7 @@ export const make = Effect.gen(function* () {
   const captureDirectory = path.join(environment.stateDir, "snap-shots");
   const linuxAppId = environment.linuxDesktopEntryName.replace(/\.desktop$/, "");
   const home = yield* HostProcess.HomeDirectory;
+  // Shell discovery can replace XDG_CURRENT_DESKTOP after startup, so read the live env per state.
   const hostEnv = yield* HostProcess.Environment;
   let shortcutVerified = false;
   const gnomeSetupPaths = {

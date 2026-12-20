@@ -1,3 +1,4 @@
+import { msg, T, useMessages } from "gt-react";
 import { ServerIcon, SmartphoneIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -9,7 +10,7 @@ import { CoCodeConnectUserProfilePage } from "./CoCodeConnectUserProfilePage";
 
 export const COCODE_CONNECT_ACCOUNT_PAGES = [
   {
-    label: "Mobile clients",
+    label: msg("Mobile clients"),
     url: "mobile-clients",
     icon: <SmartphoneIcon className="size-4" />,
     content: <MobileClientsUserProfilePage />,
@@ -29,6 +30,7 @@ export function useCoCodeConnectAccountPage(): {
   readonly portals: ReactNode;
 } {
   const { isSignedIn } = useAuth();
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<CoCodeConnectAccountPageUrl>("cocode-connect");
   const current =
@@ -40,7 +42,9 @@ export function useCoCodeConnectAccountPage(): {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>Account</DialogTitle>
+          <DialogTitle>
+            <T>Account</T>
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="flex gap-2">
@@ -52,7 +56,7 @@ export function useCoCodeConnectAccountPage(): {
                 onClick={() => setPage(entry.url)}
               >
                 {entry.icon}
-                {entry.label}
+                {m(entry.label)}
               </Button>
             ))}
           </div>

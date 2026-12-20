@@ -15,6 +15,7 @@ import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
 import type * as ProjectStore from "./ProjectStore.ts";
 
 const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+// Failed stays out: errored sessions can keep streaming into the worktree.
 const STOPPED_SUBAGENT_STATUSES = new Set(["completed", "interrupted", "cancelled"]);
 
 export const SHARED_WORKSPACE_RESTORE_MESSAGE =
@@ -46,16 +47,24 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
     let shared = worktreePath == null;
     if (!shared && worktreePath !== null) {
       // Storage cleanup may have removed the worktree; rollback recreates it.
-      const resolve = Effect.fn("CheckpointRestoreSafety.resolve")(function* (target: string) {
-        const absolute = path.resolve(target);
-        let cursor = absolute;
+      const resolve = Effect.fnUntraced(function* (target: string) {
+        let cursor = path.resolve(target);
+        const trailing: Array<string> = [];
         for (;;) {
-          const resolved = yield* fileSystem
-            .realPath(cursor)
-            .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
-          if (resolved !== undefined) return path.join(resolved, path.relative(cursor, absolute));
+          const resolved = yield* fileSystem.realPath(cursor).pipe(
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              (_error) => Effect.succeed(null),
+            ),
+          );
+          if (resolved !== null) {
+            return trailing.length === 0 ? resolved : path.join(resolved, ...trailing.toReversed());
+          }
           const parent = path.dirname(cursor);
-          if (parent === cursor) return absolute;
+          if (parent === cursor) {
+            return trailing.length === 0 ? cursor : path.join(cursor, ...trailing.toReversed());
+          }
+          trailing.push(path.basename(cursor));
           cursor = parent;
         }
       });
@@ -70,6 +79,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           )),
         ];
         const shell = yield* projections.getShellSnapshot();
+        const scopeCwds = yield* projections.getCheckpointScopeCwds();
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
         const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
@@ -92,6 +102,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           ReadonlyArray<OrchestrationV2ProviderThread>
         >();
         const checkedPaths = new Set<string>();
+        const sessionCwds = yield* projections.getLiveSessionCwds();
         for (const otherThread of threads) {
           if (otherThread.id === thread.id || otherThread.deletedAt !== null) continue;
           // An idle side chat that only answered questions never touched the shared worktree.
@@ -109,18 +120,22 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             );
             if (turnItems.length === 0) continue;
           }
-          const other = yield* projections.getCheckpointContext(otherThread.id);
+          // Only a stopped subagent in this worktree needs its runs, so most threads skip the read.
+          const runs =
+            otherThread.worktreePath === worktreePath && otherThread.activeRunId === null
+              ? (yield* projections.getCheckpointContext(otherThread.id)).runs
+              : [];
           const nativeSubagent = isProviderNativeSubagentThread(otherThread);
           const ancestors = subagentAncestors(otherThread);
           // Native children can be runless; their completion lives on the parent's task record.
           if (
             otherThread.worktreePath === worktreePath &&
             (STOPPED_SUBAGENT_STATUSES.has(otherThread.status) ||
-              (nativeSubagent && otherThread.status === "idle" && other.runs.length === 0)) &&
+              (nativeSubagent && otherThread.status === "idle" && runs.length === 0)) &&
             otherThread.activeRunId === null &&
             !isLiveSubagentShell(otherThread) &&
             ancestors !== undefined &&
-            !other.runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
+            !runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
             otherThread.lineage.parentThreadId !== null &&
             otherThread.forkedFrom?.type === "node"
           ) {
@@ -140,7 +155,8 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
               task.origin === (nativeSubagent ? "provider_native" : "app_owned")
             ) {
               if (!nativeSubagent && task.status === "completed") continue;
-              // Runless shells omit background work; inspect the raw records before restoring files.
+              // Runless shells omit background work, and a stop can leave tool work unsettled;
+              // inspect the raw records before restoring files.
               const { providerThreads, turnItems } = yield* projections.getThreadRecords(
                 otherThread.id,
                 ["providerThreads", "turnItems"],
@@ -183,19 +199,12 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
               }
             }
           }
-          const providerContext = yield* projections.getThreadProviderContext(otherThread.id);
           const paths = [
             otherThread.worktreePath,
-            ...other.checkpointScopes.map((candidate) => candidate.cwd),
+            ...(scopeCwds.get(otherThread.id) ?? []).map((scope) => scope.cwd),
             // Errored sessions can still stream. Shared sessions retain another thread's opening cwd;
             // turn worktrees and project roots are already covered here.
-            ...providerContext.providerSessions
-              .filter(
-                (session) =>
-                  session.status !== "stopped" &&
-                  !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession,
-              )
-              .map((session) => session.cwd),
+            ...(sessionCwds.get(otherThread.id) ?? []).map((session) => session.cwd),
           ].filter((value): value is string => value !== null);
           if (otherThread.worktreePath === null) {
             const project = yield* projects.get(otherThread.projectId, { includeDeleted: true });

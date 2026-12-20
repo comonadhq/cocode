@@ -4,7 +4,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { OwnerWindowContext } from "../lib/ownerWindow";
 import { useRightPanelSurfaceClose } from "./useRightPanelSurfaceClose";
 
 const fixture = vi.hoisted(() => ({
@@ -22,6 +21,7 @@ vi.mock("../components/ChatView.logic", () => ({
   agentControlledBrowserCloseConfirmation: () => null,
 }));
 vi.mock("../previewStateStore", () => ({
+  readThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   useThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   setActivePreviewTab: () => {},
   beginPreviewSessionClose: () => {},
@@ -37,7 +37,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScope: (id: string) => fixture.allowed.has(id),
 }));
 vi.mock("../state/entities", () => ({
-  useQuietThreadShell: () => null,
+  useThreadWorkspace: () => null,
   useProject: () => null,
   readThreadShell: (ref: ScopedThreadRef) => fixture.shells.get(ref.threadId) ?? null,
   waitForThreadShellRemoval: async () => true,
@@ -158,28 +158,3 @@ it.each([
     ).toHaveLength(1);
   },
 );
-
-it("closes only the tabs a thread pop-out shows", async () => {
-  const { original, Harness, resolve } = setup("all");
-  const panel = useRightPanelStore.getState();
-  const child = ThreadId.make("child");
-  panel.openThread(original, child);
-  panel.openFile(original, "main.ts");
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  using _frame = { [Symbol.dispose]: () => frame.remove() };
-  const view = frame.contentWindow;
-  if (!view) throw new Error("Missing pop-out");
-  await using screen = await render(
-    <OwnerWindowContext value={view}>
-      <Harness threadRef={original} />
-    </OwnerWindowContext>,
-  );
-  await screen.getByRole("button").click();
-  await act(() => resolve(true));
-  const remaining = selectThreadRightPanelState(
-    useRightPanelStore.getState().byThreadKey,
-    original,
-  );
-  expect(remaining.surfaces.map((surface) => surface.id)).toEqual(["thread:child"]);
-});

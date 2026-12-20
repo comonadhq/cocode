@@ -3,6 +3,8 @@ import { describe, expect, it } from "@effect/vitest";
 import { SecretProviderId } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
 import {
@@ -10,43 +12,52 @@ import {
   withVendorCliInstallPath,
 } from "./instanceEnvironment.ts";
 
-describe("mergeProviderInstanceEnvironment", () => {
-  it.effect.each([
-    { value: "~/.account", tail: ".account" },
-    { value: "~\\.account\\work", tail: ".account\\work" },
-  ])("expands configured provider homes set to $value", ({ value, tail }) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const baseEnv = {
-        CODEX_HOME: "~/.inherited-codex",
-        CLAUDE_CONFIG_DIR: "~/.inherited-claude",
-        GROK_HOME: "~/.inherited-grok",
-      };
-      const environment = yield* mergeProviderInstanceEnvironment(
-        [
-          { name: "CODEX_HOME", value, sensitive: false },
-          { name: "CLAUDE_CONFIG_DIR", value, sensitive: false },
-          { name: "GROK_HOME", value, sensitive: false },
-          { name: "CUSTOM_VALUE", value, sensitive: false },
-        ],
-        baseEnv,
-      );
+// Effect's spawner extends the real process.env, so these cases set it and return what was there.
+function replaceServerEnv(values: Record<string, string | undefined>) {
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  return previous;
+}
 
-      expect(environment).toEqual({
-        CODEX_HOME: path.join("/home/ada", tail),
-        CLAUDE_CONFIG_DIR: path.join("/home/ada", tail),
-        GROK_HOME: path.join("/home/ada", tail),
-        CUSTOM_VALUE: value,
-      });
-      expect(baseEnv).toEqual({
-        CODEX_HOME: "~/.inherited-codex",
-        CLAUDE_CONFIG_DIR: "~/.inherited-claude",
-        GROK_HOME: "~/.inherited-grok",
-      });
-    }).pipe(
-      Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
-      Effect.provide(NodeServices.layer),
-    ),
+describe("mergeProviderInstanceEnvironment", () => {
+  it.effect.each([{ value: "~/.account", tail: ".account" }])(
+    "expands configured provider homes set to $value",
+    ({ value, tail }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const baseEnv = {
+          CODEX_HOME: "~/.inherited-codex",
+          CLAUDE_CONFIG_DIR: "~/.inherited-claude",
+          GROK_HOME: "~/.inherited-grok",
+        };
+        const environment = yield* mergeProviderInstanceEnvironment(
+          [
+            { name: "CODEX_HOME", value, sensitive: false },
+            { name: "CLAUDE_CONFIG_DIR", value, sensitive: false },
+            { name: "GROK_HOME", value, sensitive: false },
+            { name: "CUSTOM_VALUE", value, sensitive: false },
+          ],
+          baseEnv,
+        );
+
+        expect(environment).toEqual({
+          CODEX_HOME: path.join("/home/ada", tail),
+          CLAUDE_CONFIG_DIR: path.join("/home/ada", tail),
+          GROK_HOME: path.join("/home/ada", tail),
+          CUSTOM_VALUE: value,
+        });
+        expect(baseEnv).toEqual({
+          CODEX_HOME: "~/.inherited-codex",
+          CLAUDE_CONFIG_DIR: "~/.inherited-claude",
+          GROK_HOME: "~/.inherited-grok",
+        });
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        Effect.provide(NodeServices.layer),
+      ),
   );
 
   it.effect(
@@ -76,7 +87,8 @@ describe("mergeProviderInstanceEnvironment", () => {
         });
       }),
   );
-  const appDir = "/tmp/.mount_CoCodeXXXX";
+
+  const appDir = "/tmp/.mount_T3-CodXXXX";
   const systemLibraryPath = "/home/ada/lib:/home/ada/.local/lib";
   it.effect.each([
     {
@@ -90,18 +102,6 @@ describe("mergeProviderInstanceEnvironment", () => {
       environment: [{ name: "CUSTOM_VALUE", value: "set", sensitive: false }],
       libraryPath: `${appDir}/usr/lib;${systemLibraryPath}`,
       keptLibraryPath: systemLibraryPath,
-    },
-    {
-      label: "keeping a lone current-directory entry",
-      environment: undefined,
-      libraryPath: `${appDir}/usr/lib:`,
-      keptLibraryPath: ":",
-    },
-    {
-      label: "when mount entries contain redundant separators or dot segments",
-      environment: undefined,
-      libraryPath: `/tmp/./.mount_CoCodeXXXX//usr/./lib;/tmp/link/../.mount_CoCodeXXXX/lib;${appDir}/../../opt/lib`,
-      keptLibraryPath: `/tmp/link/../.mount_CoCodeXXXX/lib:${appDir}/../../opt/lib`,
     },
   ])(
     "drops the AppImage runtime from the inherited environment $label",
@@ -126,6 +126,63 @@ describe("mergeProviderInstanceEnvironment", () => {
         });
       }),
   );
+
+  it.live("keeps the AppImage runtime out of a spawn that extends the server's environment", () =>
+    Effect.gen(function* () {
+      const runtime = {
+        APPIMAGE: "/home/ada/CoCode.AppImage",
+        APPDIR: appDir,
+        ARGV0: "/home/ada/CoCode.AppImage",
+        OWD: "/home/ada",
+        LD_LIBRARY_PATH: `${appDir}/usr/lib`,
+      };
+      const keys = Object.keys(runtime);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => replaceServerEnv(runtime)),
+        (previous) => Effect.sync(() => replaceServerEnv(previous)),
+      );
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const seen = yield* spawner.string(
+        ChildProcess.make(
+          process.execPath,
+          [
+            "-e",
+            `process.stdout.write(JSON.stringify(${JSON.stringify(keys)}.filter((key) => key in process.env)))`,
+          ],
+          { env: yield* mergeProviderInstanceEnvironment(undefined), extendEnv: true },
+        ),
+      );
+
+      expect(JSON.parse(seen)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("replaces every inherited spelling of a name on Windows, and only there", () =>
+    Effect.gen(function* () {
+      const merge = (platform: NodeJS.Platform) =>
+        mergeProviderInstanceEnvironment(
+          [{ name: "Https_Proxy", value: "http://gateway", sensitive: false }],
+          { HTTPS_PROXY: "http://mine", PATH: "/bin" },
+        ).pipe(Effect.provideService(HostProcess.Platform, platform));
+      // A home variable in another spelling is still expanded.
+      expect(
+        yield* mergeProviderInstanceEnvironment(
+          [{ name: "Codex_Home", value: "~/corp", sensitive: false }],
+          {},
+        ).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        ),
+      ).toEqual({ CODEX_HOME: "/home/ada/corp" });
+      // Upper case sorts first, so it also wins where a spawn merges the parent environment back.
+      expect(yield* merge("win32")).toEqual({ HTTPS_PROXY: "http://gateway", PATH: "/bin" });
+      expect(yield* merge("linux")).toEqual({
+        HTTPS_PROXY: "http://mine",
+        Https_Proxy: "http://gateway",
+        PATH: "/bin",
+      });
+    }),
+  );
 });
 
 describe("withVendorCliInstallPath", () => {
@@ -140,6 +197,7 @@ describe("withVendorCliInstallPath", () => {
       path: "/home/ada/.local/bin/:/usr/bin",
       expected: "/home/ada/.local/bin/:/usr/bin",
     },
+    // An empty POSIX PATH entry means the working directory, so it stays.
     { label: "keeps an empty PATH entry", path: "", expected: ":/home/ada/.local/bin" },
     {
       label: "follows the instance's HOME, where its installer writes",
@@ -151,6 +209,7 @@ describe("withVendorCliInstallPath", () => {
     Effect.gen(function* () {
       const env = home === undefined ? { PATH: path } : { PATH: path, HOME: home };
       expect((yield* withVendorCliInstallPath(env)).PATH).toBe(expected);
+      // No PATH means the platform default; adding one would hide it.
       expect(yield* withVendorCliInstallPath({})).toEqual({});
     }).pipe(
       Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),

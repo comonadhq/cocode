@@ -43,6 +43,7 @@ export const EasDeviceHostConfig = Schema.Struct({
   /**
    * Expo access token, kept in the secret store, or the secret provider to read
    * it from. When empty the server uses EXPO_TOKEN, then the `eas login` session.
+   * This is `secretSetting` from settings.ts, which imports this module.
    */
   accessToken: SettingsSecretValue.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("")),
@@ -244,6 +245,7 @@ export const DeviceSession = Schema.Struct({
   threadId: ThreadId,
   hostId: DeviceHostId,
   deviceId: DeviceId,
+  /** The id the device was opened by, when booting gave it another (an AVD name, a pool model). */
   openedAs: Schema.optional(DeviceId),
   platform: DevicePlatform,
   openedAt: Schema.String,

@@ -9,7 +9,6 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -36,7 +35,6 @@ import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
 import {
   createOlderSettledThreadAtoms,
   isListedSettledThread,
-  olderSettledCountKey,
   settledShelfFrontier,
   unloadedOlderSettledCount,
   wantedOlderSettledPages,
@@ -74,34 +72,6 @@ const row = (
     settledAt: input.settledDay === undefined ? null : DateTime.makeUnsafe(input.settledDay * DAY),
     createdAt: DateTime.makeUnsafe((input.createdDay ?? 1) * DAY),
   }) as unknown as OrchestrationV2ThreadShell;
-
-describe("olderSettledCountKey", () => {
-  const key = (
-    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-    removedAt: ReadonlyMap<ThreadId, number> = new Map(),
-  ) => olderSettledCountKey(threads, older.beforeMs, removedAt);
-  const base = [row("kept-old", { settledDay: 10 }), row("open", { createdDay: 60 })];
-
-  it("changes on every event that can change the older count", () => {
-    const start = key(base);
-    // A removal, even of an id removed before (the map keeps its size).
-    expect(key(base, new Map([[ThreadId.make("x"), 4]]))).not.toBe(start);
-    expect(key(base, new Map([[ThreadId.make("x"), 9]]))).not.toBe(
-      key(base, new Map([[ThreadId.make("x"), 4]])),
-    );
-    // An omitted thread that arrives unsettled.
-    expect(key([...base, row("woken", { createdDay: 5 })])).not.toBe(start);
-    // A local row that turns older (a backdated auto-settle).
-    expect(key([base[0]!, row("open", { createdDay: 60, settledDay: 20 })])).not.toBe(start);
-    // An older row that moves to another project.
-    expect(
-      key([
-        { ...requirePresent(base[0]), projectId: ProjectId.make("project-b") },
-        requirePresent(base[1]),
-      ]),
-    ).not.toBe(start);
-  });
-});
 
 describe("settled shelf listing", () => {
   const pages = (frontier: OlderSettledPages["frontier"]): OlderSettledPages => ({
@@ -349,75 +319,77 @@ const shellSnapshot = (input: {
   } as unknown as OrchestrationV2ShellSnapshot);
 
 describe("createOlderSettledThreadAtoms", () => {
-  it.effect("[control:sync-fix-48467-page] reads compact pages and retries a failed page", () =>
-    Effect.gen(function* () {
-      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
-      const scope = { environmentId, projectIds: null };
-      const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 });
+  it.effect(
+    "[control:sync-fix-48467-page] reads pages in order until a short one, and retries a failed page",
+    () =>
+      Effect.gen(function* () {
+        const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+        const scope = { environmentId, projectIds: null };
+        const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 });
 
-      // A cached shell holds no other environment back: nothing can load yet.
-      setShell({ snapshot });
-      expect(registry.get(atoms.pagesAtom(scope, 1))).toEqual({
-        reads: [],
-        frontier: null,
-        status: "ready",
-      });
+        // A cached shell holds no other environment back: nothing can load yet.
+        setShell({ snapshot });
+        expect(registry.get(atoms.pagesAtom(scope, 1))).toEqual({
+          reads: [],
+          frontier: null,
+          status: "ready",
+        });
 
-      setShell({ snapshot, generation: 1 });
-      expect(registry.get(atoms.pagesAtom(scope, 0)).frontier).toEqual({ settledAt: before });
-      const full = Array.from({ length: 25 }, (_, index) =>
-        row(`full-${String(index).padStart(2, "0")}`, { settledDay: 40 - index }),
-      );
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({ snapshotSequence: 3, threads: full, counts: [] }),
-      );
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({
-          snapshotSequence: 3,
-          threads: [row("short", { settledDay: 10 })],
-          counts: [],
-        }),
-      );
-      const twoPages = atoms.pagesAtom(scope, 2);
-      registry.mount(twoPages);
-      const done = yield* until(twoPages, (pages) => pages.reads.length === 2);
-      expect(done.frontier).toBeNull();
-      expect(done.status).toBe("ready");
-      // The second page continues from the first page's last row.
-      expect(requests).toEqual([
-        { before: { settledAt: before }, limit: 25, compactShell: true, compactIds: true },
-        {
-          before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
-          limit: 25,
-          compactShell: true,
-          compactIds: true,
-        },
-      ]);
+        setShell({ snapshot, generation: 1 });
+        expect(registry.get(atoms.pagesAtom(scope, 0)).frontier).toEqual({ settledAt: before });
+        const full = Array.from({ length: 25 }, (_, index) =>
+          row(`full-${String(index).padStart(2, "0")}`, { settledDay: 40 - index }),
+        );
+        yield* Queue.offer(
+          replies,
+          Effect.succeed({ snapshotSequence: 3, threads: full, counts: [] }),
+        );
+        yield* Queue.offer(
+          replies,
+          Effect.succeed({
+            snapshotSequence: 3,
+            threads: [row("short", { settledDay: 10 })],
+            counts: [],
+          }),
+        );
+        const twoPages = atoms.pagesAtom(scope, 2);
+        registry.mount(twoPages);
+        const done = yield* until(twoPages, (pages) => pages.reads.length === 2);
+        expect(done.frontier).toBeNull();
+        expect(done.status).toBe("ready");
+        // The second page continues from the first page's last row.
+        expect(requests).toEqual([
+          { before: { settledAt: before }, limit: 25, compactShell: true, compactIds: true },
+          {
+            before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
+            limit: 25,
+            compactShell: true,
+            compactIds: true,
+          },
+        ]);
 
-      // A new snapshot reads again; a failed page shows until a retry reads it.
-      const onePage = atoms.pagesAtom(scope, 1);
-      registry.mount(onePage);
-      setShell({ snapshot, generation: 2 });
-      expect(registry.get(onePage).status).toBe("pending");
-      yield* Queue.offer(
-        replies,
-        Effect.fail(new OrchestrationV2GetShellSnapshotError({ message: "read failed" })),
-      );
-      expect((yield* until(onePage, (pages) => pages.status === "failed")).frontier).toEqual({
-        settledAt: before,
-      });
-      atoms.retryPages(registry, scope, 1);
-      expect(registry.get(onePage).status).toBe("pending");
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({ snapshotSequence: 3, threads: full.slice(0, 3), counts: [] }),
-      );
-      const retried = yield* until(onePage, (pages) => pages.status === "ready");
-      expect(retried.reads).toHaveLength(1);
-      expect(retried.frontier).toBeNull();
-    }),
+        // A new snapshot reads again; a failed page shows until a retry reads it.
+        const onePage = atoms.pagesAtom(scope, 1);
+        registry.mount(onePage);
+        setShell({ snapshot, generation: 2 });
+        expect(registry.get(onePage).status).toBe("pending");
+        yield* Queue.offer(
+          replies,
+          Effect.fail(new OrchestrationV2GetShellSnapshotError({ message: "read failed" })),
+        );
+        expect((yield* until(onePage, (pages) => pages.status === "failed")).frontier).toEqual({
+          settledAt: before,
+        });
+        atoms.retryPages(registry, scope, 1);
+        expect(registry.get(onePage).status).toBe("pending");
+        yield* Queue.offer(
+          replies,
+          Effect.succeed({ snapshotSequence: 3, threads: full.slice(0, 3), counts: [] }),
+        );
+        const retried = yield* until(onePage, (pages) => pages.status === "ready");
+        expect(retried.reads).toHaveLength(1);
+        expect(retried.frontier).toBeNull();
+      }),
   );
 
   it.effect("searches read once per generation, and nothing before the first snapshot", () =>

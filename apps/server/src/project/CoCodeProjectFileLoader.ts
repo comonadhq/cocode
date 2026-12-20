@@ -60,7 +60,7 @@ export const make = Effect.gen(function* () {
         Effect.catchTags({
           PlatformError: (error) =>
             error.reason._tag === "NotFound"
-              ? Effect.succeed(Option.none<string>())
+              ? Effect.succeedNone
               : logCoCodeProjectFileLoadError(
                   new CoCodeProjectFileLoadError({
                     operation: "read",

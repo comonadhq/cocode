@@ -12,9 +12,8 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
-  pendingPromptForDraft,
-  modelMatchesCatalogQuery,
   canCommitPendingModel,
+  favoriteCatalogModels,
   pendingModelAfterPress,
 } from "./thread-settings-sheet-state";
 
@@ -75,22 +74,17 @@ afterEach(() => {
 });
 
 describe("thread settings sheet state", () => {
-  it("[control:sync-fix-50286-ios] finds an accented model with a decomposed keyboard query", () => {
-    const model = { ...modelOption("cafe-pro"), label: "Café Pro" };
-    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe\u0301 Pro" })).toBe(
-      true,
-    );
-    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe Pro" })).toBe(false);
+  it("excludes a retired selection from the visible favorites", () => {
+    const retired = { ...modelOption("old"), isRetired: true };
+    expect(
+      favoriteCatalogModels(
+        [{ providerKey: "codex", providerLabel: "Codex", models: [retired, modelOption("new")] }],
+        new Set([retired.key]),
+      ),
+    ).toEqual([]);
   });
 
-  it("[control:sync-model-draft] discards a staged prompt rewrite after the draft recovers a message", () => {
-    const staged = { source: "Review", prompt: "ultrathink Review" };
-    expect(pendingPromptForDraft(staged, "Review")).toBe("ultrathink Review");
-    expect(pendingPromptForDraft(staged, "Review\nRecovered")).toBeNull();
-    expect(pendingPromptForDraft(null, "Review")).toBeNull();
-  });
-
-  it("previews remembered options before Save when switching models", () => {
+  it("[control:sync-model-draft] [control:sync-fix-50286-ios] restores remembered options when switching models", () => {
     const remembered = [
       { id: "effort", value: "high" },
       { id: "serviceTier", value: "priority" },
@@ -99,7 +93,6 @@ describe("thread settings sheet state", () => {
     const pressed = modelOption("gpt-other");
 
     const pending = pendingModelAfterPress({
-      current: modelOption("gpt-next"),
       pressed,
       pressedIsApplied: false,
       restoreSelection: withRememberedModelOptions,
@@ -116,7 +109,7 @@ describe("thread settings sheet state", () => {
     expect(pending?.selection).toEqual(withRememberedModelOptions(pressed.selection));
   });
 
-  it("cannot save a staged model after sign-out removes it from the catalog", () => {
+  it("cannot select a model after sign-out removes it from the catalog", () => {
     const pending = modelOption("gemini-native");
     const group = { providerKey: "codex", providerLabel: "Codex", models: [pending] };
 

@@ -14,6 +14,7 @@ import type {
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { sharedContextAccount, sharedContextLocal } from "../../../cloud/sharedContextState";
@@ -152,6 +153,7 @@ export function useSharedContextFlow(
   session: ManagedRelaySession,
   options?: SharedContextFlowOptions,
 ) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const onReceipt = useStableCallback(
     (command: DirectAccountControlCommand, receipt: ControlReceipt) => {
@@ -419,7 +421,7 @@ export function useSharedContextFlow(
         const outcome: SharedContextAccountCache.CheckOutcome =
           result?._tag === "Success" && result.value.projectId === target.projectId
             ? { kind: "ok", status: result.value }
-            : { kind: "failed", message: `Could not check ${target.name}. Try again.` };
+            : { kind: "failed", message: gt`Could not check ${{ name: target.name }}. Try again.` };
         sharedContextAccount.recordCheck(registry, {
           partition: startPartition,
           key: { kind, environmentId: target.environmentId, bindingStamp },

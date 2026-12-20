@@ -1,5 +1,12 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import { type ReactNode, type RefObject, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -14,8 +21,8 @@ const DEFAULT_DRAW_DISTANCE = 160;
 const LIST_STYLE = {
   paddingTop: LIST_VERTICAL_PADDING,
   paddingBottom: LIST_VERTICAL_PADDING,
-};
-const VIRTUALIZED_COMBOBOX_SCROLL_MARGIN = { start: 24, end: 24 };
+} as const;
+const VIRTUALIZED_COMBOBOX_SCROLL_MARGIN = { start: 24, end: 24 } as const;
 
 interface HighlightSnapshot {
   readonly key: string | null;
@@ -24,6 +31,7 @@ interface HighlightSnapshot {
 
 const EMPTY_HIGHLIGHT: HighlightSnapshot = { key: null, index: -1 };
 
+// Keeps live highlight state outside the parent menu so pointer hover never re-renders the popup.
 class VirtualizedComboboxHighlightStore {
   private current: HighlightSnapshot = EMPTY_HIGHLIGHT;
   private readonly listeners = new Set<() => void>();
@@ -92,6 +100,10 @@ export interface VirtualizedComboboxController {
   readonly getHighlightSnapshot: () => HighlightSnapshot;
 }
 
+/**
+ * Coordinates LegendList scrolling and live highlighted-row pinning for a virtualized Combobox
+ * without storing highlight state in the parent menu.
+ */
 export function useVirtualizedCombobox(): VirtualizedComboboxController {
   const listRef = useRef<LegendListRef | null>(null);
   const [highlightStore] = useState(() => new VirtualizedComboboxHighlightStore());
@@ -118,15 +130,24 @@ export interface VirtualizedComboboxListProps {
   readonly getItemType?: ((item: string, index: number) => string) | undefined;
   readonly renderItem: (item: string, index: number) => ReactNode;
   readonly extraData?: unknown;
+  /** Estimated row height in px used for first-frame sizing before measurement. */
   readonly estimatedItemSize?: number;
+  /** Index to bring into view on open when reopening with a deep selection. */
   readonly initialSelectedIndex?: number;
+  /** Current search query; transitions reset scroll to top while filtering. */
   readonly searchQuery?: string;
   readonly "aria-multiselectable"?: boolean;
+  readonly "aria-label"?: string;
 }
 
+/**
+ * Virtualized list body for searchable Combobox popups.
+ * Sizes compactly for short lists, opens directly at deep selections, pins the active option,
+ * and tracks scroll fades.
+ */
 export function VirtualizedComboboxList(props: VirtualizedComboboxListProps) {
   if (props.items.length === 0) return null;
-  return <VirtualizedComboboxListInner key={props.searchQuery?.trim()} {...props} />;
+  return <VirtualizedComboboxListInner {...props} />;
 }
 
 function VirtualizedComboboxListInner({
@@ -139,6 +160,7 @@ function VirtualizedComboboxListInner({
   initialSelectedIndex,
   searchQuery,
   "aria-multiselectable": ariaMultiselectable,
+  "aria-label": ariaLabel,
 }: VirtualizedComboboxListProps) {
   const { listRef } = controller;
   const highlight = useSyncExternalStore(
@@ -151,10 +173,7 @@ function VirtualizedComboboxListInner({
   const estimatedContentHeight = items.length * estimatedItemSize + LIST_VERTICAL_PADDING * 2;
   const estimatedHeight = Math.min(estimatedContentHeight, MAX_LIST_HEIGHT);
   const [initialScrollIndex] = useState(() =>
-    !searchQuery?.trim() &&
-    initialSelectedIndex !== undefined &&
-    initialSelectedIndex > 0 &&
-    items.length > 5
+    initialSelectedIndex !== undefined && initialSelectedIndex > 0 && items.length > 5
       ? { index: initialSelectedIndex, viewPosition: 0.5 }
       : undefined,
   );
@@ -169,6 +188,26 @@ function VirtualizedComboboxListInner({
     bottomFade: false,
     overflows: estimatedContentHeight > MAX_LIST_HEIGHT,
   });
+
+  const prevSearchRef = useRef((searchQuery ?? "").trim());
+
+  // LegendList runs its data-change layout in a microtask during commit, so schedule scroll
+  // resets after that microtask to act on the updated item count.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- synchronizes LegendList scroll offset to top after its data-change microtask when the search query changes
+  useLayoutEffect(() => {
+    const nextSearch = (searchQuery ?? "").trim();
+    const prevSearch = prevSearchRef.current;
+    prevSearchRef.current = nextSearch;
+    if (nextSearch === prevSearch) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      void listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [listRef, searchQuery]);
 
   const updateMetrics = useStableCallback(() => {
     const metrics = listRef.current?.getState();
@@ -204,6 +243,7 @@ function VirtualizedComboboxListInner({
       <ComboboxListVirtualized
         flush
         aria-multiselectable={ariaMultiselectable}
+        aria-label={ariaLabel}
         className="flex min-h-0 flex-1 flex-col"
       >
         <LegendList<string>

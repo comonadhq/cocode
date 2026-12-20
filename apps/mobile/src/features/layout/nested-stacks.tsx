@@ -9,6 +9,10 @@ import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import type { AppScreenOptions } from "../../native/glass-header-options";
 import { pageRoute } from "./route-options";
 
+/**
+ * Screen options for a stack nested in a sheet, so its pages push inside the sheet with the
+ * same bar as a sheet route. Android hides the native header: pages draw AppBar in-tree.
+ */
 export function useSheetStackOptions(): AppScreenOptions {
   const theme = useUniwindTheme();
   const background = theme["--color-sheet-solid"];
@@ -25,6 +29,11 @@ export function useSheetStackOptions(): AppScreenOptions {
 
 const Standalone = createV5StackNavigator<{ Standalone: undefined }>();
 
+/**
+ * One native stack screen outside the app's navigation tree, for content that needs a native bar
+ * but is not a route: a popover, or a column the workspace hosts. Its bar is set from inside with
+ * AppBar or SheetHeader like any screen.
+ */
 export function StandaloneStack(props: {
   readonly surface?: "screen" | "sidebar";
   readonly options?: AppScreenOptions;

@@ -1,6 +1,10 @@
 import { orderDiffFilesForReview } from "@cocode/client-runtime/diff-file-order";
 import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-control-clients";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import type { PullRequestDiffResult } from "@cocode/contracts";
+import { mSource, msg, select } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 import {
   buildReviewParsedDiff,
   type ReviewParsedDiff,
@@ -28,10 +32,12 @@ export function getCachedPullRequestDiffPages(
   pages: readonly PullRequestDiffPage[],
   scope: string,
   terminology: ChangeRequestTerminology,
+  resolve: MessageResolver = mSource,
+  locale = "",
 ): ReviewParsedDiff {
   const first = pages[0];
   if (!first) return { kind: "empty" };
-  const key = JSON.stringify([scope, terminology.singular, first.cursor]);
+  const key = JSON.stringify([scope, terminology.singular, first.cursor, locale]);
   let snapshots = parsedSnapshots.get(first.result);
   if (!snapshots) {
     snapshots = new Map();
@@ -47,7 +53,7 @@ export function getCachedPullRequestDiffPages(
   )
     return previous.parsed;
   const cache = previous?.cache ?? new WeakMap<PullRequestDiffResult, ReviewParsedDiff>();
-  const parsed = combinePullRequestDiffPages(pages, cache, scope, terminology);
+  const parsed = combinePullRequestDiffPages(pages, cache, scope, terminology, resolve);
   snapshots.set(key, { pages, cache, parsed });
   return parsed;
 }
@@ -67,8 +73,6 @@ export function retainPullRequestDiffPage(
       previous.truncated === result.truncated &&
       previous.nextCursor === result.nextCursor &&
       previous.withheldFilesReadable === result.withheldFilesReadable &&
-      JSON.stringify(previous.withheldFilePaths ?? []) ===
-        JSON.stringify(result.withheldFilePaths ?? []) &&
       JSON.stringify(previous.omittedFileStats ?? []) ===
         JSON.stringify(result.omittedFileStats ?? []))
   )
@@ -81,33 +85,29 @@ export function combinePullRequestDiffPages(
   cache: WeakMap<PullRequestDiffResult, ReviewParsedDiff>,
   scope: string,
   terminology: ChangeRequestTerminology,
+  resolve: MessageResolver = mSource,
 ): ReviewParsedDiff {
   const parsed = pages.map((page) => {
     const cached = cache.get(page.result);
     if (cached) return cached;
-    let value = buildReviewParsedDiff(page.result.patch, `${scope}:${page.cursor ?? "first"}`);
-    if (
-      value.kind === "files" &&
-      (page.result.omittedFileStats?.length || page.result.withheldFilePaths?.length)
-    ) {
+    let value = buildReviewParsedDiff(
+      page.result.patch,
+      `${scope}:${page.cursor ?? "first"}`,
+      resolve,
+    );
+    if (value.kind === "files" && page.result.omittedFileStats?.length) {
       const omittedFileStats = new Map(
-        (page.result.omittedFileStats ?? []).map((stat) => [stat.path, stat]),
+        page.result.omittedFileStats.map((stat) => [stat.path, stat]),
       );
-      const omittedPaths = new Set([
-        ...omittedFileStats.keys(),
-        ...(page.result.withheldFilePaths ?? []),
-      ]);
       const files = value.files.map((file) => {
         const stat = omittedFileStats.get(file.path);
-        return omittedPaths.has(file.path)
-          ? {
-              ...file,
-              ...(stat === undefined
-                ? {}
-                : { additions: stat.additions, deletions: stat.deletions }),
-              ...(file.rows.length === 0 ? { withheld: true } : {}),
-            }
-          : file;
+        if (!stat) return file;
+        return {
+          ...file,
+          additions: stat.additions,
+          deletions: stat.deletions,
+          ...(file.rows.length === 0 ? { withheld: true } : {}),
+        };
       });
       value = {
         ...value,
@@ -133,7 +133,16 @@ export function combinePullRequestDiffPages(
     notice:
       pages.some((page) => page.result.truncated) ||
       parsed.some((page) => page.kind === "raw" || (page.kind === "files" && page.notice !== null))
-        ? `Some file contents are unavailable. Open the ${terminology.singular} on its provider to see the full changes.`
+        ? resolve(
+            msg`Some file contents are unavailable. Open the ${select(
+              { term: changeRequestTermKind(terminology) },
+              {
+                mr: "merge request",
+                cr: "change request",
+                other: "pull request",
+              },
+            )} on its provider to see the full changes.`,
+          )
         : null,
   };
 }
@@ -142,33 +151,52 @@ export type WithheldFileLoad =
   | { readonly status: "loading" | "error" }
   | { readonly status: "loaded"; readonly result: PullRequestDiffResult };
 
-const withheldFileParses = new WeakMap<PullRequestDiffResult, ReviewRenderableFile | null>();
+const withheldFileParses = new WeakMap<
+  PullRequestDiffResult,
+  { readonly locale: string; readonly file: ReviewRenderableFile | null }
+>();
 
-function parseWithheldFile(result: PullRequestDiffResult, scope: string) {
-  if (withheldFileParses.has(result)) return withheldFileParses.get(result) ?? null;
-  const parsed = buildReviewParsedDiff(result.patch, scope);
-  const file = parsed.kind === "files" && parsed.files.length === 1 ? parsed.files[0] : undefined;
-  const renderable = file !== undefined && file.rows.length > 0 ? file : null;
-  withheldFileParses.set(result, renderable);
-  return renderable;
+function parseWithheldFile(
+  result: PullRequestDiffResult,
+  scope: string,
+  resolve: MessageResolver,
+  locale: string,
+) {
+  const cached = withheldFileParses.get(result);
+  if (cached?.locale === locale) return cached.file;
+  const parsed = buildReviewParsedDiff(result.patch, scope, resolve);
+  const file =
+    parsed.kind === "files" ? (parsed.files.find((entry) => entry.rows.length > 0) ?? null) : null;
+  withheldFileParses.set(result, { locale, file });
+  return file;
 }
 
-function withheldFileNotice(load: WithheldFileLoad | undefined, canLoad: boolean): string {
+function withheldFileNotice(
+  load: WithheldFileLoad | undefined,
+  canLoad: boolean,
+  resolve: MessageResolver,
+): string {
   if (load === undefined) {
     return canLoad
-      ? "Diff too large to display. Tap to load it."
-      : "Diff too large to display here.";
+      ? resolve(msg("Diff too large to display. Tap to load it."))
+      : resolve(msg("Diff too large to display here."));
   }
-  if (load.status === "loading") return "Loading diff…";
-  if (load.status === "error") return "Couldn't load this diff. Tap to try again.";
-  return "No text diff for this file.";
+  if (load.status === "loading") return resolve(msg("Loading diff…"));
+  if (load.status === "error") return resolve(msg("Couldn't load this diff. Tap to try again."));
+  return resolve(msg("No text diff for this file."));
 }
 
+/**
+ * Puts each loaded withheld file in place of its empty one, under the same id so folds and
+ * targets hold, and gives the rest a notice saying what a tap does.
+ */
 export function withWithheldFiles(
   parsed: ReviewParsedDiff,
   loads: ReadonlyMap<string, WithheldFileLoad>,
   canLoad: boolean,
   scope: string,
+  resolve: MessageResolver = mSource,
+  locale = "",
 ): ReviewParsedDiff {
   if (parsed.kind !== "files" || !parsed.files.some((file) => file.withheld)) return parsed;
   const files = parsed.files.map((file): ReviewRenderableFile => {
@@ -176,12 +204,12 @@ export function withWithheldFiles(
     const load = loads.get(file.path);
     const loaded =
       load?.status === "loaded"
-        ? parseWithheldFile(load.result, `${scope}:withheld:${file.path}`)
+        ? parseWithheldFile(load.result, `${scope}:withheld:${file.path}`, resolve, locale)
         : null;
-    if (loaded?.path === file.path) return { ...loaded, id: file.id };
+    if (loaded !== null) return { ...loaded, id: file.id };
     return {
       ...file,
-      notice: withheldFileNotice(load, canLoad),
+      notice: withheldFileNotice(load, canLoad, resolve),
       noticeTone: "warning",
       noticeActionable: canLoad && (load === undefined || load.status === "error"),
     };

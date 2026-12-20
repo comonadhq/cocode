@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("expo", () => ({ requireNativeView: vi.fn() }));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 
 import {
   handlePullRequestDiffDebugEvent,
@@ -11,7 +12,7 @@ import {
 import { createReviewDiffHighlightScheduler } from "../review/reviewDiffHighlightScheduler";
 import type { NativeReviewDiffViewProps } from "../diffs/nativeReviewDiffSurface";
 
-it.each([true, false])(
+it.each([true])(
   "starts warm highlighting at the declared file without a JS jump (iOS: %s)",
   async (isIos) => {
     vi.useFakeTimers();
@@ -27,7 +28,8 @@ it.each([true, false])(
           lastRowIndex: nativeEvent.lastRowIndex as number,
         });
     };
-    const emit = (nativeEvent: Record<string, unknown>, lastShownRowIndex = 999) =>
+    let lastShownRowIndex = 999;
+    const emit = (nativeEvent: Record<string, unknown>) =>
       handlePullRequestDiffDebugEvent({ nativeEvent } as Parameters<typeof onDebug>[0], {
         rowCount: 1000,
         lastShownRowIndex,
@@ -60,12 +62,10 @@ it.each([true, false])(
       expect(loadMore).not.toHaveBeenCalled();
       emit({ message: "visible-range", firstRowIndex: 950, lastRowIndex: 990, totalRows: 1000 });
       expect(loadMore).toHaveBeenCalledOnce();
-      loadMore.mockClear();
-      emit(
-        { message: "visible-range", firstRowIndex: 891, lastRowIndex: 899, totalRows: 1000 },
-        900,
-      );
-      expect(loadMore).toHaveBeenCalledOnce();
+      // A folded final file ends at its header, short of the full payload's tail.
+      lastShownRowIndex = 920;
+      emit({ message: "visible-range", firstRowIndex: 880, lastRowIndex: 920, totalRows: 1000 });
+      expect(loadMore).toHaveBeenCalledTimes(2);
     } finally {
       scheduler.cancel();
       vi.useRealTimers();

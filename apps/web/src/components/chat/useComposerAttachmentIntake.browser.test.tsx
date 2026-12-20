@@ -1,19 +1,15 @@
 import { useEffect } from "react";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   EnvironmentId,
-  ProjectId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   RuntimeRequestId,
   ThreadId,
 } from "@cocode/contracts";
-import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
+import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@cocode/client-runtime/state/thread-requests";
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@cocode/client-runtime/text-paste";
 import { expect, it, vi } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
-
 import { act, render } from "../../../test/render";
 import {
   type ComposerImageAttachment,
@@ -21,8 +17,6 @@ import {
   composerTargetKey,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { showThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
-import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
 import { MAX_COMPRESSIBLE_SOURCE_BYTES } from "../../lib/imageCompression";
@@ -55,7 +49,7 @@ function SendProbe(props: {
   target: string;
   ready: (holdSend: ReturnType<typeof useSubmitAfterPreparingImages>) => void;
 }) {
-  const holdSend = useSubmitAfterPreparingImages(props.target);
+  const holdSend = useSubmitAfterPreparingImages(props.target, false, "", []);
   useEffect(() => props.ready(holdSend));
   return null;
 }
@@ -68,8 +62,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+// A clipboard image arrives as a new File named image.png on every paste.
 const pastedImage = (fill = 0) =>
   new File([new Uint8Array(100).fill(fill)], "image.png", { type: "image/png" });
+// Compression shrinks an image, so the draft's copy no longer matches the pasted bytes; images
+// with different pixels compress to different sizes.
 const compress = async (source: File) => {
   const [firstByte = 0] = new Uint8Array(await source.arrayBuffer());
   return {
@@ -146,6 +143,7 @@ it.each(["available", "full", "duplicate"] as const)(
             isLiteralPendingAnswer: true,
             projectSelectionRequired: false,
             questionAttachmentTarget: question,
+            attachmentTargetKey: question,
             attachmentDraftTarget: question,
             fileStagingLimit: null,
             promptRef: { current: "" },
@@ -157,7 +155,7 @@ it.each(["available", "full", "duplicate"] as const)(
             countReservedAttachments: () => 0,
             addComposerImage: (image) => store.addImages(question, [image]),
             addComposerImagesToDraft: (images) => store.addImages(question, images),
-            addComposerFilesToDraft: () => [],
+            addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
             removeComposerImageFromDraft: () => {},
             insertAttachmentReferences: () => false,
           }}
@@ -241,6 +239,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
+    attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: null,
     promptRef: { current: "" },
@@ -253,7 +252,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
       composerImagesRef.current.length + getPreparingComposerImages(target).length,
     addComposerImage: (image) => addImages([image]),
     addComposerImagesToDraft: addImages,
-    addComposerFilesToDraft: () => [],
+    addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
     removeComposerImageFromDraft: () => {},
     insertAttachmentReferences: () => false,
   } satisfies IntakeInput;
@@ -280,99 +279,59 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
   await act(() => afterCompression);
   expect(composerImagesRef.current).toHaveLength(1);
 
+  // Same name, type and size, different pixels: it compresses differently and is kept.
   const different = intake.addComposerAttachments([pastedImage(7)]);
   expect(visiblePreparing(target)).toHaveLength(0);
   await act(() => different);
   expect(composerImagesRef.current).toHaveLength(2);
 });
 
-// The thread row's discard runs after the composer left that thread; a draft session's discard
-// unmounts its composer afterwards.
-it.each(["thread", "session"] as const)(
-  "a %s draft discarded while an image compresses stays discarded and can be restored",
-  async (kind) => {
-    const store = useComposerDraftStore.getState();
-    const environmentId = EnvironmentId.make(`intake-discard-${kind}`);
-    const threadId = ThreadId.make("thread");
-    const target =
-      kind === "session" ? DraftId.make("intake-discard") : scopeThreadRef(environmentId, threadId);
-    if (typeof target === "string") {
-      store.setProjectDraftThreadId(scopeProjectRef(environmentId, ProjectId.make("p")), target);
-    }
-    store.setPrompt(target, "half-written prompt");
-    using _draft = {
-      [Symbol.dispose]: () => {
-        if (typeof target === "string") store.clearDraftThread(target);
-        else store.clearComposerContent(target);
-      },
-    };
-    const targetKey = composerTargetKey(target);
+it("keeps a file whose bytes differ from a held file with the same name, type and size", async () => {
+  const target = DraftId.make("intake-distinct-files");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  let intake!: Intake;
+  await using _screen = await render(
+    <Harness
+      input={{
+        activeThreadId: ThreadId.make("thread"),
+        activePendingProgress: null,
+        activePendingIsResponding: false,
+        pendingUserInputs: [],
+        supportsQuestionAttachments: false,
+        isLiteralPendingAnswer: false,
+        projectSelectionRequired: false,
+        questionAttachmentTarget: null,
+        attachmentTargetKey: target,
+        attachmentDraftTarget: target,
+        fileStagingLimit: 1024 * 1024,
+        promptRef: { current: "" },
+        composerImagesRef: { current: [] },
+        composerFilesRef: { current: [] },
+        composerEditorRef: { current: null },
+        isRevertingCheckpointRef: { current: false },
+        setThreadError: () => {},
+        countReservedAttachments: () => 0,
+        addComposerImage: (image) => [image.id],
+        addComposerImagesToDraft: () => [],
+        addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
+        removeComposerImageFromDraft: () => {},
+        insertAttachmentReferences: () => false,
+      }}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+  const notes = (text: string) => new File([text], "notes.txt", { type: "text/plain" });
+  await act(() => intake.addComposerAttachments([notes("abc")]));
+  await act(() => intake.addComposerAttachments([notes("abc")]));
+  await act(() => intake.addComposerAttachments([notes("xyz")]));
+  await act(() => intake.addComposerAttachments([notes("def"), notes("def")]));
 
-    const compressing = deferred<void>();
-    const resumeCompression = deferred<void>();
-    compression.prepare.mockReset().mockImplementation(async (file: File) => {
-      compressing.resolve();
-      await resumeCompression.promise;
-      return compress(file);
-    });
-
-    const input = {
-      activeThreadId: threadId,
-      activePendingProgress: null,
-      activePendingIsResponding: false,
-      pendingUserInputs: [],
-      supportsQuestionAttachments: false,
-      isLiteralPendingAnswer: false,
-      projectSelectionRequired: false,
-      questionAttachmentTarget: null,
-      attachmentDraftTarget: target,
-      fileStagingLimit: null,
-      promptRef: { current: "half-written prompt" },
-      composerImagesRef: { current: [] },
-      composerFilesRef: { current: [] },
-      composerEditorRef: { current: null },
-      isRevertingCheckpointRef: { current: false },
-      setThreadError: () => {},
-      countReservedAttachments: () => getPreparingComposerImages(targetKey).length,
-      addComposerImage: (image) => store.addImages(target, [image]),
-      addComposerImagesToDraft: (images) => store.addImages(target, images),
-      addComposerFilesToDraft: () => [],
-      removeComposerImageFromDraft: (id) => store.removeImage(target, id),
-      insertAttachmentReferences: () => false,
-    } satisfies IntakeInput;
-    let intake: Intake | undefined;
-    await using screen = await render(
-      <Harness
-        input={input}
-        ready={(value) => {
-          intake = value;
-        }}
-      />,
-    );
-    const attaching = requirePresent(intake).addComposerAttachments([pastedImage()]);
-    await compressing.promise;
-
-    if (kind === "session") {
-      discardComposerDraft(target);
-      await screen.unmount();
-    } else {
-      await screen.unmount();
-      discardComposerDraft(target);
-    }
-    await act(async () => {
-      resumeCompression.resolve();
-      await attaching;
-    });
-
-    expect(getPreparingComposerImages(targetKey)).toHaveLength(0);
-    expect(useComposerDraftStore.getState().getComposerDraft(target)).toBeNull();
-    const undo = requirePresent(vi.mocked(showThreadUndoNotice).mock.calls.at(-1))[0].undo;
-    expect(AsyncResult.isSuccess(await undo())).toBe(true);
-    const restored = useComposerDraftStore.getState().getComposerDraft(target);
-    expect(restored?.prompt).toBe("half-written prompt");
-    expect(restored?.images).toEqual([]);
-  },
-);
+  const files = store.getComposerDraft(target)?.files ?? [];
+  expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual(["abc", "xyz", "def"]);
+});
 
 it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from the draft's current files", async () => {
   const target = DraftId.make("intake-folded-paste-names");
@@ -389,10 +348,12 @@ it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from t
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
+    attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: 1024 * 1024,
     promptRef: { current: "" },
     composerImagesRef: { current: [] },
+    // Lags the store until React commits, as in the composer.
     composerFilesRef: { current: [] },
     composerEditorRef: { current: null },
     isRevertingCheckpointRef: { current: false },
@@ -402,13 +363,13 @@ it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from t
     addComposerImagesToDraft: () => [],
     addComposerFilesToDraft: (files) => {
       added.push(...files.map((file) => file.name));
-      if (rejectNext) return [];
+      if (rejectNext) return { addedIds: [], committedIds: [] };
       return store.addFiles(target, files);
     },
     removeComposerImageFromDraft: () => {},
     insertAttachmentReferences: () => false,
   } satisfies IntakeInput;
-  let intake: Intake | undefined;
+  let intake!: Intake;
   await using _screen = await render(
     <Harness
       input={input}
@@ -418,15 +379,17 @@ it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from t
     />,
   );
   const largeText = "x".repeat(PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES);
-  const fold = () => act(async () => void requirePresent(intake).foldPastedText(largeText, false));
+  const fold = () => act(async () => void intake.foldPastedText(largeText, false));
 
+  // Two pastes in one tick, then one kept beside them.
   await act(async () => {
-    requirePresent(intake).foldPastedText(largeText, false);
-    requirePresent(intake).foldPastedText(largeText, false);
+    intake.foldPastedText(largeText, false);
+    intake.foldPastedText(largeText, false);
   });
   await fold();
   expect(added).toEqual(["pasted-text.txt", "pasted-text-2.txt", "pasted-text-3.txt"]);
 
+  // Removing the chips (or sending) frees the names, and so does a paste the draft did not take.
   store.clearComposerContent(target);
   added.length = 0;
   rejectNext = true;
@@ -437,9 +400,10 @@ it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from t
   await fold();
   expect(added).toEqual(["pasted-text.txt", "pasted-text.txt", "pasted-text.txt"]);
 
+  // A queued message being edited keeps its attachments outside the draft.
   store.clearComposerContent(target);
   added.length = 0;
-  let editIntake: Intake | undefined;
+  let editIntake!: Intake;
   await using _editScreen = await render(
     <Harness
       input={{ ...input, existingAttachmentNames: ["pasted-text.txt"] }}
@@ -448,7 +412,7 @@ it("[control:sync-fix-53533] [control:sync-fix-53878] names folded pastes from t
       }}
     />,
   );
-  await act(async () => void requirePresent(editIntake).foldPastedText(largeText, false));
+  await act(async () => void editIntake.foldPastedText(largeText, false));
   expect(added).toEqual(["pasted-text-2.txt"]);
 });
 
@@ -463,14 +427,16 @@ it("falls back to local file paths when files exceed attachment limits", async (
   const threadId = ThreadId.make("thread");
   const limit = 1024 * 1024;
   const setThreadError = vi.fn();
-  const addComposerFilesToDraft = vi.fn(() => []);
+  const addComposerFilesToDraft = vi.fn(() => ({ addedIds: [], committedIds: [] }));
   const pathsByFile = new Map<File, string>();
+  let reservedCount: number = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
   const insertLocalFileFallbackPaths = vi.fn<
     (
       entries: ReadonlyArray<LocalFilePathFallbackEntry>,
       options: {
         readonly originTargetKey: string;
         readonly selection?: { start: number; end: number };
+        readonly focus?: boolean;
       },
     ) => Promise<{
       readonly insertedCount: number;
@@ -489,6 +455,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
+    attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: limit,
     promptRef: { current: "" },
@@ -497,8 +464,9 @@ it("falls back to local file paths when files exceed attachment limits", async (
     composerEditorRef: { current: null },
     isRevertingCheckpointRef: { current: false },
     setThreadError,
-    countReservedAttachments: () => PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-    addComposerImage: () => [],
+    // Even at full attachment capacity, a local path fallback does not consume an upload slot.
+    countReservedAttachments: () => reservedCount,
+    addComposerImage: (image) => [image.id],
     addComposerImagesToDraft: () => [],
     addComposerFilesToDraft,
     removeComposerImageFromDraft: () => {},
@@ -507,7 +475,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     insertLocalFileFallbackPaths,
   } satisfies IntakeInput;
 
-  let intake: Intake | undefined;
+  let intake!: Intake;
   await using _screen = await render(
     <Harness
       input={input}
@@ -517,6 +485,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     />,
   );
 
+  // Oversized local archives and >50 MB images route to local path insertion; 10-50 MB WebP stays compressible.
   const archive = oversizedFile("Fight Night Round 3 (USA).7z", limit + 1);
   const hugePng = oversizedFile("panorama.png", MAX_COMPRESSIBLE_SOURCE_BYTES + 1, "image/png");
   const compressibleWebp = oversizedFile(
@@ -528,8 +497,8 @@ it("falls back to local file paths when files exceed attachment limits", async (
   pathsByFile.set(hugePng, "/Users/test/Pictures/panorama.png");
   pathsByFile.set(compressibleWebp, "/Users/test/Pictures/photo.webp");
 
-  const result = await act(() => requirePresent(intake).addComposerAttachments([archive, hugePng]));
-  expect(result).toBe(true);
+  const result = await act(() => intake.stageComposerAttachments([archive, hugePng]));
+  expect(result).toEqual({ inserted: true, staged: 2 });
   expect(addComposerFilesToDraft).not.toHaveBeenCalled();
   expect(setThreadError).toHaveBeenLastCalledWith(threadId, null);
   expect(insertLocalFileFallbackPaths).toHaveBeenLastCalledWith(
@@ -547,16 +516,15 @@ it("falls back to local file paths when files exceed attachment limits", async (
   );
 
   insertLocalFileFallbackPaths.mockClear();
-  const webpResult = await act(() =>
-    requirePresent(intake).addComposerAttachments([compressibleWebp]),
-  );
-  expect(webpResult).toBe(false);
+  const webpResult = await act(() => intake.stageComposerAttachments([compressibleWebp]));
+  expect(webpResult).toEqual({ inserted: false, staged: 0 });
   expect(insertLocalFileFallbackPaths).not.toHaveBeenCalled();
   expect(setThreadError).toHaveBeenLastCalledWith(
     threadId,
     `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
   );
 
+  // When fallback insertion fails (e.g. WSL path conversion fails), the original limit error surfaces.
   insertLocalFileFallbackPaths.mockResolvedValueOnce({
     insertedCount: 0,
     failedEntries: [
@@ -566,20 +534,35 @@ it("falls back to local file paths when files exceed attachment limits", async (
       },
     ],
   });
-  const failed = await act(() => requirePresent(intake).addComposerAttachments([archive]));
-  expect(failed).toBe(false);
+  const failed = await act(() => intake.stageComposerAttachments([archive]));
+  expect(failed).toEqual({ inserted: false, staged: 0 });
   expect(setThreadError).toHaveBeenLastCalledWith(
     threadId,
     "'Fight Night Round 3 (USA).7z' exceeds the 1 MB attachment limit.",
   );
 
+  // A synthetic oversized file (no local disk path) still fails with the attachment limit error.
   const synthetic = oversizedFile("synthetic.bin", limit + 1, "application/octet-stream");
   insertLocalFileFallbackPaths.mockClear();
-  const nonLocal = await act(() => requirePresent(intake).addComposerAttachments([synthetic]));
-  expect(nonLocal).toBe(false);
+  const nonLocal = await act(() => intake.stageComposerAttachments([synthetic]));
+  expect(nonLocal).toEqual({ inserted: false, staged: 0 });
   expect(insertLocalFileFallbackPaths).not.toHaveBeenCalled();
   expect(setThreadError).toHaveBeenLastCalledWith(
     threadId,
     `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
+  );
+
+  // With one slot left and no local path, an image too large to compress does not take the slot from a valid one.
+  reservedCount = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1;
+  compression.prepare.mockReset().mockImplementation(compress);
+  const unpathedHugePng = oversizedFile("huge.png", MAX_COMPRESSIBLE_SOURCE_BYTES + 1, "image/png");
+  const validPng = pastedImage();
+  const oneSlot = await act(() => intake.stageComposerAttachments([unpathedHugePng, validPng]));
+  expect(oneSlot).toEqual({ inserted: false, staged: 1 });
+  expect(compression.prepare).toHaveBeenCalledOnce();
+  expect(compression.prepare.mock.lastCall?.[0]).toBe(validPng);
+  expect(setThreadError).toHaveBeenLastCalledWith(
+    threadId,
+    "'huge.png' is too large to attach, even after compression.",
   );
 });

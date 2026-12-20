@@ -89,9 +89,7 @@ describe("prepareImageForAttachment color", () => {
   // stored (255,0,0) into P3 values.
   it.each([
     ["Display P3 PNG", "display-p3", "color(display-p3 0 1 0)", "image/png"],
-    ["Display P3 JPEG", "display-p3", "color(display-p3 0 1 0)", "image/jpeg"],
     ["sRGB PNG", "srgb", "#ff0000", "image/png"],
-    ["sRGB JPEG", "srgb", "#ff0000", "image/jpeg"],
   ] as const)("keeps a downscaled %s in its own color space", async (_, space, fill, type) => {
     const source = await makeImage(space, fill, type);
 

@@ -9,6 +9,7 @@ export type AppScreenOptions = NativeStackNavigationOptions & {
   readonly unstable_headerMinimizationBehavior?: "onScrollUp" | "never";
 };
 
+/** A transparent bar that content scrolls under, with UIKit's scroll-edge blur where it has one. */
 export const GLASS_HEADER_OPTIONS: AppScreenOptions = {
   headerBackButtonDisplayMode: "minimal",
   headerBackTitle: "",

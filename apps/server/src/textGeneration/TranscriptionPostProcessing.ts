@@ -1,5 +1,6 @@
 const quoteCue = (cue: string) => JSON.stringify(cue);
 
+/** Builds the cleanup prompt: instructions, the transcript, and the draft around the insertion point. */
 export function buildTranscriptionPostProcessingPrompt(
   instructions: string,
   transcript: string,

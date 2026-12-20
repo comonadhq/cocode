@@ -3,6 +3,9 @@
 // messages wait until focus has stayed put for a moment, then are spoken together.
 const FOCUS_SETTLE_MS = 250;
 
+// NVDA reads a polite region's leftover text again when focus returns from a
+// dialog, so an announcement is cleared once it has had time to be spoken.
+// Clearing doesn't cut off speech that already started.
 export const CLEAR_SPOKEN_AFTER_MS = 7_000;
 
 let regions: readonly [HTMLElement, HTMLElement] | null = null;
@@ -61,6 +64,7 @@ export function announce(message: string, source?: string) {
   scheduleFlush();
 }
 
+/** Drops a message from `source`, waiting or already spoken, once it no longer applies. */
 export function cancelAnnouncement(source: string) {
   pending = pending.filter((entry) => entry.source !== source);
   if (spokenSources.includes(source)) clearSpoken();

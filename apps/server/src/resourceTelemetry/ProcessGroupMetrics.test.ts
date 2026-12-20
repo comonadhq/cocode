@@ -11,8 +11,6 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessGroupMetrics from "./ProcessGroupMetrics.ts";
 import * as ResourceTelemetry from "./ResourceTelemetry.ts";
 
-const { groupProcesses } = ProcessGroupMetrics;
-
 describe("ProcessGroupMetrics.layer", () => {
   it.effect("logs the first failed sample and the recovery, not every repeat", () => {
     const logs: Array<string> = [];

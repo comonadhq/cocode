@@ -1,16 +1,22 @@
 import { act, createContext, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 
-const header = vi.hoisted((): { options: Record<string, unknown> } => ({ options: {} }));
+const header = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
 
 vi.mock("react-native", () => ({
   View: (props: { readonly children?: ReactNode }) => props.children,
+}));
+vi.mock("gt-react-native", () => ({
+  useGT: () => (text: unknown) => String(text),
+  useLocale: () => "en",
+  useMessages: () => (message: string) => message,
 }));
 vi.mock("@react-navigation/native", () => ({
   NavigationContext: createContext(undefined),
   NavigationRouteContext: createContext(undefined),
 }));
+// Like React Navigation's setOptions, each write merges over the screen's earlier options.
 vi.mock("../../native/StackHeader", () => ({
   NativeStackScreenOptions: (props: { readonly options: Record<string, unknown> }) => {
     header.options = { ...header.options, ...props.options };
@@ -50,23 +56,26 @@ vi.mock("../../features/settings/appearance/AppearancePreferencesProvider", () =
 
 import { AppBar } from "./AppBar";
 
+let root: Root | null = null;
+
+afterEach(() => {
+  if (root) act(() => root?.unmount());
+  root = null;
+  header.options = {};
+});
+
 it("[control:sync-fix-51682] turns swipe-back on again when a guarded form has nothing left to lose", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const appBarRoot = createRoot(document.createElement("div"));
-  header.options = {};
-  try {
-    const render = (guardBack: boolean) =>
-      act(() =>
-        appBarRoot.render(<AppBar title="Edit task" onBack={() => {}} guardBack={guardBack} />),
-      );
+  root = appBarRoot;
+  const render = (guardBack: boolean) =>
+    act(() =>
+      appBarRoot.render(<AppBar title="Edit task" onBack={() => {}} guardBack={guardBack} />),
+    );
 
-    render(true);
-    expect(header.options).toMatchObject({ gestureEnabled: false, headerBackVisible: false });
+  render(true);
+  expect(header.options).toMatchObject({ gestureEnabled: false, headerBackVisible: false });
 
-    render(false);
-    expect(header.options).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
-  } finally {
-    act(() => appBarRoot.unmount());
-    vi.unstubAllGlobals();
-  }
+  render(false);
+  expect(header.options).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
 });

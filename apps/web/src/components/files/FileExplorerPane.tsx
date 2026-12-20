@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { RightPanelResizeHandle } from "~/components/preview/RightPanelResizeHandle";
@@ -9,6 +10,10 @@ const MIN_WIDTH = 160;
 const MAX_WIDTH = 560;
 const FILE_CONTENT_MIN_WIDTH = 256;
 
+/** A persisted, resizable file-tree column; fills the row when resizing is disabled.
+ * Callers can retain a responsive initial width via defaultWidthFraction (a fraction of the row),
+ * and use a separate saved width, minimum and resize label. A chosen width overrides the default.
+ */
 export function FileExplorerPane({
   resizable,
   children,
@@ -16,7 +21,7 @@ export function FileExplorerPane({
   defaultWidth = 256,
   defaultWidthFraction,
   minWidth = MIN_WIDTH,
-  resizeLabel = "Resize file explorer",
+  resizeLabel,
 }: {
   resizable: boolean;
   children: ReactNode;
@@ -26,6 +31,7 @@ export function FileExplorerPane({
   minWidth?: number;
   resizeLabel?: string;
 }) {
+  const gt = useGT();
   const [maxWidth, setMaxWidth] = useState(MAX_WIDTH);
   const [responsiveDefaultWidth, setResponsiveDefaultWidth] = useState(defaultWidth);
   const { width, setWidth, handlers } = useResizableWidth({
@@ -46,6 +52,7 @@ export function FileExplorerPane({
             minWidth,
             Math.min(defaultWidth, row.clientWidth * (defaultWidthFraction ?? 1)),
           );
+          // A responsive default must not shrink to make room for the content reserve.
           const availableWidth = Math.max(
             row.clientWidth - FILE_CONTENT_MIN_WIDTH,
             defaultWidthFraction === undefined ? minWidth : initialWidth,
@@ -56,7 +63,7 @@ export function FileExplorerPane({
         measure();
         return observeResize(row, measure);
       }}
-      aria-label="File explorer"
+      aria-label={gt`File explorer`}
       className={cn(
         "relative flex min-h-0 min-w-0 shrink-0 bg-background",
         resizable ? "border-l border-border/60" : "flex-1",
@@ -73,7 +80,7 @@ export function FileExplorerPane({
       {resizable ? (
         <RightPanelResizeHandle
           handlers={handlers}
-          label={resizeLabel}
+          label={resizeLabel ?? gt`Resize file explorer`}
           tabIndex={0}
           aria-valuenow={width}
           aria-valuemin={minWidth}

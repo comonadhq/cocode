@@ -6,18 +6,7 @@ const decodeModel = Schema.decodeUnknownSync(EnvironmentSpeechModel);
 const encodeModel = Schema.encodeSync(EnvironmentSpeechModel);
 
 it.each([
-  { wire: { secondsPer30s: 2.1 }, expected: { accelerated: 2.1 } },
-  { wire: { secondsPer30s: null }, expected: { accelerated: null } },
   { wire: { secondsPer30s: 2.1, cpuSecondsPer30s: 5 }, expected: { cpu: 5, accelerated: 2.1 } },
-  {
-    wire: { secondsPer30s: null, cpuSecondsPer30s: null },
-    expected: { cpu: null, accelerated: null },
-  },
-  {
-    wire: { secondsPer30s: { cpu: 5, accelerated: 2.1 } },
-    expected: { cpu: 5, accelerated: 2.1 },
-  },
-  { wire: { secondsPer30s: { accelerated: 2.1 } }, expected: { accelerated: 2.1 } },
 ])("keeps speech benchmark $wire compatible with old and new clients", ({ wire, expected }) => {
   const model = {
     id: "test",

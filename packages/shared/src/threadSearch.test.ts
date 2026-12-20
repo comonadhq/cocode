@@ -2,22 +2,52 @@ import { expect, it } from "vite-plus/test";
 import { findThreadSearchOccurrences } from "./threadSearch.ts";
 
 it("[control:sync-text-50330] finds non-overlapping occurrences without invalidating Unicode offsets", () => {
-  expect(findThreadSearchOccurrences("Deploy the Deployment", "deploy").offsets).toEqual([0, 11]);
-  expect(findThreadSearchOccurrences("aaaa", "aa").offsets).toEqual([0, 2]);
-  expect(findThreadSearchOccurrences("İİİ needle", "needle").offsets).toEqual([4]);
-  expect(
-    findThreadSearchOccurrences('Add "use client" at the top', "“use client”").offsets,
-  ).toEqual([4]);
-  expect(
-    findThreadSearchOccurrences("Add “use client” at the top", '"use client"').offsets,
-  ).toEqual([4]);
+  expect(findThreadSearchOccurrences("Deploy the Deployment", "deploy")).toEqual([0, 11]);
+  expect(findThreadSearchOccurrences("aaaa", "aa")).toEqual([0, 2]);
+  expect(findThreadSearchOccurrences("İİİ needle", "needle")).toEqual([4]);
+  expect(findThreadSearchOccurrences("Visit İstanbul", "istanbul")).toEqual([6]);
+  expect(findThreadSearchOccurrences('Add "use client" at the top', "“use client”")).toEqual([4]);
+  expect(findThreadSearchOccurrences("Add “use client” at the top", '"use client"')).toEqual([4]);
+  const lengths: number[] = [];
+  expect(findThreadSearchOccurrences("Le café et le café", "café", lengths)).toEqual([3, 15]);
+  expect(lengths).toEqual([5, 4]);
+  expect(findThreadSearchOccurrences("(café) café", "(café)")).toEqual([0]);
+  expect(findThreadSearchOccurrences("한 하 ế ê".normalize("NFD"), "하")).toEqual([4]);
+  expect(findThreadSearchOccurrences("한 하 ế ê".normalize("NFD"), "ê")).toEqual([11]);
+  const decomposed = "café cafe cafétéria cafeteria".normalize("NFD");
+  expect(findThreadSearchOccurrences(decomposed, "cafe")).toEqual([6, 23]);
+  expect(findThreadSearchOccurrences("le café".normalize("NFD"), "le cafe")).toEqual([]);
+  const mixedLengths: number[] = [];
+  expect(findThreadSearchOccurrences("x é e\u0301 ê\u0301", "é é ế", mixedLengths)).toEqual([2]);
+  expect(mixedLengths).toEqual([7]);
+  const dottedILengths: number[] = [];
+  expect(findThreadSearchOccurrences("I\u0307 İ", "İ", dottedILengths)).toEqual([0, 3]);
+  expect(dottedILengths).toEqual([2, 1]);
+  // A rejected hit must not swallow a valid match that overlaps it.
+  expect(findThreadSearchOccurrences("ée\u0301e", "ée")).toEqual([1]);
+  const marked = "กิน नमस्ते ❤\uFE0F";
+  expect(["ก", "नमस", "❤"].map((query) => findThreadSearchOccurrences(marked, query))).toEqual([
+    [0],
+    [4],
+    [11],
+  ]);
 });
 
 it("[control:sync-find-51477] matches a leading query space against a whole whitespace run without a partial match", () => {
-  expect(findThreadSearchOccurrences("a  z", " z")).toEqual({ offsets: [1], lengths: [3] });
-  expect(findThreadSearchOccurrences("a.b   Z a.b z", "a.b z")).toEqual({
-    offsets: [0, 8],
-    lengths: [7, 5],
-  });
-  expect(findThreadSearchOccurrences(`${" ".repeat(100_000)}x`, " z").offsets).toEqual([]);
+  const lengths1: number[] = [];
+  expect(findThreadSearchOccurrences("a  z", " z", lengths1)).toEqual([1]);
+  expect(lengths1).toEqual([3]);
+  const lengths2: number[] = [];
+  expect(findThreadSearchOccurrences("a.b   Z a.b z", "a.b z", lengths2)).toEqual([0, 8]);
+  expect(lengths2).toEqual([7, 5]);
+  expect(findThreadSearchOccurrences(`${" ".repeat(100_000)}x`, " z")).toEqual([]);
+});
+
+it("reuses a query across rows and recompiles when it changes", () => {
+  expect(findThreadSearchOccurrences("xx use client and use  client", "use client")).toEqual([
+    3, 18,
+  ]);
+  expect(findThreadSearchOccurrences("use client", "use client")).toEqual([0]);
+  expect(findThreadSearchOccurrences("use client", "client")).toEqual([4]);
+  expect(findThreadSearchOccurrences("use server", "use client")).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import type { MarkedText } from "../errors/translatable.ts";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
@@ -25,16 +26,19 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
   if (left.size !== right.size) {
     return false;
   }
+  const leftIter = left.entries();
   const rightIter = right.entries();
-  for (const [key, value] of left) {
-    const entry = rightIter.next();
-    if (entry.done || key !== entry.value[0] || value !== entry.value[1]) {
+  for (let index = 0; index < left.size; index += 1) {
+    const leftEntry = leftIter.next().value!;
+    const rightEntry = rightIter.next().value!;
+    if (leftEntry[0] !== rightEntry[0] || leftEntry[1] !== rightEntry[1]) {
       return false;
     }
   }
   return true;
 }
 
+/** Places pinned environments ahead of unpinned ones while keeping each group's relative order. */
 export function orderPinnedEnvironmentsFirst<T>(
   items: ReadonlyArray<T>,
   isPinned: (item: T) => boolean,
@@ -159,6 +163,10 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     Atom.make((get) => get(presentationAtom(environmentId))?.connection.phase),
   );
 
+  const connectionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(presentationAtom(environmentId))?.connection ?? null),
+  );
+
   let previous: ReadonlyMap<EnvironmentId, EnvironmentPresentation> = new Map();
   const presentationsAtom = Atom.make((get) => {
     const next = new Map<EnvironmentId, EnvironmentPresentation>();
@@ -234,6 +242,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
 
   return {
     presentationAtom,
+    connectionAtom,
     connectionPhaseAtom,
     presentationsAtom,
     serverConfigsAtom,
@@ -251,12 +260,15 @@ export interface EnvironmentConnectionSummary {
   readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
+  /** `connectionError` as marked text; display sites resolve it with `resolveMarkedText`. */
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
   /**
    * A machine that is often offline (`alwaysOn: false`) does not answer. That is its normal
    * state, so a workspace does not wait for it or report it.
    */
   readonly isExpectedOffline?: boolean;
+  readonly awaitingApproval?: true;
 }
 
 export function projectEnvironmentConnectionSummary(
@@ -272,8 +284,12 @@ export function projectEnvironmentConnectionSummary(
     isPinned: environment.entry.pinned === true,
     connectionState: environment.connection.phase,
     connectionError: environment.connection.error,
+    ...(environment.connection.i18nError === undefined
+      ? {}
+      : { i18nConnectionError: environment.connection.i18nError }),
     connectionErrorTraceId: environment.connection.traceId,
     isExpectedOffline: isExpectedOffline(environment),
+    ...(environment.connection.awaitingApproval ? { awaitingApproval: true } : {}),
   };
 }
 
@@ -340,6 +356,7 @@ export function createEnvironmentSummaryAtoms(input: {
         previous.connectionState === next.connectionState &&
         previous.connectionError === next.connectionError &&
         previous.connectionErrorTraceId === next.connectionErrorTraceId &&
+        previous.awaitingApproval === next.awaitingApproval &&
         previous.isExpectedOffline === next.isExpectedOffline
       )
         return previous;

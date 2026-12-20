@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { type CloudAccountSource, createCloudAccountService } from "./cloudAccountService.ts";
 
-type Emit = (user: { readonly id: string } | null | undefined, authConfirmed?: boolean) => void;
+type Emit = (user: { readonly id: string } | null | undefined, clientId?: string) => void;
 
 function makeSource() {
   let listener: Parameters<CloudAccountSource["addListener"]>[0] | null = null;
@@ -14,7 +14,8 @@ function makeSource() {
       };
     },
   };
-  const emit: Emit = (user, authConfirmed = true) => listener?.({ user, authConfirmed });
+  const emit: Emit = (user, clientId = "client_1") =>
+    listener?.({ user, client: { id: clientId } });
   return { source, emit, isSubscribed: () => listener !== null };
 }
 
@@ -123,12 +124,16 @@ describe("createCloudAccountService", () => {
     expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
   });
 
-  it("waits for the auth service to confirm a signed-out launch before cleaning up", async () => {
+  it("waits for Clerk's API to confirm a signed-out launch before cleaning up", async () => {
     const { service, log, nextActivation, nextCleanUp } = makeService();
     const { source, emit } = makeSource();
     service.attach(source);
 
-    emit(null, false);
+    // Offline: an id-less client, the placeholder built from the session cookie,
+    // or the placeholder Expo's empty resource cache loads.
+    emit(null, "");
+    emit(null, "client_init");
+    emit(null, "client_DUMMY_ID");
     expect(service.getState()).toEqual({ _tag: "Unobserved" });
     expect(log).toEqual([]);
 
@@ -142,7 +147,7 @@ describe("createCloudAccountService", () => {
     await activation;
     log.length = 0;
     const signOut = nextCleanUp();
-    emit(null, false);
+    emit(null, "client_init");
     await signOut;
     expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
   });

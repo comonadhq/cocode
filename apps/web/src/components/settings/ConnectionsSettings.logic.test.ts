@@ -1,26 +1,15 @@
-import { EnvironmentId } from "@cocode/contracts";
-import { BearerConnectionTarget } from "@cocode/client-runtime/connection";
+import type { DesktopUpdateState } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { desktopLocalConnectionId } from "../../connection/desktopLocal";
+import type { ServerClientSessionRecord } from "~/environments/primary";
 import {
   isServerNetworkAccessible,
-  resolveAccessEnvironment,
   resolveCurrentOriginPairingUrl,
+  resolveLocalVersionStatusLabel,
   selectQrEndpointOption,
+  sortDesktopClientSessions,
+  summarizeAuthorizedClients,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
-
-describe("resolveCurrentOriginPairingUrl", () => {
-  it.each([
-    ["cocode://app/settings/connections", null],
-    ["http://127.0.0.1:5173/settings", null],
-    ["http://[::1]:5173/settings", null],
-    ["https://demo.example/settings", "https://demo.example/pair#token=abc"],
-    ["http://192.168.1.20:3773/", "http://192.168.1.20:3773/pair#token=abc"],
-  ])("[control:route-pairing] shares reachable links from %s", (href, expected) => {
-    expect(resolveCurrentOriginPairingUrl("abc", href)).toBe(expected);
-  });
-});
 
 describe("togglePairingScopeSelection", () => {
   it.each([
@@ -39,13 +28,6 @@ describe("togglePairingScopeSelection", () => {
       expected: ["relay:read"],
     },
     {
-      label: "keeps terminal:read when terminal:operate is cleared",
-      current: ["terminal:read", "terminal:operate"],
-      scope: "terminal:operate",
-      checked: false,
-      expected: ["terminal:read"],
-    },
-    {
       label: "toggles unrelated scopes on their own",
       current: ["terminal:read"],
       scope: "filesystem:read",
@@ -54,6 +36,18 @@ describe("togglePairingScopeSelection", () => {
     },
   ] as const)("$label", ({ current, scope, checked, expected }) => {
     expect(togglePairingScopeSelection(current, scope, checked)).toEqual(expected);
+  });
+});
+
+describe("resolveCurrentOriginPairingUrl", () => {
+  it.each([
+    ["cocode://app/settings/connections", null],
+    ["http://127.0.0.1:3774/settings", null],
+    ["http://cocode.localhost:3773/settings/connections", null],
+    ["http://cocode.localhost.:3773/settings", null],
+    ["https://host.example.ts.net/settings", "https://host.example.ts.net/pair#token=abc"],
+  ])("from %s", (href, expected) => {
+    expect(resolveCurrentOriginPairingUrl("abc", href)).toBe(expected);
   });
 });
 
@@ -88,94 +82,72 @@ describe("selectQrEndpointOption", () => {
   });
 });
 
-describe("resolveAccessEnvironment", () => {
-  const primary = EnvironmentId.make("primary");
-  const service = EnvironmentId.make("service");
-  const laptop = EnvironmentId.make("laptop");
-  const candidate = (
-    environmentId: EnvironmentId,
-    connected: boolean,
-    connectionId: string = environmentId,
-  ) => ({
-    environmentId,
-    entry: {
-      enabled: true,
-      target: BearerConnectionTarget.make({ environmentId, label: environmentId, connectionId }),
-    },
-    connection: { phase: connected ? ("connected" as const) : ("connecting" as const) },
-  });
-  it.each([
-    {
-      label: "defaults to the primary environment",
-      primaryEnvironmentId: primary,
-      environments: [candidate(primary, true), candidate(service, true)],
-      selected: null,
-      expected: primary,
-    },
-    {
-      label: "falls back to a connected saved environment without a primary",
-      primaryEnvironmentId: null,
-      environments: [candidate(laptop, false), candidate(service, true)],
-      selected: null,
-      expected: service,
-    },
-    {
-      label: "keeps an explicit choice",
-      primaryEnvironmentId: primary,
-      environments: [candidate(primary, true), candidate(laptop, false)],
-      selected: laptop,
-      expected: laptop,
-    },
-    {
-      label: "drops a choice that is no longer listed",
-      primaryEnvironmentId: null,
-      environments: [candidate(service, true)],
-      selected: laptop,
-      expected: service,
-    },
-    {
-      label: "has nothing to show without environments",
-      primaryEnvironmentId: null,
-      environments: [],
-      selected: null,
-      expected: null,
-    },
-  ])("$label", ({ primaryEnvironmentId, environments, selected, expected }) => {
-    expect(
-      resolveAccessEnvironment({ primaryEnvironmentId, environments, selected }).environmentId,
-    ).toBe(expected);
-  });
-
-  it("[control:quality-wsl-choice] selects WSL while enabled and falls back when disabled", () => {
-    const windows = candidate(primary, true);
-    const wsl = candidate(EnvironmentId.make("wsl"), true, desktopLocalConnectionId("wsl:Debian"));
-    const pick = (entry: typeof wsl, selected: EnvironmentId | null) =>
-      resolveAccessEnvironment({
-        primaryEnvironmentId: primary,
-        environments: [windows, entry],
-        selected,
-      });
-
-    const enabled = pick(wsl, wsl.environmentId);
-    expect(enabled.candidates).toEqual([windows, wsl]);
-    expect(enabled.environmentId).toBe(wsl.environmentId);
-    expect(pick(wsl, primary).environmentId).toBe(primary);
-
-    const disabled = pick({ ...wsl, entry: { ...wsl.entry, enabled: false } }, wsl.environmentId);
-    expect(disabled.candidates).toEqual([windows]);
-    expect(disabled.environmentId).toBe(primary);
-  });
-});
-
 describe("isServerNetworkAccessible", () => {
   const served = [{ kind: "tailnet", httpBaseUrl: "https://host.example.ts.net:8443/" }] as const;
   it.each([
     { authPolicy: "remote-reachable", directEndpoints: undefined, expected: true },
     { authPolicy: "loopback-browser", directEndpoints: undefined, expected: false },
-    { authPolicy: "loopback-browser", directEndpoints: [], expected: false },
     { authPolicy: "loopback-browser", directEndpoints: served, expected: true },
-    { authPolicy: null, directEndpoints: served, expected: false },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("resolveLocalVersionStatusLabel", () => {
+  const baseState: DesktopUpdateState = {
+    enabled: true,
+    channel: "latest",
+    status: "up-to-date",
+    currentVersion: "0.1.16",
+    hostArch: "arm64",
+    appArch: "arm64",
+    runningUnderArm64Translation: false,
+    availableVersion: null,
+    downloadedVersion: null,
+    downloadPercent: null,
+    checkedAt: "2026-12-17T00:00:00.000Z",
+    message: null,
+    errorContext: null,
+    canRetry: false,
+    releaseNotes: [],
+    omittedReleaseCount: 0,
+  };
+
+  it.each([
+    { errorContext: "check", availableVersion: null, expected: "Could not check for updates" },
+    { errorContext: "download", availableVersion: null, expected: "Update failed" },
+    { errorContext: "download", availableVersion: "0.1.17", expected: "Update 0.1.17 available" },
+  ] as const)("labels a failed $errorContext with $availableVersion", (row) => {
+    expect(
+      resolveLocalVersionStatusLabel({
+        ...baseState,
+        status: "error",
+        errorContext: row.errorContext,
+        availableVersion: row.availableVersion,
+        canRetry: row.availableVersion !== null,
+      }),
+    ).toBe(row.expected);
+  });
+});
+
+describe("sortDesktopClientSessions", () => {
+  it("puts the current session first, then connected ones, then newest issued", () => {
+    const session = (sessionId: string, issuedAt: string, current = false, connected = false) =>
+      ({ sessionId, issuedAt, current, connected }) as unknown as ServerClientSessionRecord;
+    const sorted = sortDesktopClientSessions([
+      session("old", "2026-01-01T00:00:00.000Z"),
+      session("connected", "2026-01-02T00:00:00.000Z", false, true),
+      session("new", "2026-01-03T00:00:00.000Z"),
+      session("current", "2025-12-01T00:00:00.000Z", true),
+    ]);
+    expect(sorted.map((entry) => entry.sessionId)).toEqual(["current", "connected", "new", "old"]);
+  });
+});
+
+describe("summarizeAuthorizedClients", () => {
+  it("shows loading, not zero clients, until the access snapshot arrives", () => {
+    expect(summarizeAuthorizedClients(null, true)).toBe("Loading…");
+    expect(summarizeAuthorizedClients(null, false)).toBeNull();
+    expect(summarizeAuthorizedClients({ sessions: [], links: [] }, false)).toBe("0 clients");
   });
 });

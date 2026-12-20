@@ -1,22 +1,19 @@
 import type {
   EnvironmentId,
   ProjectId,
-  ProjectTrackedFolder,
   PullRequestRef,
   RepositoryIdentity,
+  SourceControlProviderKind,
 } from "@cocode/contracts";
 import { canonicalRepositoryPath } from "@cocode/shared/git";
-import { parsePullRequestAnchor } from "@cocode/shared/pullRequestAnchor";
 import type { ChangeRequestLink } from "@cocode/source-control-core/shared/definition";
 
-import { parsePullRequestReference } from "./pullRequestLinkInput.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 
 interface ChangeRequestProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder> | undefined;
 }
 
 /** The project whose own repository holds the change request, not just one on its host. */
@@ -77,7 +74,7 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   readonly project: Project;
   readonly repository: string;
   readonly number: number;
-  readonly host: string;
+  readonly host?: string;
 } | null {
   const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
   if (link === undefined) return null;
@@ -92,40 +89,20 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
       Number(right.environmentId === primaryEnvironmentId) -
         Number(left.environmentId === primaryEnvironmentId),
   );
-  const project = lendHostProject
-    ? (findProjectOnChangeRequestHost(candidates, link) ??
-      candidates.find(
-        (candidate) =>
-          candidate.id === projectId &&
-          !candidate.repositoryIdentity &&
-          candidate.trackedFolders?.length,
-      ))
-    : findProjectForChangeRequest(candidates, link);
+  const project =
+    findProjectForChangeRequest(candidates, link) ??
+    (lendHostProject
+      ? (findProjectOnChangeRequestHost(candidates, link) ??
+        // A folder of several repositories has no remote of its own; the server reads its
+        // pull requests through its tracked folders.
+        candidates.find((candidate) => candidate.id === projectId && !candidate.repositoryIdentity))
+      : undefined);
   if (project === undefined || !configLoaded(project.environmentId)) return null;
   return {
     project,
     repository: link.repository,
     number: link.number,
     host: link.authority ?? link.host,
-  };
-}
-
-export function resolvePullRequestSearchTarget(
-  query: string,
-  scope: Omit<Parameters<typeof resolveChangeRequestLinkTarget>[0], "url" | "lendHostProject">,
-) {
-  const url = parsePullRequestReference(query);
-  if (url === null) return null;
-  const target = resolveChangeRequestLinkTarget({ ...scope, url, lendHostProject: true });
-  if (target === null) return null;
-  return {
-    environmentId: target.project.environmentId,
-    projectId: target.project.id,
-    host: target.host,
-    repository: target.repository,
-    number: target.number,
-    url,
-    ...(parsePullRequestAnchor(url) === null ? {} : { revealUrl: url }),
   };
 }
 
@@ -198,6 +175,36 @@ export function projectChangeRequestUrl(
     remoteUrl: identity.locator.remoteUrl.trim(),
     ...(ownRepository && identity.webUrl !== undefined ? { webUrl: identity.webUrl } : {}),
   });
+}
+
+/**
+ * The provider that serves a reference and its page there. A reference naming another host than
+ * the project's (a TanStack Source PR in a GitHub checkout) belongs to that host, not the project.
+ */
+export function pullRequestReferenceHostTarget(
+  reference: Pick<PullRequestRef, "host" | "repository" | "number">,
+  identity: RepositoryIdentity | null | undefined,
+): { readonly provider: SourceControlProviderKind | undefined; readonly url: string | null } {
+  // Only another forge's own public host is foreign: a self-hosted project host has no public
+  // definition, and stays the project's.
+  const definition =
+    reference.host === undefined
+      ? undefined
+      : sourceControlClients.findByPublicHost(reference.host);
+  if (reference.host === undefined || !definition || definition.kind === identity?.provider) {
+    return {
+      provider: identity?.provider,
+      url: projectChangeRequestUrl(identity, reference.repository, reference.number),
+    };
+  }
+  return {
+    provider: definition.kind,
+    url: definition.changeRequestUrl({
+      host: reference.host,
+      repository: reference.repository,
+      number: reference.number,
+    }),
+  };
 }
 
 export function projectCommitUrl(

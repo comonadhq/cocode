@@ -1,7 +1,4 @@
-import {
-  createPeerPairingCodeCommand,
-  PEER_LINK_PAIRING_CODE_LABEL,
-} from "@cocode/client-runtime/state/peerPairingCode";
+import { createPeerPairingCodeCommand } from "@cocode/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { AuthMcpClientAccess, EnvironmentId } from "@cocode/contracts";
 import * as Result from "effect/Result";
@@ -23,10 +20,7 @@ export async function mintPairingCodeOn(
   const result = await runAtomCommand(
     appAtomRegistry,
     mintPairingCode,
-    {
-      environmentId,
-      input: { access, label: PEER_LINK_PAIRING_CODE_LABEL, purpose: "peer-link" },
-    },
+    { environmentId, input: access },
     { reportFailure: false },
   );
   return result._tag === "Success"

@@ -1,8 +1,14 @@
+import { T } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { useSettingsSearchTargetId } from "./settingsLayout";
+
+const AdvancedSettingsOpenContext = createContext(true);
+
+/** False inside a collapsed fold that keeps its rows mounted, so a row can pause background work. */
+export const useAdvancedSettingsOpen = () => use(AdvancedSettingsOpenContext);
 
 /**
  * Folds power-user rows at the end of a section. `targetIds` names the search targets inside, so a
@@ -14,6 +20,7 @@ export function AdvancedSettings({
   children,
 }: {
   readonly targetIds: ReadonlyArray<string>;
+  /** Keeps the rows mounted once opened, for a fold holding work in progress such as a recording. */
   readonly keepsState?: boolean;
   readonly children: ReactNode;
 }) {
@@ -34,11 +41,11 @@ export function AdvancedSettings({
           aria-hidden
           className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
-        Advanced
+        <T>Advanced</T>
       </CollapsibleTrigger>
       <CollapsiblePanel keepMounted={keepsState && opened}>
         <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50 [&_[data-slot=settings-row]]:rounded-none">
-          {children}
+          <AdvancedSettingsOpenContext value={open}>{children}</AdvancedSettingsOpenContext>
         </div>
       </CollapsiblePanel>
     </Collapsible>

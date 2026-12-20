@@ -1,6 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 
@@ -8,14 +8,10 @@ import {
   addPreparingComposerImages,
   countPreparingComposerImages,
 } from "../chat/preparingComposerImages";
+import { toastManager } from "../ui/toast";
 import { placeLinkedPrompt } from "./linkedPrompt";
 
-const notify = vi.hoisted(() =>
-  vi.fn<(message: { actionProps?: { children: string; onClick: () => void } }) => string>(
-    () => "toast",
-  ),
-);
-vi.mock("../ui/toast", () => ({ toastManager: { add: notify, close: vi.fn() } }));
+vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn(() => "toast"), close: vi.fn() } }));
 vi.mock("~/lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: vi.fn() }));
 
 const environmentId = EnvironmentId.make("environment-local");
@@ -29,18 +25,17 @@ function preparingImage() {
   return { id: "shot", name: file.name, file, hidden: false };
 }
 
-function setup() {
+beforeEach(() => {
   vi.clearAllMocks();
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
     logicalProjectDraftThreadKeyByLogicalProjectKey: {},
   });
-}
+});
 
 describe("placeLinkedPrompt", () => {
   it("[control:sync-fix-52092] asks before replacing an image the thread's draft is still preparing", () => {
-    setup();
     useComposerDraftStore
       .getState()
       .setProjectDraftThreadId(
@@ -55,10 +50,10 @@ describe("placeLinkedPrompt", () => {
     placeLinkedPrompt(threadRef, linked);
 
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt ?? "").toBe("");
-    const ask = notify.mock.calls.at(-1)?.[0];
+    const ask = vi.mocked(toastManager.add).mock.calls.at(-1)?.[0];
     expect(ask?.actionProps?.children).toBe("Replace draft");
 
-    ask?.actionProps?.onClick();
+    ask?.actionProps?.onClick?.({} as never);
     expect(countPreparingComposerImages(draftId)).toBe(0);
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt).toBe(linked.text);
   });

@@ -59,10 +59,15 @@ const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = 820;
 // narrower than this: landscape 11" and 13" iPads keep three columns, portrait ones don't.
 export const INSPECTOR_MIN_MAIN_WIDTH = 320;
 
+/**
+ * The window's width class. Compact: the sidebar is the root and pages push over it. Medium: the
+ * sidebar floats over the content. Expanded: the sidebar sits beside the content.
+ */
 export type LayoutVariant = "compact" | "medium" | "expanded";
 
 export interface Layout {
   readonly variant: LayoutVariant;
+  /** Medium or expanded: pages replace the content beside the sidebar instead of pushing. */
   readonly usesSplitView: boolean;
   readonly listPaneWidth: number | null;
   readonly listPaneGap?: number;
@@ -113,7 +118,8 @@ export function deriveLayout(input: {
       ? metrics.horizontalSizeClass === "regular" &&
         usableWidth >= SPLIT_SIDEBAR_MIN_WIDTH + 320 &&
         (input.nativeWorkspace || height >= 400)
-        ? input.nativeWorkspace === true && metrics.hasHinge === true && width < height
+        ? // The native split floats its sidebar over an unfolded portrait Duo.
+          input.nativeWorkspace === true && metrics.hasHinge === true && width < height
           ? "medium"
           : "expanded"
         : "compact"
@@ -121,7 +127,8 @@ export function deriveLayout(input: {
         ? "compact"
         : width >= EXPANDED_LAYOUT_MIN_WIDTH
           ? "expanded"
-          : metrics
+          : // Only the Android shell floats a sidebar over a page; iOS keeps its phone stack.
+            metrics
             ? "compact"
             : "medium";
 
@@ -210,10 +217,12 @@ export function deriveWorkspacePaneLayout(input: {
   /** Width UIKit keeps out of its columns, such as the Duo's system bar. */
   readonly horizontalSafeArea?: number;
   readonly nativeWorkspace?: boolean;
+  /** Whether the sidebar floats over the content rather than taking its room; medium by default. */
   readonly primarySidebarFloats?: boolean;
   readonly primarySidebarPreferredVisible: boolean;
   readonly auxiliaryPanePreferredVisible: boolean;
   readonly auxiliaryPanePreferredWidth?: number;
+  /** The native inspector column's width; UIKit lays it out, not this layout. */
   readonly nativeInspectorWidth?: number;
 }): WorkspacePaneLayout {
   const viewportWidth = Math.max(0, input.viewportWidth);
@@ -335,14 +344,4 @@ export function deriveCenteredContentHorizontalPadding(input: {
   }
 
   return minimumPadding + Math.max(0, (viewportWidth - input.maxContentWidth) / 2);
-}
-
-export function workspaceOverlayVisible(input: {
-  readonly nativeWorkspace: boolean;
-  readonly enteringOverlay: boolean;
-  readonly pathname: string;
-  readonly openedByTab: boolean;
-}) {
-  if (input.nativeWorkspace && input.enteringOverlay) return false;
-  return isWorkspaceListPath(input.pathname) || input.openedByTab;
 }

@@ -11,6 +11,7 @@ import {
   DeviceOperationError,
   type DevicePlatform,
   type DevicePlatformAvailability,
+  type ServerSettingsError,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@cocode/contracts";
@@ -33,7 +34,7 @@ import type { NodeRuntimeUnavailableError } from "@cocode/shared/nodeRuntime";
 import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { requireSettingsSecret, sameCredentialOrigin } from "../secrets/settingsSecretValue.ts";
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { writeAgentDeviceConfig } from "./AgentDeviceTarget.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 
@@ -128,6 +129,7 @@ interface Lease {
   readonly dir: string;
   readonly configPath: string;
   readonly installDirectory: string;
+  /** The token the lease was opened with; ending it must not depend on reading the secret again. */
   readonly token: string;
 }
 
@@ -148,6 +150,13 @@ const platformVersion = (platform: DevicePlatform, runtime: string | undefined) 
   `${platform === "ios" ? "iOS" : "Android"}${runtime ? ` ${runtime}` : ""}`;
 
 const AGENT_DEVICE_PATH = "/v1/agent-device";
+const sameOrigin = (left: string, right: string) => {
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * The gateway and token this machine's agent-device uses, from agent-device's own remote-daemon
@@ -161,19 +170,24 @@ export const machineSimlockToken = (environment: NodeJS.ProcessEnv) => {
   return URL.canParse(gatewayUrl) ? { gatewayUrl, agentToken } : null;
 };
 
+/**
+ * The saved token, else this machine's agent-device token; each only for the gateway it belongs to,
+ * so a URL being edited never receives either. A saved secret reference that cannot be read fails
+ * instead of falling back to this machine's token.
+ */
 export const resolveSimlockToken = Effect.fn("SimlockDeviceHost.resolveToken")(function* (
   secrets: SecretResolver.SecretResolver["Service"],
   gatewayUrl: string,
   saved: { readonly gatewayUrl: string; readonly agentToken: SettingsSecretValue } | undefined,
   environment: NodeJS.ProcessEnv,
 ) {
-  if (saved?.agentToken && sameCredentialOrigin(saved.gatewayUrl, gatewayUrl))
+  if (saved?.agentToken && sameOrigin(saved.gatewayUrl, gatewayUrl))
     return {
       agentToken: yield* requireSettingsSecret(secrets, saved.agentToken),
       source: "settings" as const,
     };
   const machine = machineSimlockToken(environment);
-  return machine && sameCredentialOrigin(machine.gatewayUrl, gatewayUrl)
+  return machine && sameOrigin(machine.gatewayUrl, gatewayUrl)
     ? { agentToken: machine.agentToken, source: "env" as const }
     : null;
 });
@@ -228,6 +242,9 @@ export type AgentDeviceCli = Effect.Effect<
 export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   config: SimlockDeviceHostConfig,
   agentDeviceCli: AgentDeviceCli,
+  /** This host as settings save it now, which may be newer than `config`. */
+  savedConfig: Effect.Effect<SimlockDeviceHostConfig | undefined, ServerSettingsError>,
+  /** Runs after a lease ends without a close, so sessions on it stop being listed. */
   onLeaseEnded: Effect.Effect<void>,
 ) {
   const http = yield* HttpClient.HttpClient;
@@ -265,7 +282,11 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const currentToken = resolveSimlockToken(secrets, config.gatewayUrl, config, environment).pipe(
+  // Read on each use, so a rotated or unlocked secret applies without rebuilding the host.
+  // The saved token may already belong to a gateway that replaced this host's; resolving it
+  // against the current settings only sends it while this host's gateway is still the saved one.
+  const currentToken = savedConfig.pipe(
+    Effect.flatMap((saved) => resolveSimlockToken(secrets, config.gatewayUrl, saved, environment)),
     Effect.mapError((error) => unavailable(error.message, error)),
     Effect.flatMap((token) =>
       token
@@ -546,7 +567,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     const dir = path.join(hostDir, suffix);
     const configPath = path.join(dir, "agent-device.json");
     const agentToken = yield* currentToken;
-    yield* writeAgentDeviceConfig(configPath, {
+    yield* writeAgentDeviceConfig(server.stateDir, configPath, {
       baseUrl: agentDeviceUrl,
       token: agentToken,
       stateDir: dir,
@@ -599,13 +620,11 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       return opened.leaseId;
     }).pipe(
       // A failed or interrupted open may still hold a lease: close the session either way.
-      Effect.onExit((exit) =>
-        exit._tag === "Success"
-          ? Effect.void
-          : agentDevice(pending, ["close"]).pipe(
-              Effect.ignore,
-              Effect.andThen(fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)),
-            ),
+      Effect.onError(() =>
+        agentDevice(pending, ["close"]).pipe(
+          Effect.ignore,
+          Effect.andThen(fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)),
+        ),
       ),
       Effect.mapError((error) =>
         error._tag === "DeviceHostUnavailableError"

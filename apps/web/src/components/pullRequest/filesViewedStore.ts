@@ -9,6 +9,8 @@ import type {
   PullRequestRef,
 } from "@cocode/contracts";
 
+import { getMessages, msg } from "gt-react";
+
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   pullRequestEnvironment,
@@ -55,6 +57,7 @@ export interface FilesViewedScopeHandle {
   /** Holds the scope open while subscribed; the last reader to leave sends its last presses. */
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => FileViewedOverlay;
+  /** `revision` is the file's version in the diff the press was made on, when it names one. */
   readonly setViewed: (path: string, viewed: boolean, revision?: string) => void;
 }
 
@@ -242,7 +245,10 @@ const filesViewedStore = createFilesViewedStore({
       { reportFailure: false },
     ),
   refresh: (target) => appAtomRegistry.refresh(filesViewedAtom(target)),
-  reportFailure: () => toastManager.add({ type: "error", title: "Could not update viewed files" }),
+  reportFailure: () =>
+    void getMessages().then((m) =>
+      toastManager.add({ type: "error", title: m(msg("Could not update viewed files")) }),
+    ),
 });
 
 export function filesViewedScope(target: FilesViewedTarget): FilesViewedScopeHandle {

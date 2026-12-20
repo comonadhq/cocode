@@ -51,6 +51,7 @@ export function idleCompactionWindow(
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
     return null;
   if (!isListedThreadLineage(thread.lineage)) return null;
+  // A removed or steered queued message leaves a cancelled run that never started.
   const latestRun = runs
     .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
     .reduce<(typeof runs)[number] | null>(
@@ -91,7 +92,9 @@ export function idleCompactionWindow(
     providerThread?.driver !== "claudeAgent" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
-    latestRun.providerInstanceId !== thread.providerInstanceId
+    latestRun.providerInstanceId !== thread.providerInstanceId ||
+    // The prompt cache is per model, so compacting on a newly selected model reads cold.
+    latestRun.modelSelection.model !== thread.modelSelection.model
   )
     return null;
   const usages = providerTurns

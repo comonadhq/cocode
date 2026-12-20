@@ -15,6 +15,10 @@ export type CommandHandler = (event: KeyboardEvent) => boolean | void;
 export type CommandHandlers = Partial<Record<KeybindingCommand, CommandHandler>>;
 
 export interface CommandScopeOptions {
+  /**
+   * The window whose keys the scope hears, this page's by default. A thread pop-out's chat is
+   * drawn in another window, which gets its own keys.
+   */
   readonly view?: Window;
   /** Read at event time; a scope whose guard fails is skipped. */
   readonly when?: (event: KeyboardEvent) => boolean;
@@ -67,11 +71,12 @@ export function blockConfirmationShortcut(event: KeyboardEvent): boolean {
   return true;
 }
 
-function isInsideKeybindingCapture(target: EventTarget | null): boolean {
+export function isInsideKeybindingCapture(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-keybinding-capture]") !== null;
 }
 
 function scopeCommandHandler(scope: CommandScope, event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return undefined;
   const { commands, options } = scope;
   const command = resolveShortcutCommand(
     event,
@@ -94,6 +99,10 @@ function runScope(scope: CommandScope, event: KeyboardEvent): boolean {
   return handler(event) !== false;
 }
 
+/**
+ * Whether a bubble-phase command is bound to this keydown, for widgets that would otherwise
+ * consume it. Capture scopes have already run (and declined) by the time a widget sees it.
+ */
 export function hasCommandForKeyDown(event: KeyboardEvent): boolean {
   const view = event.view ?? window;
   return globalScopes.some(
@@ -155,6 +164,10 @@ export function registerCommands(
   return pushScope(scopes, { commands, options });
 }
 
+/**
+ * Runs this page's handler for an app-wide command whose key was pressed in a thread pop-out.
+ * The caller names the command, so a key never reaches a command of the main window's own thread.
+ */
 export function runMainWindowCommand(command: KeybindingCommand, event: KeyboardEvent): boolean {
   for (let index = globalScopes.length - 1; index >= 0; index -= 1) {
     const scope = globalScopes[index];

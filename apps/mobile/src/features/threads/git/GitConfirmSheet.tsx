@@ -4,9 +4,8 @@ import {
 } from "@cocode/client-runtime/state/vcs";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { resolveAutoFeatureBranchName } from "@cocode/shared/git";
-import * as Arr from "effect/Array";
-import * as Result from "effect/Result";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useGT, useMessages } from "gt-react-native";
 import { useCallback, useMemo } from "react";
 import { View } from "react-native";
 
@@ -14,7 +13,6 @@ import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetIntro } from "../../../components/ui/SheetIntro";
 import { useSelectedThreadGitActions } from "../../../state/use-selected-thread-git-actions";
-import { useSelectedThreadGitState } from "../../../state/use-selected-thread-git-state";
 import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-worktree";
 import { useThreadSelection } from "../../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -42,10 +40,11 @@ const CONFIRMABLE_ACTIONS: ReadonlyArray<DefaultBranchConfirmableAction> = [
 ];
 
 export function GitConfirmSheet(props: GitConfirmSheetProps) {
+  const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const returnToThread = useReturnToThread();
   const repository = gitRepositoryTargetFromRoute(props.route.params);
-  const gitState = useSelectedThreadGitState(repository);
   const gitActions = useSelectedThreadGitActions(repository);
   const { canWriteSourceControl, canCreateFeatureBranch } = gitActions;
   const { selectedThread, selectedThreadProject } = useThreadSelection();
@@ -78,20 +77,26 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
   const copy = useMemo(
     () =>
       confirmAction && branchName
-        ? resolveDefaultBranchActionDialogCopy({
-            action: confirmAction,
-            branchName,
-            includesCommit,
-            terminology,
-          })
+        ? resolveDefaultBranchActionDialogCopy(
+            {
+              action: confirmAction,
+              branchName,
+              includesCommit,
+              terminology,
+            },
+            messages,
+          )
         : null,
-    [branchName, confirmAction, includesCommit, terminology],
+    [branchName, confirmAction, includesCommit, messages, terminology],
   );
 
   const continuePendingAction = async () => {
-    if (!canWriteSourceControl || !confirmAction || !copy) return;
+    if (!canWriteSourceControl || !confirmAction || !copy || !branchName) return;
     returnToThread({ environmentId, threadId });
-    await gitActions.onRunSelectedThreadGitAction({ action: confirmAction });
+    await gitActions.onRunSelectedThreadGitAction({
+      action: confirmAction,
+      expectedBranch: branchName,
+    });
   };
 
   const movePendingActionToFeatureBranch = useCallback(async () => {
@@ -103,16 +108,9 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
       return;
     }
 
-    const branches =
-      gitState.selectedThreadBranches.length > 0
-        ? gitState.selectedThreadBranches
-        : await gitActions.refreshSelectedThreadBranches();
+    const branches = await gitActions.refreshSelectedThreadBranches();
     if (branches === null) return;
-    const newBranchName = resolveAutoFeatureBranchName(
-      Arr.filterMap(branches, (branch) =>
-        branch.isRemote ? Result.failVoid : Result.succeed(branch.name),
-      ),
-    );
+    const newBranchName = resolveAutoFeatureBranchName(branches.map((branch) => branch.name));
     const created = await gitActions.onCreateSelectedThreadBranch(newBranchName);
     if (created === null) return;
     await gitActions.onRunSelectedThreadGitAction({ action: confirmAction });
@@ -121,7 +119,6 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
     confirmAction,
     copy,
     gitActions,
-    gitState.selectedThreadBranches,
     includesCommit,
     returnToThread,
     environmentId,
@@ -130,25 +127,25 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
 
   return (
     <FitSheet
-      header={<SheetHeader title="Confirm action" onClose={() => navigation.goBack()} />}
+      header={<SheetHeader title={gt`Confirm action`} onClose={() => navigation.goBack()} />}
       showsVerticalScrollIndicator={false}
     >
       <SheetIntro
-        eyebrow="Confirm"
-        title={copy?.title ?? "Run action on default branch?"}
-        description={copy?.description ?? "Choose how to continue."}
+        eyebrow={gt({ context: "eyebrow label above a confirmation title" })`Confirm`}
+        title={copy?.title ?? gt`Run action on default branch?`}
+        description={copy?.description ?? gt`Choose how to continue.`}
       />
 
       <View className="gap-3">
         <SheetActionButton
           icon="arrow.right.circle"
-          label={copy?.continueLabel ?? "Continue"}
+          label={copy?.continueLabel ?? gt`Continue`}
           disabled={!canWriteSourceControl || !copy}
           onPress={() => void continuePendingAction()}
         />
         <SheetActionButton
           icon="arrow.branch"
-          label="Feature branch & continue"
+          label={gt`Feature branch & continue`}
           disabled={!canCreateFeatureBranch || !copy}
           tone="primary"
           onPress={() => void movePendingActionToFeatureBranch()}

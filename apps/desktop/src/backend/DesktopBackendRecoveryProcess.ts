@@ -1,5 +1,5 @@
-// @effect-diagnostics globalTimers:off -- Worker deadlines run at child-process callback boundaries outside Effect fibers.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper owns a Node child process.
+// oxlint-disable effecttsgo/global-timers -- Worker deadlines run at child-process callback boundaries outside Effect fibers.
+// oxlint-disable effecttsgo/node-builtin-import -- This desktop-only helper owns a Node child process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -98,6 +98,7 @@ export function make(input: {
     },
     recover: async (signal: AbortSignal) => {
       if (signal.aborted) return;
+      // Clean exits remove the last record; fall back to the worker if the probe is slow or uncertain.
       const skipWorker = await new Promise<boolean>((resolve) => {
         let settled = false;
         const finish = (value: boolean) => {

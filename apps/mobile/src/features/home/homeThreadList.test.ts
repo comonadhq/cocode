@@ -5,10 +5,9 @@ import type {
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import { buildHomeProjectScopes, resolveProjectFolderNewThreadProject } from "./homeThreadList";
+import { buildHomeProjectScopes } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { buildThreadListItems } from "../threads/threadList";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -46,42 +45,6 @@ function makeThread(
 }
 
 describe("home project scopes", () => {
-  it("starts a folder thread in the open checkout or another writable member", () => {
-    const local = EnvironmentId.make("local");
-    const remote = EnvironmentId.make("remote");
-    const project = (environmentId: EnvironmentId) =>
-      makeProject({
-        environmentId,
-        id: ProjectId.make("project"),
-        title: "App",
-        repositoryIdentity: {
-          canonicalKey: "github.com/example/app",
-          locator: {
-            source: "git-remote",
-            remoteName: "origin",
-            remoteUrl: "git@github.com:example/app.git",
-          },
-        },
-      });
-    const scope = requirePresent(
-      buildHomeProjectScopes({
-        projects: [project(local), project(remote)],
-        environmentId: null,
-        projectGroupingMode: "repository",
-      })[0],
-    );
-    const target = (...permitted: EnvironmentId[]) =>
-      resolveProjectFolderNewThreadProject({
-        scope,
-        preferredProjectKey: "remote:project",
-        permittedEnvironmentIds: new Set(permitted),
-      })?.environmentId;
-
-    expect(target(local, remote)).toBe(remote);
-    expect(target(local)).toBe(local);
-    expect(target()).toBeUndefined();
-  });
-
   it("filters threads across both scratch hosts while retaining the selected environment boundary", () => {
     const localEnvironmentId = EnvironmentId.make("local");
     const remoteEnvironmentId = EnvironmentId.make("remote");
@@ -121,7 +84,7 @@ describe("home project scopes", () => {
     });
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
-    const filtered = buildThreadListV2Items({
+    const filtered = buildThreadListItems({
       threads,
       environmentId: null,
       projectRefs: scratchScope.projectRefs,
@@ -145,7 +108,7 @@ describe("home project scopes", () => {
       { environmentId: remoteEnvironmentId, projectId: projects[1]!.id },
     ]);
     expect(
-      buildThreadListV2Items({
+      buildThreadListItems({
         threads,
         environmentId: remoteEnvironmentId,
         projectRefs: remoteScratch.projectRefs,

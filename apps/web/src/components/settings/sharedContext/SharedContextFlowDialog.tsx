@@ -7,6 +7,7 @@ import {
 import type { EnvironmentId, FilesystemBrowseEntry } from "@cocode/contracts";
 import type { ProjectLink, ProviderRootGrant } from "@cocode/contracts/sharedContext";
 import * as Cause from "effect/Cause";
+import { mSource } from "gt-react";
 import { FolderIcon } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -497,7 +498,7 @@ function FolderSuggestions({
           setSnapshot({
             fence,
             entries: [],
-            error: formatEnvironmentQueryError(result.cause),
+            error: formatEnvironmentQueryError(result.cause, mSource),
           });
         },
       );

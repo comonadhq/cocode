@@ -1,76 +1,50 @@
-import {
-  AuthFilesystemReadScope,
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+import { splitFilePathPosition } from "@cocode/shared/fileLinks";
+import { isMacPlatform, isWindowsPlatform } from "./lib/utils";
 import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@cocode/contracts";
+import { useMessages, msg } from "gt-react";
 import type { DragEvent } from "react";
 
-import { toastManager } from "./components/ui/toast";
-import { appAtomRegistry } from "./rpc/atomRegistry";
 import { hostEnvironmentIdAtom } from "./state/primaryEnvironment";
-import { readEnvironmentScope, useEnvironmentScope } from "./state/session";
+import { useEnvironmentScope } from "./state/session";
+import { toastManager } from "./components/ui/toast";
 
 export function useNativeFileDrag(
   environmentId: EnvironmentId | null | undefined,
-  resolvePath: (() => string | Promise<string>) | undefined,
+  resolvePath: () => string | Promise<string>,
 ) {
-  const hostId = useAtomValue(hostEnvironmentIdAtom);
-  const canRead = useEnvironmentScope(environmentId ?? null, AuthFilesystemReadScope);
+  const m = useMessages();
+  const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const canOperate = useEnvironmentScope(environmentId ?? null, AuthOrchestrationOperateScope);
-  const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
-  const startFileDrag = bridge?.startFileDrag;
-  const platform = bridge?.getClientPlatform?.();
-  if (
-    !startFileDrag ||
-    (platform !== "darwin" && platform !== "win32") ||
-    !resolvePath ||
-    !environmentId ||
-    environmentId !== hostId ||
-    !canRead ||
-    !canOperate
-  ) {
-    return {};
-  }
-
+  const enabled =
+    typeof window.desktopBridge?.startFileDrag === "function" &&
+    (isMacPlatform(navigator.platform) || isWindowsPlatform(navigator.platform)) &&
+    environmentId != null &&
+    environmentId === hostEnvironmentId &&
+    canOperate;
   return {
-    draggable: true,
-    onDragStart(event: DragEvent<HTMLElement>) {
+    draggable: enabled || undefined,
+    onDragStart: (event: DragEvent<HTMLElement>) => {
+      if (!enabled) return;
+      // Electron replaces the HTML drag with a native file drag.
       event.preventDefault();
-      if (!event.nativeEvent.isTrusted) return;
       event.stopPropagation();
-
-      const pending = new AbortController();
-      const cancel = () => pending.abort();
-      const listenerOptions = { capture: true, signal: pending.signal };
-      window.addEventListener("pointerup", cancel, listenerOptions);
-      window.addEventListener("mouseup", cancel, listenerOptions);
-      window.addEventListener("blur", cancel, listenerOptions);
-      const showFailure = (description: string) => {
-        if (pending.signal.aborted) return;
-        toastManager.add({ type: "error", title: "Unable to drag file", description });
-      };
-      void Promise.resolve()
-        .then(resolvePath)
-        .then((path) => {
-          if (
-            pending.signal.aborted ||
-            appAtomRegistry.get(hostEnvironmentIdAtom) !== environmentId ||
-            !readEnvironmentScope(environmentId, AuthFilesystemReadScope) ||
-            !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-          ) {
-            return undefined;
-          }
-          return startFileDrag({ environmentId, path });
-        })
-        .then(
-          (started) => {
-            if (started === false) showFailure("The file is unavailable on this computer.");
-          },
-          (error: unknown) =>
-            showFailure(error instanceof Error ? error.message : "The file is unavailable."),
-        )
-        .finally(cancel);
+      let released = false;
+      window.addEventListener("pointerup", () => (released = true), { once: true });
+      void (async () => {
+        const { path } = splitFilePathPosition(await resolvePath());
+        if (released) return;
+        const started = await window.desktopBridge?.startFileDrag?.({ environmentId, path });
+        if (!started) throw new Error(m(msg("The file is unavailable on this computer.")));
+      })().catch((error: unknown) => {
+        if (released) return;
+        toastManager.add({
+          type: "error",
+          title: m(msg("Unable to drag file")),
+          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        });
+      });
     },
   };
 }

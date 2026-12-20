@@ -18,7 +18,7 @@ import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
-import * as OrchestratorScenario from "./OrchestratorScenario.ts";
+import * as OrchestratorScenario from "../../../testkit/OrchestratorScenario.ts";
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(

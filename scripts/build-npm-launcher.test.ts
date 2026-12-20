@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Serves a fake release feed and relay over real HTTP to the published launcher.
+// oxlint-disable effecttsgo/node-builtin-import -- Serves a fake release feed and relay over real HTTP to the published launcher.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { COCODE_CLI_OAUTH_CLIENT_ID } from "@cocode/shared/auth";
@@ -418,6 +418,19 @@ syncBuiltinESMExports();
           yield* fs.readDirectory(path.join(staleOnlyHome, "runtime/versions")),
           [VERSION],
         );
+
+        // A surviving marker alone cannot make a missing executable runnable.
+        yield* fs.remove(path.join(staleOnlyDir, "cocode"));
+        const repaired = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: { ...env, COCODE_HOME: staleOnlyHome },
+        });
+        assert.equal(
+          repaired.stdout.trim(),
+          `stub --version launcher=${launcher}`,
+          repaired.stderr,
+        );
+        assert.equal(repaired.exitCode, 7);
 
         release.corruptChecksum();
         const corrupt = yield* run(process.execPath, [launcher, "--version"], {

@@ -1,12 +1,16 @@
 import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@cocode/contracts";
-import { scopedThreadKey } from "@cocode/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
+import { sideThreadComposer, sideThreadKindOf } from "@cocode/client-runtime/side-thread";
 import { useEffect, useRef } from "react";
 import { useDiffPanelStore } from "../diffPanelStore";
 import {
   selectActiveRightPanelSurface,
   pullRequestSurface,
   useRightPanelStore,
+  withPullRequestUrlHost,
 } from "../rightPanelStore";
+import { readThreadShell } from "../state/entities";
+import { isThreadPoppedOut } from "../threadPopoutStore";
 import type { TurnDiffSummary } from "../types";
 import {
   observeProactivePanelUserChoice,
@@ -21,10 +25,18 @@ import {
 // Settings and drafts unmount ChatView; remember links until the page reloads.
 const observedThreadPullRequests = new Map<string, ThreadLinkedPullRequest | null>();
 
+/**
+ * Opens the right panel on its own when there is something new to look at:
+ * subagents, a change request linked to the thread, or the diff of a turn that
+ * just completed. A panel the user opened or closed since wins; see
+ * observeProactivePanelUserChoice.
+ */
 export function useProactivePanels(input: {
   // Null for drafts and while the thread is unavailable.
   readonly threadRef: ScopedThreadRef | null;
   readonly enabled: boolean;
+  /** The thread is in its own window, which shows no side chat or subagent tabs. */
+  readonly poppedOut: boolean;
   readonly settingsHydrated: boolean;
   readonly threadDetailLoading: boolean;
   readonly runningTurnId: RunId | null;
@@ -47,6 +59,7 @@ export function useProactivePanels(input: {
   const {
     threadRef,
     enabled: proactivePanelsEnabledSetting,
+    poppedOut,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
     runningTurnId: activeRunningTurnId,
@@ -71,7 +84,7 @@ export function useProactivePanels(input: {
   > | null>(null);
   const threadKey = threadRef ? scopedThreadKey(threadRef) : null;
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens proactive surfaces in the right panel store as runs and linked PRs change
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens proactive surfaces in the right panel store as runs, subagents, and linked PRs change
   useEffect(() => {
     if (threadKey === null || threadRef === null) {
       proactivePanelObservationRef.current = null;
@@ -106,7 +119,7 @@ export function useProactivePanels(input: {
     if (followSelectedPullRequest && linkedThreadPullRequest !== null) {
       panels.openProactive(
         threadRef,
-        pullRequestSurface(linkedThreadPullRequest),
+        pullRequestSurface(withPullRequestUrlHost(linkedThreadPullRequest)),
         userActionRevision,
         true,
       );
@@ -124,6 +137,8 @@ export function useProactivePanels(input: {
     const eligibleSubagents =
       proactivePanelsEnabled &&
       shouldOpenProactiveSubagents(previousSubagentsKey, proactiveSubagentsKey);
+    // Defer subagents while thread detail loads (so transient shell keys cannot preempt projection ids),
+    // and while PR capability loads when a linked PR would take precedence over settled subagents.
     const shouldDeferSubagents =
       proactivePanelsEnabled &&
       (threadDetailLoading ||
@@ -144,6 +159,7 @@ export function useProactivePanels(input: {
       !shouldDeferSubagents &&
       (hasActiveSubagents || !hasSupportedPullRequest);
     if (openSubagentsFirst) {
+      // A newly spawned active subagent reopens a closed panel mid-turn without stealing focus from an open tab.
       const subagentsOfferRevision = resolveProactiveSubagentsOfferRevision({
         previousSubagentsKey,
         nextSubagentsKey: proactiveSubagentsKey,
@@ -152,9 +168,25 @@ export function useProactivePanels(input: {
         observedUserActionRevision: userActionRevision,
         currentUserActionRevision: panels.getUserActionRevision(threadRef),
       });
+      const activeChildRef =
+        openSurface?.kind === "thread"
+          ? scopeThreadRef(threadRef.environmentId, openSurface.threadId)
+          : null;
+      const activeThreadKind =
+        activeChildRef === null
+          ? null
+          : sideThreadKindOf(readThreadShell(activeChildRef)?.source ?? null);
       openedProactive = panels.openProactive(
         threadRef,
-        { kind: "subagents", key: proactiveSubagentsKey },
+        {
+          kind: "subagents",
+          key: proactiveSubagentsKey,
+          // A pop-out shows no conversation tabs, and a child in its own window leaves a placeholder here.
+          activeThreadYields:
+            poppedOut ||
+            (activeChildRef !== null && isThreadPoppedOut(activeChildRef)) ||
+            (activeThreadKind !== null && sideThreadComposer(activeThreadKind) === "read-only"),
+        },
         subagentsOfferRevision,
       );
     }
@@ -180,7 +212,7 @@ export function useProactivePanels(input: {
       ) {
         openedProactive = panels.openProactive(
           threadRef,
-          pullRequestSurface(linkedThreadPullRequest),
+          pullRequestSurface(withPullRequestUrlHost(linkedThreadPullRequest)),
           userActionRevision,
         );
       }
@@ -217,6 +249,7 @@ export function useProactivePanels(input: {
       : "ignore";
     proactivePanelObservationRef.current = {
       ...proactivePanelObservationRef.current,
+      // Preserve first-entry eligibility while capabilities, active subagents, checkpoint or repository load.
       runningTurnId:
         diffAction === "defer" || shouldDeferLink || shouldDeferCompletionForSubagents
           ? previousRunningTurnId
@@ -245,6 +278,7 @@ export function useProactivePanels(input: {
     latestRunSettled,
     linkedThreadPullRequest,
     onDiffPanelOpen,
+    poppedOut,
     proactivePanelsEnabledSetting,
     proactivePullRequestsKey,
     proactiveActiveSubagentsKey,

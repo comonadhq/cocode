@@ -8,7 +8,10 @@ import {
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "../cloud/supabaseAuth";
@@ -26,7 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
@@ -35,15 +38,22 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { openSettings } from "./settings-navigation";
-import { filterSettingsSections, matchSharedContextSearchEntries } from "./settings-search";
+import {
+  filterSettingsSections,
+  matchSharedContextSearchEntries,
+  type SettingsSearchRow,
+} from "./settings-search";
 import { requestSharedContextFocus, sharedContextSessionKey } from "./sharedContext/screenState";
 import { usePaneRole } from "../../components/ui/Pane";
+import { useGT, useMessages } from "gt-react-native";
+import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
   return <SettingsListScreen sidebar={list.sidebar} selected={list.selected} />;
 }
 
+/** The Settings list inside a workspace shell that draws its bar, title and search itself. */
 export function WorkspaceSettingsList() {
   const list = useSettingsListPlacement();
   return (
@@ -77,22 +87,24 @@ export function SettingsListScreen(props: {
   readonly sidebar: boolean;
   readonly selected: string | null;
 }) {
-  const workspace = useWorkspaceTabs();
+  const gt = useGT();
+  const workspace = useWorkspaceTabControls();
+  const settingsQuery = useWorkspaceTabsSelector((state) => state.tabs.settings.query);
   const environmentMenu = useSettingsEnvironmentMenu();
   return (
     <SettingsSidebarContext value={props.sidebar ? { selected: props.selected } : null}>
       <View className="flex-1 bg-screen">
         <SettingsScreen
-          title="Settings"
+          title={gt`Settings`}
           workspaceRoot={props.sidebar}
           menus={[environmentMenu]}
           search={
             workspace
               ? {
-                  value: workspace.state.tabs.settings.query,
+                  value: settingsQuery ?? "",
                   onChangeText: (query) =>
                     workspace.dispatch({ type: "query", tab: "settings", query }),
-                  placeholder: "Search settings",
+                  placeholder: gt`Search settings`,
                 }
               : undefined
           }
@@ -104,7 +116,7 @@ export function SettingsListScreen(props: {
   );
 }
 
-type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: string };
+type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
 
 const IDLE_ATOM = Atom.make(null);
 
@@ -114,17 +126,17 @@ interface SettingsListSection {
 }
 
 function ConfiguredSettingsRouteScreen() {
-  const navigation = useNavigation();
+  const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   useAtomMount(tabActive ? sharedContextAccount.accountAtom : IDLE_ATOM);
   const accountLabel = !isLoaded
-    ? "Checking"
+    ? gt`Checking`
     : !isSignedIn
-      ? "Sign in"
-      : (user?.primaryEmailAddress?.emailAddress ?? "Signed in");
+      ? gt`Sign in`
+      : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
 
   return (
     <SettingsList
@@ -132,23 +144,23 @@ function ConfiguredSettingsRouteScreen() {
         {
           id: "account",
           icon: "person.crop.circle",
-          label: "CoCode Account",
+          label: gt`CoCode Account`,
           value: accountLabel,
           disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
+          onPress: openAccount,
         },
-        environmentsRow("Environments", Object.keys(savedConnectionsById).length),
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         {
           id: "SettingsSharedContext",
           icon: "brain",
-          label: "Shared context",
+          label: gt`Shared context`,
           target: "SettingsSharedContext",
-          value: isSignedIn ? "Manage" : "Sign in",
+          value: isSignedIn ? gt`Manage` : gt`Sign in`,
         },
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
-          label: "Notifications",
+          label: gt`Notifications`,
           target: "SettingsNotifications",
         },
       ]}
@@ -157,10 +169,11 @@ function ConfiguredSettingsRouteScreen() {
 }
 
 function LocalSettingsRouteScreen() {
+  const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow("Environments", Object.keys(savedConnectionsById).length)]}
+      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
     />
   );
 }
@@ -178,6 +191,8 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -185,13 +200,14 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const insets = useSafeAreaInsets();
   // UIKit insets the scroll view by its column's safe area, which this context can report as 0.
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
-  const workspace = useWorkspaceTabs();
-  const query = workspace?.state.tabs.settings.query ?? "";
+  const workspace = useWorkspaceTabControls();
+  const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
   const filteredSections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: "Connections", rows: props.connections }, ...indexSections],
+    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
     query,
+    m,
   );
   const sharedContextMatches =
     query.trim().length > 0 ? matchSharedContextSearchEntries(query) : [];
@@ -206,7 +222,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                   id: entry.id,
                   icon: "brain",
                   label: entry.label,
-                  value: "Shared context",
+                  value: gt`Shared context`,
                   onPress: () => {
                     requestSharedContextFocus({
                       ...entry.focus,
@@ -249,8 +265,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         ) : (
           <EmptyState
             variant="plain"
-            title="No results"
-            detail={`No settings match “${query.trim()}”.`}
+            title={gt`No results`}
+            detail={gt`No settings match “${{ query: query.trim() }}”.`}
           />
         )}
       </ScrollView>
@@ -259,6 +275,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 }
 
 function useSettingsIndexSections(): SettingsListSection[] {
+  const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -275,7 +292,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           representative: scopedProjectMembers[0]!,
           members: scopedProjectMembers,
         })
-      : (selectedProject?.label ?? "Unavailable project");
+      : (selectedProject?.label ?? gt`Unavailable project`);
   const page = (
     target: SettingsPageTarget,
     icon: SettingsListRow["icon"],
@@ -288,52 +305,54 @@ function useSettingsIndexSections(): SettingsListSection[] {
   return [
     {
       rows: [
-        page("SettingsOrganization", "gearshape", "General"),
-        page("SettingsAppearance", "paintbrush", "Appearance"),
-        page("SettingsThreadRows", "text.alignleft", "Thread rows"),
-        page("SettingsFollowUp", "bubble.left.and.bubble.right", "Chat"),
-        page("SettingsNavigation", "line.3.horizontal", "Navigation tabs"),
-        page("SettingsKeyboard", "keyboard", "Keyboard"),
-        page("SettingsVoice", "mic", "Voice"),
+        page("SettingsOrganization", "gearshape", gt`General`),
+        page("SettingsAppearance", "paintbrush", gt`Appearance`),
+        page("SettingsHomeWidgets", "square.grid.2x2", gt`Home Screen widgets`),
+        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
+        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+        page("SettingsVoice", "mic", gt`Voice`),
       ],
     },
     {
-      title: "Agents",
+      title: gt`Agents`,
       rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", "Providers"),
-        serverPage("SettingsThreads", "text.bubble", "Threads"),
-        page("SettingsScheduledTasks", "clock", "Scheduled tasks"),
+        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],
     },
     {
-      title: "Code",
+      title: gt`Code`,
       rows: [
         page(
           "SettingsProjectOverview",
           "folder",
-          "Projects",
+          gt`Projects`,
           selectedProjectKey !== null ? { value: projectLabel } : undefined,
         ),
         serverPage(
           "SettingsEnvironmentSourceControl",
           "arrow.triangle.branch",
-          "Source control & issues",
+          gt`Source control & issues`,
         ),
-        serverPage("SettingsWorktrees", "square.on.square", "Worktrees"),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
       ],
     },
     {
       rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", "Maintenance"),
-        page("SettingsLabs", "flask", "Labs"),
-        page("SettingsAbout", "info.circle", "About"),
-        page("SettingsArchive", "archivebox", "Archive"),
+        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+        page("SettingsLabs", "flask", gt`Labs`),
+        page("SettingsAbout", "info.circle", gt`About`),
+        page("SettingsArchive", "archivebox", gt`Archive`),
       ],
     },
   ];
 }
 
 function useOverflowRows(): SettingsListRow[] {
+  const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -343,7 +362,7 @@ function useOverflowRows(): SettingsListRow[] {
   return tabs.map((tab) => ({
     id: tab,
     icon: NAVIGATION_TAB_ICONS[tab],
-    label: WORKSPACE_TAB_LABELS[tab],
+    label: m(WORKSPACE_TAB_LABELS[tab]),
     onPress: () => selectTab(tab),
   }));
 }

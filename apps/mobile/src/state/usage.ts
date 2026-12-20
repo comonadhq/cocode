@@ -1,22 +1,29 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageAccessRequest,
+  type UsageProviderKind,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@cocode/contracts";
-import { refreshUsage, usageSummaryInput } from "@cocode/client-runtime/state/usage";
+import {
+  refreshUsage,
+  usageSummaryInput,
+  withoutUsageProviders,
+} from "@cocode/client-runtime/state/usage";
 import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@cocode/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@cocode/shared/usageMerge";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useCallback, useMemo } from "react";
+import { mSource, msg, useMessages } from "gt-react-native";
+import { use, useCallback, useMemo } from "react";
 
+import { useAtomValueWhileVisible } from "../features/home/home-route-visibility";
+import { NativeWorkspaceTabActivityContext } from "../native/v5-workspace-context";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -42,11 +49,15 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
     const statuses: EnvironmentUsageStatus[] = [];
     for (const [environmentId, presentation] of presentations) {
       const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
-      const access = resolveUsageAccess({
-        connectionPhase: presentation.connection.phase,
-        session: AsyncResult.getOrElse(sessionResult, () => null),
-        hasSessionError: sessionResult._tag === "Failure",
-      });
+      const access = resolveUsageAccess(
+        {
+          connectionPhase: presentation.connection.phase,
+          session: AsyncResult.getOrElse(sessionResult, () => null),
+          hasSessionError: sessionResult._tag === "Failure",
+        },
+        // English: the screen resolves it, and this atom outlives a language switch.
+        mSource,
+      );
       if (!access.canReadDiagnostics) {
         statuses.push({
           environmentId,
@@ -74,12 +85,15 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
         isPending: result.waiting,
         isConnected: presentation.connection.phase === "connected",
         canReadDiagnostics: true,
-        accessRequests: unansweredUsageAccessRequests({
-          canAnswer: sessionHasScope(sessionResult, AuthProvidersManageScope),
-          summary,
-          config: get(serverEnvironment.configValueAtom(environmentId)),
-        }),
-        error: result._tag === "Failure" ? "This environment could not report usage." : null,
+        accessRequests:
+          (summary?.accessRequests?.length ?? 0) === 0
+            ? []
+            : unansweredUsageAccessRequests({
+                canAnswer: sessionHasScope(sessionResult, AuthProvidersManageScope),
+                summary,
+                config: get(serverEnvironment.configValueAtom(environmentId)),
+              }),
+        error: result._tag === "Failure" ? msg("This environment could not report usage.") : null,
         summary,
       });
     }
@@ -114,7 +128,8 @@ export interface UsageView {
 
 export function useUsage(
   input: UsageSummaryInput,
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
+  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
   /** Off, it lists the environments without loading their usage. */
   load = true,
 ): UsageView {
@@ -137,13 +152,31 @@ export function useUsage(
       input.untilTime,
     ],
   );
-  const environments = useAtomValue(load ? usageByWindowAtom(windowKey) : usageEnvironmentsAtom);
+  const messages = useMessages();
+  // Reads each environment's config, which every provider check rewrites; a retained, hidden
+  // Usage tab holds its last value until shown.
+  const markedEnvironments = useAtomValueWhileVisible(
+    load ? usageByWindowAtom(windowKey) : usageEnvironmentsAtom,
+    use(NativeWorkspaceTabActivityContext)?.active ?? true,
+  );
+  const environments = useMemo(
+    () =>
+      markedEnvironments.map((environment) =>
+        environment.error === null
+          ? environment
+          : { ...environment, error: messages(environment.error) },
+      ),
+    [markedEnvironments, messages],
+  );
   const selectedEnvironments = useMemo(
     () =>
-      selectedEnvironmentIds === null
-        ? environments
-        : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId)),
-    [environments, selectedEnvironmentIds],
+      withoutUsageProviders(
+        selectedEnvironmentIds === null
+          ? environments
+          : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId)),
+        hiddenProviders,
+      ),
+    [environments, selectedEnvironmentIds, hiddenProviders],
   );
 
   const refresh = useCallback(

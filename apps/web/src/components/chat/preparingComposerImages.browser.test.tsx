@@ -12,10 +12,10 @@ import {
 
 type QueueSubmit = ReturnType<typeof useSubmitAfterPreparingImages>;
 
-type DraftImagesStore = StoreApi<{ readonly ids: ReadonlyArray<string> }>;
+type DraftImagesStore = StoreApi<{ readonly ids: ReadonlyArray<string>; readonly answer: string }>;
 
 function createDraftImagesStore(): DraftImagesStore {
-  return createStore(() => ({ ids: [] }));
+  return createStore(() => ({ ids: [], answer: "" }));
 }
 
 // Mirrors ChatComposer: the send reads draft images that a later effect syncs from the store.
@@ -26,8 +26,14 @@ function Probe(props: {
   onCommit?: (images: ReadonlyArray<string>) => void;
   blocked?: boolean;
 }) {
-  const queue = useSubmitAfterPreparingImages(props.targetKey, props.blocked);
   const draftImages = useStore(props.draftImagesStore, (state) => state.ids);
+  const answer = useStore(props.draftImagesStore, (state) => state.answer);
+  const queue = useSubmitAfterPreparingImages(
+    props.targetKey,
+    props.blocked ?? false,
+    answer,
+    draftImages,
+  );
   const { onCommit } = props;
   useEffect(() => {
     onCommit?.(draftImages);

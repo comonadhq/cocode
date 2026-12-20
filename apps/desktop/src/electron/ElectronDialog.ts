@@ -100,6 +100,7 @@ export class ElectronDialog extends Context.Service<
       options: Electron.MessageBoxOptions,
       owner?: Electron.BrowserWindow,
     ) => Effect.Effect<Electron.MessageBoxReturnValue, ElectronDialogShowMessageBoxError>;
+    /** Blocks the main process until answered; only for an answer an Electron event needs before it returns. */
     readonly showMessageBoxSync: (
       options: Electron.MessageBoxSyncOptions,
       owner?: Electron.BrowserWindow,

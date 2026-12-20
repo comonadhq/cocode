@@ -17,6 +17,8 @@ import { createContext, useContext, useMemo, useState } from "react";
 import {
   changeRequestReferenceAutolinker,
   resolveChangeRequestMediaUrl,
+  resolveRelativeArtifactLink,
+  withHttpsScheme,
 } from "@cocode/client-runtime/pull-request-references";
 import {
   sourceControlClients,
@@ -24,6 +26,7 @@ import {
 } from "@cocode/client-runtime/source-control-clients";
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";
 
+import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -82,6 +85,11 @@ export function PullRequestMarkdownRepository(props: {
   );
 }
 
+function resolvePullRequestMediaUrl(href: string, changeRequestUrl: string | null) {
+  const url = withHttpsScheme(href);
+  return changeRequestUrl ? resolveChangeRequestMediaUrl(url, changeRequestUrl) : url;
+}
+
 function MarkdownImage(props: {
   readonly href: string;
   readonly alt: string | null;
@@ -112,8 +120,13 @@ function MarkdownImage(props: {
 
 export function PullRequestMarkdown(props: {
   readonly markdown: string;
+  readonly artifactUrl?: string;
   readonly imageGroupMarkdown?: string;
   readonly lineBreaks?: boolean;
+  /**
+   * `markerOffset` is into `markdown`. Returning false, or a tap that can't be traced back to
+   * the source, undoes the tick the renderer already drew.
+   */
   readonly onTaskListChange?: (input: {
     readonly markerOffset: number;
     readonly checked: boolean;
@@ -129,7 +142,7 @@ export function PullRequestMarkdown(props: {
   const gallery: FilePreviewItem[] = markdownImageSources(
     props.imageGroupMarkdown ?? props.markdown,
   )
-    .map((href) => (changeRequestUrl ? resolveChangeRequestMediaUrl(href, changeRequestUrl) : href))
+    .map((href) => resolvePullRequestMediaUrl(href, changeRequestUrl))
     .filter(
       (uri) =>
         /^https?:\/\//i.test(uri) &&
@@ -138,6 +151,7 @@ export function PullRequestMarkdown(props: {
     .map((uri) => pullRequestImageSource(uri, mediaContext));
   const segmentProps = {
     gallery,
+    artifactUrl: props.artifactUrl,
     lineBreaks: props.lineBreaks,
     undoneTicks,
     onTaskListChange: props.onTaskListChange,
@@ -154,6 +168,7 @@ export function PullRequestMarkdown(props: {
 
 function PullRequestBodySegmentView(props: {
   readonly segment: PullRequestBodySegment;
+  readonly artifactUrl: string | undefined;
   readonly gallery: FilePreviewItem[];
   readonly lineBreaks: boolean | undefined;
   readonly undoneTicks: number;
@@ -171,6 +186,7 @@ function PullRequestBodySegmentView(props: {
       <PullRequestMarkdownContent
         key={props.undoneTicks}
         markdown={prose.markdown}
+        artifactUrl={props.artifactUrl}
         gallery={props.gallery}
         lineBreaks={props.lineBreaks}
         onTaskListItemPress={
@@ -226,6 +242,7 @@ function PullRequestBodySegmentView(props: {
 
 function PullRequestMarkdownContent(props: {
   readonly markdown: string;
+  readonly artifactUrl: string | undefined;
   readonly gallery: FilePreviewItem[];
   readonly lineBreaks: boolean | undefined;
   readonly onTaskListItemPress?: SelectableMarkdownTextProps["onTaskListItemPress"];
@@ -233,11 +250,12 @@ function PullRequestMarkdownContent(props: {
   const hostLineBreaks = useContext(LineBreaksContext);
   const mediaContext = useContext(PullRequestMediaContext);
   const changeRequestUrl = useContext(ChangeRequestUrlContext);
-  const resolveMediaUrl = (href: string) =>
-    changeRequestUrl ? resolveChangeRequestMediaUrl(href, changeRequestUrl) : href;
+  const resolveMediaUrl = (href: string) => resolvePullRequestMediaUrl(href, changeRequestUrl);
   const openPullRequest = useOpenPullRequest();
   const openLink = (href: string) => {
-    void openPullRequest(href);
+    const link = resolveRelativeArtifactLink(href, props.artifactUrl);
+    if (link) void tryOpenWebLink(link, "pull-request");
+    else void openPullRequest(href);
   };
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const renderImage: MarkdownImageRenderer = (image) => (

@@ -5,11 +5,10 @@ import {
   type ChatAttachment,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
-import * as Context from "effect/Context";
-import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { isSvgAttachment } from "@cocode/shared/image";
 
+import { attachmentStoragePaths, extractedTextPath } from "../attachmentPaths.ts";
 import {
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
@@ -26,47 +25,6 @@ export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimErro
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
-
-export class AttachmentAdmission extends Context.Reference<{
-  readonly requireStored: (
-    attachments: ReadonlyArray<ChatAttachment>,
-  ) => Effect.Effect<void, AttachmentClaimError>;
-}>("cocode/orchestration-v2/AttachmentAdmission", {
-  defaultValue: () => ({ requireStored: () => Effect.void }),
-}) {}
-
-export const layerAdmission = Layer.effect(
-  AttachmentAdmission,
-  Effect.gen(function* () {
-    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-    const fileSystem = yield* FileSystem.FileSystem;
-    return {
-      requireStored: Effect.fn("AttachmentAdmission.requireStored")(function* (
-        attachments: ReadonlyArray<ChatAttachment>,
-      ) {
-        for (const attachment of attachments) {
-          const path = resolveAttachmentPath({ attachmentsDir, attachment });
-          const exists =
-            path !== null &&
-            (yield* fileSystem.exists(path).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new AttachmentClaimError({
-                    message: `Failed to check attachment '${attachment.name}'.`,
-                    cause,
-                  }),
-              ),
-            ));
-          if (!exists) {
-            return yield* new AttachmentClaimError({
-              message: `Attachment '${attachment.name}' cannot be sent: attachment not found.`,
-            });
-          }
-        }
-      }),
-    };
-  }),
-);
 
 export const validateAttachmentLimits = Effect.fn("AttachmentClaims.validateAttachmentLimits")(
   function* (attachments: ReadonlyArray<ChatAttachment>) {
@@ -90,14 +48,8 @@ export const releaseClaimedAttachments = Effect.fn("AttachmentClaims.releaseClai
     if (claimedPaths.length === 0) return;
     const fileSystem = yield* FileSystem.FileSystem;
     yield* Effect.forEach(
-      claimedPaths,
-      (path) =>
-        fileSystem
-          .remove(path)
-          .pipe(
-            Effect.ignore,
-            Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true }).pipe(Effect.ignore)),
-          ),
+      claimedPaths.flatMap(attachmentStoragePaths),
+      (path) => fileSystem.remove(path, { force: true }).pipe(Effect.ignore),
       {
         concurrency: 1,
         discard: true,
@@ -192,12 +144,13 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             Effect.andThen(Effect.sync(() => claimedPaths.push(claim.finalPath))),
             Effect.uninterruptible,
           );
-          const sidecar = `${claim.currentPath}.txt`;
+          const sidecar = extractedTextPath(claim.currentPath);
           if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
-            yield* fileSystem.copyFile(sidecar, `${claim.finalPath}.txt`).pipe(
-              Effect.andThen(Effect.sync(() => claimedPaths.push(`${claim.finalPath}.txt`))),
+            const finalSidecar = extractedTextPath(claim.finalPath);
+            yield* fileSystem.copyFile(sidecar, finalSidecar).pipe(
+              Effect.andThen(Effect.sync(() => claimedPaths.push(finalSidecar))),
               Effect.onError(() =>
-                fileSystem.remove(`${claim.finalPath}.txt`, { force: true }).pipe(Effect.ignore),
+                fileSystem.remove(finalSidecar, { force: true }).pipe(Effect.ignore),
               ),
               Effect.uninterruptible,
               Effect.ignore,

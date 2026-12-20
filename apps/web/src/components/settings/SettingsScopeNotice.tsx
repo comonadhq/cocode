@@ -1,11 +1,13 @@
 import { resolveEnvironmentMachineKind, type EnvironmentId } from "@cocode/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { ChevronRightIcon, LayersIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import { textDirection } from "../../textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
@@ -38,6 +40,7 @@ export function SettingsScopeNotice({
   eligibleEnvironmentIds,
   inline = false,
 }: {
+  /** A line above the choices; leave it out when the page already says what to pick. */
   children?: string;
   /** Renders inside a section instead of as its own page. */
   inline?: boolean;
@@ -45,6 +48,7 @@ export function SettingsScopeNotice({
   targetId?: string;
   eligibleEnvironmentIds?: readonly EnvironmentId[];
 }) {
+  const gt = useGT();
   const { selectScope, search, groups } = useSettingsScope();
   const navigate = useNavigate({ from: "/settings" });
   const pathname = useRenderedSettingsPathname();
@@ -73,7 +77,7 @@ export function SettingsScopeNotice({
           const { primary, secondary } = environment
             ? settingsScopeEnvironmentLabels(environment, environments)
             : {
-                primary: member.environmentLabel ?? "Environment",
+                primary: member.environmentLabel ?? gt`Environment`,
                 secondary: member.environmentId,
               };
           return {
@@ -91,7 +95,7 @@ export function SettingsScopeNotice({
         ? projectGroups.map((group) => ({
             label: group.displayName,
             secondary: [
-              ...(group.archived ? ["Archived"] : []),
+              ...(group.archived ? [gt({ context: "project state" })`Archived`] : []),
               ...((projectNameCounts?.get(group.displayName) ?? 0) > 1
                 ? settingsScopeProjectMachines(group, environments)
                 : []),
@@ -118,7 +122,7 @@ export function SettingsScopeNotice({
               })
           : [
               {
-                label: "Open all environments",
+                label: gt`Open all environments`,
                 icon: <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
                 search: {},
               },
@@ -150,7 +154,9 @@ export function SettingsScopeNotice({
       >
         {choice.icon}
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="min-w-0 truncate text-sm font-medium">{choice.label}</span>
+          <span className="min-w-0 truncate text-sm font-medium" dir={textDirection(choice.label)}>
+            {choice.label}
+          </span>
           {choice.secondary ? (
             <SharedTooltipTrigger
               render={<span className="min-w-16 flex-1 truncate text-xs text-muted-foreground" />}

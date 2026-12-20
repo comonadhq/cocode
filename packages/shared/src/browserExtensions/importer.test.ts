@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Builds signed CRX3 test fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds signed CRX3 test fixtures.
 import { BrowserExtensionError } from "@cocode/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";

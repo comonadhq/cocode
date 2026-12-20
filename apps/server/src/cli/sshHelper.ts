@@ -1,22 +1,20 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDateInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import -- port probes are Promise helpers over raw node:net sockets and a node:http request
+// oxlint-disable effecttsgo/global-timers -- wait-ready polls in a plain async loop that sleeps between probes
+// oxlint-disable effecttsgo/global-date-in-effect -- the wait-ready deadline is tracked inside a plain async loop wrapped in Effect.promise
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "@cocode/shared/HostProcess";
 
+import packageJson from "../../package.json" with { type: "json" };
 import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { legacyOwnerStartTimeCommand } from "../legacyServerOwner.ts";
+import { ownerElsewhere } from "../serverOwnerMachine.ts";
 import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
-import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {
@@ -109,13 +107,14 @@ const waitReady = Command.make("wait-ready", {
   ),
 );
 
+/** Prints `<pid> <port> <loopback host>` for a live default-home server, or exits 1. */
 const runtimePort = Command.make("runtime-port", {
   runtimeFile: Argument.String("runtime-file"),
 }).pipe(
   Command.withHandler(({ runtimeFile }) =>
     Effect.sync(() => {
       try {
-        // @effect-diagnostics-next-line globalJsonInEffect:off - mirrors the shell snippet's loose parse.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect -- mirrors the shell snippet's loose parse.
         const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, "utf8")) as {
           pid?: unknown;
           port?: unknown;
@@ -147,6 +146,35 @@ const runtimePort = Command.make("runtime-port", {
   ),
 );
 
+const decodeRunningServer = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Number, serverVersion: Schema.String })),
+);
+
+/** True when the runtime file names `pid` and a server version at or above `ownVersion`. */
+export const keepsRunningServer = (runtimeJson: string, pid: number, ownVersion: string) =>
+  Option.match(decodeRunningServer(runtimeJson), {
+    onNone: () => false,
+    onSome: (runtime) =>
+      runtime.pid === pid &&
+      isExactServiceVersion(runtime.serverVersion) &&
+      compareExactServiceVersions(runtime.serverVersion, ownVersion) >= 0,
+  });
+
+/** Exits 0 when the managed server `pid` runs this version or a newer one, else 1. */
+const keepServer = Command.make("keep-server", {
+  runtimeFile: Argument.String("runtime-file"),
+  pid: Argument.Int("pid"),
+}).pipe(
+  Command.withHandler(({ runtimeFile, pid }) =>
+    Effect.sync(() => {
+      const runtimeJson = NodeFS.existsSync(runtimeFile)
+        ? NodeFS.readFileSync(runtimeFile, "utf8")
+        : "";
+      if (!keepsRunningServer(runtimeJson, pid, packageJson.version)) process.exitCode = 1;
+    }),
+  ),
+);
+
 const updateRemaining = Command.make("update-remaining", {
   markerFile: Argument.String("marker-file"),
 }).pipe(
@@ -162,75 +190,28 @@ const updateRemaining = Command.make("update-remaining", {
   Command.provide(DesktopUpdateMarker.layer),
 );
 
+/** Exits 0 while a server holds this home or a boot service is about to start one. */
 const homeOwned = Command.make("home-owned", {
   baseDir: Argument.String("base-dir"),
 }).pipe(
   Command.withHandler(({ baseDir }) =>
     Effect.promise(async () => {
-      const serving = await serviceLauncherIsServing(baseDir).catch(() => false);
-      if (!serving && !(await stateDirOwned(baseDir))) process.exitCode = 1;
+      if (!((await serviceLauncherIsServing(baseDir)) || (await stateDirOwned(baseDir)))) {
+        process.exitCode = 1;
+      }
     }),
   ),
 );
 
-const keepServer = Command.make("keep-server", {
-  runtimeFile: Argument.String("runtime-file"),
-  pid: Argument.Int("pid"),
-  port: Argument.Int("port"),
-  archiveVersion: Argument.String("archive-version"),
+/** Prints the hostname of another machine whose server holds this home, or exits 1. */
+const ownerElsewhereCommand = Command.make("owner-elsewhere", {
+  baseDir: Argument.String("base-dir"),
 }).pipe(
-  Command.withHandler(({ runtimeFile, pid, port, archiveVersion }) =>
-    Effect.gen(function* () {
-      const record = yield* readLiveServerRuntimeState(runtimeFile);
-      const runtime = Option.getOrUndefined(record);
-      const origin = runtime === undefined ? null : URL.parse(runtime.origin);
-      if (
-        runtime === undefined ||
-        runtime.pid !== pid ||
-        runtime.port !== port ||
-        origin?.protocol !== "http:" ||
-        !["127.0.0.1", "localhost"].includes(origin.hostname) ||
-        Number(origin.port || 80) !== port ||
-        port < 1 ||
-        port > 65535 ||
-        runtime.serverVersion === undefined ||
-        !isExactServiceVersion(runtime.serverVersion) ||
-        !isExactServiceVersion(archiveVersion)
-      ) {
-        process.exitCode = 1;
-        return;
-      }
-      const platform = yield* HostProcess.Platform;
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const proof = legacyOwnerStartTimeCommand(pid, platform, yield* HostProcess.Environment);
-      const output = yield* spawner
-        .string(
-          ChildProcess.make(proof.command, proof.args, {
-            env: proof.env,
-            extendEnv: true,
-            stdin: "ignore",
-            stderr: "ignore",
-          }),
-        )
-        .pipe(
-          Effect.timeout("2 seconds"),
-          Effect.orElseSucceed(() => ""),
-        );
-      const started = Date.parse(platform === "win32" ? output.trim() : `${output.trim()} UTC`);
-      const recorded = Date.parse(runtime.startedAt);
-      if (!Number.isFinite(started) || !Number.isFinite(recorded)) {
-        process.exitCode = 1;
-        return;
-      }
-      if (started > recorded) {
-        process.stdout.write("stale");
-        return;
-      }
-      process.stdout.write(
-        compareExactServiceVersions(runtime.serverVersion, archiveVersion) >= 0
-          ? "keep"
-          : "replace",
-      );
+  Command.withHandler(({ baseDir }) =>
+    Effect.sync(() => {
+      const hostname = ownerElsewhere(baseDir);
+      if (hostname === undefined) process.exitCode = 1;
+      else process.stdout.write(hostname);
     }),
   ),
 );
@@ -243,6 +224,7 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     runtimePort,
     updateRemaining,
     homeOwned,
+    ownerElsewhereCommand,
     keepServer,
   ]),
 );

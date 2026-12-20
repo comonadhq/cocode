@@ -18,6 +18,7 @@ const clipboard = (data: Record<string, string>) =>
 const chip = (title: string) =>
   `[${title}](cocode-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
 
+/** Imports every record it is offered, as the composer does for a thread its agent can read. */
 const importAll =
   (imported: Array<ComposerContextClipboardFragment>) =>
   (fragment: ComposerContextClipboardFragment) => {

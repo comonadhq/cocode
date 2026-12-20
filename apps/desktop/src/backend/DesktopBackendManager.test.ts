@@ -1,4 +1,5 @@
 import {
+  SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
   SERVER_EXIT_CODE_MANAGED_POLICY,
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
@@ -10,6 +11,11 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@cocode/shared/databaseMigrationLog";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as NetService from "@cocode/shared/Net";
+import { layerTailscaleServeOwnership, TailscaleServeOwnership } from "@cocode/tailscale";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -31,6 +37,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
+import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -180,6 +187,8 @@ function makeTestInstance(input: MakeInstanceInput) {
     }),
     input.spawnerLayer,
     input.httpClientLayer ?? layerHealthyHttpClient,
+    Layer.mock(NetService.NetService, {}),
+    Layer.mock(TailscaleServeOwnership, {}),
     Layer.succeed(DesktopObservability.DesktopBackendOutputLogFactory, {
       forInstance: () => Effect.succeed(stubLog),
     } satisfies DesktopObservability.DesktopBackendOutputLogFactory["Service"]),
@@ -486,7 +495,17 @@ describe("DesktopBackendManager", () => {
             Effect.andThen(Deferred.await(finishRecording)),
             Effect.as(Ref.set(forgotten, true)),
           ),
-      }).pipe(Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)), Effect.forkChild);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerSpawner,
+            layerHealthyHttpClient,
+            Layer.mock(NetService.NetService, {}),
+            Layer.mock(TailscaleServeOwnership, {}),
+          ),
+        ),
+        Effect.forkChild,
+      );
 
       yield* Deferred.await(recording);
       yield* TestClock.adjust(Duration.seconds(2));
@@ -526,7 +545,17 @@ describe("DesktopBackendManager", () => {
         ...baseConfig,
         desktopTelemetryStream: Stream.empty,
         onExitObserved: () => Deferred.succeed(exitObserved, void 0).pipe(Effect.asVoid),
-      }).pipe(Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)), Effect.forkChild);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerSpawner,
+            layerHealthyHttpClient,
+            Layer.mock(NetService.NetService, {}),
+            Layer.mock(TailscaleServeOwnership, {}),
+          ),
+        ),
+        Effect.forkChild,
+      );
 
       yield* Deferred.await(exitObserved);
       assert.isUndefined(runFiber.pollUnsafe());
@@ -534,6 +563,134 @@ describe("DesktopBackendManager", () => {
       yield* Deferred.succeed(finishOutputDrain, void 0);
       assert.equal((yield* Fiber.join(runFiber)).code.pipe(Option.getOrUndefined), 1);
     }),
+  );
+
+  it.effect("publishes the WSL backend on Windows Tailscale once loopback forwarding is up", () =>
+    Effect.gen(function* () {
+      const backendExit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      const published = yield* Deferred.make<void>();
+      const loopbackProbed = yield* Ref.make(false);
+      const firstLoopbackProbe = yield* Deferred.make<void>();
+      const forwarding = yield* Ref.make(false);
+      const activeTarget = yield* Ref.make<string | null>(null);
+      const serveStatus = Ref.get(activeTarget).pipe(
+        Effect.map((proxy) =>
+          proxy === null
+            ? "{}"
+            : JSON.stringify({
+                TCP: { "8443": { HTTPS: true } },
+                Web: { "windows.example.ts.net:8443": { Handlers: { "/": { Proxy: proxy } } } },
+              }),
+        ),
+      );
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          assert.isTrue(ChildProcess.isStandardCommand(command));
+          if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die(command);
+          if (command.command === "wsl.exe") {
+            return makeProcess({ exitCode: Deferred.await(backendExit) });
+          }
+          assert.equal(command.command, "tailscale.exe");
+          const args = command.args;
+          let stdout = "";
+          if (args[0] === "status") {
+            stdout =
+              '{"BackendState":"Running","Self":{"DNSName":"windows.example.ts.net.","TailscaleIPs":[],"CapMap":{"https":null}}}';
+          } else if (args[1] === "status") {
+            stdout = yield* serveStatus;
+          } else if (args[args.length - 1] === "off") {
+            assert.deepEqual(args, ["serve", "--https=8443", "--set-path=/", "off"]);
+            yield* Ref.set(activeTarget, null);
+          } else {
+            assert.isTrue(yield* Ref.get(loopbackProbed));
+            assert.deepEqual(args, ["serve", "--bg", "--https=8443", "http://127.0.0.1:3773"]);
+            yield* Ref.set(activeTarget, "http://127.0.0.1:3773");
+            yield* Deferred.succeed(published, undefined);
+          }
+          return makeProcess({ stdout: Stream.encodeText(Stream.make(stdout)) });
+        }),
+      );
+      const httpClientLayer = layerHttpClient((request) =>
+        Effect.gen(function* () {
+          const url = new URL(request.url);
+          if (url.pathname === "/launch-proof") {
+            if (url.hostname === "127.0.0.1") {
+              yield* Deferred.succeed(firstLoopbackProbe, undefined);
+              if (!(yield* Ref.get(forwarding))) {
+                return HttpClientResponse.fromWeb(request, new Response("wrong launch"));
+              }
+              yield* Ref.set(loopbackProbed, true);
+            }
+            return HttpClientResponse.fromWeb(request, new Response("current launch"));
+          }
+          if (url.protocol === "https:") {
+            assert.equal(url.origin, "https://windows.example.ts.net:8443");
+            if ((yield* Ref.get(activeTarget)) !== "http://127.0.0.1:3773") {
+              return responseForRequest(request, 502);
+            }
+          }
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({
+              environmentId: "wsl-backend",
+              label: "WSL backend",
+              platform: { os: "linux", arch: "x64" },
+              serverVersion: "0.1.9",
+              capabilities: { repositoryIdentity: true },
+            }),
+          );
+        }),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-tailscale-serve-" });
+      const spawnerLayer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner);
+      const platformLayer = Layer.succeed(HostProcess.Platform, "win32");
+      const services = Layer.mergeAll(
+        spawnerLayer,
+        platformLayer,
+        Layer.mock(NetService.NetService, {
+          hasListenerOnHost: (port) => Effect.succeed(port === 3773),
+        }),
+        httpClientLayer,
+        layerTailscaleServeOwnership(stateDir).pipe(
+          Layer.provide(
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, spawnerLayer, platformLayer),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const backend = yield* DesktopBackendManager.runBackendProcess({
+          ...pollingConfig,
+          executablePath: "wsl.exe",
+          httpBaseUrl: new URL("http://172.27.0.99:3773"),
+          readinessProbe: Effect.succeed({
+            path: "/launch-proof",
+            accept: (body) => Effect.succeed(body === "current launch"),
+          }),
+          hostTailscaleServe: { tailscaleServeEnabled: true, tailscaleServePort: 8443 },
+          desktopTelemetryStream: Stream.empty,
+        }).pipe(Effect.scoped, Effect.forkChild);
+        yield* Deferred.await(firstLoopbackProbe);
+        yield* TestClock.adjust(Duration.seconds(11));
+        assert.isFalse(yield* Deferred.isDone(published));
+        yield* Ref.set(forwarding, true);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Deferred.await(published);
+        const endpoints = yield* resolveTailscaleAdvertisedEndpoints({
+          networkInterfaces: {},
+          port: 3773,
+          serveEnabled: true,
+          servePort: 8443,
+        });
+        assert.deepEqual(
+          endpoints.map(({ httpBaseUrl, status }) => [httpBaseUrl, status]),
+          [["https://windows.example.ts.net:8443/", "available"]],
+        );
+        yield* Deferred.succeed(backendExit, ChildProcessSpawner.ExitCode(0));
+        yield* Fiber.join(backend);
+        assert.isNull(yield* Ref.get(activeTarget));
+      }).pipe(Effect.provide(services));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("a backend with a control channel is ready only once it says so there", () =>
@@ -820,80 +977,85 @@ describe("DesktopBackendManager", () => {
   );
 
   it.effect.each([
-    { code: 1, exits: 3, managedPolicy: false },
-    { code: SERVER_EXIT_CODE_MANAGED_POLICY, exits: 1, managedPolicy: true },
+    { code: 1, exits: 3, kind: "generic", retry: true },
+    { code: SERVER_EXIT_CODE_MANAGED_POLICY, exits: 1, kind: "managed-policy", retry: true },
+    {
+      code: SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
+      exits: 1,
+      kind: "incompatible-database",
+      retry: false,
+    },
   ])(
     "reports exit $code with the server output after $exits exits",
-    ({ code, exits, managedPolicy }) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const message = `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (1 of 3)\n  progress: 1 of 3\nError: Cannot find module 'zod/v4' in /Users/René`;
-          const progress: Array<{ current: number; total: number } | null> = [];
-          let exitCount = 0;
-          const firstExit = yield* Deferred.make<void>();
-          const reports = yield* Queue.unbounded<{
-            readonly exitCount: number;
-            readonly failure: DesktopBackendManager.BackendStartupFailure;
-          }>();
-          const instance = yield* makeTestInstance({
-            spawnerLayer: Layer.succeed(
-              ChildProcessSpawner.ChildProcessSpawner,
-              ChildProcessSpawner.make(() =>
-                Effect.succeed(
-                  makeProcess({
-                    // "é" split across chunks must not decode as U+FFFD, and the 4,000-char cut
-                    // lands inside the emoji's surrogate pair.
-                    stderr: Stream.make(
-                      new TextEncoder().encode(
-                        `😀${"x".repeat(3_999 - message.length)}${message.slice(0, -1)}`,
-                      ),
-                      new Uint8Array([0xc3]),
-                      new Uint8Array([0xa9]),
+    ({ code, exits, kind, retry }) =>
+      Effect.gen(function* () {
+        const message = `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (1 of 3)\n  progress: 1 of 3\nError: Cannot find module 'zod/v4' in /Users/René`;
+        const progress: Array<{ current: number; total: number } | null> = [];
+        let exitCount = 0;
+        const firstExit = yield* Deferred.make<void>();
+        const reports = yield* Queue.unbounded<{
+          readonly exitCount: number;
+          readonly failure: DesktopBackendManager.BackendStartupFailure;
+        }>();
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.succeed(
+                makeProcess({
+                  // "é" split across chunks must not decode as U+FFFD, and the 4,000-char cut
+                  // lands inside the emoji's surrogate pair.
+                  stderr: Stream.make(
+                    new TextEncoder().encode(
+                      `😀${"x".repeat(3_999 - message.length)}${message.slice(0, -1)}`,
                     ),
-                    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-                  }),
-                ),
+                    new Uint8Array([0xc3]),
+                    new Uint8Array([0xa9]),
+                  ),
+                  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+                }),
               ),
             ),
-            httpClientLayer: layerHttpClient(() => Effect.never),
-            backendOutputLog: {
-              persistFailure: () => {
-                exitCount += 1;
-                return Deferred.succeed(firstExit, undefined).pipe(Effect.asVoid);
-              },
+          ),
+          httpClientLayer: layerHttpClient(() => Effect.never),
+          backendOutputLog: {
+            persistFailure: () => {
+              exitCount += 1;
+              return Deferred.succeed(firstExit, undefined).pipe(Effect.asVoid);
             },
-            onMigrationProgress: (value) =>
-              Effect.sync(() => {
-                progress.push(value);
-              }),
-            onStartupFailure: (failure) =>
-              Queue.offer(reports, { exitCount, failure }).pipe(Effect.asVoid),
-          });
-          yield* instance.start;
-          yield* Deferred.await(firstExit);
-          yield* TestClock.adjust(Duration.minutes(1));
-          const { exitCount: exitsWhenReported, failure } = yield* Queue.take(reports);
-          assert.equal(exitsWhenReported, exits);
-          assert.equal(failure.reason, `The server could not start (code=${code}).`);
-          assert.equal(failure.managedPolicy, managedPolicy);
-          assert.isTrue(failure.output.endsWith(message));
-          assert.isTrue(failure.output.isWellFormed());
-          assert.isTrue(progress.some((value) => value?.current === 1 && value.total === 3));
-          assert.isNull(progress.at(-1));
-        }).pipe(Effect.provide(TestClock.layer())),
-      ),
+          },
+          onMigrationProgress: (value) =>
+            Effect.sync(() => {
+              progress.push(value);
+            }),
+          onStartupFailure: (failure) =>
+            Queue.offer(reports, { exitCount, failure }).pipe(Effect.asVoid),
+        });
+        yield* instance.start;
+        yield* Deferred.await(firstExit);
+        yield* TestClock.adjust(Duration.minutes(1));
+        const { exitCount: exitsWhenReported, failure } = yield* Queue.take(reports);
+        assert.equal(exitsWhenReported, exits);
+        if (retry) assert.equal(failure.reason, `The server could not start (code=${code}).`);
+        assert.equal(failure.kind, kind);
+        const snapshot = yield* instance.snapshot;
+        assert.equal(snapshot.desiredRunning, retry);
+        assert.equal(snapshot.restartScheduled, retry);
+        if (!retry) assert.equal(exitCount, 1);
+        assert.isTrue(failure.output.endsWith(message));
+        assert.isTrue(failure.output.isWellFormed());
+        assert.isTrue(progress.some((value) => value?.current === 1 && value.total === 3));
+        assert.isNull(progress.at(-1));
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("waits out a slow startup and reports one that never becomes ready", () =>
     Effect.gen(function* () {
       const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
       const progress: Array<{ current: number; total: number } | null> = [];
-      const unavailableBackend = Queue.unbounded<number>().pipe(
-        Effect.tap((responses) => Queue.offer(responses, 503)),
-      );
       const outputProcessed = yield* Queue.unbounded<void>();
       const startInstance = (
-        responses: Queue.Queue<number>,
+        status: Ref.Ref<number>,
         onReady?: Effect.Effect<void>,
         stdout: string | Stream.Stream<Uint8Array> = "",
       ) =>
@@ -914,7 +1076,7 @@ describe("DesktopBackendManager", () => {
             ),
           ),
           httpClientLayer: layerHttpClient((request) =>
-            Queue.take(responses).pipe(Effect.map((code) => responseForRequest(request, code))),
+            Ref.get(status).pipe(Effect.map((code) => responseForRequest(request, code))),
           ),
           backendOutputLog: {
             writeOutputChunk: () => Queue.offer(outputProcessed, undefined).pipe(Effect.asVoid),
@@ -927,17 +1089,17 @@ describe("DesktopBackendManager", () => {
           ...(onReady ? { onReady } : {}),
         }).pipe(Effect.tap((instance) => instance.start));
 
-      const slowResponses = yield* unavailableBackend;
+      const slowStatus = yield* Ref.make(503);
       const ready = yield* Deferred.make<void>();
-      yield* startInstance(slowResponses, Deferred.succeed(ready, undefined).pipe(Effect.asVoid));
+      yield* startInstance(slowStatus, Deferred.succeed(ready, undefined).pipe(Effect.asVoid));
       yield* Queue.take(outputProcessed);
       yield* TestClock.adjust(Duration.seconds(66));
-      yield* Queue.offer(slowResponses, 200);
+      yield* Ref.set(slowStatus, 200);
       yield* TestClock.adjust(Duration.millis(100));
       yield* Deferred.await(ready);
       assert.isTrue(Option.isNone(yield* Queue.poll(reports)));
 
-      const migrationResponses = yield* unavailableBackend;
+      const migratingStatus = yield* Ref.make(503);
       const migrated = yield* Deferred.make<void>();
       const output = yield* Queue.unbounded<Uint8Array>();
       const writeOutput = (text: string) =>
@@ -945,7 +1107,7 @@ describe("DesktopBackendManager", () => {
           Effect.andThen(Queue.take(outputProcessed)),
         );
       yield* startInstance(
-        migrationResponses,
+        migratingStatus,
         Deferred.succeed(migrated, undefined).pipe(Effect.asVoid),
         Stream.fromQueue(output),
       );
@@ -985,13 +1147,13 @@ describe("DesktopBackendManager", () => {
         `${DATABASE_MIGRATIONS_STARTED_MESSAGE}\n${DATABASE_MIGRATION_PROGRESS_MESSAGE} (1 of 1)\n`,
       );
       assert.deepStrictEqual(progress.at(-1), { current: 1, total: 1 });
-      yield* Queue.offer(migrationResponses, 200);
+      yield* Ref.set(migratingStatus, 200);
       yield* TestClock.adjust(Duration.millis(100));
       yield* Deferred.await(migrated);
       assert.isNull(progress.at(-1));
 
       yield* startInstance(
-        yield* unavailableBackend,
+        yield* Ref.make(503),
         undefined,
         `${DATABASE_MIGRATIONS_STARTED_MESSAGE}\n${DATABASE_MIGRATIONS_FINISHED_MESSAGE}\n`,
       );
@@ -1001,6 +1163,74 @@ describe("DesktopBackendManager", () => {
       const failure = yield* Queue.take(reports);
       assert.isNull(progress.at(-1));
       assert.equal(failure.reason, "The server started but did not become ready in time.");
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("a slow WSL startup is probed a bounded number of times before it is ready", () =>
+    Effect.gen(function* () {
+      const status = yield* Ref.make(503);
+      const probes = yield* Ref.make(0);
+      const ready = yield* Deferred.make<void>();
+      const instance = yield* makeTestInstance({
+        config: { ...pollingConfig, httpBaseUrl: new URL("http://172.27.0.99:3774") },
+        onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.succeed(makeProcess({ exitCode: Effect.never }))),
+        ),
+        httpClientLayer: layerHttpClient((request) =>
+          Ref.update(probes, (count) => count + 1).pipe(
+            Effect.andThen(Ref.get(status)),
+            Effect.map((code) => responseForRequest(request, code)),
+          ),
+        ),
+      });
+      yield* instance.start;
+      yield* TestClock.adjust(Duration.seconds(77));
+      const probesWhileStarting = yield* Ref.get(probes);
+      yield* Ref.set(status, 200);
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* Deferred.await(ready);
+
+      assert.isAtMost(probesWhileStarting, 200);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("a WSL backend that turns ready just before the deadline is not reported failed", () =>
+    Effect.gen(function* () {
+      // The second case fails when the pollers stop taking turns at the same moment.
+      for (const [readyAt, rejectAfter] of [
+        [179_600, 1],
+        [179_825, 50],
+      ] as const) {
+        const startedAt = yield* Clock.currentTimeMillis;
+        const ready = yield* Deferred.make<void>();
+        const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
+        const instance = yield* makeTestInstance({
+          config: { ...pollingConfig, httpBaseUrl: new URL("http://172.27.0.99:3774") },
+          onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+          onStartupFailure: (failure) => Queue.offer(reports, failure).pipe(Effect.asVoid),
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.succeed(makeProcess({ exitCode: Effect.never }))),
+          ),
+          httpClientLayer: layerHttpClient((request) =>
+            Clock.currentTimeMillis.pipe(
+              Effect.flatMap((now) =>
+                now - startedAt < readyAt
+                  ? Effect.as(Effect.sleep(Duration.millis(rejectAfter)), 503)
+                  : Effect.as(Effect.sleep(Duration.millis(850)), 200),
+              ),
+              Effect.map((code) => responseForRequest(request, code)),
+            ),
+          ),
+        });
+        yield* instance.start;
+        yield* TestClock.adjust(Duration.millis(180_750));
+
+        assert.isTrue(yield* Deferred.isDone(ready));
+        assert.isTrue(Option.isNone(yield* Queue.poll(reports)));
+      }
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

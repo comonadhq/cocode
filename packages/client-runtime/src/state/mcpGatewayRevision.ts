@@ -2,19 +2,14 @@ import type { EnvironmentId } from "@cocode/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 /**
- * Shared revision for an environment's Labs MCP gateway state: bumped whenever this client
- * completes a sign-in (in Settings → Tools or from a thread notice) or signs a server out, so the
- * server list and cached server icons both refresh.
+ * Bumped after an environment's MCP gateway sign-in changes, which settings don't record, from
+ * Settings or from a thread's Sign in card alike. Queries that show sign-in state or icons read it.
  */
-export const mcpGatewayRevision = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(0).pipe(
-    Atom.withLabel(`environment-data:server:mcp-gateway-revision:${environmentId}`),
-  ),
+export const mcpGatewayRevision = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(Atom.keepAlive),
 );
 
-export function bumpMcpGatewayRevision(
+export const bumpMcpGatewayRevision = (
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
-) {
-  registry.update(mcpGatewayRevision(environmentId), (value) => value + 1);
-}
+) => registry.update(mcpGatewayRevision(environmentId), (count) => count + 1);

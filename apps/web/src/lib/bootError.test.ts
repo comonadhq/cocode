@@ -1,5 +1,5 @@
 import type { DesktopBridge, DesktopCliCommandState } from "@cocode/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { type BootErrorEnvironment, buildErrorReport, resolveTriageCommand } from "./bootError";
 
@@ -24,22 +24,14 @@ describe("resolveTriageCommand", () => {
     ).resolves.toBe("/home/me/.cocode/bin/cocode triage");
   });
 
-  it("falls back to npx without a usable desktop launcher", async () => {
-    using _warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(resolveTriageCommand(undefined)).resolves.toBe("npx @comonad/cocode triage");
-    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe(
-      "npx @comonad/cocode triage",
-    );
-    await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
-      "npx @comonad/cocode triage",
-    );
-    const staleWindowsPathEntry = { ...notOnPath(null), supported: true, onPath: true };
-    await expect(
-      resolveTriageCommand(desktopWith(async () => staleWindowsPathEntry)),
-    ).resolves.toBe("npx @comonad/cocode triage");
-    await expect(
-      resolveTriageCommand(desktopWith(() => Promise.reject(new Error("ipc closed")))),
-    ).resolves.toBe("npx @comonad/cocode triage");
+  it("in WSL-only mode runs the Windows launcher whatever the distro's PATH says", async () => {
+    const launcher = "C:\\Users\\me\\.cocode\\bin\\cocode.cmd";
+    for (const onPath of [false, true]) {
+      const state = { ...notOnPath(launcher), onPath, wslDistro: "Ubuntu" };
+      await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(
+        `${launcher} triage`,
+      );
+    }
   });
 });
 

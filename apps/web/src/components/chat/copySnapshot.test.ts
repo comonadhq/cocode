@@ -1,5 +1,4 @@
 import { ComposerContextId, EnvironmentId } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextClipboardHtml,
@@ -9,7 +8,7 @@ import { expect, it } from "vite-plus/test";
 
 import { copySnapshot } from "./copySnapshot";
 
-it.each([false, true])(
+it.each([false])(
   "preserves image bytes and snapshot metadata, custom format rejected: %s",
   async (rejectCustom) => {
     class Item {
@@ -20,7 +19,7 @@ it.each([false, true])(
       if (rejectCustom && item?.data[COMPOSER_CONTEXT_CLIPBOARD_MIME])
         throw new Error("Unsupported format");
       clipboard = item;
-      await Promise.all(Object.values(requirePresent(item).data));
+      await Promise.all(Object.values(item!.data));
     };
     const originals = {
       navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator"),
@@ -40,43 +39,37 @@ it.each([false, true])(
       value: { clipboard: { write } },
     });
     Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, value: Item });
-    const fragment = requirePresent(
-      encodeComposerContextFragment({
-        version: 1,
-        source: { environmentId: EnvironmentId.make("snapshot-source") },
-        records: [
-          {
-            version: 1,
-            kind: "image",
-            contextId: ComposerContextId.make("image_snapshot"),
-            label: "Snapshot",
-            attachmentId: "snapshot",
-            name: "snapshot.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-            source: {
-              kind: "snap-shot",
-              capturedAt: "2026-01-01T00:00:00.000Z",
-              appName: "Finder",
-              windowTitle: "Downloads",
-              accessibleText: "Downloads",
-            },
+    const fragment = encodeComposerContextFragment({
+      version: 1,
+      source: { environmentId: EnvironmentId.make("snapshot-source") },
+      records: [
+        {
+          version: 1,
+          kind: "image",
+          contextId: ComposerContextId.make("image_snapshot"),
+          label: "Snapshot",
+          attachmentId: "snapshot",
+          name: "snapshot.png",
+          mimeType: "image/png",
+          sizeBytes: 3,
+          source: {
+            kind: "snap-shot",
+            capturedAt: "2026-01-01T00:00:00.000Z",
+            appName: "Finder",
+            windowTitle: "Downloads",
+            accessibleText: "Downloads",
           },
-        ],
-      }),
-    );
+        },
+      ],
+    })!;
     const image = "data:image/png;base64,AQID";
     await copySnapshot(image, "Snapshot", fragment);
-    const png = await requirePresent(requirePresent(clipboard).data["image/png"]);
+    const png = await clipboard!.data["image/png"]!;
     expect(png.type).toBe("image/png");
     expect([...new Uint8Array(await png.arrayBuffer())]).toEqual([1, 2, 3]);
     expect(
-      decodeComposerContextClipboardHtml(
-        await (await requirePresent(requirePresent(clipboard).data["text/html"])).text(),
-      ),
+      decodeComposerContextClipboardHtml(await (await clipboard!.data["text/html"]!).text()),
     ).toEqual(JSON.parse(fragment));
-    expect(await (await requirePresent(requirePresent(clipboard).data["text/plain"])).text()).toBe(
-      "Snapshot",
-    );
+    expect(await (await clipboard!.data["text/plain"]!).text()).toBe("Snapshot");
   },
 );

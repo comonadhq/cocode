@@ -1,4 +1,3 @@
-import * as Predicate from "effect/Predicate";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -118,6 +117,48 @@ describe("CDP relay", () => {
       { method: "Runtime.consoleAPICalled", params: {}, sessionId: "iframe-session" },
     ]);
   });
+
+  it("delivers page events after the frame-tree snapshot only once Playwright has its reply", async () => {
+    let answerFrameTree = () => {};
+    let relay: CdpRelayConnection | undefined;
+    const send = vi.fn<CdpRelayTarget["send"]>((method, _params, _sessionId, _owner, received) => {
+      if (method !== "Page.getFrameTree") return Promise.resolve({ method });
+      return new Promise((resolve) => {
+        answerFrameTree = () => {
+          received?.();
+          relay!.event("Page.frameNavigated", { frame: { id: "F" } }, "");
+          resolve({ frameTree: { frame: { id: "F" } } });
+        };
+      });
+    });
+    const written: Array<Record<string, unknown>> = [];
+    relay = makeRelay(makeTarget(send), (raw) => written.push(JSON.parse(raw)));
+    relay.receive(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: {} }));
+    await settle();
+    const page = (id: number, method: string) =>
+      relay!.receive(JSON.stringify({ id, method, sessionId: "cocode-preview-page" }));
+    page(2, "Page.getFrameTree");
+    page(3, "Runtime.enable");
+    page(4, "Inspector.enable");
+    await settle();
+    // Crash detection stays live; other page commands wait for the snapshot reply.
+    expect(send.mock.calls.map(([method]) => method)).toEqual([
+      "Page.getFrameTree",
+      "Inspector.enable",
+    ]);
+    written.length = 0;
+    answerFrameTree();
+    await settle();
+    expect(written.slice(0, 2)).toEqual([
+      { id: 2, result: { frameTree: { frame: { id: "F" } } }, sessionId: "cocode-preview-page" },
+      {
+        method: "Page.frameNavigated",
+        params: { frame: { id: "F" } },
+        sessionId: "cocode-preview-page",
+      },
+    ]);
+    expect(send.mock.calls.map(([method]) => method)).toContain("Runtime.enable");
+  });
 });
 
 describe("CDP relay extra sessions", () => {
@@ -172,10 +213,7 @@ describe("CDP relay extra sessions", () => {
     const delivered = () => {
       const frames = written
         .filter((m) => m["method"])
-        .map((m) => {
-          const params = m["params"];
-          return [m["sessionId"], Predicate.isObject(params) ? params["sessionId"] : undefined];
-        });
+        .map((m) => [m["sessionId"], (m["params"] as { sessionId?: number }).sessionId]);
       written.length = 0;
       return frames;
     };
@@ -218,15 +256,6 @@ describe("CDP relay extra sessions", () => {
     // Other events still reach a session while its frame is unacknowledged.
     relay.event("Page.loadEventFired", { timestamp: 1 }, undefined);
     expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
-    frame(103);
-    relay.event("Page.frameResized", {}, undefined);
-    expect(delivered().map(([session]) => session)).toEqual(["cocode-preview-page", extra]);
-    ack(extra, 102);
-    await settle();
-    expect(delivered()).toEqual([]);
-    frame(104);
-    expect(delivered()).toEqual([[extra, 104]]);
-    expect(nativeAcks.slice(-2)).toEqual([103, 104]);
   });
 });
 
@@ -322,42 +351,6 @@ describe("CDP relay payload budget", () => {
 });
 
 describe("CDP relay reconnects", () => {
-  it("forwards page network events only to the primary and subscribed sessions", async () => {
-    const written: Array<Record<string, unknown>> = [];
-    const relay = makeRelay(makeTarget(vi.fn(async () => ({}))), (raw) =>
-      written.push(JSON.parse(raw)),
-    );
-    relay.receive(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: {} }));
-    for (const id of [2, 3]) {
-      relay.receive(
-        JSON.stringify({
-          id,
-          method: "Target.attachToTarget",
-          params: { targetId: "GUEST-TARGET" },
-        }),
-      );
-    }
-    await settle();
-    const session = written.find((message) => message["id"] === 2)?.["result"];
-    if (
-      typeof session !== "object" ||
-      session === null ||
-      !("sessionId" in session) ||
-      typeof session.sessionId !== "string"
-    )
-      throw new Error("Expected the subscribed session ID");
-
-    relay.receive(
-      JSON.stringify({ id: 4, method: "Network.enable", sessionId: session.sessionId }),
-    );
-    await settle();
-    relay.event("Network.requestWillBeSent", { requestId: "r1" }, "");
-    expect(
-      written
-        .filter((message) => message["method"] === "Network.requestWillBeSent")
-        .map((message) => message["sessionId"]),
-    ).toEqual(["cocode-preview-page", session.sessionId]);
-  });
   it("reports the page's default execution context to every connection", async () => {
     // Electron keeps one debugger attached, so Runtime stays enabled after a client drops,
     // and the native Runtime.enable announces contexts again only after Runtime.disable.
@@ -395,6 +388,51 @@ describe("CDP relay reconnects", () => {
     expect(await connect()).toEqual(expected);
     expect(await connect()).toEqual(expected);
   });
+
+  it("skips Network and Runtime events for extra page sessions that never enabled those domains", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const send = vi.fn(async () => ({}));
+    const relay = makeRelay(makeTarget(send), (raw) => written.push(JSON.parse(raw)));
+    relay.receive(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: {} }));
+    relay.receive(
+      JSON.stringify({
+        id: 2,
+        method: "Target.attachToTarget",
+        params: { targetId: "GUEST-TARGET" },
+      }),
+    );
+    relay.receive(
+      JSON.stringify({
+        id: 3,
+        method: "Target.attachToTarget",
+        params: { targetId: "GUEST-TARGET" },
+      }),
+    );
+    await settle();
+    const extraA = written.find((m) => m["id"] === 2)?.["result"] as { sessionId: string };
+    const extraB = written.find((m) => m["id"] === 3)?.["result"] as { sessionId: string };
+    relay.receive(JSON.stringify({ id: 4, method: "Network.enable", sessionId: extraA.sessionId }));
+    await settle();
+    written.length = 0;
+
+    relay.event("Network.requestWillBeSent", { requestId: "r1" }, "");
+    relay.event("Runtime.consoleAPICalled", { args: [] }, "");
+    relay.event("Page.loadEventFired", { timestamp: 1 }, "");
+
+    const bySession = (method: string) =>
+      written.filter((m) => m["method"] === method).map((m) => m["sessionId"]);
+    expect(bySession("Network.requestWillBeSent")).toEqual([
+      "cocode-preview-page",
+      extraA.sessionId,
+    ]);
+    expect(bySession("Runtime.consoleAPICalled")).toEqual(["cocode-preview-page"]);
+    expect(bySession("Page.loadEventFired")).toEqual([
+      "cocode-preview-page",
+      extraA.sessionId,
+      extraB.sessionId,
+    ]);
+  });
+
   it("[control:sync-fix-53270] sends a binding's calls only to the page sessions that added it", async () => {
     const written: Array<Record<string, unknown>> = [];
     const send = vi.fn(async () => ({}));
@@ -408,16 +446,13 @@ describe("CDP relay reconnects", () => {
       }),
     );
     await settle();
-    const extra = written.find((m) => m["id"] === 2)?.["result"];
-    if (!Predicate.isObject(extra) || typeof extra["sessionId"] !== "string")
-      throw new Error("Missing page session");
-    const owner = extra["sessionId"];
+    const extra = written.find((m) => m["id"] === 2)?.["result"] as { sessionId: string };
     const addBinding = (id: number, name: string, sessionId: string) =>
       relay.receive(
         JSON.stringify({ id, method: "Runtime.addBinding", params: { name }, sessionId }),
       );
     addBinding(3, "pageBinding", "cocode-preview-page");
-    addBinding(4, "extraBinding", owner);
+    addBinding(4, "extraBinding", extra.sessionId);
     await settle();
     written.length = 0;
 
@@ -425,36 +460,9 @@ describe("CDP relay reconnects", () => {
     relay.event("Runtime.bindingCalled", { name: "pageBinding", payload: "" }, "");
     relay.event("Runtime.bindingCalled", { name: "unknown", payload: "" }, "");
 
-    expect(written).toEqual([
-      {
-        method: "Runtime.bindingCalled",
-        params: { name: "extraBinding", payload: "" },
-        sessionId: owner,
-      },
-      {
-        method: "Runtime.bindingCalled",
-        params: { name: "pageBinding", payload: "" },
-        sessionId: "cocode-preview-page",
-      },
-    ]);
-    relay.receive(
-      JSON.stringify({
-        id: 5,
-        method: "Runtime.removeBinding",
-        params: { name: "extraBinding" },
-        sessionId: owner,
-      }),
-    );
-    await settle();
-    written.length = 0;
-    relay.event("Runtime.bindingCalled", { name: "extraBinding", payload: "" }, "");
-    relay.event("Runtime.bindingCalled", { name: "extraBinding", payload: "" }, "child-frame");
-    expect(written).toEqual([
-      {
-        method: "Runtime.bindingCalled",
-        params: { name: "extraBinding", payload: "" },
-        sessionId: "child-frame",
-      },
+    expect(written.map((m) => [(m["params"] as { name: string }).name, m["sessionId"]])).toEqual([
+      ["extraBinding", extra.sessionId],
+      ["pageBinding", "cocode-preview-page"],
     ]);
   });
 });

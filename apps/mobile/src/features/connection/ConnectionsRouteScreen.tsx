@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 
 import { useNavigation } from "@react-navigation/native";
@@ -16,6 +17,7 @@ import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
 import { LinkSeveralEnvironmentsAction } from "./LinkSeveralEnvironments";
 
 export function ConnectionsRouteScreen() {
+  const gt = useGT();
   const {
     connectedEnvironments,
     onReconnectEnvironment,
@@ -48,12 +50,12 @@ export function ConnectionsRouteScreen() {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <AppBar
-        title="Environments"
+        title={gt`Environments`}
         onClose={() => navigation.goBack()}
-        closeAccessibilityLabel="Close environments"
+        closeAccessibilityLabel={gt`Close environments`}
         actions={[
           {
-            accessibilityLabel: "Add environment",
+            accessibilityLabel: gt`Add environment`,
             icon: "plus",
             onPress: () => navigation.navigate("ConnectionsNew"),
           },
@@ -74,7 +76,7 @@ export function ConnectionsRouteScreen() {
             <View collapsable={false} className="gap-3">
               <View className="px-1">
                 <Text className="text-sm font-cocode-bold uppercase text-foreground-muted">
-                  Pinned
+                  <T context="section heading for pinned environments">Pinned</T>
                 </Text>
               </View>
               <LocalEnvironmentList
@@ -99,7 +101,7 @@ export function ConnectionsRouteScreen() {
               {pinnedEnvironments.length > 0 ? (
                 <View className="px-1">
                   <Text className="text-sm font-cocode-bold uppercase text-foreground-muted">
-                    Other environments
+                    <T context="section heading for unpinned environments">Other environments</T>
                   </Text>
                 </View>
               ) : null}

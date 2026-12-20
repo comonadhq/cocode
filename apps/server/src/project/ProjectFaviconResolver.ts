@@ -70,8 +70,15 @@ const FAVICON_CANDIDATES = [
   "AppIcon.icns",
 ] as const;
 
-// Flutter's default favicon ranks below icons a project declares in its source.
-const FALLBACK_FAVICON_CANDIDATES = ["web/favicon.png"] as const;
+// Flutter's default favicon ranks below icons a project declares in its source. SvelteKit's
+// `static/` and template `src/lib/assets/` icons come last so no earlier winner changes.
+const FALLBACK_FAVICON_CANDIDATES = [
+  "web/favicon.png",
+  "static/favicon.svg",
+  "static/favicon.ico",
+  "static/favicon.png",
+  "src/lib/assets/favicon.svg",
+] as const;
 
 const ICON_SOURCE_FILES = [
   "index.html",
@@ -101,6 +108,7 @@ const ICON_REL_RE = new RegExp(
 const ICON_HREF_RE =
   /(?:^|[\s,{]|\*\/)(?:"href"|'href'|href)\s*:\s*(["'])((?:\\[^?#]|(?!\1)[^\\?#])+)/i;
 const JS_WORD_RE = /[\w$\u0080-\uffff]+/y;
+// After these words a `/` or `<` starts an operand; after any other word it is an operator.
 const JS_EXPRESSION_KEYWORDS = new Set([
   "await",
   "case",
@@ -119,6 +127,7 @@ const JS_EXPRESSION_KEYWORDS = new Set([
   "yield",
 ]);
 const JS_STATEMENT_HEAD_KEYWORDS = new Set(["for", "if", "while", "with"]);
+// A fragment or element name; `<T,>`, `<T = X>` and `<T extends X>` open a generic arrow instead.
 const JSX_OPEN_RE = /<(?:>|[A-Za-z_$][\w$.:-]*(?![\w$.:-])(?!\s*(?:[,=]|extends\s)))/y;
 // https://html.spec.whatwg.org/multipage/parsing.html#numeric-character-reference-end-state
 const HTML_C1_REPLACEMENTS: Readonly<Partial<Record<number, number>>> = {
@@ -240,13 +249,19 @@ function regexLiteralEnd(source: string, start: number): number {
   return -1;
 }
 
+// Replaces JS and JSX comments with a space, so a commented-out icon is not read as declared.
+// `//` and `/*` are ordinary text inside strings, templates, regex literals and JSX text, so the
+// scan tracks those; a `/` or `<` is a regex or JSX opener only where an expression can start.
 function maskJsComments(source: string): string {
   const kept: Array<string> = [];
   let keptUntil = 0;
   let index = 0;
   let expressionNext = true;
   let lastWord: string | undefined;
+  // One entry per open `(`: whether it is a statement head such as `if (...)`, after which a
+  // statement, and so a regex, can start.
   const statementHeads: Array<boolean> = [];
+  // A `/` that opened no regex on its line stops later ones there from rescanning the line.
   let noRegexBefore = 0;
   const stack: Array<JsLexFrame> = [{ kind: "code", closesOnBrace: false, depth: 0 }];
   const openExpression = () => {
@@ -263,9 +278,8 @@ function maskJsComments(source: string): string {
   };
 
   while (index < source.length) {
-    const frame = stack.at(-1);
-    if (frame === undefined) break;
-    const char = source.charAt(index);
+    const frame = stack.at(-1)!;
+    const char = source[index]!;
     if (frame.kind === "template") {
       if (char === "`") {
         stack.pop();
@@ -297,7 +311,7 @@ function maskJsComments(source: string): string {
         openExpression();
       } else if (selfClosing || (char === ">" && frame.closing)) {
         stack.pop();
-        if (!selfClosing && stack.at(-1)?.kind === "children") stack.pop();
+        if (!selfClosing && stack.at(-1)!.kind === "children") stack.pop();
         expressionNext = false;
         if (selfClosing) index++;
       } else if (char === ">") {
@@ -415,7 +429,6 @@ const optionOnMissing = <A, R>(
   );
 
 const make = Effect.gen(function* () {
-  const probeScope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -429,6 +442,8 @@ const make = Effect.gen(function* () {
     // A decoded NUL fails `stat` instead of missing.
     if (clean.includes("\0")) return [];
     const candidates = [path.join("public", clean), clean];
+    // HTML in a subfolder is a Vite `root` (e.g. "src", "web"): a relative href resolves against
+    // that folder, and an absolute one is served from the folder's own `public/`.
     const htmlDir = sourceFile.endsWith(".html") ? path.dirname(sourceFile) : ".";
     if (htmlDir !== ".") {
       candidates.push(
@@ -547,11 +562,13 @@ const make = Effect.gen(function* () {
   });
 
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
+  // A failure surfaces only if no earlier probe found a file. Probes are short file checks, so the
+  // rest finish on their own after a hit rather than being interrupted into failed trace spans.
   const firstInOrder = Effect.fn("ProjectFaviconResolver.firstInOrder")(function* <A>(
     items: ReadonlyArray<A>,
     probe: (item: A) => Effect.Effect<string | null, ProjectFaviconResolutionError>,
   ) {
-    const fibers = yield* Effect.forEach(items, (item) => Effect.forkIn(probe(item), probeScope));
+    const fibers = yield* Effect.forEach(items, (item) => Effect.forkDetach(probe(item)));
     for (const fiber of fibers) {
       const found = yield* Fiber.join(fiber);
       if (found) {

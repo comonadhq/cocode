@@ -1,9 +1,9 @@
+import { loadProviderModule } from "@cocode/provider-core/server/lazyAdapter";
 import {
   isProviderNativeSubagentThread,
   OrchestrationV2GetNativeChildWorkError,
   type OrchestrationV2GetNativeChildWorkInput,
   type OrchestrationV2GetNativeChildWorkResult,
-  type RunId,
 } from "@cocode/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -12,10 +12,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import { readAntigravityChildWork } from "../provider/acp/AntigravityChildWork.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
+/** Reads what a provider-native subagent's children did, on demand. Other providers stream real child sessions. */
 export class NativeChildWorkQuery extends Context.Service<
   NativeChildWorkQuery,
   {
@@ -76,35 +76,36 @@ const make = Effect.gen(function* () {
       const { attempts } = yield* threads.getThreadRecords(parentThreadId, ["attempts"], {
         attemptIds: runs.flatMap((run) => run.activeAttemptId ?? []),
       });
-      const runsById = new Map(runs.map((run) => [run.id, run]));
-      const threadsById = new Map(providerThreads.map((thread) => [thread.id, thread]));
-      const attemptsById = new Map(attempts.map((attempt) => [attempt.id, attempt]));
-      const sessionOf = (runId: RunId | null) => {
-        const run = runId === null ? undefined : runsById.get(runId);
-        if (run === undefined || run.providerThreadId === null) return undefined;
-        const providerThread = threadsById.get(run.providerThreadId);
-        if (providerThread?.providerInstanceId !== subagent.providerInstanceId) return undefined;
-        const attempt =
-          run.activeAttemptId === null ? undefined : attemptsById.get(run.activeAttemptId);
-        const recordedSession =
-          attempt?.runId === run.id &&
-          attempt.providerThreadId === providerThread.id &&
-          attempt.providerInstanceId === providerThread.providerInstanceId
-            ? attempt.nativeThreadId
-            : undefined;
-        return recordedSession ?? providerThread.nativeThreadRef?.nativeId;
+      const providerThreadOf = (runId: string | null) => {
+        const providerThreadId = runs.find((run) => run.id === runId)?.providerThreadId;
+        return providerThreads.find((candidate) => candidate.id === providerThreadId);
       };
+      // Rollback moves the provider thread to a fresh session; a batch's records stay where it ran.
+      const sessionOf = (runId: string | null) => {
+        const attemptId = runs.find((run) => run.id === runId)?.activeAttemptId;
+        return (
+          attempts.find((attempt) => attempt.id === attemptId)?.nativeThreadId ??
+          providerThreadOf(runId)?.nativeThreadRef?.nativeId
+        );
+      };
+      const providerThread = providerThreadOf(subagent.runId);
       const rootSessionId = sessionOf(subagent.runId);
-      if (!rootSessionId) return NO_CHILDREN;
+      if (!rootSessionId || providerThread?.providerInstanceId !== subagent.providerInstanceId) {
+        return NO_CHILDREN;
+      }
       const directories = yield* resolveAntigravityInstanceDirectories(
         stateDir,
         subagent.providerInstanceId,
       ).pipe(Effect.provideService(Digest.Digest, digest), Effect.provideService(Path.Path, path));
+      const { readAntigravityChildWork } = yield* loadProviderModule(
+        () => import("../provider/acp/AntigravityChildWork.ts"),
+      );
       const children = yield* readAntigravityChildWork({
         profileDirectory: directories.profile,
         rootSessionId,
         nativeTaskId,
         launch: { title: subagent.title, prompt: subagent.prompt },
+        // Only batches from the same agent session can share its records.
         siblings: others.flatMap((other) => {
           const id = other.nativeTaskRef?.nativeId;
           return id && sessionOf(other.runId) === rootSessionId

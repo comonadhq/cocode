@@ -1,20 +1,12 @@
 import * as NodeModule from "node:module";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
 
 const requireFromNative = NodeModule.createRequire(
   NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
 );
-const core: unknown = requireFromNative("@react-navigation/core");
-if (
-  typeof core !== "object" ||
-  core === null ||
-  !("getStateFromPath" in core) ||
-  typeof core.getStateFromPath !== "function"
-)
-  throw new Error("Expected React Navigation's path parser.");
-
-const getStateFromPath = core.getStateFromPath;
+const { getStateFromPath } = requireFromNative("@react-navigation/core") as {
+  readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+};
 
 const ENVIRONMENT_ID = "environment-1";
 const MCP_THREAD_ID = "mcp:7b5c0f3e-2a41-4c8e-9d6b-1f2e3a4b5c6d";
@@ -57,6 +49,7 @@ vi.mock("../../../native/NativeWorkspaceColumns", () => ({
   nativeWorkspaceColumnsSupportedFor: () => true,
 }));
 vi.mock("../../../lib/layout", () => ({ deriveLayout: () => ({ usesSplitView: true }) }));
+// The environment catalog has not loaded yet, as on a cold start.
 vi.mock("../../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: { isReady: false } },
 }));
@@ -64,6 +57,7 @@ vi.mock("../../../state/presentation", () => ({ environmentPresentations: {} }))
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: { get: (atom: unknown) => atom },
 }));
+// The shell has loaded without a row for the chat: it leaves an idle subagent out.
 vi.mock("../../../state/shell", () => ({
   environmentShell: { stateValueAtom: () => ({ removedAt: new Map() }) },
 }));
@@ -78,19 +72,11 @@ it("[control:post-140-mobile-reopen] reopens a remembered chat whose id has rese
   const url = await launchWorkspaceURL();
   expect(url).not.toBeNull();
 
-  const state: unknown = getStateFromPath(requirePresent(url).replace(/^cocode-dev:\/\//, ""), {
+  const state = getStateFromPath(url!.replace(/^cocode-dev:\/\//, ""), {
     screens: { Thread: "threads/:environmentId/:threadId" },
   });
 
-  if (
-    typeof state !== "object" ||
-    state === null ||
-    !("routes" in state) ||
-    !Array.isArray(state.routes)
-  ) {
-    throw new Error("Expected the parsed path to have navigation routes.");
-  }
-  expect(state.routes.at(-1)).toMatchObject({
+  expect(state?.routes.at(-1)).toMatchObject({
     name: "Thread",
     params: { environmentId: ENVIRONMENT_ID, threadId: MCP_THREAD_ID },
   });

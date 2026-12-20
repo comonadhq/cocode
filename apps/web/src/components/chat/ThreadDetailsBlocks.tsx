@@ -10,6 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import { useGT, useMessages } from "gt-react";
 import { GripVerticalIcon } from "lucide-react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -45,6 +46,8 @@ export function ThreadDetailsBlocks(props: {
   readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
   readonly density: "full" | "compact" | "essential";
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const portalContainer = usePortalContainer();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -88,13 +91,13 @@ export function ThreadDetailsBlocks(props: {
       ),
     });
   };
-  const groupTitles = { workspace: "Workspace", versionControl: "Version Control" };
+  const groupTitles = { workspace: gt`Workspace`, versionControl: gt`Version Control` };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
   const blockName = (id: string | number) => {
     const block = THREAD_DETAILS_BLOCKS.find((candidate) => candidate.id === id);
-    return block ? block.label : String(id);
+    return block ? m(block.label) : String(id);
   };
 
   return (
@@ -102,24 +105,23 @@ export function ThreadDetailsBlocks(props: {
       sensors={sensors}
       accessibility={{
         screenReaderInstructions: {
-          draggable:
-            "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
+          draggable: gt`To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.`,
         },
         announcements: {
-          onDragStart: ({ active }) => `Picked up ${blockName(active.id)}.`,
+          onDragStart: ({ active }) => gt`Picked up ${{ item: blockName(active.id) }}.`,
           // dnd-kit calls this only when the target changes, so moving within one stays quiet.
           onDragOver: ({ active, over }) =>
             over === null
               ? undefined
               : over.id === active.id
-                ? `${blockName(active.id)} is back in its place.`
-                : `${blockName(active.id)} is over ${blockName(over.id)}.`,
+                ? gt`${{ item: blockName(active.id) }} is back in its place.`
+                : gt`${{ item: blockName(active.id) }} is over ${{ target: blockName(over.id) }}.`,
           onDragMove: () => undefined,
           onDragEnd: ({ active, over }) =>
             over === null || over.id === active.id
-              ? `Put ${blockName(active.id)} back.`
-              : `Dropped ${blockName(active.id)} at ${blockName(over.id)}.`,
-          onDragCancel: ({ active }) => `Put ${blockName(active.id)} back.`,
+              ? gt`Put ${{ item: blockName(active.id) }} back.`
+              : gt`Dropped ${{ item: blockName(active.id) }} at ${{ target: blockName(over.id) }}.`,
+          onDragCancel: ({ active }) => gt`Put ${{ item: blockName(active.id) }} back.`,
         },
       }}
       collisionDetection={closestCenter}
@@ -204,7 +206,7 @@ export function ThreadDetailsBlocks(props: {
               )}
             >
               <GripVerticalIcon className="size-3 text-muted-foreground" aria-hidden />
-              {dragged.label}
+              {m(dragged.label)}
             </div>
           ) : null}
         </DragOverlay>,
@@ -220,6 +222,8 @@ const BlockGrip = memo(function BlockGrip(props: {
   readonly inset: "section" | "row";
   readonly disabled: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const {
     attributes,
     listeners,
@@ -258,10 +262,13 @@ const BlockGrip = memo(function BlockGrip(props: {
         style={{ position: "absolute" }}
         {...attributes}
         {...listeners}
-        aria-label={`Move ${props.block.label}`}
+        aria-label={gt`Move ${{ name: m(props.block.label) }}`}
         className={cn(
           "z-10 flex h-8 w-2.5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/block:opacity-100 active:cursor-grabbing pointer-coarse:hidden",
-          props.inset === "section" ? "start-0 top-2" : "-start-2 top-0",
+          // A section's grip centers on its first row, which is 24px tall in compact sections.
+          props.inset === "section"
+            ? "start-0 top-2 group-has-[[data-thread-details-compact-rows]]/block:h-6"
+            : "-start-2 top-0",
           isDragging && "opacity-100",
         )}
       >

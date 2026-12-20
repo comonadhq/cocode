@@ -2,10 +2,9 @@ import type { DesktopUpdateState } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -15,7 +14,6 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
-
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import { listen, resolveStartupRecoveryOffer } from "./DesktopStartupRecovery.ts";
 
@@ -30,135 +28,60 @@ const updateState = (patch: Partial<DesktopUpdateState>): DesktopUpdateState => 
 });
 
 describe("resolveStartupRecoveryOffer", () => {
-  it("offers a newer version before going back", () => {
+  it("does not offer a downgrade after a startup failure", () => {
     expect(
       resolveStartupRecoveryOffer(
-        updateState({ status: "available", availableVersion: "0.1.4" }),
-        "0.1.2",
+        updateState({ status: "downloaded", downloadedVersion: "0.1.2" }),
+        "generic",
       ),
-    ).toEqual({ _tag: "Update", version: "0.1.4" });
-  });
-
-  it("offers the last version that started when no update exists", () => {
-    expect(resolveStartupRecoveryOffer(updateState({ status: "up-to-date" }), "0.1.2")).toEqual({
-      _tag: "Reinstall",
-      version: "0.1.2",
-    });
+    ).toEqual({ _tag: "Releases" });
   });
 
   it("[control:policy-desktop-exit-77] blames the managed policy, not the release, unless a newer version can read it", () => {
     expect(
       resolveStartupRecoveryOffer(
         updateState({ status: "available", availableVersion: "0.1.4" }),
-        "0.1.2",
-        true,
+        "managed-policy",
       ),
     ).toEqual({ _tag: "Update", version: "0.1.4" });
     expect(
-      resolveStartupRecoveryOffer(updateState({ status: "up-to-date" }), "0.1.2", true),
+      resolveStartupRecoveryOffer(updateState({ status: "up-to-date" }), "managed-policy"),
     ).toEqual({ _tag: "ManagedPolicy" });
   });
 });
 
-it.effect.each([
-  {
-    name: "closes recovery when the main window appears",
-    visible: false,
-    started: false,
-    closeMain: false,
-  },
-  {
-    name: "closes recovery after the first successful startup",
-    visible: true,
-    started: false,
-    closeMain: false,
-  },
-  {
-    name: "keeps a visible main window on backend failure",
-    visible: true,
-    started: true,
-    closeMain: false,
-  },
-  {
-    name: "closes recovery after the main window reopens",
-    visible: true,
-    started: false,
-    closeMain: true,
-  },
-  {
-    name: "installs the version startup recovery downloads",
-    visible: false,
-    started: false,
-    closeMain: false,
-    downloadNewOffer: true,
-  },
-])("$name", ({ visible, started, closeMain, downloadNewOffer }) =>
+it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (started) =>
   Effect.scoped(
     Effect.gen(function* () {
       const checked = yield* Deferred.make<void>();
-      const remembered = yield* Deferred.make<void>();
-      const installVersion = yield* Deferred.make<string>();
-      const initialUpdate = downloadNewOffer
-        ? updateState({ status: "available", availableVersion: "0.1.4" })
-        : updateState({ status: "disabled" });
-      const downloadedUpdate = updateState({ status: "downloaded", downloadedVersion: "0.1.5" });
-      const shouldRecover = !visible || !started;
-      const closed = Promise.withResolvers<void>();
-      const loaded: string[] = [];
-      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
-      const mainListeners = new Map<string, () => void>();
-      const navigationListeners = new Map<
-        string,
-        (event: { preventDefault: () => void }, url: string) => void
-      >();
-      let closeCount = 0;
-      let mainVisible = visible;
+      const mainSeen = yield* Deferred.make<void>();
+      const closed = yield* Deferred.make<void>();
+      const loaded = yield* Queue.unbounded<string>();
       const main = {
         isDestroyed: () => false,
-        isVisible: () => mainVisible,
-        on: (event: string, listener: () => void) => mainListeners.set(event, listener),
-        once: (event: string, listener: () => void) => mainListeners.set(event, listener),
+        isVisible: () => true,
       } as unknown as Electron.BrowserWindow;
-      const mainRef = yield* Ref.make(Option.some(main));
       const recovery = {
         isDestroyed: () => false,
-        close: () => {
-          closeCount++;
-          closed.resolve();
-        },
+        close: () => Deferred.doneUnsafe(closed, Effect.void),
         loadURL: (url: string) => {
-          loaded.push(url);
+          Queue.offerUnsafe(loaded, decodeURIComponent(url));
           return Promise.resolve();
         },
         once: () => {},
-        webContents: {
-          setWindowOpenHandler: () => {},
-          on: (
-            event: string,
-            listener: (event: { preventDefault: () => void }, url: string) => void,
-          ) => navigationListeners.set(event, listener),
-        },
+        webContents: { setWindowOpenHandler: () => {}, on: () => {} },
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
       if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
       yield* listen.pipe(
         Effect.provide(
           Layer.mergeAll(
-            FileSystem.layerNoop({
-              readFileString: () => Effect.succeed("0.1.2"),
-              writeFileString: () => Deferred.succeed(remembered, undefined).pipe(Effect.asVoid),
-            }),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",
-              stateDir: "/task/state",
               logDir: "/task/logs",
-              path: { join: (...parts: string[]) => parts.join("/") },
-            } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+            } as DesktopEnvironment.DesktopEnvironment["Service"]),
             Layer.succeed(ElectronApp.ElectronApp, {
-              on: (event: string, listener: (...args: readonly unknown[]) => void) =>
-                Effect.sync(() => {
-                  appListeners.set(event, listener);
-                }),
+              on: () => Effect.void,
             } as unknown as ElectronApp.ElectronApp["Service"]),
             Layer.succeed(
               ElectronShell.ElectronShell,
@@ -168,72 +91,109 @@ it.effect.each([
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
             Layer.succeed(ElectronWindow.ElectronWindow, {
-              main: Ref.get(mainRef),
+              main: Deferred.succeed(mainSeen, undefined).pipe(Effect.as(Option.some(main))),
               create: () => Effect.succeed(recovery),
+              reveal: () => Effect.void,
             } as unknown as ElectronWindow.ElectronWindow["Service"]),
-            Layer.mock(DesktopUpdates.DesktopUpdates, {
-              subscribe: Effect.succeed({ latest: initialUpdate, changes: Stream.empty }),
-              check: () =>
-                Deferred.succeed(checked, undefined).pipe(
-                  Effect.as({ checked: true, state: initialUpdate }),
-                ),
-              getState: Effect.succeed(initialUpdate),
-              download: Effect.succeed({
-                accepted: true,
-                completed: true,
-                state: downloadedUpdate,
+            Layer.succeed(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({
+                latest: updateState({ status: "up-to-date" }),
+                changes: Stream.empty,
               }),
-              installPrepared: (version) =>
-                Deferred.succeed(installVersion, version).pipe(
-                  Effect.as({
-                    accepted: true,
-                    completed: false,
-                    failed: false,
-                    state: downloadedUpdate,
-                  }),
-                ),
-            }),
+              check: () => Deferred.succeed(checked, undefined),
+            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
           ),
         ),
       );
-      appListeners.get("browser-window-created")?.({}, main);
-      if (started) yield* Deferred.await(remembered);
+      if (started) yield* Deferred.await(mainSeen);
       yield* SubscriptionRef.set(state.primaryBackendStartup, {
         _tag: "Failing",
         reason: "Server failed before readiness",
-        managedPolicy: false,
+        kind: "generic",
         output: "Failure details",
       });
       yield* Deferred.await(checked);
-      expect(loaded.length).toBe(shouldRecover ? 1 : 0);
-      if (shouldRecover) {
-        expect(decodeURIComponent(loaded[0]!)).toContain("Failure details");
-        if (downloadNewOffer) {
-          const navigate = navigationListeners.get("will-navigate");
-          if (navigate === undefined) return yield* Effect.die("Recovery navigation is missing.");
-          navigate({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
-          expect(yield* Deferred.await(installVersion)).toBe(downloadedUpdate.downloadedVersion);
-        }
-        if (closeMain) yield* Ref.set(mainRef, Option.none());
-        yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
-        yield* Deferred.await(remembered);
-        if (closeMain || !visible) {
-          expect(closeCount).toBe(0);
-          if (closeMain) {
-            yield* Ref.set(mainRef, Option.some(main));
-            mainVisible = false;
-            appListeners.get("browser-window-created")?.({}, main);
-          }
-          mainListeners.get("ready-to-show")?.();
-          expect(closeCount).toBe(0);
-          mainVisible = true;
-          const show = mainListeners.get("show");
-          expect(show).toBeDefined();
-          show!();
-        }
-        yield* Effect.promise(() => closed.promise);
-        expect(closeCount).toBe(1);
-      }
+      if (!started) expect(yield* Queue.take(loaded)).toContain("Failure details");
+      yield* SubscriptionRef.set(state.primaryBackendStartup, {
+        _tag: "Failing",
+        reason: "Server refused startup",
+        kind: "incompatible-database",
+        output: "Conflicting migration",
+      });
+      const html = yield* Queue.take(loaded);
+      expect(html).toContain("Conflicting migration");
+      expect(html).not.toContain("tries again");
+      yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
+      yield* Deferred.await(closed);
+    }),
+  ).pipe(Effect.provide(DesktopState.layer)),
+);
+
+it.effect("installs the build the update action downloaded, not the one it offered", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const installed = yield* Deferred.make<string>();
+      const shown = yield* Deferred.make<void>();
+      let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+      const recovery = {
+        isDestroyed: () => false,
+        loadURL: () => Promise.resolve(),
+        once: () => {},
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (_event: string, listener: typeof navigate) => {
+            navigate = listener;
+            Deferred.doneUnsafe(shown, Effect.void);
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
+      const offered = updateState({ status: "available", availableVersion: "0.1.4" });
+      const state = yield* DesktopState.DesktopState;
+      yield* listen.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              appVersion: "0.1.3",
+              logDir: "/task/logs",
+            } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+            Layer.succeed(ElectronApp.ElectronApp, {
+              on: () => Effect.void,
+            } as unknown as ElectronApp.ElectronApp["Service"]),
+            Layer.succeed(
+              ElectronShell.ElectronShell,
+              {} as ElectronShell.ElectronShell["Service"],
+            ),
+            Layer.succeed(ElectronTheme.ElectronTheme, {
+              shouldUseDarkColors: Effect.succeed(false),
+            } as ElectronTheme.ElectronTheme["Service"]),
+            Layer.succeed(ElectronWindow.ElectronWindow, {
+              main: Effect.succeedNone,
+              create: () => Effect.succeed(recovery),
+            } as unknown as ElectronWindow.ElectronWindow["Service"]),
+            Layer.succeed(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({ latest: offered, changes: Stream.empty }),
+              check: () => Effect.void,
+              getState: Effect.succeed(offered),
+              // A release published since the offer: the download fetches it instead.
+              download: Effect.succeed({
+                accepted: true,
+                completed: true,
+                state: updateState({ status: "downloaded", downloadedVersion: "0.1.5" }),
+              }),
+              installPrepared: (version: string) => Deferred.succeed(installed, version),
+            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+          ),
+        ),
+      );
+      yield* SubscriptionRef.set(state.primaryBackendStartup, {
+        _tag: "Failing",
+        reason: "Server failed before readiness",
+        kind: "incompatible-database",
+        output: "Failure details",
+      });
+      yield* Deferred.await(shown);
+      navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
+      expect(yield* Deferred.await(installed)).toBe("0.1.5");
     }),
   ).pipe(Effect.provide(DesktopState.layer)),
 );

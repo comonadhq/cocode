@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- standalone eval runner uses node:vm, node:zlib, and node:child_process directly.
 /**
  * Replays small fake threads on a Claude or Codex model to check CoCode's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -30,6 +30,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -73,7 +74,7 @@ import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/too
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
-} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
@@ -3219,7 +3220,7 @@ const main = Effect.gen(function* () {
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge] = key.split(":") as [
+    const [role, device, browser, links, forge] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,
       string,
@@ -3252,7 +3253,9 @@ const main = Effect.gen(function* () {
     }
     return;
   }
-  const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
+  const apiKey = Redacted.value(
+    yield* Config.Redacted("ANTHROPIC_API_KEY").pipe(Config.withDefault(Redacted.make(""))),
+  );
   const out = flags.out;
   if ((!apiKey && !codex) || out === undefined) {
     const message =

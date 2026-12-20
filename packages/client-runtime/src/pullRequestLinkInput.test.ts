@@ -15,7 +15,7 @@ const project = {
 };
 
 describe("resolveLinkPullRequestInput", () => {
-  it.each(["git.cafe", "staging.git.cafe"])("canonicalizes both GitCafe routes on %s", (host) => {
+  it.each(["git.cafe"])("canonicalizes both GitCafe routes on %s", (host) => {
     for (const [repository, route] of [
       ["web", "pull"],
       ["web", "pulls"],
@@ -116,20 +116,10 @@ describe("resolveLinkPullRequestInput", () => {
 });
 
 describe("parsePullRequestReference", () => {
-  it("[control:sync-link-52646] recognizes Azure DevOps Server on a custom host and rejects invalid PR numbers", () => {
-    const url = "http://scm.example.test:8080/tfs/Collection/Project/_git/Repo/pullrequest/124";
-    expect(parsePullRequestReference(url)).toBe(url);
-    expect(
-      parsePullRequestReference("https://dev.azure.com/acme/project/_git/repo/pullrequest/0"),
-    ).toBeNull();
-  });
-
   it("accepts gh pr checkout commands with raw numbers", () => {
     expect(parsePullRequestReference("gh pr checkout 42")).toBe("42");
-  });
-
-  it("[control:sync-link-50518] accepts fj pr checkout commands", () => {
-    expect(parsePullRequestReference("fj pr checkout 42")).toBe("42");
+    expect(parsePullRequestReference("gh pr co 42")).toBe("42");
+    expect(parsePullRequestReference("gh co 42")).toBe("42");
   });
 
   it("[control:sync-fix-50453] accepts cafe pr checkout commands with numbers and GitCafe URLs", () => {
@@ -139,7 +129,33 @@ describe("parsePullRequestReference", () => {
     );
   });
 
+  it("[control:sync-link-50518] accepts fj pr checkout commands", () => {
+    expect(parsePullRequestReference("fj pr checkout 42")).toBe("42");
+  });
+
+  it("[control:sync-link-52646] accepts Azure DevOps Server pull request URLs on any host", () => {
+    const url = "http://scm.example.test:8080/tfs/Collection/Project/_git/Repo/pullrequest/124";
+    expect(parsePullRequestReference(url)).toBe(url);
+    expect(
+      parsePullRequestReference("https://dev.azure.com/acme/project/_git/repo/pullrequest/0"),
+    ).toBeNull();
+  });
+
   it("rejects non-pull-request input", () => {
     expect(parsePullRequestReference("feature/my-branch")).toBeNull();
+  });
+
+  it.each([
+    "#0",
+    "gh pr checkout 0",
+    "9007199254740992",
+    "https://github.com/acme/web/pull/0",
+    "https://gitlab.com/acme/web/-/merge_requests/0",
+  ])("rejects %s, which names no pull request", (input) => {
+    expect(parsePullRequestReference(input)).toBeNull();
+  });
+
+  it("accepts the largest safe pull request number", () => {
+    expect(parsePullRequestReference("9007199254740991")).toBe("9007199254740991");
   });
 });

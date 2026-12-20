@@ -1,5 +1,6 @@
 import type { ScopedThreadRef } from "@cocode/contracts";
 
+/** Snapshots the thread after `threadRef` in the list; the returned function navigates there. */
 type PlanAdvanceToNextThread = (threadRef: ScopedThreadRef) => () => void;
 
 let registeredPlanner: PlanAdvanceToNextThread | null = null;
@@ -11,6 +12,7 @@ export function registerAdvanceToNextThread(planner: PlanAdvanceToNextThread): (
   };
 }
 
+/** Null means no sidebar is mounted to supply the list order. */
 export function planAdvanceToNextThread(threadRef: ScopedThreadRef): (() => void) | null {
   return registeredPlanner?.(threadRef) ?? null;
 }

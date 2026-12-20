@@ -4,15 +4,16 @@ import {
   splitsSurrogatePair,
 } from "@cocode/shared/assistantCitations";
 import { GITHUB_ALERT_MARKER } from "@cocode/shared/markdownGithubAlerts";
+import { scriptNumber } from "@cocode/shared/markdownClipboard";
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  collectComposerContextReferences,
+  replaceComposerContextReferences,
 } from "@cocode/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
-import { markdownTree } from "~/markdown/wordsHast";
+import { isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
@@ -84,6 +85,7 @@ const INLINE_PARENTS = new Set([
   "span",
   "sup",
   "sub",
+  // Inline raw HTML the chat keeps.
   "b",
   "i",
   "s",
@@ -94,6 +96,11 @@ const INLINE_PARENTS = new Set([
   "samp",
   "tt",
   "var",
+  // Raw HTML blocks that hold one run of text, like a paragraph.
+  "summary",
+  "dt",
+  "dd",
+  // Inline raw HTML the chat unwraps to its text.
   "u",
   "mark",
   "small",
@@ -103,11 +110,9 @@ const INLINE_PARENTS = new Set([
   "dfn",
   "font",
   "time",
-  "summary",
-  "dt",
-  "dd",
 ]);
 
+// Blocks stay apart even inside an element whose inline children run together, like paragraphs in a dd.
 const BLOCK_CHILDREN = new Set([
   "p",
   "div",
@@ -138,6 +143,7 @@ function markdownNodeText(node: Nodes): string {
   )
     return "";
   if (node.type === "element" && node.tagName === "blockquote") {
+    // A GitHub alert's marker shows as the callout's label, as wordsHast reads it, not as text.
     const paragraph = node.children.find((child) => child.type === "element");
     const first = paragraph?.type === "element" && paragraph.tagName === "p" ? paragraph : null;
     const opening = first?.children[0];
@@ -145,88 +151,82 @@ function markdownNodeText(node: Nodes): string {
     if (
       opening?.type === "text" &&
       alert &&
-      (alert[0].endsWith("\n") || first?.children.length === 1)
+      (alert[0].endsWith("\n") ||
+        first?.children.length === 1 ||
+        isMarkdownHardBreak(first?.children[1]))
     ) {
       opening.value = opening.value.slice(alert[0].length);
     }
   }
-  const inline = node.type === "element" && INLINE_PARENTS.has(node.tagName);
-  const text = node.children
-    .map((child) => {
-      const content = markdownNodeText(child);
-      return inline && child.type === "element" && BLOCK_CHILDREN.has(child.tagName)
-        ? ` ${content} `
-        : content;
-    })
-    .join(inline ? "" : " ");
+  const text =
+    node.type === "element" && INLINE_PARENTS.has(node.tagName)
+      ? node.children
+          .map((child) =>
+            child.type === "element" && BLOCK_CHILDREN.has(child.tagName)
+              ? ` ${markdownNodeText(child)} `
+              : markdownNodeText(child),
+          )
+          .join("")
+      : node.children.map(markdownNodeText).join(" ");
+  // Like copied text: 10<sup>6</sup> is not 106.
+  if (node.type === "element" && node.children.every((child) => child.type === "text")) {
+    const scripted = scriptNumber(node.tagName, text);
+    if (scripted !== null) return scripted;
+  }
   // A thread autolink's only text is its URL.
   return node.type === "element" && node.tagName === "a" && parseThreadLinkHref(text) !== null
     ? "a thread"
     : text;
 }
 
-type PreviewOptions = { escapeHtml?: boolean; singleTilde?: boolean };
-
-export function markdownPlainText(markdown: string, options?: PreviewOptions): string {
+/** Markdown as one line of the text it renders, without markup or link targets. */
+export function markdownPlainText(
+  markdown: string,
+  options?: { escapeHtml?: boolean; singleTilde?: boolean },
+): string {
   return markdownNodeText(markdownTree(renderCodexDirectivesForCopy(markdown), options))
     .replace(/\s+/g, " ")
     .trim();
 }
 
-const PREVIEW_LIMIT = 1_500;
-
-function previewPrefix(text: string) {
-  return text.slice(
-    0,
-    splitsSurrogatePair(text, PREVIEW_LIMIT) ? PREVIEW_LIMIT - 1 : PREVIEW_LIMIT,
-  );
-}
-
-function markdownMinimapPreview(markdown: string | null, options?: PreviewOptions) {
+// The tooltip shows a few lines; bound parsing work for long messages and streaming responses.
+function markdownMinimapPreview(
+  markdown: string | null,
+  options?: { escapeHtml?: boolean; singleTilde?: boolean },
+) {
   if (markdown === null) return null;
-  const compact = markdownPlainText(previewPrefix(markdown), options);
+  const compact = markdownPlainText(
+    markdown.slice(0, splitsSurrogatePair(markdown, 1_500) ? 1_499 : 1_500),
+    options,
+  );
   return compact.length > 0 ? compact : null;
 }
 
+// Quote and chip text is literal, so Markdown sees each as a character the message lacks.
 function userMessagePreview(text: string) {
-  const references = [
-    ...collectComposerContextReferences(text),
-    ...collectAssistantCitations(text),
-  ].sort((a, b) => a.start - b.start);
-  const options = { escapeHtml: true, singleTilde: false };
-  if (references.length === 0) return markdownMinimapPreview(text, options);
-  const privateCharacter = /[\uE000-\uF8FF]/g;
-  const literals = new Map<string, string>();
-  const mask = (literal: string) => {
-    const token = String.fromCharCode(0xe000 + literals.size);
-    literals.set(token, literal);
-    return token;
+  const hidden = new Map<string, string>();
+  let code = 0xe000;
+  const hide = (literal: string) => {
+    while (text.includes(String.fromCharCode(code))) code += 1;
+    hidden.set(String.fromCharCode(code), literal.replace(/\s+/g, " ").trim());
+    return String.fromCharCode(code++);
   };
-  const raw = (from: number, to: number) =>
-    text.slice(from, Math.min(to, from + PREVIEW_LIMIT + 1)).replace(privateCharacter, mask);
-  let markdown = "";
-  let cursor = 0;
-  for (const reference of references) {
-    markdown += raw(cursor, reference.start);
-    if (markdown.length >= PREVIEW_LIMIT) break;
-    const literal =
-      "label" in reference ? reference.label : assistantCitationsToPlainText(reference.source);
-    markdown += mask(literal.replace(/\s+/g, " ").trim());
-    cursor = reference.end;
-  }
-  if (markdown.length < PREVIEW_LIMIT) markdown += raw(cursor, text.length);
-  const preview = markdownMinimapPreview(markdown, options);
-  const line = preview?.replace(privateCharacter, (token) => literals.get(token) ?? token);
-  return line ? previewPrefix(line) : null;
+  let markdown = replaceComposerContextReferences(text, (reference) => hide(reference.label));
+  for (const { source } of collectAssistantCitations(markdown))
+    markdown = markdown.replace(source, () => hide(assistantCitationsToPlainText(source)));
+  const preview = markdownMinimapPreview(markdown, { escapeHtml: true, singleTilde: false });
+  const line = preview?.replace(/[\uE000-\uF8FF]/g, (token) => hidden.get(token) ?? token);
+  return line ? line.slice(0, splitsSurrogatePair(line, 1_500) ? 1_499 : 1_500) : null;
 }
 
 export function resolveTimelineMinimapPreview(
   item: TimelineMinimapItem | null,
 ): TimelineMinimapItem | null {
-  if (item === null) return null;
-  return {
-    ...item,
-    userText: item.userText === null ? null : userMessagePreview(item.userText),
-    assistantText: markdownMinimapPreview(item.assistantText),
-  };
+  return item === null
+    ? null
+    : {
+        ...item,
+        userText: item.userText === null ? null : userMessagePreview(item.userText),
+        assistantText: markdownMinimapPreview(item.assistantText),
+      };
 }

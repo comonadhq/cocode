@@ -1,26 +1,33 @@
-import type {
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadId,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2UserInputQuestion,
-  ProviderApprovalFullAccessOverride,
-  ProviderApprovalOption,
-  ProviderApprovalPushHooks,
-  ProviderApprovalDecision,
-  ProviderRequestKind,
-  RuntimeRequestId,
+import {
+  runtimeRequestDelivery,
+  type EnvironmentId,
+  type ModelSelection,
+  type ScopedThreadRef,
+  type ThreadId,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2UserInputQuestion,
+  type ProviderApprovalFullAccessOverride,
+  type ProviderApprovalOption,
+  type ProviderApprovalPushHooks,
+  type ProviderApprovalDecision,
+  type ProviderRequestKind,
+  type RuntimeRequestId,
 } from "@cocode/contracts";
-import { runtimeRequestDelivery } from "@cocode/contracts";
 import { questionRoundFromRequest, type QuestionRound } from "@cocode/shared/questionRound";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "./entities.ts";
-import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
+import {
+  getProjectionArrayReplacementIndex,
+  replaceProjectionArrayItem,
+} from "./orchestrationV2Projection.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
+import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -91,27 +98,12 @@ const EMOJI_SELECTOR = 0xfe0f;
 const KEYCAP = 0x20e3;
 
 const isSkinTone = (codePoint: number) => codePoint >= 0x1f3fb && codePoint <= 0x1f3ff;
-const pictureCache = new Map<number, boolean>();
 // An emoji that is not a skin tone, which only colours the emoji before it.
 const isPicture = (codePoint: number) => {
   if (codePoint < 0 || isSkinTone(codePoint)) return false;
-  const cached = pictureCache.get(codePoint);
-  if (cached !== undefined) return cached;
   const character = String.fromCodePoint(codePoint);
-  const result = PICTOGRAPH.test(character) && EMOJI.test(character);
-  if (pictureCache.size < 1024) pictureCache.set(codePoint, result);
-  return result;
+  return PICTOGRAPH.test(character) && EMOJI.test(character);
 };
-const formattedUndrawnNames = new Map<number, string>();
-function formatUndrawnName(character: string, codePoint: number): string {
-  const named = UNDRAWN_NAMES[character];
-  if (named !== undefined) return named;
-  const cached = formattedUndrawnNames.get(codePoint);
-  if (cached !== undefined) return cached;
-  const formatted = `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
-  if (formattedUndrawnNames.size < 256) formattedUndrawnNames.set(codePoint, formatted);
-  return formatted;
-}
 // A digit, # or *.
 const isKeycapBase = (codePoint: number) =>
   (codePoint >= 0x30 && codePoint <= 0x39) || codePoint === 0x23 || codePoint === 0x2a;
@@ -209,8 +201,7 @@ function scanApprovalText(shown: string, namedRuns: number) {
   let names = "";
   let namesStart = 0;
   let runs = 0;
-  const undrawn = new RegExp(UNDRAWN.source, UNDRAWN.flags);
-  for (let match = undrawn.exec(shown); match !== null; match = undrawn.exec(shown)) {
+  for (const match of shown.matchAll(UNDRAWN)) {
     const [character] = match;
     const codePoint = character.codePointAt(0) ?? 0;
     if (isInsideEmoji(shown, match.index, codePoint)) continue;
@@ -231,7 +222,8 @@ function scanApprovalText(shown: string, namedRuns: number) {
       namesStart = match.index;
       runs += 1;
     }
-    names += formatUndrawnName(character, codePoint);
+    names +=
+      UNDRAWN_NAMES[character] ?? `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
     end = match.index + character.length;
   }
   if (names !== "") {
@@ -299,8 +291,9 @@ export function approvalTextParts(
   };
 }
 
-export const PUSH_HOOKS_APPROVAL_LABEL = "Push hooks approval";
-export const PUSH_HOOKS_APPROVAL_QUESTION = "Run this repository's push hooks?";
+export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
+export const PROJECT_APPROVAL_LABEL = msg("Always allow in this project");
+export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
 export interface ApprovalDetailRow {
   readonly label: string;
@@ -313,26 +306,36 @@ export interface ApprovalDetailRow {
 /** What a push hooks approval names: the branch, then each hook the push would run. */
 export function pushHooksApprovalRows(
   pushHooks: ProviderApprovalPushHooks,
+  resolve: M = mSource,
 ): ReadonlyArray<ApprovalDetailRow> {
   return [
-    { label: "Branch", code: pushHooks.branch },
-    ...pushHooks.files.map((file) => ({ label: "Hook file", code: file })),
+    { label: resolve(msg({ context: "field label" })`Branch`), code: pushHooks.branch },
+    ...pushHooks.files.map((file) => ({ label: resolve(msg("Hook file")), code: file })),
     ...pushHooks.commands.map(({ name, command }) => ({
-      label: "Configured hook",
+      label: resolve(msg({ context: "a hook Git's configuration defines" })`Configured hook`),
       name,
       code: command,
     })),
   ];
 }
 
-export const FULL_ACCESS_OVERRIDE_QUESTION = "Why am I being asked this?";
+export const FULL_ACCESS_OVERRIDE_QUESTION = msg("Why am I being asked this?");
 
 export function fullAccessOverrideExplanation(
   override: ProviderApprovalFullAccessOverride,
+  resolve: M = mSource,
 ): string {
   return override === "ask_rule"
-    ? "Full access skips approvals, but an ask rule in the agent's own settings matches this action, so it still asks. Remove or narrow that rule to stop these prompts."
-    : "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. CoCode can't turn these off, so check the request and approve it if it's what you expect.";
+    ? resolve(
+        msg(
+          "Full access skips approvals, but an ask rule in the agent's own settings matches this action, so it still asks. Remove or narrow that rule to stop these prompts.",
+        ),
+      )
+    : resolve(
+        msg(
+          "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. CoCode can't turn these off, so check the request and approve it if it's what you expect.",
+        ),
+      );
 }
 
 export interface ThreadUserInputQuestion extends Omit<
@@ -351,10 +354,17 @@ export interface ThreadPendingUserInput {
   readonly dismissible: boolean;
 }
 
-export interface PendingThreadRequests {
-  readonly approvals: ReadonlyArray<ThreadPendingApproval>;
-  readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
-  readonly questionnaires: ReadonlyArray<ThreadPendingQuestionnaire>;
+export function questionAnswerModel(
+  request: ThreadPendingUserInput,
+  saved: ModelSelection | undefined,
+  pick: ModelSelection | undefined,
+) {
+  return request.responseCapability === "message" &&
+    saved &&
+    pick &&
+    pick.instanceId !== saved.instanceId
+    ? { modelSelection: pick }
+    : {};
 }
 
 export interface ThreadPendingQuestionnaire {
@@ -362,6 +372,12 @@ export interface ThreadPendingQuestionnaire {
   readonly defaults: ReadonlyArray<string>;
   readonly round: QuestionRound | null;
   readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
+}
+
+export interface PendingThreadRequests {
+  readonly approvals: ReadonlyArray<ThreadPendingApproval>;
+  readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
+  readonly questionnaires: ReadonlyArray<ThreadPendingQuestionnaire>;
 }
 
 export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?: string }>(
@@ -412,6 +428,26 @@ export function pruneResolvedUserInputDrafts<T>(
     : Object.fromEntries(retained);
 }
 
+/** Custom answers typed for `unansweredRequestIds`, which a Stop or expiry closed unsent. */
+export function unsentCustomAnswers(
+  draftsByRequestKey: Record<string, Record<string, PendingUserInputDraftAnswer>>,
+  environmentId: string,
+  threadId: string,
+  unansweredRequestIds: ReadonlyArray<string>,
+): string[] {
+  return unansweredRequestIds.flatMap((requestId) =>
+    Object.values(draftsByRequestKey[userInputDraftKey(environmentId, threadId, requestId)] ?? {})
+      .map((draft) => draft.customAnswer?.trim() ?? "")
+      .filter((answer) => answer.length > 0),
+  );
+}
+
+/** The composer text with unsent answers after it, each in its own paragraph. */
+export function appendUnsentAnswers(draftText: string, answers: ReadonlyArray<string>): string {
+  const text = draftText.trimEnd();
+  return [...(text ? [text] : []), ...answers].join("\n\n");
+}
+
 /**
  * Question attachment drafts are keyed `<thread prefix><encoded [requestId, questionId]>`.
  * Returns the keys under `threadPrefix` whose request is outside `pendingRequestIds`.
@@ -421,28 +457,17 @@ export function resolvedQuestionDraftKeys(
   threadPrefix: string,
   pendingRequestIds: ReadonlyArray<string>,
 ): string[] {
-  const isPending = questionDraftMatcher(threadPrefix, pendingRequestIds);
-  const resolved: string[] = [];
-  for (const key of keys) {
-    if (key.startsWith(threadPrefix) && !isPending(key)) resolved.push(key);
-  }
-  return resolved;
-}
-
-function questionDraftMatcher(threadPrefix: string, requestIds: ReadonlyArray<string>) {
-  const prefixes = requestIds.map(
+  // encodeURIComponent is per character, so an encoded JSON prefix prefixes the encoded key.
+  const pendingPrefixes = pendingRequestIds.map(
     (requestId) =>
       `${threadPrefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
   );
-  return (key: string) => prefixes.some((prefix) => key.startsWith(prefix));
-}
-
-export function questionDraftKeysForRequests(
-  keys: ReadonlyArray<string>,
-  threadPrefix: string,
-  requestIds: ReadonlyArray<string>,
-): string[] {
-  return keys.filter(questionDraftMatcher(threadPrefix, requestIds));
+  const resolved: string[] = [];
+  for (const key of keys) {
+    if (key.startsWith(threadPrefix) && !pendingPrefixes.some((prefix) => key.startsWith(prefix)))
+      resolved.push(key);
+  }
+  return resolved;
 }
 
 export interface ThreadRequestsResolved {
@@ -491,11 +516,16 @@ export function makeThreadRequestsResolvedAnnouncer(
   threadId: ThreadId,
 ) {
   let announced: ReadonlySet<RuntimeRequestId> | null = null;
+  let lastRuntimeRequests: ReadonlyArray<
+    Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+  > | null = null;
   return (
     runtimeRequests: ReadonlyArray<
       Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
     >,
   ) => {
+    if (announced !== null && runtimeRequests === lastRuntimeRequests) return;
+    lastRuntimeRequests = runtimeRequests;
     const pendingRequestIds = runtimeRequests.flatMap((request) =>
       request.status === "pending" ? [request.id] : [],
     );
@@ -639,15 +669,29 @@ export function createQuestionHistoryProjector<
     const sameRequests = requests === previousRequests;
     if (rows === previousRows && sameRequests && previousResult) return previousResult;
     if (!sameRequests) byId = new Map(requests.map((request) => [request.id, request]));
+    // Re-project only the replaced row and pass the hint on, so streaming past an answered
+    // question does not rescan the timeline downstream.
     const replacedIndex =
-      sameRequests && previousRows !== undefined && previousResult === previousRows
+      sameRequests && previousRows !== undefined && previousResult !== undefined
         ? getProjectionArrayReplacementIndex(previousRows, rows)
         : undefined;
-    const unchanged =
-      replacedIndex !== undefined && projectRow(rows[replacedIndex]!) === rows[replacedIndex];
+    if (replacedIndex !== undefined) {
+      const row = rows[replacedIndex]!;
+      const nextRow = projectRow(row);
+      const result =
+        nextRow === previousResult![replacedIndex]
+          ? previousResult!
+          : previousResult === previousRows && nextRow === row
+            ? rows
+            : replaceProjectionArrayItem(previousResult!, replacedIndex, nextRow);
+      previousRows = rows;
+      previousRequests = requests;
+      previousResult = result;
+      return result;
+    }
     previousRows = rows;
     previousRequests = requests;
-    previousResult = unchanged ? rows : projectRows(rows);
+    previousResult = projectRows(rows);
     return previousResult;
   };
 }
@@ -670,6 +714,7 @@ export function createChildThreadApprovalsAtom(input: {
       const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
         if (!child.hasPendingApprovals) return [];
         const thread = { environmentId: child.environmentId, threadId: child.id };
+        // Only children asking for approval need a detail subscription.
         return (get(input.pendingRequestsAtom(thread))?.approvals ?? []).map((approval) => ({
           thread,
           title: child.title,

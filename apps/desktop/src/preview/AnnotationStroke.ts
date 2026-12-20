@@ -10,6 +10,8 @@ export interface StrokeGeometry {
   minY: number;
   maxX: number;
   maxY: number;
+  // The curve through the newest point is still open: where it ends depends on
+  // the point after it. This holds only the settled segments of the last path.
   openPath: string;
   openSegments: number;
 }
@@ -26,6 +28,7 @@ export function startStroke(point: PreviewAnnotationPoint): StrokeGeometry {
   };
 }
 
+// Returns the final `d` of the path this point filled, if it filled one.
 export function addStrokePoint(
   geometry: StrokeGeometry,
   point: PreviewAnnotationPoint,

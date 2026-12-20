@@ -10,7 +10,7 @@
       --font-mono: "ui-monospace";
     }
     @variant android {
-      --font-mono: "GeistMono-Regular";
+      --font-mono: "monospace";
     }
   }
 }
@@ -18,11 +18,10 @@
 /* ─── Typography ────────────────────────────────────────────────────── */
 @theme {
   /* Defaults only: the font preference swaps these at runtime (src/lib/fontFamilies.ts). */
-  --font-sans: "Geist-Regular";
-  --font-medium: "Geist-Medium";
-  --cocode-font-semibold: var(--font-bold);
-  --font-bold: "Geist-Bold";
-  --font-mono: "GeistMono-Regular";
+  --font-sans: "DMSans-Regular";
+  --font-medium: "DMSans-Medium";
+  --cocode-font-semibold: "DMSans-Bold";
+  --font-bold: "DMSans-Bold";
 
   /* Keep this scale aligned with src/lib/typography.ts for native style props. */
   --text-3xs: 11px;
@@ -46,6 +45,11 @@
 }
 
 /* ─── Custom utilities ──────────────────────────────────────────────── */
+@utility font-cocode-regular {
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
 @utility font-cocode-medium {
   font-family: var(--font-medium);
   font-weight: 500;
@@ -58,6 +62,7 @@
 
 @utility font-cocode-bold {
   font-family: var(--font-bold);
+  font-weight: 700;
 }
 
 @utility font-cocode-extrabold {

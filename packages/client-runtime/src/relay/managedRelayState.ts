@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+import { MarkedText, messageFromError, translatableMessage } from "../errors/translatable.ts";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { RelayHostRequest } from "@cocode/contracts/relay";
 import { hostKeyThumbprint, hostRequestCode } from "@cocode/shared/hostRequest";
@@ -12,13 +14,17 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { findErrorTraceId } from "../errors/errorTrace.ts";
 import * as ManagedRelay from "./managedRelay.ts";
-import { relayProtectedErrorMessage } from "./errorPresentation.ts";
+import { relayProtectedErrorText } from "./errorPresentation.ts";
 
 const DEFAULT_STALE_TIME_MS = 15_000;
 const DEFAULT_IDLE_TTL_MS = 5 * 60_000;
 const HOST_REQUESTS_POLL_MS = 10_000;
+// Allow for the host's two-minute provisioning timeout without starting a second timer.
 const HOST_LINK_FOLLOW_UP_POLLS = 120_000 / HOST_REQUESTS_POLL_MS;
 const CLERK_TOKEN_EXPIRY_SKEW_MS = 5_000;
+// Clerk retries a failed token request itself, but waits 3 s before the first
+// retry and longer before each next one. A fresh request usually answers at
+// once, so a slow read is replaced instead of waited out.
 const CLERK_TOKEN_READ_TIMEOUT_MS = 4_000;
 const CLERK_TOKEN_READ_ATTEMPTS = 3;
 const isManagedRelayRequestFailedError = Schema.is(ManagedRelay.ManagedRelayRequestFailedError);
@@ -42,6 +48,8 @@ interface ManagedRelaySessionControl {
 export interface ManagedRelaySnapshotState<A> {
   readonly data: A | null;
   readonly error: string | null;
+  /** `error` as marked text, when the failure carries it. */
+  readonly i18nError?: MarkedText;
   readonly errorTraceId: string | null;
   readonly isPending: boolean;
 }
@@ -60,6 +68,7 @@ export class ManagedRelaySessionError extends Schema.TaggedError<ManagedRelaySes
   "ManagedRelaySessionError",
   {
     message: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -84,6 +93,8 @@ export function createManagedRelaySession(input: ManagedRelaySessionInput): Mana
     if (cachedToken && cachedToken.expiresAtMillis > nowMillis + CLERK_TOKEN_EXPIRY_SKEW_MS) {
       return cachedToken.token;
     }
+    // A read that outlived its timeout is left running, since it still fills
+    // the cache, but later readers start a fresh one instead of joining it.
     if (pendingToken && nowMillis - pendingToken.startedAtMillis < CLERK_TOKEN_READ_TIMEOUT_MS) {
       return await pendingToken.operation;
     }
@@ -129,15 +140,15 @@ export function createManagedRelaySession(input: ManagedRelaySessionInput): Mana
           try: () => readCachedClerkToken(nowMillis),
           catch: (cause) =>
             new ManagedRelaySessionError({
-              message: "Could not obtain the CoCode Connect session token.",
+              ...translatableMessage(msg("Could not obtain the CoCode Connect session token.")),
               cause,
             }),
         }).pipe(Effect.timeoutOption(CLERK_TOKEN_READ_TIMEOUT_MS));
         if (Option.isSome(token)) return token.value;
       }
-      return yield* new ManagedRelaySessionError({
-        message: "Timed out obtaining the CoCode Connect session token.",
-      });
+      return yield* new ManagedRelaySessionError(
+        translatableMessage(msg("Timed out obtaining the CoCode Connect session token.")),
+      );
     }),
   };
   managedRelaySessionControls.set(session, {
@@ -190,23 +201,26 @@ function readSessionClerkToken(
     Effect.filterOrFail(
       (token): token is string => Boolean(token),
       () =>
-        new ManagedRelaySessionError({
-          message: "The CoCode Connect session token is unavailable.",
-        }),
+        new ManagedRelaySessionError(
+          translatableMessage(msg("The CoCode Connect session token is unavailable.")),
+        ),
     ),
   );
 }
 
+const SIGN_IN_BEFORE = {
+  deregister: msg("Sign in to CoCode Connect before deregistering an environment."),
+  "decide-host-request": msg("Sign in to CoCode Connect before adding or rejecting a machine."),
+};
+
 function requireSessionClerkToken(
   registry: AtomRegistry.AtomRegistry,
   accountId: string,
-  action: string,
+  action: keyof typeof SIGN_IN_BEFORE,
 ): Effect.Effect<string, ManagedRelaySessionError> {
   const session = registry.get(managedRelaySessionAtom);
   if (!session || session.accountId !== accountId) {
-    return Effect.fail(
-      new ManagedRelaySessionError({ message: `Sign in to CoCode Connect before ${action}.` }),
-    );
+    return Effect.fail(new ManagedRelaySessionError(translatableMessage(SIGN_IN_BEFORE[action])));
   }
   return readSessionClerkToken(session);
 }
@@ -217,29 +231,10 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
   registry: AtomRegistry.AtomRegistry,
   input: { readonly accountId: string; readonly environmentId: EnvironmentId },
 ) {
-  const clerkToken = yield* requireSessionClerkToken(
-    registry,
-    input.accountId,
-    "deregistering an environment",
-  );
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "deregister");
   const relay = yield* ManagedRelay.ManagedRelayClient;
   yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
 });
-
-export function requireClerkToken(
-  get: Atom.AtomContext,
-  accountId: string,
-): Effect.Effect<string, ManagedRelaySessionError> {
-  const session = get(managedRelaySessionAtom);
-  if (!session || session.accountId !== accountId) {
-    return Effect.fail(
-      new ManagedRelaySessionError({
-        message: "Sign in to CoCode Connect before loading relay data.",
-      }),
-    );
-  }
-  return readSessionClerkToken(session);
-}
 
 export type HostRequestDecision = "approve" | "reject";
 
@@ -260,20 +255,34 @@ export function hostRequestObservedLabel(request: RelayHostRequest): string | nu
   return [place, observed.asOrganization].filter(Boolean).join(" · ") || null;
 }
 
+function requireClerkToken(
+  get: Atom.AtomContext,
+  accountId: string,
+): Effect.Effect<string, ManagedRelaySessionError> {
+  const session = get(managedRelaySessionAtom);
+  if (!session || session.accountId !== accountId) {
+    return Effect.fail(
+      new ManagedRelaySessionError(
+        translatableMessage(msg("Sign in to CoCode Connect before loading relay data.")),
+      ),
+    );
+  }
+  return readSessionClerkToken(session);
+}
+
 function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
   readonly message: string;
+  readonly i18nMessage?: MarkedText;
   readonly traceId: string | null;
 } {
   const error = Cause.squash(cause);
-  return {
-    message:
-      isManagedRelayRequestFailedError(error) && error.relayError
-        ? relayProtectedErrorMessage(error.relayError)
-        : error instanceof Error
-          ? error.message
-          : "Could not load CoCode Connect data.",
-    traceId: findErrorTraceId(error),
-  };
+  const traceId = findErrorTraceId(error);
+  if (isManagedRelayRequestFailedError(error) && error.relayError) {
+    return { ...translatableMessage(...relayProtectedErrorText(error.relayError)), traceId };
+  }
+  return error instanceof Error
+    ? { ...messageFromError(error), traceId }
+    : { ...translatableMessage(msg("Could not load CoCode Connect data.")), traceId };
 }
 
 export function readManagedRelaySnapshotState<A>(
@@ -283,6 +292,7 @@ export function readManagedRelaySnapshotState<A>(
   return {
     data: AsyncResult.getOrElse(result, () => null),
     error: failure?.message ?? null,
+    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
     errorTraceId: failure?.traceId ?? null,
     isPending: result.waiting,
   };
@@ -309,6 +319,7 @@ export function createManagedRelayQueryManager(
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly onQueryEvent?: (event: ManagedRelayQueryEvent) => void;
+    /** Refresh discovery when a machine may have joined. */
     readonly onHostLinked?: (registry: AtomRegistry.AtomRegistry) => void;
   },
 ) {
@@ -393,16 +404,18 @@ export function createManagedRelayQueryManager(
       .atom((get) =>
         Effect.gen(function* () {
           const base = { operation: "host-requests" as const, accountId };
-          const userAccessToken = yield* observe(
+          const clerkToken = yield* observe(
             { ...base, stage: "clerk-token" },
             requireClerkToken(get, accountId),
           );
           const relay = yield* ManagedRelay.ManagedRelayClient;
           const requests = yield* observe(
             { ...base, stage: "relay-request" },
-            relay.listHostRequests({ userAccessToken }),
+            relay.listHostRequests({ userAccessToken: clerkToken }),
           );
           const ids = new Set(requests.map((request) => request.requestId));
+          // A claim removes the request before provisioning finishes, sometimes between polls.
+          // A cancellation on another device looks the same, so bound the extra reads.
           for (const request of lastListed) {
             if (!ids.has(request.requestId) && !rejectedRequests.has(request)) {
               pollsLeft.set(request.environmentId, HOST_LINK_FOLLOW_UP_POLLS + 1);
@@ -427,7 +440,7 @@ export function createManagedRelayQueryManager(
       )
       .pipe(
         Atom.swr({ staleTime, revalidateOnMount: true }),
-        Atom.setIdleTTL(0),
+        Atom.setIdleTTL(idleTtl),
         Atom.withRefresh(HOST_REQUESTS_POLL_MS),
         Atom.withLabel(`managed-relay:host-requests:${accountId}`),
       );
@@ -443,23 +456,22 @@ export function createManagedRelayQueryManager(
         readonly decision: HostRequestDecision;
       },
     ) {
-      const userAccessToken = yield* requireSessionClerkToken(
+      const clerkToken = yield* requireSessionClerkToken(
         registry,
         input.accountId,
-        "adding or rejecting a machine",
+        "decide-host-request",
       );
       const relay = yield* ManagedRelay.ManagedRelayClient;
       const { requestId, hostKeyThumbprint } = input.request;
       if (input.decision === "approve") {
-        if (verifiedHostRequestCode(input.request) === null) {
-          return yield* new ManagedRelaySessionError({
-            message: "The machine key does not match this request.",
-          });
-        }
-        yield* relay.approveHostRequest({ userAccessToken, requestId, hostKeyThumbprint });
+        yield* relay.approveHostRequest({
+          userAccessToken: clerkToken,
+          requestId,
+          hostKeyThumbprint,
+        });
         return;
       }
-      yield* relay.rejectHostRequest({ userAccessToken, requestId });
+      yield* relay.rejectHostRequest({ userAccessToken: clerkToken, requestId });
       rejectedRequests.add(input.request);
     },
     (effect, registry, input) =>
@@ -471,12 +483,12 @@ export function createManagedRelayQueryManager(
 
   return {
     environmentsAtom,
+    devicesAtom,
     hostRequestsAtom,
     decideHostRequest,
     refreshHostRequests(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(hostRequestsAtom(accountId));
     },
-    devicesAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
     },

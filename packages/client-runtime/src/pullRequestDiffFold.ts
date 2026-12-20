@@ -1,5 +1,6 @@
 export type DiffFoldOverride = "expanded" | "folded" | null;
 
+/** The reader's own fold choice per file. It is absolute, so a Viewed mark loading later keeps it. */
 export type FileDiffFoldChoices = ReadonlyMap<string, boolean>;
 
 export function isFileDiffCollapsed(

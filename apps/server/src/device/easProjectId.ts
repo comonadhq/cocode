@@ -1,3 +1,4 @@
+import { resolveEntryType } from "@cocode/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -60,6 +61,11 @@ const CONFIG_PART_AT = new RegExp(
 const PART_OPENER =
   /(?<=[{,]\s*["']?([\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*)["']?\s*:\s*[[{]\s*)/uy;
 
+/**
+ * Only Expo's `config`, its own `extra`/`extra.eas`, and parts kept in their own entry can
+ * preserve app.json's id. Other spreads may replace it; no spreads leaves inheritance unclear.
+ * Skip comments whole after spreads to keep scanning linear.
+ */
 const staticConfigUse = (source: string): "spreads" | "replaces" | "unclear" => {
   let spreads = 0;
   let at = 0;
@@ -90,6 +96,10 @@ const staticConfigUse = (source: string): "spreads" | "replaces" | "unclear" => 
   }
 };
 const ASSIGNS_OVER = /\bObject\s*\.\s*assign\b|\bassign\s*\(/;
+// A config may replace its entry or itself from where this scan cannot read:
+// assigning `.extra` or `.eas` (dotted or bracketed), a `delete`, or a file it
+// requires or imports. Typing it as `import('expo/config').ConfigContext`, in a
+// comment or not, loads only Expo's own module.
 const REPLACES_HOLDER =
   /(?:\.\s*(?:extra|eas)|\[\s*["'`](?:extra|eas)["'`]\s*\])\s*=(?!=)|\bdelete\b|\brequire\s*\(|\bimport\s*\((?!\s*(["'])expo\/config\1\s*\)\s*\.\s*[A-Z])/;
 // An `extra`/`eas` object must start by spreading the matching `config` entry to keep app.json's id.
@@ -215,21 +225,18 @@ export const findEasProjectId = Effect.fn("easProjectId.findEasProjectId")(funct
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const isDirectory = (child: string) =>
-    fs.stat(child).pipe(
-      Effect.map((info) => info.type === "Directory"),
-      Effect.orElseSucceed(() => false),
-    );
   // Only a directory can be an app; a README or .DS_Store beside them is not one.
   const children = (parent: string) =>
-    fs.readDirectory(path.join(workspaceRoot, parent)).pipe(
-      Effect.map((names) => names.map((name) => path.join(workspaceRoot, parent, name))),
-      Effect.flatMap((paths) =>
-        Effect.forEach(paths, (child) =>
-          Effect.map(isDirectory(child), (directory) => (directory ? [child] : [])),
+    fs.readDirectoryEntries(path.join(workspaceRoot, parent)).pipe(
+      Effect.flatMap((entries) =>
+        Effect.filter(entries, ({ name, type }) =>
+          resolveEntryType(fs, path.join(workspaceRoot, parent, name), type).pipe(
+            Effect.map((kind) => kind === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ),
         ),
       ),
-      Effect.map((kept) => kept.flat()),
+      Effect.map((kept) => kept.map(({ name }) => path.join(workspaceRoot, parent, name))),
       Effect.orElseSucceed(() => []),
     );
   const directories = [

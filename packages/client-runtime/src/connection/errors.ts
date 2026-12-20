@@ -5,9 +5,16 @@ import type {
 } from "@cocode/contracts";
 import type { RelayProtectedError } from "@cocode/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
-import { dpopFailureMessage, relayProtectedErrorMessage } from "../relay/errorPresentation.ts";
+import { msg } from "gt-i18n";
+import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import {
+  detailFromError,
+  errorI18nMessage,
+  markedTextEnglish,
+  translatableDetail,
+} from "../errors/translatable.ts";
 import {
   ConnectionBlockedError,
   type ConnectionAttemptError,
@@ -17,7 +24,7 @@ import {
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
-    detail: `Connection profile ${connectionId} is unavailable.`,
+    ...translatableDetail(msg`Connection profile ${{ connectionId }} is unavailable.`),
     hop: "device",
   });
 }
@@ -25,11 +32,12 @@ export function profileMissingError(connectionId: string): ConnectionBlockedErro
 export function credentialMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "authentication",
-    detail: `Connection credential ${connectionId} is unavailable.`,
+    ...translatableDetail(msg`Connection credential ${{ connectionId }} is unavailable.`),
     hop: "device",
   });
 }
 
+/** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
   return (
     error._tag === "ConnectionBlockedError" &&
@@ -45,18 +53,23 @@ export function environmentMismatchError(input: {
 }): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
-    detail: `This address now runs a different CoCode install (${input.actual}, not ${input.expected}). Remove this connection and add it again.`,
+    ...translatableDetail(
+      msg`This address now runs a different CoCode install (${{ actual: input.actual }}, not ${{ expected: input.expected }}). Remove this connection and add it again.`,
+    ),
   });
 }
 
 function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError {
-  const detail = relayProtectedErrorMessage(error);
+  const text = relayProtectedErrorText(error);
+  const detail = markedTextEnglish(text);
+  const i18nMessage = text;
   const traceId = error.traceId;
   switch (error._tag) {
     case "RelayAuthInvalidError":
       return new ConnectionBlockedError({
         reason: "authentication",
         detail,
+        i18nMessage,
         traceId,
         hop: "relay",
         ...(error.dpopFailureReason === "time_window"
@@ -71,6 +84,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       return new ConnectionBlockedError({
         reason: "authentication",
         detail,
+        i18nMessage,
         traceId,
         hop: "relay",
       });
@@ -81,6 +95,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         return new ConnectionTransientError({
           reason: "endpoint-unavailable",
           detail,
+          i18nMessage,
           traceId,
           hop: "tunnel",
           failureCause: "tunnel_pending",
@@ -90,6 +105,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         return new ConnectionBlockedError({
           reason: "permission",
           detail,
+          i18nMessage,
           traceId,
           hop: "tunnel",
           failureCause: "tunnel_not_enabled",
@@ -98,6 +114,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       return new ConnectionBlockedError({
         reason: "permission",
         detail,
+        i18nMessage,
         traceId,
         hop: "relay",
         ...(error.reason === "environment_link_not_found" ? { failureCause: "not_linked" } : {}),
@@ -108,11 +125,27 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
     case "RelayHostRequestNotFoundError":
     case "RelayHostRequestConflictError":
     case "RelayHostRequestRateLimitedError":
-      return new ConnectionBlockedError({ reason: "permission", detail, traceId, hop: "relay" });
+      return new ConnectionBlockedError({
+        reason: "permission",
+        detail,
+        i18nMessage,
+        traceId,
+        hop: "relay",
+      });
+    case "RelayAgentActivityPublishRateLimitedError":
+      return new ConnectionTransientError({
+        reason: "relay-unavailable",
+        detail,
+        i18nMessage,
+        traceId,
+        hop: "relay",
+        httpStatus: 429,
+      });
     case "RelayEnvironmentEndpointTimedOutError":
       return new ConnectionTransientError({
         reason: "timeout",
         detail,
+        i18nMessage,
         traceId,
         hop: "tunnel",
         failureCause: "timeout",
@@ -124,6 +157,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       return new ConnectionTransientError({
         reason: "endpoint-unavailable",
         detail,
+        i18nMessage,
         traceId,
         // The tunnel carried the request when CoCode is what failed to answer.
         hop:
@@ -139,6 +173,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       return new ConnectionTransientError({
         reason: "endpoint-unavailable",
         detail,
+        i18nMessage,
         traceId,
         hop: "tunnel",
       });
@@ -147,6 +182,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       return new ConnectionTransientError({
         reason: "relay-unavailable",
         detail,
+        i18nMessage,
         traceId,
         hop: "relay",
         failureCause: "relay_error",
@@ -162,7 +198,7 @@ export function mapManagedRelayError(error: ManagedRelayClientError): Connection
       }
       return new ConnectionTransientError({
         reason: "relay-unavailable",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "relay",
         // A status means the relay answered, so this device did reach it.
         ...(error.status !== undefined
@@ -173,19 +209,19 @@ export function mapManagedRelayError(error: ManagedRelayClientError): Connection
     case "ManagedRelayRequestTimeoutError":
       return new ConnectionTransientError({
         reason: "timeout",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "relay",
       });
     case "ManagedRelayUrlInvalidError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "relay",
       });
     case "ManagedRelayAccessTokenScopesUnexpectedError":
       return new ConnectionBlockedError({
         reason: "permission",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "relay",
       });
     case "ManagedRelayDpopKeyLoadError":
@@ -193,7 +229,7 @@ export function mapManagedRelayError(error: ManagedRelayClientError): Connection
     case "ManagedRelayRequestProofCreationError":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "device",
       });
   }
@@ -207,7 +243,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.reason === "missing_credential") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      detail: "The environment did not receive credentials for this request.",
+      ...translatableDetail(msg("The environment did not receive credentials for this request.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -217,7 +253,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.credentialFailureReason === "session_expired") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      detail: "The environment session has expired.",
+      ...translatableDetail(msg("The environment session has expired.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -227,7 +263,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.credentialFailureReason === "session_revoked") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      detail: "The environment session was revoked.",
+      ...translatableDetail(msg("The environment session was revoked.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -236,16 +272,17 @@ function mapEnvironmentAuthInvalidError(
   }
   const failureCause =
     error.dpopFailureReason === "time_window"
-      ? "clock_skew"
+      ? ("clock_skew" as const)
       : error.dpopFailureReason !== undefined
-        ? "dpop_proof_rejected"
+        ? ("dpop_proof_rejected" as const)
         : undefined;
   return new ConnectionBlockedError({
     reason: "authentication",
-    detail:
-      dpop || error.dpopFailureReason !== undefined
-        ? dpopFailureMessage("The environment credential is invalid.", error.dpopFailureReason)
-        : "The environment credential is invalid.",
+    ...translatableDetail(
+      ...(dpop || error.dpopFailureReason !== undefined
+        ? dpopFailureText(msg("The environment credential is invalid."), error.dpopFailureReason)
+        : [msg("The environment credential is invalid.")]),
+    ),
     traceId: error.traceId,
     hop: "server",
     via,
@@ -257,7 +294,13 @@ export function mapRemoteEnvironmentError(
   error: RemoteEnvironmentAuthError,
   connectionMethod: ClientConnectionMethod = "direct",
 ): ConnectionAttemptError {
-  const networkHint = connectionMethod === "relay" ? ` ${NETWORK_BLOCKING_HINT}` : "";
+  const withNetworkHint = (cause: { readonly message: string }) => {
+    if (connectionMethod !== "relay") return detailFromError(cause);
+    const text = errorI18nMessage(cause);
+    return text === undefined
+      ? { detail: `${cause.message} ${NETWORK_BLOCKING_HINT}` }
+      : translatableDetail(...text, NETWORK_BLOCKING_HINT);
+  };
   // Over CoCode Connect the relay already reached the host, so a request that never
   // arrives was blocked between this device and the tunnel.
   const unreachableHop = connectionMethod === "relay" ? "tunnel" : "server";
@@ -269,7 +312,9 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentOperationForbiddenError":
       return new ConnectionBlockedError({
         reason: "permission",
-        detail: "The environment credential does not grant the required access.",
+        ...translatableDetail(
+          msg("The environment credential does not grant the required access."),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -277,7 +322,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentRequestInvalidError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: "The environment rejected the authentication request.",
+        ...translatableDetail(msg("The environment rejected the authentication request.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -285,7 +330,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentResourceNotFoundError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: "The environment endpoint could not be found.",
+        ...translatableDetail(msg("The environment endpoint could not be found.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -293,21 +338,21 @@ export function mapRemoteEnvironmentError(
     case "RemoteEnvironmentAuthTimeoutError":
       return new ConnectionTransientError({
         reason: "timeout",
-        detail: `${error.message}${networkHint}`,
+        ...withNetworkHint(error),
         hop: unreachableHop,
         via,
       });
     case "RemoteEnvironmentAuthFetchError":
       return new ConnectionTransientError({
         reason: "network",
-        detail: `${error.message}${networkHint}`,
+        ...withNetworkHint(error),
         hop: unreachableHop,
         via,
       });
     case "EnvironmentConnectApprovalPendingError":
       return new ConnectionTransientError({
         reason: "approval-pending",
-        detail: "This device is waiting for approval on the host.",
+        ...translatableDetail(msg("This device is waiting for approval on the host.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -325,7 +370,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: "The environment could not authorize the connection.",
+        ...translatableDetail(msg("The environment could not authorize the connection.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -334,7 +379,7 @@ export function mapRemoteEnvironmentError(
     case "RemoteEnvironmentAuthUndeclaredStatusError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "server",
         via,
       });

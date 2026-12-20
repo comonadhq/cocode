@@ -6,6 +6,9 @@ import {
   type ShellApplicationEvent,
 } from "./ShellStream.ts";
 
+// A changed row costs what a snapshot row does, about 1.6 KB decoded. A busy host's trimmed
+// snapshot (the 25 newest settled threads plus every open one) is about 50 rows, so a cursor with
+// more changes after it takes the snapshot. One replay batch reads all of them.
 const MAX_CHANGED_AGGREGATES = 50;
 
 type ProjectChange = Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>;
@@ -13,8 +16,11 @@ type ProjectChange = Extract<ShellApplicationEvent, { readonly aggregateKind: "p
 interface ThreadChange {
   readonly threadId: ThreadId;
   readonly sequence: number;
+  /** The last event a subagent's shell row keeps; 0 when none. */
   readonly subagentSequence: number;
+  /** The last event that acknowledges a command; 0 when none. */
   readonly acknowledgedSequence: number;
+  /** Its `thread.created` as a subagent; 0 when not seen. */
   readonly subagentCreatedSequence: number;
 }
 
@@ -22,6 +28,7 @@ type ShellChange = ProjectChange | ThreadChange;
 
 /** The last change of each project and thread after a cursor, oldest first. */
 export interface ShellChanges {
+  /** Every change through this sequence is listed, so the live tail resumes after it. */
   readonly throughSequence: number;
   readonly changes: ReadonlyArray<ShellChange>;
 }
@@ -32,6 +39,7 @@ export interface ShellChanges {
  * leaves no gaps, so a gap, a repeat or an eviction moves its lower bound past that point.
  */
 export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
+  // Ordered by each key's last change, oldest first.
   const changes = new Map<string, ShellChange>();
   let head: number | undefined;
   let coveredAfter = Number.POSITIVE_INFINITY;
@@ -59,6 +67,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
   };
 
   return {
+    /** Records committed events in the order they were published. */
     record(events: ReadonlyArray<ApplicationStoredEvent>): void {
       for (const stored of events) {
         if (head === undefined) {
@@ -88,15 +97,15 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
                 previous === undefined || "aggregateKind" in previous ? undefined : previous,
               ),
         );
-        const oldestEntry = changes.entries().next().value;
-        if (changes.size > maxChanges && oldestEntry !== undefined) {
-          const [oldestKey, oldest] = oldestEntry;
+        if (changes.size > maxChanges) {
+          const [oldestKey, oldest] = changes.entries().next().value!;
           changes.delete(oldestKey);
           coveredAfter = Math.max(coveredAfter, oldest.sequence);
         }
       }
     },
 
+    /** The changes after a cursor, or undefined when the log cannot vouch for every one. */
     changesAfter(afterSequence: number): ShellChanges | undefined {
       if (head === undefined || afterSequence < coveredAfter || afterSequence > head) {
         return undefined;

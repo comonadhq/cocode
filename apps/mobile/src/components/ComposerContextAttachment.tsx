@@ -1,11 +1,14 @@
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
+import { useMessages, T, useGT } from "gt-react-native";
+
 import { Button } from "./ui/Button";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import * as Dialog from "./ui/Dialog";
 import type { ComposerContextRecord, EnvironmentId } from "@cocode/contracts";
-import { Pressable, View, type ViewInstance } from "react-native";
+import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
-import { use, useCallback, useId, useRef, useState } from "react";
+import { use, useEffect, useId, useRef, useState } from "react";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { composerAttachmentInlineUri, isFileBackedComposerAttachment } from "../lib/composerImages";
 import {
@@ -25,6 +28,8 @@ export function ComposerContextAttachment(props: {
   environmentId?: EnvironmentId;
   attachment?: DraftComposerAttachment;
 }) {
+  const m = useMessages();
+  const gt = useGT();
   const { record, attachment } = props;
   const shareSourceIdentifier = useId();
   const resource = {
@@ -40,22 +45,21 @@ export function ComposerContextAttachment(props: {
   const asset = useAssetUrlState(remoteEnvironmentId, resource);
   const refresh = useRefreshAssetUrl(remoteEnvironmentId, resource);
   const localPreview = useLocalAttachmentPreview(local ?? null);
-  const error = localPreview.error ? "The local file is unavailable. Attach it again." : null;
+  const error = localPreview.error ? gt`The local file is unavailable. Attach it again.` : null;
   const [sharing, setSharing] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const sheetOpen = use(SheetOpenContext);
   const shareRequest = useRef<AbortController | null>(null);
-  const attachmentRef = useCallback(
-    (view: ViewInstance | null) => {
-      if (!sheetOpen || view === null) shareRequest.current?.abort();
-    },
-    [sheetOpen],
-  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- aborts the in-flight share once its sheet starts closing or unmounts
+  useEffect(() => {
+    if (!sheetOpen) shareRequest.current?.abort();
+    return () => shareRequest.current?.abort();
+  }, [sheetOpen]);
   const uri = local
     ? localPreview.uri
     : (inlineUri ?? (asset._tag === "Success" ? asset.url : null));
   const share = async () => {
-    if (!sheetOpen || shareRequest.current) return;
+    if (shareRequest.current) return;
     setSharing(true);
     const controller = new AbortController();
     shareRequest.current = controller;
@@ -71,8 +75,7 @@ export function ComposerContextAttachment(props: {
         return;
       }
       const url = await refresh();
-      if (controller.signal.aborted) return;
-      if (!url) throw new Error("Reconnect to the environment and try again.");
+      if (!url) throw new Error(gt`Reconnect to the environment and try again.`);
       await downloadAndShareAttachment({
         url,
         attachment: record,
@@ -86,17 +89,17 @@ export function ComposerContextAttachment(props: {
     if (AsyncResult.isFailure(result)) {
       const cause = squashAtomCommandFailure(result);
       Dialog.alert(
-        "Could not open attachment",
-        cause instanceof Error ? cause.message : "Try again.",
+        gt`Could not open attachment`,
+        cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : gt`Try again.`,
       );
     }
   };
   return (
-    <View ref={attachmentRef} className="gap-3">
+    <View className="gap-3">
       {record.kind === "image" && uri ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Preview ${record.name}`}
+          accessibilityLabel={gt`Preview ${{ name: record.name }}`}
           onPress={() => setPreviewOpen(true)}
         >
           <Image
@@ -113,12 +116,12 @@ export function ComposerContextAttachment(props: {
       ) : null}
       {error || (!local && asset._tag === "Failure") ? (
         <Text className="text-foreground-muted">
-          {error ?? "Attachment unavailable. Reconnect and try again."}
+          {error ?? <T>Attachment unavailable. Reconnect and try again.</T>}
         </Text>
       ) : null}
       <PresentationSource identifier={shareSourceIdentifier}>
         <Button
-          label={sharing ? "Opening attachment…" : "Open or share attachment"}
+          label={sharing ? gt`Opening attachment…` : gt`Open or share attachment`}
           tone="secondary"
           disabled={sharing}
           onPress={() => void share()}

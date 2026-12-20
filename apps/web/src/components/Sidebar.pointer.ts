@@ -2,6 +2,7 @@ import { type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { type SensorProps } from "@dnd-kit/core";
 import { getOwnerDocument, getWindow } from "@dnd-kit/utilities";
+import { isPressMove } from "../lib/pressPointer";
 
 type Options = {
   distance: number;
@@ -59,8 +60,9 @@ export class SidebarPointerSensor {
   private clearSelection = () => this.document.getSelection()?.removeAllRanges();
 
   private move = (event: PointerEvent) => {
-    if (this.phase === "finished" || event.pointerId !== this.pointer.pointerId) return;
+    if (this.phase === "finished" || !isPressMove(this.pointer, event)) return;
     const coordinates = { x: event.clientX, y: event.clientY };
+    // Desktop can report release on the final move. A missed release must not apply a sweep.
     if ((event.buttons & 1) === 0) {
       if (this.phase === "pending" || this.props.options.commitReleasePosition)
         return this.end(event);
@@ -108,7 +110,10 @@ export class SidebarPointerSensor {
     if (event.pointerId === this.pointer.pointerId) this.cancel();
   };
   private keydown = (event: KeyboardEvent) => {
-    if (event.code === "Escape") this.cancel();
+    if (event.key !== "Escape") return;
+    // A cancelled drag claims the key so page-level Escape handlers leave it alone.
+    if (this.phase === "dragging") event.preventDefault();
+    this.cancel();
   };
   private visibilityChange = () => {
     if (this.document.hidden) this.cancel();

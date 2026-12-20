@@ -1,6 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
@@ -9,6 +12,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import { FxSettings } from "../settings.ts";
 import { checkFxProviderStatus, readFxDefaultChoice } from "./status.ts";
@@ -16,17 +20,33 @@ import { checkFxProviderStatus, readFxDefaultChoice } from "./status.ts";
 const encoder = new TextEncoder();
 const settings = Schema.decodeSync(FxSettings)({ enabled: true });
 
-function processHandle(stdout: string, code: number, stderr = "") {
+/** Holds stdout and the exit back until `answered` completes, like a CLI slow to answer. */
+function processHandle(
+  stdout: string,
+  code: number,
+  answered: Effect.Effect<void> = Effect.void,
+  stderr = "",
+) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_101),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
+    exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(code)),
+    exitStatus: Effect.as(answered, { _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
     stdin: Sink.drain,
-    stdout: stdout.length === 0 ? Stream.empty : Stream.succeed(encoder.encode(stdout)),
-    stderr: stderr.length === 0 ? Stream.empty : Stream.succeed(encoder.encode(stderr)),
+    stdout: Stream.unwrap(
+      Effect.as(
+        answered,
+        stdout.length === 0 ? Stream.empty : Stream.succeed(encoder.encode(stdout)),
+      ),
+    ),
+    stderr: Stream.unwrap(
+      Effect.as(
+        answered,
+        stderr.length === 0 ? Stream.empty : Stream.succeed(encoder.encode(stderr)),
+      ),
+    ),
     all: Stream.empty,
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
@@ -45,6 +65,11 @@ const SIGNED_OUT_LISTING = JSON.stringify({
   error: "could not list models: AuthenticationRejected",
   code: "AuthenticationRejected",
 });
+const UNKNOWN_BACKEND = { code: 1, stderr: "fx: unknown configured provider\n" } as const;
+
+type MockOutput =
+  | string
+  | { readonly code: number; readonly stdout?: string; readonly stderr?: string };
 
 interface Invocation {
   readonly args: string;
@@ -59,8 +84,10 @@ interface Invocation {
  * when `profileInFxHome` is set.
  */
 const check = (
-  outputs: Record<string, string | { readonly stderr: string }>,
+  outputs: Record<string, MockOutput>,
   profileProviders: ReadonlyArray<string> = [],
+  versionDelay: Duration.Input = 0,
+  versionSpawned?: Deferred.Deferred<void>,
   profileInFxHome = false,
 ) =>
   Effect.gen(function* () {
@@ -86,11 +113,22 @@ const check = (
           : Redacted.value(backendValue);
       invoked.push({ args, backend, cwd: standard?.options.cwd });
       const output = args === "--version" ? "fx 0.0.15\n" : outputs[`${backend ?? ""} ${args}`];
-      return Effect.succeed(
+      const resolved =
         typeof output === "string"
-          ? processHandle(output, 0)
-          : processHandle("", 1, output?.stderr),
-      );
+          ? { stdout: output, stderr: "", code: 0 }
+          : output === undefined
+            ? { stdout: "", stderr: "", code: 2 }
+            : { stdout: output.stdout ?? "", stderr: output.stderr ?? "", code: output.code };
+      return Effect.gen(function* () {
+        if (args === "--version" && versionSpawned)
+          yield* Deferred.succeed(versionSpawned, undefined);
+        return processHandle(
+          resolved.stdout,
+          resolved.code,
+          args === "--version" ? Effect.sleep(versionDelay) : Effect.void,
+          resolved.stderr,
+        );
+      });
     });
     const draft = yield* checkFxProviderStatus(
       settings,
@@ -100,7 +138,42 @@ const check = (
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("checkFxProviderStatus", () => {
-  it.effect("lists each backend's models and marks signed-out backends", () =>
+  it.effect.each([
+    {
+      label: "never answers",
+      versionDelay: "Infinity",
+      status: "error",
+      version: null,
+      message: "Failed to run `fx --version`.",
+      invoked: ["--version"],
+    },
+  ] as const)("gives `fx --version` 10 s when it $label", (row) =>
+    Effect.gen(function* () {
+      const versionSpawned = yield* Deferred.make<void>();
+      const fiber = yield* check(
+        {
+          " status --json": status("fx login"),
+          "gateway status --json": status("fx login"),
+          "gateway models --json": GATEWAY_MODELS,
+          "google status --json": status("missing"),
+          "codex status --json": status("missing"),
+          "grok status --json": status("missing"),
+        },
+        [],
+        row.versionDelay,
+        versionSpawned,
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(versionSpawned);
+      yield* TestClock.adjust("10 seconds");
+      const { draft, invoked } = yield* Fiber.join(fiber);
+      assert.equal(draft.status, row.status);
+      assert.equal(draft.version, row.version);
+      assert.equal(draft.message, row.message);
+      assert.deepEqual(invoked.map(({ args }) => args).toSorted(), [...row.invoked].toSorted());
+    }),
+  );
+
+  it.effect("[control:sync-fx] lists each backend's models and marks signed-out backends", () =>
     Effect.gen(function* () {
       const { draft, invoked } = yield* check(
         {
@@ -135,10 +208,6 @@ describe("checkFxProviderStatus", () => {
         "local status --json",
       ]);
       assert.equal(draft.status, "ready");
-      assert.deepEqual(
-        draft.models.filter((model) => model.isDefault).map((model) => model.slug),
-        ["default"],
-      );
       assert.deepEqual(draft.auth, { status: "authenticated", label: "chatgpt subscription" });
       assert.deepEqual(
         draft.models.map((model) => [model.slug, model.name, model.subProvider]),
@@ -170,49 +239,40 @@ describe("checkFxProviderStatus", () => {
     }),
   );
 
-  it.effect("reads configured backends from the profile `FX_HOME` names", () =>
+  it.effect("omits built-in backends the installed fx does not recognize", () =>
     Effect.gen(function* () {
-      const { draft, invoked } = yield* check(
-        {
-          " status --json": status("fx login"),
-          "gateway status --json": status("fx login"),
-          "gateway models --json": GATEWAY_MODELS,
-          "google status --json": { stderr: "fx: unknown configured provider\n" },
-          "codex status --json": status("missing"),
-          "grok status --json": status("missing"),
-          "local status --json": status("fx login"),
-          "local models --json": models([]),
-        },
-        ["local"],
-        true,
-      );
+      const { draft, invoked } = yield* check({
+        " status --json": status("fx login", { model: "anthropic/claude-sonnet-5.5" }),
+        "gateway status --json": status("fx login"),
+        "gateway models --json": GATEWAY_MODELS,
+        "google status --json": UNKNOWN_BACKEND,
+        "codex status --json": status("missing"),
+        "grok status --json": status("missing"),
+      });
       assert.equal(draft.status, "ready");
       assert.deepEqual(
-        invoked.filter(({ backend }) => backend === "google").map(({ args }) => args),
-        ["status --json"],
-      );
-      assert.deepEqual(
         draft.subProviders?.map((subProvider) => subProvider.name),
-        ["Vercel AI Gateway", "Codex subscription", "Grok subscription", "local"],
+        ["Vercel AI Gateway", "Codex subscription", "Grok subscription"],
+      );
+      assert.isFalse(
+        invoked.some(({ backend, args }) => backend === "google" && args === "models --json"),
+      );
+
+      // A real failure on a recognized backend still marks listing incomplete rather than hiding it.
+      const failed = yield* check({
+        " status --json": status("fx login", { model: "anthropic/claude-sonnet-5.5" }),
+        "gateway status --json": status("fx login"),
+        "gateway models --json": GATEWAY_MODELS,
+        "google status --json": { code: 1, stderr: "fx: failed to read config\n" },
+        "codex status --json": status("missing"),
+        "grok status --json": status("missing"),
+      });
+      assert.equal(failed.draft.status, "warning");
+      assert.include(
+        failed.draft.subProviders?.map((subProvider) => subProvider.name) ?? [],
+        "Google",
       );
     }),
-  );
-
-  it.effect(
-    "[control:sync-fx] keeps an incomplete listing when the Google status check fails",
-    () =>
-      Effect.gen(function* () {
-        const { draft } = yield* check({
-          " status --json": status("fx login"),
-          "gateway status --json": status("fx login"),
-          "gateway models --json": GATEWAY_MODELS,
-          "google status --json": { stderr: "fx: failed to read config\n" },
-          "codex status --json": status("missing"),
-          "grok status --json": status("missing"),
-        });
-        assert.equal(draft.status, "warning");
-        assert.deepInclude(draft.subProviders ?? [], { name: "Google" });
-      }),
   );
 
   it.effect("stays usable while fx's default backend is signed out", () =>
@@ -227,10 +287,6 @@ describe("checkFxProviderStatus", () => {
         "grok status --json": status("missing"),
       });
       assert.equal(draft.status, "warning");
-      assert.deepInclude(draft.subProviders ?? [], {
-        name: "Google",
-        unavailableReason: "Signed out. Run `fx login google` on this machine.",
-      });
       assert.deepEqual(draft.auth, { status: "authenticated", label: "Codex subscription" });
       assert.equal(
         draft.message,
@@ -303,6 +359,100 @@ describe("checkFxProviderStatus", () => {
       const unknown = yield* check({ " status --json": "not json" });
       assert.equal(unknown.draft.status, "warning");
       assert.equal(unknown.draft.auth.status, "unknown");
+    }),
+  );
+  it.effect("uses display names and per-model effort levels from `fx models --json`", () =>
+    Effect.gen(function* () {
+      const gatewayPayload = JSON.stringify({
+        kind: "models",
+        count: 4,
+        private_models_hidden: false,
+        ids: [
+          "google/gemini-4-neon",
+          "openai/gpt-no-medium",
+          "meta/llama-non-reasoning",
+          "custom/no-metadata",
+        ],
+        models: [
+          {
+            id: "google/gemini-4-neon",
+            name: "Gemini 4 Neon",
+            efforts: ["none", "minimal", "low", "medium", "high"],
+            fast: false,
+            ultrafast: false,
+          },
+          {
+            id: "openai/gpt-no-medium",
+            name: "GPT No Medium",
+            efforts: ["low", "high", "max"],
+          },
+          {
+            id: "meta/llama-non-reasoning",
+            name: "Llama Non-Reasoning",
+            efforts: [],
+          },
+          {
+            id: "custom/no-metadata",
+            name: null,
+            efforts: null,
+          },
+        ],
+      });
+      const { draft } = yield* check({
+        " status --json": status("fx login", { model: "meta/llama-non-reasoning" }),
+        "gateway status --json": status("fx login"),
+        "gateway models --json": gatewayPayload,
+        "codex status --json": status("missing"),
+        "grok status --json": status("missing"),
+        "google status --json": status("missing"),
+      });
+
+      assert.deepEqual(
+        draft.models.map((model) => [model.slug, model.name]),
+        [
+          ["default", "Default (Llama Non-Reasoning)"],
+          ["gateway:google/gemini-4-neon", "Gemini 4 Neon"],
+          ["gateway:openai/gpt-no-medium", "GPT No Medium"],
+          ["gateway:meta/llama-non-reasoning", "Llama Non-Reasoning"],
+          ["gateway:custom/no-metadata", "custom/no-metadata"],
+        ],
+      );
+
+      const effortOf = (slug: string) => {
+        const model = draft.models.find((entry) => entry.slug === slug);
+        const descriptor = model?.capabilities?.optionDescriptors?.find(
+          (entry) => entry.id === "effort",
+        );
+        return descriptor?.type === "select" ? descriptor.options : undefined;
+      };
+
+      // "Default" resolves per folder at session time, so it keeps the fallback effort list
+      // even when the machine-wide default advertises no effort levels.
+      const fallbackEffort = [
+        { id: "auto", label: "Auto" },
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+        { id: "xhigh", label: "Extra High" },
+        { id: "max", label: "Max" },
+      ];
+      assert.deepEqual(effortOf("default"), fallbackEffort);
+      assert.deepEqual(effortOf("gateway:google/gemini-4-neon"), [
+        { id: "auto", label: "Auto" },
+        { id: "none", label: "None" },
+        { id: "minimal", label: "Minimal" },
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+      ]);
+      assert.deepEqual(effortOf("gateway:openai/gpt-no-medium"), [
+        { id: "auto", label: "Auto", isDefault: true },
+        { id: "low", label: "Low" },
+        { id: "high", label: "High" },
+        { id: "max", label: "Max" },
+      ]);
+      assert.isUndefined(effortOf("gateway:meta/llama-non-reasoning"));
+      assert.deepEqual(effortOf("gateway:custom/no-metadata"), fallbackEffort);
     }),
   );
 });

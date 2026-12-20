@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- Eval harness runs directly on Node filesystem and process APIs.
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";

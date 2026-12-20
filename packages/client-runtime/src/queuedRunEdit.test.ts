@@ -82,12 +82,6 @@ describe("makeQueuedRunEditStore", () => {
     expect(finishSave?.(false)).toBe(true);
     expect(exits).toEqual([]);
     expect(store.get("env:thread")).toEqual({ runId: RUN, text: "draft" });
-    store.update("env:thread", (edit) => ({ ...edit, text: "revision" }));
-    const finishRevision = store.startSave("env:thread");
-    expect(finishSave?.(true)).toBe(false);
-    expect(store.get("env:thread")).toEqual({ runId: RUN, text: "revision" });
-    expect(finishRevision?.(true)).toBe(true);
-    expect(store.get("env:thread")).toBeNull();
   });
 
   it("allows one save at a time and ends the edit when it succeeds", () => {

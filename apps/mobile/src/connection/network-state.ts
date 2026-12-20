@@ -151,6 +151,7 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
       try {
         subscription = adapter.addAppStateListener((appState) => {
           if (appState === "background") {
+            // Do not reuse a pre-background read after returning to the foreground.
             pendingForeground = null;
             clearInFlight();
             return;

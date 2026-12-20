@@ -1,6 +1,7 @@
 import { trimAsciiWhitespace } from "@cocode/contracts";
 import { sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 
 import { SheetHeader } from "../../../components/ui/SheetHeader";
@@ -24,6 +25,7 @@ type GitBranchesSheetProps = StaticScreenProps<{
 }>;
 
 export function GitBranchesSheet(_props: GitBranchesSheetProps) {
+  const gt = useGT();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
@@ -41,7 +43,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       : null,
   );
 
-  const currentBranchLabel = gitStatus.data?.refName ?? selectedThread?.branch ?? "Detached HEAD";
+  const currentBranch = gitStatus.data?.refName ?? selectedThread?.branch ?? null;
   const currentWorktreePath = selectedThreadCwd;
   const branchPages = usePaginatedBranches({
     environmentId: selectedThread?.environmentId ?? null,
@@ -63,14 +65,15 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const [newBranchName, setNewBranchName] = useState("");
   const [worktreeBaseBranchOverride, setWorktreeBaseBranchOverride] = useState<string | null>(null);
   const worktreeBaseBranch =
-    worktreeBaseBranchOverride ??
-    (currentBranchLabel === "Detached HEAD" ? "main" : currentBranchLabel);
+    worktreeBaseBranchOverride ?? (currentBranch === null ? "main" : currentBranch);
   const baseBranch = trimAsciiWhitespace(worktreeBaseBranch);
   const [worktreeBranchName, setWorktreeBranchName] = useState("");
 
+  const isThisCheckout = (branch: (typeof availableBranches)[number]) =>
+    branch.current || branch.worktreePath === currentWorktreePath;
   const disabledExistingBranchNames: Array<string> = [];
   for (const branch of availableBranches) {
-    if (branch.worktreePath !== null && branch.worktreePath !== currentWorktreePath) {
+    if (branch.worktreePath !== null && !isThisCheckout(branch)) {
       disabledExistingBranchNames.push(branch.name);
     }
   }
@@ -78,20 +81,20 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
 
   return (
     <FitSheet
-      header={<SheetHeader title="Branches & worktrees" onClose={() => navigation.goBack()} />}
+      header={<SheetHeader title={gt`Branches & worktrees`} onClose={() => navigation.goBack()} />}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <FormSection title="New branch">
+      <FormSection title={gt`New branch`}>
         <FormField
           value={newBranchName}
           onChangeText={setNewBranchName}
           placeholder="feature/mobile-polish"
-          accessibilityLabel="New branch name"
+          accessibilityLabel={gt`New branch name`}
         />
         <SheetActionButton
           icon="plus"
-          label="Create & checkout"
+          label={gt`Create & checkout`}
           tone="primary"
           disabled={!canChangeThreadBranch || busy || newBranchName.trim().length === 0}
           onPress={() => {
@@ -106,24 +109,24 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
         />
       </FormSection>
 
-      <FormSection title="New worktree">
+      <FormSection title={gt`New worktree`}>
         <FormField
-          label="Base branch"
+          label={gt`Base branch`}
           value={worktreeBaseBranch}
           onChangeText={setWorktreeBaseBranchOverride}
           placeholder="main"
-          accessibilityLabel="Worktree base branch"
+          accessibilityLabel={gt`Worktree base branch`}
         />
         <FormField
-          label="New branch"
+          label={gt`New branch`}
           value={worktreeBranchName}
           onChangeText={setWorktreeBranchName}
           placeholder="feature/mobile-thread"
-          accessibilityLabel="Worktree branch name"
+          accessibilityLabel={gt`Worktree branch name`}
         />
         <SheetActionButton
           icon="square.split.2x1"
-          label="Create worktree"
+          label={gt`Create worktree`}
           tone="primary"
           disabled={
             !canChangeThreadBranch ||
@@ -146,24 +149,24 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       </FormSection>
 
       <ListSection
-        title="Existing branches"
+        title={gt`Existing branches`}
         footer={
           branchesLoading
-            ? "Loading branches..."
+            ? gt`Loading branches...`
             : availableBranches.length === 0
-              ? "No local branches found."
+              ? gt`No local branches found.`
               : undefined
         }
       >
         {availableBranches.map((branch, index) => {
           const disabled = disabledExistingBranches.has(branch.name);
           const subtitle = branch.worktreePath
-            ? branch.worktreePath === currentWorktreePath
-              ? "Checked out in this thread"
-              : "Checked out in another worktree"
+            ? isThisCheckout(branch)
+              ? gt`Checked out in this thread`
+              : gt`Checked out in another worktree`
             : branch.isDefault
-              ? "Default branch"
-              : "Local branch";
+              ? gt`Default branch`
+              : gt`Local branch`;
 
           return (
             <ListChoiceRow
@@ -186,7 +189,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       {branchPages.data?.nextCursor != null ? (
         <SheetActionButton
           icon="arrow.down.circle"
-          label="Load more"
+          label={gt`Load more`}
           disabled={branchPages.isFetchingNextPage}
           onPress={branchPages.loadNext}
         />

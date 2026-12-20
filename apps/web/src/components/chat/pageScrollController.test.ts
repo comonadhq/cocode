@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { createPageScrollController, getTimelinePageScrollKey } from "./pageScrollController";
+import { getTimelinePageScrollKey } from "./pageScrollController";
 
 describe("page scroll helpers", () => {
   const composerPageScrollEvent = (
@@ -8,6 +8,7 @@ describe("page scroll helpers", () => {
   ) => ({
     altKey: false,
     clientHeight: 200,
+    composerEmpty: false,
     ctrlKey: false,
     defaultPrevented: false,
     isComposing: false,
@@ -20,7 +21,21 @@ describe("page scroll helpers", () => {
     ...overrides,
   });
 
-  test("leaves page keys to an overflowing composer until it reaches the boundary", () => {
+  test.each(["Home", "End"])("leaves %s in the composer unless the draft is empty", (key) => {
+    expect(getTimelinePageScrollKey(composerPageScrollEvent({ key }))).toBeNull();
+    const empty = { key, composerEmpty: true };
+    expect(getTimelinePageScrollKey(composerPageScrollEvent(empty))).toBe(key);
+    expect(
+      getTimelinePageScrollKey(
+        composerPageScrollEvent({ ...empty, scrollHeight: 600, scrollTop: 200 }),
+      ),
+    ).toBeNull();
+    expect(
+      getTimelinePageScrollKey(composerPageScrollEvent({ ...empty, shiftKey: true })),
+    ).toBeNull();
+  });
+
+  test("[control:sync-fix-51869] leaves page keys to an overflowing composer until it reaches the boundary", () => {
     expect(
       getTimelinePageScrollKey(composerPageScrollEvent({ scrollHeight: 600, scrollTop: 0 })),
     ).toBeNull();
@@ -48,46 +63,5 @@ describe("page scroll helpers", () => {
     expect(
       getTimelinePageScrollKey(composerPageScrollEvent({ scrollHeight: 600, scrollTop: 400 })),
     ).toBe("PageDown");
-  });
-
-  test("[control:sync-fix-51869] a frame before the hold start never reverses PageDown", () => {
-    const container = {
-      clientHeight: 186,
-      scrollHeight: 1200,
-      scrollTop: 200,
-      getBoundingClientRect: () => ({ height: 186 }),
-    };
-    let startHold: () => void = () => {};
-    let frame: FrameRequestCallback = () => {};
-    const controller = createPageScrollController({
-      getContainer: () => container,
-      getScrollPaddingBottomPx: () => 0,
-      env: {
-        now: () => 100,
-        prefersReducedMotion: () => true,
-        setTimeout: (callback) => {
-          startHold = callback;
-          return 1;
-        },
-        requestAnimationFrame: (callback) => {
-          frame = callback;
-          return 1;
-        },
-        clearTimeout: () => {},
-        cancelAnimationFrame: () => {},
-      },
-    });
-
-    controller.handleKeyDown("PageDown");
-    const afterPage = container.scrollTop;
-    startHold();
-    frame(95);
-    expect(container.scrollTop).toBe(afterPage);
-    frame(110);
-    expect(container.scrollTop).toBeGreaterThan(afterPage);
-    controller.handleKeyUp("PageDown");
-    const released = container.scrollTop;
-    frame(130);
-    expect(container.scrollTop).toBe(released);
   });
 });

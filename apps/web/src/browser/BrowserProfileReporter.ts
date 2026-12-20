@@ -35,8 +35,8 @@ const reportTargetsAtom = Atom.make((get) => {
   return targets;
 }).pipe(Atom.withLabel("browser-profile-report-targets"));
 
-export function startBrowserProfileReporting(): () => void {
-  if (!isElectron) return () => {};
+export function startBrowserProfileReporting(desktop = isElectron): () => void {
+  if (!desktop) return () => {};
   const reported: ReportedProfiles = new Map();
   let stopped = false;
   const report = () => {

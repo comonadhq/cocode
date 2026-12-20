@@ -1,5 +1,6 @@
 import type { EnvironmentId, ToolActivityIcon } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react";
 import { createContext, type ReactNode, use } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -25,6 +26,7 @@ export function McpServerIconsProvider({
     config.environment.capabilities.mcpGatewayTools === true;
   const icons = useEnvironmentQuery(
     gatewayOn ? serverEnvironment.mcpServerIcons({ environmentId, input: {} }) : null,
+    useMessages(),
   ).data?.icons;
   const byName = new Map(
     Object.entries(icons ?? {}).map(([name, logoUrl]) => [

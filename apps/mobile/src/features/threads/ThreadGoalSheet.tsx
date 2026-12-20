@@ -1,4 +1,5 @@
 import type { ProviderGoalPresentation } from "@cocode/client-runtime/state/thread-execution";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -16,6 +17,7 @@ export function ThreadGoalSheet(props: {
   readonly onClear?: () => void;
   readonly actionsDisabled: boolean;
 }) {
+  const gt = useGT();
   const { presentation } = props;
   return (
     <Sheet title={presentation.title} onClose={props.onClose}>
@@ -26,13 +28,13 @@ export function ThreadGoalSheet(props: {
           gap: 20,
         }}
       >
-        <ListSection title={"Goal objective"}>
+        <ListSection title={gt`Goal objective`}>
           <Text selectable textRole="body" className="px-4 py-3 text-foreground">
             {presentation.objective}
           </Text>
         </ListSection>
         {presentation.usage !== null ? (
-          <ListSection title={"Usage"}>
+          <ListSection title={gt`Usage`}>
             <View className="flex-row items-center gap-2.5 px-4 py-3">
               <SymbolView
                 name="chart.bar.xaxis"
@@ -53,13 +55,13 @@ export function ThreadGoalSheet(props: {
         <ListSection>
           <ListActionRow
             icon="doc.on.doc"
-            label={"Copy goal"}
+            label={gt`Copy goal`}
             onPress={() => copyTextWithHaptic(presentation.objective)}
           />
           {props.onResume ? (
             <ListActionRow
               icon="play"
-              label={"Resume goal"}
+              label={gt`Resume goal`}
               disabled={props.actionsDisabled}
               onPress={() => {
                 props.onClose();
@@ -70,7 +72,7 @@ export function ThreadGoalSheet(props: {
           {props.onClear ? (
             <ListActionRow
               icon="trash"
-              label={"Clear goal"}
+              label={gt`Clear goal`}
               tone="danger"
               disabled={props.actionsDisabled}
               onPress={() => {

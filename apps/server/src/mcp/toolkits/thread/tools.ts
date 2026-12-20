@@ -13,19 +13,16 @@ import {
   RuntimeRequestId,
   ProviderUserInputAnswers,
   IsoDateTime,
-  OrchestratorMcpModelSelection,
   OrchestratorMcpFailure,
-  OrchestratorMcpThreadHandoffInput,
-  OrchestratorMcpThreadHandoffResult,
+  OrchestratorMcpModelSelection,
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
   ThreadId,
   RunId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   clampedPositiveInt,
-  SEND_TO_USER_TOOL_NAME,
-  SendToUserMessage,
 } from "@cocode/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -36,12 +33,11 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { LocalSharedHistoryOutcome } from "../localSharedHistory.ts";
 
 const ThreadOrganizeTool = Tool.make("cocode_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -87,10 +83,11 @@ const commandTool = {
     SecureRandom.SecureRandom,
   ],
 };
+// Its own tool, so a machine with Labs → Thread groups off advertises nothing about groups.
 const ThreadGroupTool = Tool.make("cocode_thread_group", {
   ...commandTool,
   description:
-    "Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name}: threads that share an id form one group across projects and machines. Reuse a group that `cocode_thread_list` shows, or use a new UUID and a short topic name. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.",
+    'Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name, icon?}: threads that share an id form one group across projects and machines. Reuse a group by passing its id, name and icon exactly as `cocode_thread_list` shows them, or use a new UUID and a short topic name. For a new group, set `icon` {kind: "lucide", name, color}: the Lucide name that best fits the work (any name on lucide.dev, such as credit-card, flask-conical or rocket) and a color other groups do not use. Changing a group\'s name or icon updates one thread: apply it to every member. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.',
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -112,7 +109,7 @@ const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("cocode_queue", {
   ...commandTool,
   description:
-    "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace its `text`; attachments stay. cancel. reorder: before `beforeRunId`, or to the end with null. promote_to_steer: send it now as steering to active `targetRunId`. Writes fail once the run is no longer queued.",
+    "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace its `text`; attachments stay. cancel. reorder: before `beforeRunId` (null: end). promote_to_steer: steer active `targetRunId` with it now. Writes fail after it leaves the queue.",
   parameters: Schema.Struct({
     action: Schema.Literals([
       ...QUEUE_READ_ACTIONS,
@@ -125,7 +122,7 @@ const QueueTool = Tool.make("cocode_queue", {
     threadId: Schema.optional(ThreadId),
     queuedRunId: Schema.optional(RunId),
     text: Schema.optional(Schema.String.check(Schema.isMaxLength(100000))),
-    beforeRunId: Schema.optional(Schema.NullOr(RunId)),
+    beforeRunId: Schema.optional(Schema.NullOr(RunId)).annotateKey({ advertiseNull: true }),
     targetRunId: Schema.optional(RunId),
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),
@@ -150,6 +147,7 @@ const question = Schema.Struct({
     }),
   ),
   multiSelect: Schema.optional(Schema.Boolean),
+  minSelections: Schema.optional(PositiveInt),
   allowCustomAnswer: Schema.optional(Schema.Boolean),
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
@@ -196,19 +194,17 @@ const ThreadConfigureTool = Tool.make("cocode_thread_configure", {
 const ThreadTransferTool = Tool.make("cocode_thread_transfer", {
   ...commandTool,
   description:
-    "Transfer thread context. Omit `threadId` for this thread. `fork` copies context from `sourcePoint` to a new idle thread. `merge_back` merges it into a related `targetThreadId` in the same project. `status` lists transfers. `handoff` asks the user to continue this thread on another machine. Suggest one with `destinationEnvironmentId`. Only the user starts the move.",
+    "Move context between threads. Omit `threadId` for this thread. fork: copy it from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs yet. merge_back: merge it from `sourcePoint` into a related `targetThreadId` in the same project. status: its context transfers.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["fork", "merge_back", "status", "handoff"]),
+    action: Schema.Literals(["fork", "merge_back", "status"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     sourcePoint: Schema.optional(OrchestrationV2ThreadForkSourcePoint),
     targetThreadId: Schema.optional(ThreadId),
     title: Schema.optional(TrimmedNonEmptyString),
-    ...OrchestratorMcpThreadHandoffInput.fields,
   }),
   success: Schema.Union([
     Schema.Struct({ sequence: NonNegativeInt, targetThreadId: ThreadId }),
-    OrchestratorMcpThreadHandoffResult,
     Schema.Struct({
       transfers: Schema.Array(
         Schema.Struct({
@@ -220,7 +216,6 @@ const ThreadTransferTool = Tool.make("cocode_thread_transfer", {
       ),
     }),
   ]),
-  dependencies: [...commandTool.dependencies, ThreadHandoff.ThreadHandoff],
 }).annotate(Tool.Destructive, true);
 
 const ThreadSearchTool = Tool.make("cocode_thread_search", {
@@ -264,6 +259,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
     threadId: ScheduledTask.fields.threadId,
     link: Schema.optional(Schema.String),
     lastRunStatus: ScheduledTask.fields.lastRunStatus,
+    lastRunQueued: ScheduledTask.fields.lastRunQueued,
     lastRunError: ScheduledTask.fields.lastRunError,
     runCount: NonNegativeInt,
     nextRunAt: ScheduledTask.fields.nextRunAt,
@@ -272,28 +268,6 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
-
-const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
-  description:
-    "Show full Markdown in this CoCode thread before the turn ends. Use it when the user needs a draft, a code block, or context for a question.",
-  parameters: Schema.Struct({
-    message: SendToUserMessage.annotate({ description: "Markdown to show verbatim." }),
-  }),
-  success: Schema.Struct({ sentMessage: SendToUserMessage, message: Schema.String }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies: [
-    McpInvocationContext.McpInvocationContext,
-    ThreadManagementService.ThreadManagementService,
-  ],
-})
-  .annotate(Tool.Title, "Send a message to the user")
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const SubmitOutputTool = Tool.make("cocode_submit_output", {
   ...commandTool,
@@ -317,6 +291,5 @@ export const ThreadToolkit = Toolkit.make(
   ThreadGroupTool,
   PendingRequestTool,
   QueueTool,
-  SendToUserTool,
   SubmitOutputTool,
 );

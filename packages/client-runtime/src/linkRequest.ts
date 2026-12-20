@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   type AuthMcpClientAccess,
   type EnvironmentId,
@@ -12,20 +13,24 @@ import {
 import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import * as Option from "effect/Option";
 
-import type {
-  EnvironmentConnectionPresentation,
-  EnvironmentPresentation,
+import {
+  connectionErrorText,
+  type EnvironmentConnectionPresentation,
+  type EnvironmentPresentation,
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
-/** Whether an environment offers links: it supports them and its Linked environments beta is on. */
+/** Whether an environment offers links: it supports them and no managed policy turns them off. */
 export const offersLinkedEnvironments = (
-  config: Pick<ServerConfig, "environment" | "settings"> | null | undefined,
+  config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
 ): boolean =>
-  config?.environment.capabilities.peerLinks === true && config.settings.linkedEnvironmentsEnabled;
+  config?.environment.capabilities.peerLinks === true &&
+  config.managedPolicy?.limits?.linkedEnvironments !== false;
 
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server
@@ -61,6 +66,7 @@ const parsedUrl = (url: string) => {
   }
 };
 
+/** The http or https origin of an address: what the server links, and nothing else in it. */
 const originOf = (url: string) => {
   const parsed = parsedUrl(url);
   return parsed?.protocol === "http:" || parsed?.protocol === "https:" ? parsed.origin : undefined;
@@ -70,8 +76,10 @@ const originOf = (url: string) => {
 export const linkDestination = (address: string): string => originOf(address) ?? address.trim();
 
 /** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
-export const linkRequestTargetName = (item: Pick<LinkRequestItem, "url">): string =>
-  item.url === undefined ? "a machine" : linkDestination(item.url);
+export const linkRequestTargetName = (
+  item: Pick<LinkRequestItem, "url">,
+  resolve: M = mSource,
+): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
 
 /** A machine the user could link a thread's environment to. */
 export interface LinkableMachine {
@@ -83,6 +91,7 @@ export interface LinkableMachine {
   readonly connectOnly: boolean;
   /** Whether the thread's environment already has a link to it. */
   readonly linked: boolean;
+  /** This client's saved connection to it; null when it has none (CoCode Connect only, link-through). */
   readonly saved: {
     readonly enabled: boolean;
     readonly connection: EnvironmentConnectionPresentation;
@@ -252,6 +261,7 @@ export function linkRequestTarget(
   item: Pick<LinkRequestItem, "environmentId" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
   choice: string | null,
+  resolve: M = mSource,
 ): LinkRequestTarget {
   const asked = item.url === undefined ? undefined : originOf(item.url);
   // Two machines on separate networks can share a private address.
@@ -271,14 +281,20 @@ export function linkRequestTarget(
   return {
     kind: "machine",
     environmentId: machine?.environmentId ?? (chosen as EnvironmentId),
-    label: machine?.label ?? linkRequestTargetName(item),
+    label: machine?.label ?? linkRequestTargetName(item, resolve),
     urls: machine?.urls ?? [],
     linked: machine?.linked ?? false,
   };
 }
 
+/** Whether this client's session on a machine may create pairing codes there. */
 export type LinkMintAccess = "granted" | "denied" | "pending";
 
+/**
+ * How a link gets its pairing code. `mint`: this client creates it. `checking`: connected, still
+ * asking the machine what this session may do. `unavailable`: a saved machine this client is not
+ * connected to, so it cannot create one yet. `manual`: the user pastes one.
+ */
 export type LinkPairing =
   | { readonly kind: "mint" }
   | { readonly kind: "checking" }
@@ -288,16 +304,26 @@ export type LinkPairing =
     }
   | { readonly kind: "manual"; readonly denied: boolean };
 
+/** What decides how a link gets its pairing code. */
 export interface LinkPairingInput {
+  /** The picked machine, or undefined for an address or a machine not in the list. */
   readonly machine: Pick<LinkableMachine, "saved"> | undefined;
   readonly needsAddress: boolean;
   readonly prepared: boolean;
   readonly access: LinkMintAccess;
+  /** Creating a code failed while connected; ignored while the machine is unavailable. */
   readonly mintFailed: boolean;
+  /** A code is typed for this target. */
   readonly pasted: boolean;
+  /** The user asked to paste a code for this target. */
   readonly pasteChosen: boolean;
 }
 
+/**
+ * Codes are created only on a saved machine at this client's own addresses: anything can
+ * answer as that machine at an address typed in, so that one gets a code the user fetched.
+ * A code typed for the target is always used; asking to paste one counts only until minting can.
+ */
 export function linkPairing(input: LinkPairingInput): LinkPairing {
   const pairing = automaticPairing(input);
   return pairing.kind !== "manual" &&
@@ -306,6 +332,11 @@ export function linkPairing(input: LinkPairingInput): LinkPairing {
     : pairing;
 }
 
+/**
+ * The choices a link dialog drops as its saved machine comes and goes: a failed code once the
+ * machine is unavailable, so it tries again once back, and a choice to paste once codes can be
+ * created again, so a later outage offers Reconnect.
+ */
 export function staleLinkChoices(input: LinkPairingInput): {
   readonly mintFailed: boolean;
   readonly pasteChosen: boolean;
@@ -317,6 +348,8 @@ export function staleLinkChoices(input: LinkPairingInput): {
   };
 }
 
+// A saved machine's outage shows even without an address for it; once connected, a typed
+// address still gets a pasted code.
 const automaticPairing = (input: LinkPairingInput): LinkPairing => {
   const saved = input.machine?.saved ?? null;
   if (saved === null) return { kind: "manual", denied: false };
@@ -339,49 +372,49 @@ const automaticPairing = (input: LinkPairingInput): LinkPairing => {
   return input.access === "granted" ? { kind: "mint" } : { kind: "manual", denied: true };
 };
 
+/** What a link dialog says about a saved machine it cannot create a code on yet. */
 export function linkPairingNotice(
   pairing: Extract<LinkPairing, { kind: "checking" | "unavailable" }>,
   machine: Pick<LinkableMachine, "label" | "saved">,
+  resolve: M = mSource,
 ): { readonly title: string; readonly detail: string | null; readonly reconnect: boolean } {
   const target = machine.label;
-  const error = machine.saved?.connection.error ?? null;
+  const error =
+    machine.saved === null ? null : connectionErrorText(machine.saved.connection, resolve);
   if (pairing.kind === "checking") {
     return {
-      title: `Checking access on ${target}…`,
+      title: resolve(msg`Checking access on ${{ target }}…`),
       detail: null,
       reconnect: false,
     };
   }
-  const reason = pairing.reason;
-  switch (reason) {
+  switch (pairing.reason) {
     case "disabled":
       return {
-        title: `${target} is turned off in this app.`,
-        detail: "Turn it on to link without a pairing code.",
+        title: resolve(msg`${{ target }} is turned off in this app.`),
+        detail: resolve(msg("Turn it on to link without a pairing code.")),
         reconnect: true,
       };
     case "connecting":
-      return { title: `Connecting to ${target}…`, detail: null, reconnect: false };
+      return { title: resolve(msg`Connecting to ${{ target }}…`), detail: null, reconnect: false };
     case "approval":
       return {
-        title: `${target} has not approved this device yet.`,
+        title: resolve(msg`${{ target }} has not approved this device yet.`),
         detail: error,
         reconnect: false,
       };
     case "failed":
       return {
-        title: `Could not connect to ${target}.`,
+        title: resolve(msg`Could not connect to ${{ target }}.`),
         detail: error,
         reconnect: true,
       };
     case "offline":
       return {
-        title: `${target} is not online in CoCode.`,
-        detail: "Start CoCode there, then reconnect to link without a pairing code.",
+        title: resolve(msg`${{ target }} is not online in CoCode.`),
+        detail: resolve(msg("Start CoCode there, then reconnect to link without a pairing code.")),
         reconnect: true,
       };
-    default:
-      return reason satisfies never;
   }
 }
 
@@ -404,30 +437,46 @@ export function linkRequestDisplay(
   item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
+  resolve: M = mSource,
 ): LinkRequestDisplay {
   switch (item.linkStatus) {
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }
-        : { kind: "pending-elsewhere", label: "Waiting for an answer in the original thread" };
-    case "linked":
+        : {
+            kind: "pending-elsewhere",
+            label: resolve(msg("Waiting for an answer in the original thread")),
+          };
+    case "linked": {
+      const target =
+        item.linkedLabel ?? (item.url === undefined ? undefined : linkDestination(item.url));
+      const access = item.linkedAccess === undefined ? undefined : accessLabel(item.linkedAccess);
       return {
         kind: "answered",
         outcome: "linked",
-        label: `Linked ${item.linkedLabel ?? linkRequestTargetName(item)}${
-          item.linkedAccess === undefined ? "" : ` · ${accessLabel(item.linkedAccess)}`
-        }`,
+        label:
+          access === undefined
+            ? target === undefined
+              ? resolve(msg("Linked a machine"))
+              : resolve(msg`Linked ${{ target }}`)
+            : target === undefined
+              ? resolve(msg`Linked a machine · ${{ access }}`)
+              : resolve(msg`Linked ${{ target }} · ${{ access }}`),
       };
+    }
     case "declined":
-      return { kind: "answered", outcome: "declined", label: "Declined" };
+      return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
     case "failed":
       return {
         kind: "answered",
         outcome: "failed",
-        label: `Could not link: ${item.failure ?? "the other environment refused"}`,
+        label:
+          item.failure === undefined
+            ? resolve(msg("Could not link: the other environment refused"))
+            : resolve(msg`Could not link: ${{ failure: item.failure }}`),
       };
     case "cancelled":
-      return { kind: "answered", outcome: "ended", label: "Request ended" };
+      return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }
 }
 
@@ -487,7 +536,7 @@ const USER_FACING_FAILURE_TAGS = new Set([
  * through: anything else (transport or encoding failures) gets the generic
  * copy, so the pairing code can never surface in the UI.
  */
-export function linkRequestFailureMessage(failure: unknown): string {
+export function linkRequestFailureMessage(failure: unknown, resolve: M = mSource): string {
   if (
     typeof failure === "object" &&
     failure !== null &&
@@ -498,74 +547,7 @@ export function linkRequestFailureMessage(failure: unknown): string {
     typeof failure.message === "string" &&
     failure.message.trim().length > 0
   ) {
-    return failure.message;
+    return errorDisplayMessage(failure, resolve) ?? failure.message;
   }
-  return "Could not answer the request. Try again.";
+  return resolve(msg("Could not answer the request. Try again."));
 }
-
-export type HandoffRequestItem = Extract<
-  OrchestrationV2TurnItem,
-  { readonly type: "handoff_request" }
->;
-
-export type HandoffRequestDisplay =
-  | { readonly kind: "pending" }
-  /** Inherited by a fork: only the thread that asked can move. */
-  | { readonly kind: "pending-elsewhere"; readonly label: string }
-  | { readonly kind: "answered"; readonly accepted: boolean; readonly label: string };
-
-export function handoffRequestDisplay(
-  item: Pick<HandoffRequestItem, "handoffStatus" | "acceptedLabel">,
-  visibility: "local" | "inherited" | "synthetic",
-): HandoffRequestDisplay {
-  switch (item.handoffStatus) {
-    case "pending":
-      return visibility === "local"
-        ? { kind: "pending" }
-        : { kind: "pending-elsewhere", label: "Waiting in the original thread" };
-    case "accepted":
-      return {
-        kind: "answered",
-        accepted: true,
-        label: item.acceptedLabel === undefined ? "Accepted" : `Accepted for ${item.acceptedLabel}`,
-      };
-    case "declined":
-      return { kind: "answered", accepted: false, label: "Declined" };
-    case "cancelled":
-      return { kind: "answered", accepted: false, label: "Closed" };
-  }
-}
-
-/** What a link made from the move card lets agents here do there, until the user picks. */
-export const HANDOFF_LINK_DEFAULT_ACCESS: AuthMcpClientAccess = "approval-required";
-
-/**
- * Machines the thread's environment has no link to yet, which this client is connected to and
- * knows an address for: it can link them and then move the thread there. Whether its session
- * there may create the link is the caller's check.
- */
-export const handoffLinkCandidates = (
-  machines: ReadonlyArray<LinkableMachine>,
-): ReadonlyArray<LinkableMachine> =>
-  machines.filter((machine) => !machine.linked && machine.connected && machine.urls.length > 0);
-
-/**
- * The machine the card starts on: the user's pick, else the agent's suggestion, while it can
- * take the thread. With neither the choice starts blank, since the card may also offer machines
- * to link.
- */
-export const handoffRequestTarget = <
-  Option extends {
-    readonly environmentId: EnvironmentId;
-    readonly reason: string | null;
-    readonly projectSelectionRequired?: boolean;
-  },
->(
-  options: ReadonlyArray<Option>,
-  wanted: EnvironmentId | null | undefined,
-): Option | undefined =>
-  options.find(
-    (option) =>
-      option.environmentId === wanted &&
-      (option.reason === null || option.projectSelectionRequired),
-  );

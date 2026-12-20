@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom } from "~/state/server";
@@ -38,6 +40,7 @@ function useUpdateRunMachineViews(
   run: UpdateEverythingRun,
   current: ReadonlyArray<UpdateEverythingMachine>,
 ): ReadonlyArray<UpdateRunMachineView> {
+  const m = useMessages();
   const updateStates = useAtomValue(
     environmentUpdateStatesAtom(
       environmentIdsKey(run.machines.map(({ environmentId }) => environmentId)),
@@ -45,8 +48,8 @@ function useUpdateRunMachineViews(
   );
   return run.machines.map((machine, index) => ({
     machine,
-    status: resolveUpdateRunMachineStatus(machine, run.phase, updateStates[index]!),
-    restoredRetry: resolveRestoredRetry(machine, current),
+    status: resolveUpdateRunMachineStatus(machine, updateStates[index]!),
+    restoredRetry: resolveRestoredRetry(machine, current, m),
   }));
 }
 
@@ -56,14 +59,21 @@ function restartSecondsLeft(run: UpdateEverythingRun, now: number): number | nul
     : null;
 }
 
-function localStatusLabel(run: UpdateEverythingRun, local: UpdateRunLocalState, now: number) {
+function localStatusLabel(
+  run: UpdateEverythingRun,
+  local: UpdateRunLocalState,
+  now: number,
+  resolve: MessageResolver,
+) {
   const seconds = restartSecondsLeft(run, now);
-  if (seconds !== null) return `restarts in ${seconds}s`;
-  if (run.phase === "installing") return "restarting";
+  if (seconds !== null) return resolve(msg`restarts in ${{ seconds }}s`);
+  if (run.phase === "installing") return resolve(msg("restarting"));
   if (local?.status === "downloading") {
-    return `downloading${local.percent === null ? "" : ` ${Math.floor(local.percent)}%`}`;
+    return local.percent === null
+      ? resolve(msg("downloading"))
+      : resolve(msg`downloading ${{ percent: Math.floor(local.percent) }}%`);
   }
-  return "restarts after the servers";
+  return resolve(msg("restarts after the servers"));
 }
 
 export function SidebarUpdateCapsule({
@@ -85,18 +95,17 @@ export function SidebarUpdateCapsule({
     ({ status }) => status !== "done" && status !== "failed" && status !== "waiting",
   );
   const now = useNow(run.phase === "countdown" ? 1_000 : hasActiveMachine ? 30_000 : null);
-  const view = describeUpdateCapsule(run, machines, local, now);
+  const gt = useGT();
+  const m = useMessages();
+  const view = describeUpdateCapsule(run, machines, local, now, m);
   const updateServer = useServerUpdate();
   const failed = machines.some(({ status }) => status === "failed");
   const settled = !hasActiveMachine && run.localVersion === null;
   const restartSeconds = restartSecondsLeft(run, now);
-  const expandedControlClassName =
-    restartSeconds === null
-      ? "@min-[5rem]/sidebar-update:block"
-      : "@min-[12rem]/sidebar-update:block";
+  const compactCountdown = restartSeconds === null ? null : m(msg`${{ seconds: restartSeconds }}s`);
 
   const actionLabel =
-    view.action === "later" ? "Later" : view.action === "retry" ? "Retry" : "Dismiss";
+    view.action === "later" ? gt`Later` : view.action === "retry" ? gt`Retry` : gt`Dismiss`;
   const runAction = () => {
     if (view.action === "later") postponeUpdateRestart();
     else if (view.action === "retry") {
@@ -107,6 +116,7 @@ export function SidebarUpdateCapsule({
             restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
           ),
         ),
+        m,
       );
     } else dismissSettledUpdateRunMachines();
   };
@@ -115,10 +125,7 @@ export function SidebarUpdateCapsule({
     <Popover>
       <div
         className={cn(
-          "relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none",
-          restartSeconds === null
-            ? "@min-[5rem]/sidebar-update:w-full"
-            : "@min-[12rem]/sidebar-update:w-full",
+          "relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none @min-[5rem]/sidebar-update:w-full",
           view.tone === "slow" && "ring-1 ring-warning/40 ring-inset",
           view.tone === "failed" && "ring-1 ring-destructive/40 ring-inset",
         )}
@@ -134,13 +141,19 @@ export function SidebarUpdateCapsule({
             />
           }
         />
-        <span
-          className={cn(
-            "pointer-events-none relative hidden min-w-0 flex-1 truncate pl-3 text-xs transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none",
-            expandedControlClassName,
+        <span className="pointer-events-none relative hidden min-w-0 flex-1 truncate pl-3 text-xs transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none @min-[5rem]/sidebar-update:block">
+          {compactCountdown !== null ? (
+            // The seconds start at zero width. If the label wraps to the clipped second line,
+            // the seconds fill the first line.
+            <span className="flex h-lh flex-wrap overflow-hidden tabular-nums">
+              <span aria-hidden="true" className="min-w-0 flex-1 overflow-hidden">
+                {compactCountdown}
+              </span>
+              <span className="min-w-max basis-full">{view.label}</span>
+            </span>
+          ) : (
+            <span className={cn(view.tone === "failed" && "text-destructive")}>{view.label}</span>
           )}
-        >
-          <span className={cn(view.tone === "failed" && "text-destructive")}>{view.label}</span>
           {view.slow ? (
             <span className="text-warning tabular-nums"> {view.slow.elapsed}</span>
           ) : null}
@@ -149,8 +162,10 @@ export function SidebarUpdateCapsule({
           <button
             type="button"
             className={cn(
-              "relative hidden shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none",
-              expandedControlClassName,
+              "relative hidden shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none @min-[5rem]/sidebar-update:block",
+              // Reserve 2.25rem for the seconds and their padding.
+              restartSeconds !== null &&
+                "max-w-[calc(100%-2.25rem)] truncate @max-[6rem]/sidebar-update:pr-2 @max-[6rem]/sidebar-update:pl-1",
             )}
             onClick={runAction}
           >
@@ -160,31 +175,32 @@ export function SidebarUpdateCapsule({
         <span
           className={cn(
             "pointer-events-none relative grid size-8 shrink-0 place-items-center",
-            view.action !== null &&
-              (restartSeconds === null
-                ? "@min-[5rem]/sidebar-update:hidden"
-                : "@min-[12rem]/sidebar-update:hidden"),
+            view.action !== null && "@min-[5rem]/sidebar-update:hidden",
             restartSeconds !== null &&
               "rounded-full text-xs font-medium tabular-nums ring-1 ring-current/22 ring-inset",
           )}
         >
-          {restartSeconds !== null ? `${restartSeconds}s` : icon}
+          {compactCountdown ?? icon}
         </span>
       </div>
       <PopoverPopup side="top" align="end" padding="compact" width="sm">
         <div className="flex flex-col gap-1 text-xs">
           {run.localVersion !== null ? (
             <div className="flex items-center justify-between gap-3">
-              <span>This app</span>
+              <span>
+                <T>This app</T>
+              </span>
               <span className="text-muted-foreground tabular-nums">
-                {localStatusLabel(run, local, now)}
+                {localStatusLabel(run, local, now, m)}
               </span>
             </div>
           ) : onRestart ? (
             <div className="flex items-center justify-between gap-3">
-              <span>This app</span>
+              <span>
+                <T>This app</T>
+              </span>
               <Button size="xs" variant="outline" onClick={() => void onRestart()}>
-                Restart to update
+                <T>Restart to update</T>
               </Button>
             </div>
           ) : null}
@@ -198,9 +214,9 @@ export function SidebarUpdateCapsule({
                     status === "failed" ? "text-destructive" : "text-muted-foreground",
                   )}
                 >
-                  {RUN_STATUS_LABELS[status]}
+                  {m(RUN_STATUS_LABELS[status])}
                   {status !== "done" && status !== "failed" && status !== "waiting"
-                    ? ` ${formatUpdateElapsed(now - machine.startedAt)}`
+                    ? ` ${formatUpdateElapsed(now - machine.startedAt, m)}`
                     : ""}
                 </span>
               </div>
@@ -216,7 +232,7 @@ export function SidebarUpdateCapsule({
               </Button>
               {settled && failed && view.action !== "dismiss" ? (
                 <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
-                  Dismiss
+                  <T>Dismiss</T>
                 </Button>
               ) : null}
             </div>

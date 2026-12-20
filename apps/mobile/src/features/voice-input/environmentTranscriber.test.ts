@@ -1,4 +1,4 @@
-import type { SpeechPcm16 } from "@cocode/shared/speech";
+import type { SpeechPcm } from "@cocode/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 
@@ -26,9 +26,9 @@ it("never uploads a recording whose grant changed while the phone decoded it", a
   expect(upload).not.toHaveBeenCalled();
 });
 
-it("[control:sync-fix-52990-mobile] sends the original signed samples only after the recording is finished", async () => {
-  const upload = vi.fn(async (pcm: SpeechPcm16) => {
-    expect(pcm.s16le).toEqual(new Uint8Array([0, 128, 0, 64]));
+it("[control:sync-fix-52990-mobile] uploads the decoded 16-bit samples only after the recording is finished", async () => {
+  const upload = vi.fn(async (pcm: SpeechPcm) => {
+    expect(pcm).toEqual({ s16le: new Uint8Array([0, 128, 0, 64]) });
     return "hello";
   });
   const ready = Promise.withResolvers<string>();
@@ -47,24 +47,4 @@ it("[control:sync-fix-52990-mobile] sends the original signed samples only after
   expect(recording.locale).toBe("en");
   expect(upload).not.toHaveBeenCalled();
   await expect(recording.transcribe("file:///draft.m4a", options)).resolves.toBe("hello");
-});
-
-it("keeps the final sample when decoding a recording past five minutes", async () => {
-  const pcm = new Int16Array(16_000 * 300 + 1);
-  pcm[pcm.length - 1] = 16384;
-  const transcriber = createEnvironmentTranscriber({
-    canSend: () => true,
-    prepare: async () => "en",
-    decode: async () => new Uint8Array(pcm.buffer),
-    upload: async ({ s16le }) => {
-      expect(s16le.byteLength).toBe(pcm.byteLength);
-      expect(new DataView(s16le.buffer, s16le.byteOffset).getInt16(s16le.length - 2, true)).toBe(
-        16384,
-      );
-      return "last word";
-    },
-  });
-  const options = { signal: new AbortController().signal };
-  const recording = await transcriber.prepare(options);
-  await expect(recording.transcribe("file:///draft.m4a", options)).resolves.toBe("last word");
 });

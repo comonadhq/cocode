@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalFetch:off - This browser and WebView transport runs without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-fetch -- This browser and WebView transport runs without an Effect runtime.
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
@@ -6,6 +6,8 @@ import {
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@cocode/contracts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
 
@@ -29,18 +31,21 @@ export interface PreviewStreamControl {
   };
 }
 
-export const previewStreamControlLabel = (control: PreviewStreamControl | null): string =>
+export const previewStreamControlLabel = (
+  control: PreviewStreamControl | null,
+  resolve: M = mSource,
+): string =>
   !control
-    ? "Connecting..."
+    ? resolve(msg("Connecting..."))
     : !control.canOperate
-      ? "Read-only"
+      ? resolve(msg("Read-only"))
       : control.controller === "you"
-        ? "You have control"
+        ? resolve(msg("You have control"))
         : control.controller === "agent"
-          ? "Agent has control"
+          ? resolve(msg("Agent has control"))
           : control.controller === "another-viewer"
-            ? "Another viewer has control"
-            : "Watching";
+            ? resolve(msg("Another viewer has control"))
+            : resolve(msg({ context: "preview stream status, viewing without control" })`Watching`);
 
 const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["dialog"] =>
   value === null ||
@@ -119,28 +124,6 @@ export interface PreviewStreamFileChooser {
   /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
-}
-
-export type PreviewFilePrompt = {
-  readonly chooser: PreviewStreamFileChooser;
-  readonly busy: boolean;
-} | null;
-
-export async function answerPreviewFileChooser(
-  prompt: PreviewFilePrompt,
-  update: (change: (current: PreviewFilePrompt) => PreviewFilePrompt) => void,
-  upload: (chooser: PreviewStreamFileChooser) => Promise<void>,
-): Promise<void> {
-  if (!prompt || prompt.busy) return;
-  const pending = { ...prompt, busy: true };
-  update((current) => (current === prompt ? pending : current));
-  try {
-    await upload(prompt.chooser);
-  } catch (cause) {
-    update((current) => (current === pending ? prompt : current));
-    throw cause;
-  }
-  update((current) => (current === pending ? null : current));
 }
 
 const previewStreamUploadUrl = (
@@ -237,6 +220,7 @@ export interface PreviewStreamTarget {
   readonly maxHeight: number;
   /** Passive viewers reduce their own access, including automatic control grants. */
   readonly interactive?: boolean;
+  /** Starts with frame streaming paused while keeping viewer presence attached. */
   readonly paused?: boolean;
 }
 
@@ -256,28 +240,44 @@ export interface PreviewStreamEvents {
   /** The upgrade was refused; refresh access and start a new client. */
   readonly onUnauthorized: () => void;
   readonly onGone?: () => void;
-  readonly onUnavailable?: (reason: string) => void;
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
+  /** The server's browser cannot start; `reason` says why. */
+  readonly onUnavailable?: (reason: string) => void;
 }
 
 export interface PreviewStreamClient {
   readonly send: (input: PreviewStreamInput) => boolean;
   readonly setPaused: (paused: boolean) => void;
-  readonly setFrameCap: (width: number, height: number) => boolean;
+  /**
+   * Changes the frame size cap on the open connection, since reconnecting drops control.
+   * False when the server cannot (an older one, or not connected yet): reconnect instead.
+   */
+  readonly setFrameCap: (maxWidth: number, maxHeight: number) => boolean;
   readonly stop: () => void;
 }
 
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
+const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
+const RESUME_MESSAGE = JSON.stringify({ type: "resume" });
 export function createPreviewStreamClient(
   target: PreviewStreamTarget,
   events: PreviewStreamEvents,
 ): PreviewStreamClient {
+  let paused = target.paused === true;
   let maxWidth = Math.max(1, Math.round(target.maxWidth));
   let maxHeight = Math.max(1, Math.round(target.maxHeight));
   let frameCapSupported = false;
-  let paused = target.paused === true;
-  let pauseSupported = false;
-  let pausedFrame: ArrayBuffer | null = null;
+  const streamUrl = () => {
+    const query = new URLSearchParams({
+      threadId: target.threadId,
+      tabId: target.tabId,
+      maxWidth: String(maxWidth),
+      maxHeight: String(maxHeight),
+    });
+    if (target.interactive === false) query.set("interactive", "false");
+    if (paused) query.set("paused", "true");
+    return withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
+  };
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -285,7 +285,10 @@ export function createPreviewStreamClient(
   let control: PreviewStreamControl | null = null;
   let fileChooser: string | null = null;
   let selectMenu: string | null = null;
+  // Older servers ignore pause; their latest frame paints on resume so an idle page is not stale.
+  let pausedFrame: ArrayBuffer | null = null;
 
+  // The server re-offers a picker still open, under a new id, when this viewer reattaches.
   const withdrawFileChooser = () => {
     if (fileChooser === null) return;
     fileChooser = null;
@@ -300,27 +303,18 @@ export function createPreviewStreamClient(
 
   const connect = () => {
     if (stopped) return;
+    const connectedPaused = paused;
     frameCapSupported = false;
-    pauseSupported = false;
-    const initiallyPaused = paused;
-    const query = new URLSearchParams({
-      threadId: target.threadId,
-      tabId: target.tabId,
-      maxWidth: String(maxWidth),
-      maxHeight: String(maxHeight),
-    });
-    query.set("pauseControl", "1");
-    if (initiallyPaused) query.set("paused", "true");
-    if (target.interactive === false) query.set("interactive", "false");
-    const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(streamUrl());
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
+    let hostSetup: PreviewStreamHostSetup | null = null;
     let unavailable: string | null = null;
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
+      if (paused !== connectedPaused) ws.send(paused ? PAUSE_MESSAGE : RESUME_MESSAGE);
       events.onConnectedChange(true);
     });
     ws.addEventListener("message", (event) => {
@@ -366,12 +360,12 @@ export function createPreviewStreamClient(
         selectedIndex,
         message: reason,
       } = message as Record<string, unknown>;
-      if (type === "pauseSupported") {
-        if (!pauseSupported && initiallyPaused !== paused)
-          ws.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
-        pauseSupported = true;
-      } else if (type === "frameCapSupported") {
+      if (type === "frameCapSupported") {
         frameCapSupported = true;
+      } else if (type === "hostSetup") {
+        hostSetup = decodeHostSetup(event.data);
+      } else if (type === "unavailable" && typeof reason === "string") {
+        unavailable = reason;
       } else if (
         type === "fileChooser" &&
         typeof id === "string" &&
@@ -413,8 +407,6 @@ export function createPreviewStreamClient(
         events.onPointer?.({ phase, x, y, sequence });
       } else if (type === "popup" && typeof tabId === "string") {
         events.onPopup?.(tabId);
-      } else if (type === "unavailable" && typeof reason === "string") {
-        unavailable = reason;
       } else if (type === "clipboard" && typeof text === "string") {
         events.onClipboard?.(text);
       } else if (
@@ -472,14 +464,14 @@ export function createPreviewStreamClient(
         events.onGone?.();
         return;
       }
+      if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {
+        stopped = true;
+        events.onHostSetup?.(hostSetup ?? decodeHostSetup(event.reason));
+        return;
+      }
       if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
         stopped = true;
         events.onUnavailable?.(unavailable ?? event.reason);
-        return;
-      }
-      if (event.code === PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE) {
-        stopped = true;
-        events.onHostSetup?.(decodeHostSetup(event.reason));
         return;
       }
       // Rejected upgrades surface as 1006 before open for both cookies and tickets.
@@ -496,30 +488,31 @@ export function createPreviewStreamClient(
   connect();
 
   return {
-    setPaused: (next) => {
-      if (stopped || next === paused) return;
-      paused = next;
-      if (pauseSupported && socket?.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: paused ? "pause" : "resume" }));
-      const frame = pausedFrame;
-      pausedFrame = null;
-      if (!paused && frame) events.onFrame(frame);
-    },
-    setFrameCap: (width, height) => {
-      const w = Math.max(1, Math.round(width));
-      const h = Math.max(1, Math.round(height));
-      if (stopped || (w === maxWidth && h === maxHeight)) return true;
-      maxWidth = w;
-      maxHeight = h;
-      if (socket?.readyState !== WebSocket.OPEN || !frameCapSupported) return false;
-      socket.send(JSON.stringify({ type: "frameCap", maxWidth, maxHeight }));
-      return true;
-    },
     send: (input) => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       if (!control?.canOperate) return false;
       if (input.type !== "takeControl" && control.controller !== "you") return false;
       socket.send(JSON.stringify(input));
+      return true;
+    },
+    setPaused: (nextPaused) => {
+      if (stopped || paused === nextPaused) return;
+      paused = nextPaused;
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(nextPaused ? PAUSE_MESSAGE : RESUME_MESSAGE);
+      }
+      const frame = pausedFrame;
+      pausedFrame = null;
+      if (!nextPaused && frame) events.onFrame(frame);
+    },
+    setFrameCap: (nextWidth, nextHeight) => {
+      nextWidth = Math.max(1, Math.round(nextWidth));
+      nextHeight = Math.max(1, Math.round(nextHeight));
+      if (stopped || (nextWidth === maxWidth && nextHeight === maxHeight)) return true;
+      maxWidth = nextWidth;
+      maxHeight = nextHeight;
+      if (socket?.readyState !== WebSocket.OPEN || !frameCapSupported) return false;
+      socket.send(JSON.stringify({ type: "frameCap", maxWidth, maxHeight }));
       return true;
     },
     stop: () => {
@@ -597,10 +590,21 @@ const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
       return { need: value.need, command: value.command };
     }
   } catch {}
-  return { need: "sandbox", command: "sudo cocode browser setup" };
+  return { need: "sandbox", command: "sudo npx @comonad/cocode browser setup" };
 };
 
-export const previewStreamHostSetupMessage = (setup: PreviewStreamHostSetup) =>
+export const previewStreamHostSetupMessage = (
+  setup: PreviewStreamHostSetup,
+  resolve: M = mSource,
+) =>
   setup.need === "sandbox"
-    ? "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:"
-    : "This server's host is missing libraries its browser needs. Run this once on the host, then try again:";
+    ? resolve(
+        msg(
+          "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
+        ),
+      )
+    : resolve(
+        msg(
+          "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
+        ),
+      );

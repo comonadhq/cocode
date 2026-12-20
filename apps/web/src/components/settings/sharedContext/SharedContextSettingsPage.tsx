@@ -21,6 +21,7 @@ import type {
   SuppressionId,
 } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
+import { type M, msg, part, plural, useMessages } from "gt-react";
 import { LibraryBigIcon } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
@@ -101,10 +102,6 @@ const TIME_FORMATTERS: Record<
 };
 
 const LOADED_LIST_VIEW: SharedContextPage.ListView = { kind: "loaded" };
-const LOADING_SUPPRESSIONS_VIEW: SharedContextPage.ListView = {
-  kind: "loading",
-  title: "Loading forgotten memories…",
-};
 
 function shortenClaim(text: string): string {
   const line = text.split("\n")[0] ?? text;
@@ -114,42 +111,56 @@ function shortenClaim(text: string): string {
 function buildSuppressionRows(
   suppressions: ReadonlyArray<Suppression>,
   records: ReadonlyArray<SharedRecord>,
+  resolve: M,
 ): ReadonlyArray<SharedContextPage.SuppressionRow> {
   return suppressions.map((suppression) => {
     const memory = records.find((record) => record.recordId === suppression.record.recordId)?.body;
-    const title = memory?._tag === "memory" ? shortenClaim(memory.claim) : "Forgotten memory";
+    const title =
+      memory?._tag === "memory" ? shortenClaim(memory.claim) : resolve(msg("Forgotten memory"));
     const active = suppression.state === "active";
     return {
       key: suppression.suppressionId,
       title,
       detail: active
         ? suppression.units.length === 0
-          ? "It is not used in briefs or day dream."
-          : `It and ${SharedContextPanel.plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
-        : "Back in automatic use.",
+          ? resolve(msg("It is not used in briefs or day dream."))
+          : resolve(
+              msg`${plural(
+                { count: suppression.units.length },
+                {
+                  one: part`It and ${{ count: suppression.units.length }} evidence item are not used in briefs or day dream.`,
+                  other: part`It and ${{ count: suppression.units.length }} evidence items are not used in briefs or day dream.`,
+                },
+              )}`,
+            )
+        : resolve(msg("Back in automatic use.")),
       state: suppression.state,
       status: active
-        ? { label: "Excluded from automatic use", tone: "warning" }
-        : { label: "Forgetting undone", tone: "neutral" },
+        ? { label: resolve(msg("Excluded from automatic use")), tone: "warning" }
+        : { label: resolve(msg("Forgetting undone")), tone: "neutral" },
       view: {
-        name: `View: ${title}`,
+        name: resolve(msg`View: ${{ title }}`),
         intent: {
           kind: "query",
-          label: "View",
+          label: resolve(msg("View")),
           query: { _tag: "record", recordId: suppression.record.recordId },
         },
       },
       undo: active
         ? {
-            name: `Undo: ${title}`,
+            name: resolve(msg`Undo: ${{ title }}`),
             intent: SharedContextPanel.control(
-              "Undo",
+              resolve(msg("Undo")),
               {
                 _tag: "reverse-suppression",
                 suppressionId: suppression.suppressionId,
                 expectedChangedAt: suppression.changedAt,
               },
-              "Stop excluding this memory and its known evidence from automatic use? Deleted history stays deleted.",
+              resolve(
+                msg(
+                  "Stop excluding this memory and its known evidence from automatic use? Deleted history stays deleted.",
+                ),
+              ),
             ),
           }
         : null,
@@ -159,18 +170,22 @@ function buildSuppressionRows(
 
 function buildSuppressionsListView(
   state: SharedContextAccount.ListState,
+  resolve: M,
 ): SharedContextPage.ListView {
   switch (state.kind) {
     case "loaded":
       return LOADED_LIST_VIEW;
     case "loading":
-      return LOADING_SUPPRESSIONS_VIEW;
+      return {
+        kind: "loading",
+        title: resolve(msg("Loading forgotten memories…")),
+      };
     case "failed":
       return {
         kind: "failed",
-        title: "Could not load forgotten memories",
+        title: resolve(msg("Could not load forgotten memories")),
         detail: state.message,
-        retry: "Try again",
+        retry: resolve(msg("Try again")),
         retrying: false,
       };
     default: {
@@ -183,11 +198,22 @@ function buildSuppressionsListView(
 function buildSuppressionsPaging(
   after: SuppressionId | null,
   next: SuppressionId | null,
+  resolve: M,
 ): SharedContextPage.Paging<SuppressionId> | null {
   if (after === null && next === null) return null;
   return {
-    first: after === null ? null : { label: "First", name: "First page of suppressions" },
-    next: next === null ? null : { label: "Next", name: "Next page of suppressions", after: next },
+    first:
+      after === null
+        ? null
+        : { label: resolve(msg("First")), name: resolve(msg("First page of suppressions")) },
+    next:
+      next === null
+        ? null
+        : {
+            label: resolve(msg("Next")),
+            name: resolve(msg("Next page of suppressions")),
+            after: next,
+          },
   };
 }
 
@@ -230,20 +256,23 @@ function createReadyPageCaches() {
       listState: SharedContextAccount.ListState,
       after: SuppressionId | null,
       next: SuppressionId | null,
+      resolve: M,
     ) {
-      const rows = suppressionCache.get("rows", [enabled, suppressions, records], () =>
-        enabled ? buildSuppressionRows(suppressions, records) : null,
+      const rows = suppressionCache.get("rows", [enabled, suppressions, records, resolve], () =>
+        enabled ? buildSuppressionRows(suppressions, records, resolve) : null,
       );
       const list = suppressionCache.get(
         "list",
-        [enabled, listState.kind, listState.kind === "failed" ? listState.message : null],
-        () => (enabled ? buildSuppressionsListView(listState) : LOADED_LIST_VIEW),
+        [enabled, listState.kind, listState.kind === "failed" ? listState.message : null, resolve],
+        () => (enabled ? buildSuppressionsListView(listState, resolve) : LOADED_LIST_VIEW),
       );
       const paging = suppressionCache.get(
         "paging",
-        [enabled, listState.kind === "loaded", after, next],
+        [enabled, listState.kind === "loaded", after, next, resolve],
         () =>
-          enabled && listState.kind === "loaded" ? buildSuppressionsPaging(after, next) : null,
+          enabled && listState.kind === "loaded"
+            ? buildSuppressionsPaging(after, next, resolve)
+            : null,
       );
       return { rows, list, paging };
     },
@@ -600,6 +629,7 @@ function ReadyPage({
   readonly onSelectView: (view: SharedContextPage.PageView) => void;
   readonly onOpenSuppressions: () => void;
 }) {
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const environments = useSharedContextEnvironments();
   const localProjects = useProjects();
@@ -687,6 +717,7 @@ function ReadyPage({
     view.lists.suppressions,
     view.suppressionsAfter,
     view.nextSuppressions,
+    m,
   );
 
   const onIntent = useStableCallback(
@@ -823,7 +854,7 @@ function ReadyPage({
     (entry: SharedContextAccount.PendingBatchEntry, opener: HTMLElement | null) => {
       lastBatchRef.current = null;
       onIntent(
-        SharedContextPanel.control("Retry batch", entry.command),
+        SharedContextPanel.control(m(msg("Retry batch")), entry.command),
         opener,
         `batch:${entry.idempotencyKey}`,
       );

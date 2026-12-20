@@ -2,6 +2,7 @@ import {
   type SideThreadOpenIntent,
   sideThreadOpenIntentOf,
 } from "@cocode/client-runtime/side-thread";
+import { useGT } from "gt-react";
 import { createContext, use, type KeyboardEvent, type MouseEvent } from "react";
 
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -21,6 +22,7 @@ export const SideThreadsOpenContext = createContext(true);
  * Where threads cannot be opened (`SideThreadsOpenContext`) it gives no handlers at all.
  */
 export function useSideThreadTrigger() {
+  const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
   return (open: (intent: SideThreadOpenIntent) => void, options?: { readonly panel?: boolean }) => {
     if (!canOpen) return {};
@@ -49,14 +51,17 @@ export function useSideThreadTrigger() {
         const items = [
           ...(options?.panel === false
             ? []
-            : ([{ id: "panel", label: "Open in side panel" }] as const)),
-          { id: "main", label: "Open in main view" },
+            : ([{ id: "panel", label: gt`Open in side panel` }] as const)),
+          { id: "main", label: gt`Open in main view` },
         ] as const;
         void api.contextMenu
           .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
-          .then((clicked) => {
-            if (clicked === "panel" || clicked === "main") open(clicked);
-          });
+          .then(
+            (clicked) => {
+              if (clicked === "panel" || clicked === "main") open(clicked);
+            },
+            () => undefined,
+          );
       },
     };
   };

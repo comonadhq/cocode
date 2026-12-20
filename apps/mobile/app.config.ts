@@ -145,6 +145,14 @@ const mesloFonts = {
   bold: "./assets/fonts/MesloLGS-NF-Bold.ttf",
 } as const;
 
+const homeWidgetsAndIntentsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
+  "./plugins/withHomeWidgetsAndIntents.cjs",
+  {
+    groupIdentifier: `group.${iosBundleIdentifier}`,
+    urlScheme: variant.scheme,
+  },
+];
+
 const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   "expo-widgets",
   {
@@ -479,15 +487,20 @@ const config: ExpoConfig = {
     "./plugins/withIosCocoaPodsUuidCache.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
-    // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
-    "./plugins/withAndroidCleartextTraffic.cjs",
+    // Mods run in reverse order; expo-widgets must create and wipe the target before assets and custom widgets are added.
+    ...(!isIosPersonalTeamBuild
+      ? ["./plugins/withWidgetLogoAsset.cjs", homeWidgetsAndIntentsPlugin, widgetsPlugin]
+      : []),
+    "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",
     "./plugins/withAndroidPredictiveBackCompat.cjs",
+    // MainActivity mods run in reverse order; extend the tablet-orientation override.
+    "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
+    "./plugins/withAndroidFreshLaunchIntent.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
     // Uploads source maps and dSYMs to Sentry when the EAS build has an org auth token.
     // Keyed on the variant, not SENTRY_AUTH_TOKEN: the token exists only on EAS, so gating on it

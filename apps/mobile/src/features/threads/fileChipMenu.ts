@@ -4,6 +4,9 @@ import type { ThreadId } from "@cocode/contracts";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@cocode/shared/filePreview";
+import { mSource, msg } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 import {
   isAbsolutePath,
@@ -28,10 +31,11 @@ export function fileChipClipboardPath(
 export function resolveFileChipTarget(
   href: string,
   workspaceRoot: string | null | undefined,
+  homeDirectory?: string,
 ): FileChipTarget | null {
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
-  const path = resolveFileLinkPath(workspaceRoot, presentation.path);
+  const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);
   if (path === null) return null;
   const relativePath = resolveWorkspaceRelativeFilePath(workspaceRoot, path);
   const fullPath = isAbsolutePath(path)
@@ -69,6 +73,7 @@ export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) 
 
 export function fileChipMenu(
   target: FileChipTarget,
+  resolve: MessageResolver = mSource,
   resolveLibraryKind?: (mimeType: string) => "image" | "video" | null,
 ): MarkdownFileContextMenu {
   const metadata = fileChipMetadata(target);
@@ -76,14 +81,17 @@ export function fileChipMenu(
   return {
     title: target.fullPath ?? target.relativePath ?? "",
     actions: [
-      ...(target.fullPath ? [{ id: "copy-full-path", title: "Copy full path" }] : []),
-      ...(target.relativePath ? [{ id: "copy-relative-path", title: "Copy relative path" }] : []),
-      { id: "open-file", title: "Open in file viewer" },
+      ...(target.fullPath ? [{ id: "copy-full-path", title: resolve(msg("Copy full path")) }] : []),
+      ...(target.relativePath
+        ? [{ id: "copy-relative-path", title: resolve(msg("Copy relative path")) }]
+        : []),
+      { id: "open-file", title: resolve(msg("Open in file viewer")) },
       ...(libraryKind !== null
         ? [
             {
               id: "save-to-library",
-              title: libraryKind === "video" ? "Save video" : "Save image",
+              title:
+                libraryKind === "video" ? resolve(msg("Save video")) : resolve(msg("Save image")),
             },
           ]
         : []),
@@ -91,7 +99,10 @@ export function fileChipMenu(
         ? [
             {
               id: "save",
-              title: libraryKind !== null ? "Share" : "Save or share",
+              title:
+                libraryKind !== null
+                  ? resolve(msg({ context: "verb, opens the system share sheet" })`Share`)
+                  : resolve(msg("Save or share")),
             },
           ]
         : []),

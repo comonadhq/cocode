@@ -1,5 +1,5 @@
 import type { EnvironmentSpeechModel } from "@cocode/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { filterSpeechModels } from "./speechModelBrowser";
 
@@ -31,9 +31,9 @@ const models: readonly EnvironmentSpeechModel[] = [
     benchmark: {
       accuracy: {
         en: { grade: "A", errorPercent: 3.8 },
-        fr: { grade: "B", errorPercent: 8 },
+        fr: { grade: "B", errorPercent: 7 },
       },
-      secondsPer30s: { cpu: 2, accelerated: 2 },
+      secondsPer30s: { accelerated: 2, cpu: 1 },
     },
   },
   {
@@ -47,7 +47,7 @@ const models: readonly EnvironmentSpeechModel[] = [
         en: { grade: "A", errorPercent: 3.2 },
         fr: { grade: "B", errorPercent: 9 },
       },
-      secondsPer30s: { cpu: 1, accelerated: 1 },
+      secondsPer30s: { accelerated: 1, cpu: 3 },
     },
   },
   {
@@ -58,7 +58,7 @@ const models: readonly EnvironmentSpeechModel[] = [
     active: false,
     state: "verifying",
     languages: ["en"],
-    benchmark: { accuracy: {}, secondsPer30s: { cpu: null, accelerated: null } },
+    benchmark: { accuracy: {}, secondsPer30s: { accelerated: null, cpu: null } },
   },
 ];
 
@@ -78,21 +78,23 @@ it("combines text, all selected languages, and completed downloads without retai
   expect(filterSpeechModels(models, { ...options, search: "small" })).toEqual([]);
 });
 
-it("ranks downloadable models by measured language fit while retaining the active model", () => {
-  const candidates = models
-    .filter((candidate) => candidate.id !== "pending")
-    .map((candidate): EnvironmentSpeechModel =>
-      candidate.active ? candidate : { ...candidate, state: "downloadable" },
-    );
+it("matches ASCII and Turkish capital I queries under a Turkish locale", () => {
+  const localeLower = String.prototype.toLocaleLowerCase;
+  using _turkish = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (
+    this: string,
+  ) {
+    return localeLower.call(this, "tr");
+  });
+  const models = [{ ...model, description: "Fast Italian recognition" }];
+  const options = {
+    languages: [],
+    downloadedOnly: false,
+    sort: "size",
+    accuracyLanguage: "en",
+    benchmarkTier: "accelerated",
+  } as const;
 
-  expect(
-    filterSpeechModels(candidates, {
-      search: "",
-      languages: ["en"],
-      downloadedOnly: false,
-      sort: "recommended",
-      accuracyLanguage: "en",
-      benchmarkTier: "cpu",
-    }).map((candidate) => candidate.id),
-  ).toEqual(["active", "fast", "small"]);
+  for (const search of ["ITALIAN", "İtalian"]) {
+    expect(filterSpeechModels(models, { ...options, search })).toEqual(models);
+  }
 });

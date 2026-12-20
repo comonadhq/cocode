@@ -18,6 +18,7 @@ export function acknowledgeComposerNativeEvent(
   if (
     !Number.isSafeInteger(incomingEventCount) ||
     incomingEventCount <= mostRecentEventCount ||
+    // Events from before the editor applied a parent reset describe text the parent replaced.
     incomingResetGeneration < resetGeneration
   ) {
     return null;

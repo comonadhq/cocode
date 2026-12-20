@@ -1,4 +1,7 @@
 import type { EnvironmentId, SshDeviceHostConfig } from "@cocode/contracts";
+import { msg } from "gt-react";
+
+import { translatableError } from "@cocode/client-runtime/errors";
 
 export interface DeviceHostEnvironment {
   readonly environmentId: EnvironmentId;
@@ -54,6 +57,10 @@ const sameDestination = (candidate: SshDeviceHostConfig, other: SshDeviceHostCon
   candidate.port === other.port &&
   candidate.identityFile === other.identityFile;
 
+/**
+ * Saving an edit to a host no list holds anymore would add it back or overwrite its replacement.
+ * Another machine holds the same host under its own id only with the same name, as grouping requires.
+ */
 export function deviceHostRemoved(
   lists: ReadonlyArray<ReadonlyArray<SshDeviceHostConfig>>,
   original: SshDeviceHostConfig,
@@ -80,16 +87,17 @@ export function updateDeviceHosts(
   const findDestination = (destination: SshDeviceHostConfig) => {
     const matches = hosts.filter((candidate) => sameDestination(candidate, destination));
     if (matches.length > 1) {
-      throw new Error(
-        "Multiple hosts match this SSH destination. Select the environment to edit its hosts.",
+      throw translatableError(
+        msg("Multiple hosts match this SSH destination. Select the environment to edit its hosts."),
       );
     }
     return matches[0];
   };
   const byId = hosts.find((candidate) => candidate.id === original.id);
   const byOriginalDestination = byId ? undefined : findDestination(original);
+  // An edited host found only by destination under another name was replaced, not renamed.
   if (edited && byOriginalDestination && byOriginalDestination.label !== original.label) {
-    throw new Error("This device host no longer exists.");
+    throw translatableError(msg("This device host no longer exists."));
   }
   const existing = byId ?? byOriginalDestination ?? (remove ? undefined : findDestination(host));
   if (remove) return hosts.filter((candidate) => candidate.id !== existing?.id);

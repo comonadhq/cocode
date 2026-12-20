@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import { useRef, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import ReanimatedSwipeable, {
+  SwipeDirection,
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -96,7 +97,7 @@ function ActiveSwipeableRow(props: {
         triggeredRef.current = false;
       }}
       onSwipeableOpen={(direction) => {
-        if (direction === "right") {
+        if (direction === SwipeDirection.RIGHT) {
           trigger(rightSwipeAction);
         } else {
           trigger(leftSwipeAction);

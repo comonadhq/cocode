@@ -10,6 +10,7 @@ const SCHEME_ONLY_LINK = new RegExp(`^(?:${LEGACY_APP_SCHEME_ALTERNATION})(-dev|
  * to the NotFound wildcard route on every dev launch.
  */
 export function shouldHandleAppLink(url: string, cloudConfigured: boolean): boolean {
+  // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   return (
     !route.includes("://expo-development-client") &&
@@ -20,6 +21,34 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
 }
 
 /**
+ * Reads the initial app URL and, on Android, clears the native launch intent once a
+ * handled link is consumed so an in-process JS reload cannot reopen it.
+ */
+export async function consumeInitialAppURL(input: {
+  readonly getInitialURL: () => Promise<string | null>;
+  readonly clearInitialURL?: () => void;
+  readonly consumeNativeLaunchIntent: () => Promise<boolean> | boolean;
+  readonly cloudConfigured: boolean;
+  readonly isAndroid: boolean;
+}): Promise<string | null> {
+  const url = await input.getInitialURL();
+  if (!url) return null;
+  if (input.isAndroid && shouldHandleAppLink(url, input.cloudConfigured)) {
+    try {
+      input.clearInitialURL?.();
+    } catch (error) {
+      console.warn("[app-linking] failed to clear initial URL", error);
+    }
+    try {
+      await input.consumeNativeLaunchIntent();
+    } catch (error) {
+      console.warn("[app-linking] failed to consume native launch intent", error);
+    }
+  }
+  return url;
+}
+
+/**
  * Screens that only exist with CoCode Connect configured. A build without it has
  * no entry points to them, so a link must not open one empty. Anchored to the
  * app-relative path (after `exp://host/--/` in Expo Go) so a file route whose
@@ -27,6 +56,24 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
  */
 const CLOUD_ONLY_LINK_PATH =
   /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?(?:connect-onboarding|settings\/(?:auth|waitlist))\/*$/i;
+
+/** Converts the cached Android notification URL to an app-relative thread path. */
+export function takeCachedAndroidNotificationPath(
+  linking: { getLinkingURL(): string | null; clearInitialURL(): void },
+  receivedURL?: string,
+): string | undefined {
+  const url = linking.getLinkingURL();
+  if (!url || (receivedURL !== undefined && receivedURL !== url)) return undefined;
+  const path = /^cocode(?:-dev|-preview)?:\/\/(threads\/[^/?#]+\/[^/?#]+)$/.exec(url)?.[1];
+  if (!path) return undefined;
+  linking.clearInitialURL();
+  try {
+    decodeURI(path);
+    return `/${path}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * A file path param spanning every remaining segment. React Navigation 7 has no `:param*`

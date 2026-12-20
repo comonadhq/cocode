@@ -38,12 +38,11 @@ import {
   resolveAttachmentPathById,
   sweepStalePendingAttachments,
 } from "../attachmentStore.ts";
-import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
+import { extractedTextPath, resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -52,20 +51,21 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GuestShareService from "./GuestShareService.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for guest shares"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} satisfies ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestration = Layer.mergeAll(
   layerDatabase,
@@ -78,20 +78,27 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-// The Connect hostname the fake tunnel reports. Tests set it to null to simulate an unlink.
-const hostname = Ref.makeUnsafe<string | null>("env.cocode.test");
-const layerConnect = Layer.mock(CloudManagedEndpointRuntime)({
-  inspectConnector: Effect.map(Ref.get(hostname), (value) => ({
-    pid: 1,
-    readyConnections: 1,
-    hostname: value,
-    origin: null,
-    protocol: "http2",
-  })),
-});
-const layerProviders = Layer.mock(ProviderRegistry.ProviderRegistry)({
-  getProviders: Effect.succeed([]),
-});
+const layerConnect = (getHostname: Effect.Effect<string | null>) =>
+  Layer.succeed(
+    CloudManagedEndpointRuntime,
+    CloudManagedEndpointRuntime.of({
+      applyConfig: () => Effect.succeed({ status: "disabled" }),
+      inspectConnector: Effect.map(getHostname, (value) => ({
+        pid: 1,
+        readyConnections: 1,
+        hostname: value,
+        origin: null,
+        protocol: "http2",
+      })),
+      readinessChanged: Stream.empty,
+      recoveryRequests: Stream.empty,
+      requestRecovery: () => Effect.void,
+      restartConnector: () => Effect.succeed(false),
+      tunnelConnected: Stream.empty,
+      withLinkStateLock: (effect) => effect,
+    }),
+  );
+const layerProviders = ProviderRegistry.layerEmpty;
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "cocode-guest-share-" });
 const layerCleanup = Layer.effect(
   ResourceCleanupService.ResourceCleanupService,
@@ -118,7 +125,10 @@ const layerCleanup = Layer.effect(
   Layer.provide(layerConfig),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
-const makeLayerTest = (layerDocuments = DocumentText.layer) =>
+const makeLayerTest = (
+  getHostname: Effect.Effect<string | null> = Effect.succeed("env.cocode.test"),
+  layerDocuments = DocumentText.layer,
+) =>
   GuestShareService.layer.pipe(
     Layer.provideMerge(
       CommandOutputHub.layer.pipe(
@@ -127,7 +137,7 @@ const makeLayerTest = (layerDocuments = DocumentText.layer) =>
     ),
     Layer.provide(layerProviders),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-    Layer.provide(layerConnect),
+    Layer.provide(layerConnect(getHostname)),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(layerDocuments),
     Layer.provideMerge(layerConfig),
@@ -138,7 +148,6 @@ const layerTest = makeLayerTest();
 const threadId = ThreadId.make("thread:guest-share-service");
 
 const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
-  yield* Ref.set(hostname, "env.cocode.test");
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   yield* orchestrator.dispatch({
     type: "thread.create",
@@ -277,23 +286,181 @@ it.effect("redeems only a short invite whose signature and share id are both cur
 
 it.effect("closes an open guest stream when CoCode Connect stops serving the link's host", () =>
   Effect.gen(function* () {
-    const { guestShares, credential } = yield* shareThread;
-    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
-    const collecting = yield* Stream.runCollect(yield* guestShares.stream(session)).pipe(
-      Effect.forkChild,
-    );
-    yield* Ref.set(hostname, null);
-    yield* TestClock.adjust("30 seconds");
-    // No `ended`: the browser reconnects, and the host check refuses it while Connect is gone.
-    const received = Array.from(yield* Fiber.join(collecting));
-    assert.deepEqual(
-      received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
-      ["view", "snapshot"],
-    );
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(session))));
-    yield* Ref.set(hostname, "env.cocode.test");
-    assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.stream(session))));
-  }).pipe(Effect.provide(layerTest)),
+    const hostname = yield* Ref.make<string | null>("env.cocode.test");
+    yield* Effect.gen(function* () {
+      const { guestShares, credential } = yield* shareThread;
+      const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+      const collecting = yield* Stream.runCollect(yield* guestShares.stream(session)).pipe(
+        Effect.forkChild,
+      );
+      yield* Ref.set(hostname, null);
+      yield* TestClock.adjust("30 seconds");
+      // No `ended`: the browser reconnects, and the host check refuses it while Connect is gone.
+      const received = Array.from(yield* Fiber.join(collecting));
+      assert.deepEqual(
+        received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
+        ["view", "snapshot"],
+      );
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(session))));
+      yield* Ref.set(hostname, "env.cocode.test");
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.stream(session))));
+    }).pipe(Effect.provide(makeLayerTest(Ref.get(hostname))));
+  }),
+);
+
+it.effect("coalesces concurrent connector checks and keeps retried waiters interruptible", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make(0);
+    const gate = yield* Ref.make<Deferred.Deferred<string | null> | null>(null);
+    const probe = Effect.gen(function* () {
+      yield* Ref.update(calls, (n) => n + 1);
+      const currentGate = yield* Ref.get(gate);
+      return currentGate === null ? "env.cocode.test" : yield* Deferred.await(currentGate);
+    });
+    yield* Effect.gen(function* () {
+      const { guestShares, credential } = yield* shareThread;
+      const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+
+      // 1) Concurrent checks share a single in-flight probe.
+      const firstGate = yield* Deferred.make<string | null>();
+      yield* Ref.set(gate, firstGate);
+      yield* Ref.set(calls, 0);
+      const batch = yield* Effect.forkChild(
+        Effect.all(
+          [guestShares.check(session), guestShares.check(session), guestShares.check(session)],
+          { concurrency: "unbounded" },
+        ),
+      );
+      yield* Effect.yieldNow;
+      assert.equal(yield* Ref.get(calls), 1);
+      yield* Deferred.succeed(firstGate, "env.cocode.test");
+      yield* Fiber.join(batch);
+      assert.equal(yield* Ref.get(calls), 1);
+
+      // 2) If the leading check is interrupted, the waiter retries and stays interruptible.
+      const leaderGate = yield* Deferred.make<string | null>();
+      yield* Ref.set(gate, leaderGate);
+      yield* Ref.set(calls, 0);
+      const leader = yield* Effect.forkChild(guestShares.check(session));
+      yield* Effect.yieldNow;
+      const waiter = yield* Effect.forkChild(guestShares.check(session));
+      yield* Effect.yieldNow;
+      assert.equal(yield* Ref.get(calls), 1);
+      const retryGate = yield* Deferred.make<string | null>();
+      yield* Ref.set(gate, retryGate);
+      yield* Fiber.interrupt(leader);
+      yield* Effect.yieldNow;
+      assert.equal(yield* Ref.get(calls), 2);
+      yield* Fiber.interrupt(waiter);
+      const exit = yield* Fiber.await(waiter);
+      assert.isTrue(Exit.isFailure(exit));
+    }).pipe(Effect.provide(makeLayerTest(probe)));
+  }),
+);
+
+it.effect(
+  "encodes live streaming updates as fused text-delta frames when textDeltas is enabled",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, guestShares, credential } = yield* shareThread;
+      const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+      const eventSink = yield* EventSink.EventSinkV2;
+      const runId = yield* ownerRun;
+      const now = yield* DateTime.now;
+      const messageId = MessageId.make("msg:delta");
+      const itemId = TurnItemId.make("item:delta");
+
+      const collecting = yield* Stream.runCollect(
+        yield* guestShares.stream(session, {
+          compactTurnItems: true,
+          dedupeBodies: true,
+          compactIds: true,
+          textDeltas: true,
+          compactItemBodies: true,
+          pruneOffWindowMessages: true,
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+
+      const writeChunk = (index: number, text: string, streaming: boolean) =>
+        eventSink.write({
+          events: [
+            {
+              id: EventId.make(`evt:delta-msg-${index}`),
+              type: "message.updated",
+              threadId,
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              payload: {
+                id: messageId,
+                threadId,
+                runId,
+                nodeId: null,
+                role: "assistant",
+                createdBy: "user",
+                creationSource: "web",
+                text,
+                attachments: [],
+                streaming,
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+            {
+              id: EventId.make(`evt:delta-item-${index}`),
+              type: "turn-item.updated",
+              threadId,
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              payload: {
+                id: itemId,
+                threadId,
+                runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 10,
+                type: "assistant_message",
+                messageId,
+                text,
+                streaming,
+                status: streaming ? "running" : "completed",
+                title: null,
+                startedAt: now,
+                completedAt: streaming ? null : now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+
+      yield* writeChunk(1, "Hello ", true);
+      yield* TestClock.adjust("60 millis");
+      yield* writeChunk(2, "Hello world!", false);
+      yield* TestClock.adjust("60 millis");
+      yield* orchestrator.dispatch({
+        type: "thread.guest-share.close",
+        commandId: CommandId.make("close:delta"),
+        threadId,
+      });
+
+      const received = Array.from(yield* Fiber.join(collecting));
+      const deltas = received.flatMap((event) =>
+        event.type === "thread" && event.item.kind === "text-delta" ? [event.item] : [],
+      );
+      assert.equal(deltas.length, 1);
+      const delta = deltas[0]!;
+      if (delta.target !== "message") {
+        return assert.fail(`Expected a message text-delta, got ${delta.target}`);
+      }
+      assert.equal(delta.offset, 6);
+      assert.equal(delta.chunk, "world!");
+      assert.equal(delta.done, true);
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("refuses new links and every guest request while the beta is off", () =>
@@ -890,11 +1057,11 @@ it.effect("exposes extracted guest document text and serves original files", () 
     const [notes, malformed, pdf] = requirePresent(message?.attachments);
     const notesFile = yield* guestShares.attachment(session, requirePresent(notes).id);
     const extracted = yield* DocumentText.resolveExtractedTextPath(notesFile.path);
-    assert.equal(extracted, notesFile.path + ".txt");
+    assert.equal(extracted, extractedTextPath(notesFile.path));
     assert.equal(yield* fileSystem.readFileString(requirePresent(extracted)), "Available");
     const malformedFile = yield* guestShares.attachment(session, requirePresent(malformed).id);
     assert.equal(yield* fileSystem.readFileString(malformedFile.path), malformedText);
-    assert.isFalse(yield* fileSystem.exists(malformedFile.path + ".txt"));
+    assert.isFalse(yield* fileSystem.exists(extractedTextPath(malformedFile.path)));
     const pdfFile = yield* guestShares.attachment(session, requirePresent(pdf).id);
     assert.equal(pdfFile.attachment.mimeType, "application/pdf");
     assert.equal(yield* fileSystem.readFileString(pdfFile.path), pdfText);
@@ -928,11 +1095,13 @@ it.effect("[control:quality-guest-document] releases guest copies on cancel", ()
         Fiber.await(submission).pipe(Effect.as("finished")),
       );
       assert.equal(result, "extracted");
-      assert.isTrue((yield* storedFiles).some((name) => name.endsWith(".rtf.txt")));
+      assert.isTrue(
+        (yield* storedFiles).some((name) => name.endsWith(extractedTextPath("x.rtf").slice(1))),
+      );
       yield* Fiber.interrupt(submission);
       assert.deepEqual(yield* storedFiles, before);
       assert.deepEqual(yield* waitingMessages, []);
-    }).pipe(Effect.scoped, Effect.provide(makeLayerTest(layerDocuments)));
+    }).pipe(Effect.scoped, Effect.provide(makeLayerTest(undefined, layerDocuments)));
   }),
 );
 
@@ -1047,7 +1216,7 @@ it.effect("sends a guest's files as the guest's message and keeps them the guest
 
 it.effect("serves the shared thread's files to its guest, never another thread's", () =>
   Effect.gen(function* () {
-    const { orchestrator, guestShares, session, shareId } = yield* joinedGuest;
+    const { orchestrator, guestShares, session } = yield* joinedGuest;
     // Another thread's guest attaches a file.
     const other = yield* shareThreadFor(ThreadId.make("thread:other-share"));
     const otherGuest = yield* guestShares.redeem({ credential: other.credential, name: "Eve" });
@@ -1107,7 +1276,6 @@ it.effect("serves the shared thread's files to its guest, never another thread's
       )).reason,
       "stale_page",
     );
-    assert.isDefined(shareId);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 

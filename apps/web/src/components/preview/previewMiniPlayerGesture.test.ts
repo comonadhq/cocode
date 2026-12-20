@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-
-import { resolveChatCanvasLayout } from "../chat/chatCanvasLayout";
 import {
   type PreviewMiniPlayerGesture,
-  settlePreviewMiniPlayerResize,
   stepPreviewMiniPlayerGesture,
 } from "./previewMiniPlayerGesture";
 
@@ -19,7 +16,7 @@ const gesture: PreviewMiniPlayerGesture = {
   source: { width: 1_200, height: 800 },
   moved: true,
 };
-const pointer = { pointerId: 1, buttons: 1, clientX: 936, clientY: 393 };
+const pointer = { pointerId: 1, pointerType: "mouse", buttons: 1, clientX: 936, clientY: 393 };
 
 describe("stepPreviewMiniPlayerGesture", () => {
   it("ends on a move without the primary button instead of following the hover", () => {
@@ -33,40 +30,5 @@ describe("stepPreviewMiniPlayerGesture", () => {
     expect(stepPreviewMiniPlayerGesture(gesture, { ...pointer, pointerId: 2 }, container)).toEqual({
       kind: "ignore",
     });
-  });
-});
-
-describe("settlePreviewMiniPlayerResize", () => {
-  it("keeps the corner opposite the handle when the source changed shape mid-resize", () => {
-    const source = { width: 1_200, height: 1_000 };
-    const settled = settlePreviewMiniPlayerResize({
-      frame,
-      direction: "northwest",
-      held: gesture.source,
-      source,
-      container,
-    });
-    expect(settled).toEqual({ x: 1_018, y: 407, width: 246, height: 205 });
-    expect(
-      resolveChatCanvasLayout({
-        container,
-        preview: {
-          key: "browser:tab",
-          width: settled!.width,
-          position: settled,
-          source,
-          lastInteraction: "resize",
-        },
-      }).frame,
-    ).toEqual(settled);
-    expect(
-      settlePreviewMiniPlayerResize({
-        frame,
-        direction: "northwest",
-        held: gesture.source,
-        source: { width: 600, height: 400 },
-        container,
-      }),
-    ).toBeNull();
   });
 });

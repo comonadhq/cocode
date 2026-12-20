@@ -68,6 +68,7 @@ export interface IssueScopeTarget {
 }
 
 export interface IssueTarget extends IssueScopeTarget {
+  /** The issue's native id within the scope: `"123"` on GitHub, `"ENG-123"` on Linear. */
   readonly key: string;
 }
 
@@ -92,6 +93,7 @@ export interface TrackerIssueDetail extends TrackerIssueSummary {
   readonly commentAudiences?: boolean | undefined;
   /** Where older comments carry on; null once the conversation is whole. */
   readonly commentsCursor: string | null;
+  /** The issue was read but its comments were not, so `comments` is not the conversation. */
   readonly commentsUnavailable?: boolean;
   readonly events: ReadonlyArray<IssueEvent>;
   readonly linkedPullRequests: ReadonlyArray<IssueLinkedPullRequest>;
@@ -133,6 +135,11 @@ export interface IssueTrackerApi {
         readonly refresh?: boolean | undefined;
       },
   ) => Effect.Effect<TrackerIssuePage, IssueTrackerError>;
+
+  /** Summaries for the requested keys only. Omit issues the viewer cannot read. */
+  readonly getIssueSummaries?: (
+    input: IssueScopeTarget & { readonly keys: ReadonlyArray<string> },
+  ) => Effect.Effect<ReadonlyArray<TrackerIssueSummary>, IssueTrackerError>;
 
   /** The issue with its first page of conversation, in one read where the tracker allows. */
   readonly getIssue: (input: IssueTarget) => Effect.Effect<TrackerIssueDetail, IssueTrackerError>;

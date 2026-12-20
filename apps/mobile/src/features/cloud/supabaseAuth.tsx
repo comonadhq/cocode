@@ -4,12 +4,6 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import {
-  completeAuthCallback,
-  requestGoogleSignIn,
-  type GoogleSignInOutcome,
-} from "@cocode/client-runtime/google-sign-in";
-import { GOOGLE_SIGN_IN_DID_NOT_FINISH, readAuthCallback } from "@cocode/shared/auth";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
@@ -24,6 +18,8 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
+
+import { runGoogleSignIn, type GoogleSignInClient } from "./supabaseAuth.logic";
 
 const secureStoreAuthStorage = {
   getItem: (key: string) => SecureStore.getItemAsync(key),
@@ -59,34 +55,11 @@ function createSupabaseAuthClient(url: string, publishableKey: string) {
   });
 }
 
-interface GoogleSignInClient {
-  readonly auth: Pick<
-    SupabaseClient["auth"],
-    "signInWithOAuth" | "exchangeCodeForSession" | "getSession"
-  >;
-}
-
-const didNotFinish: GoogleSignInOutcome = {
-  kind: "failed",
-  message: GOOGLE_SIGN_IN_DID_NOT_FINISH,
-};
-
 export async function signInWithGoogle(client: GoogleSignInClient): Promise<void> {
-  const outcome = await googleSignInOutcome(client).catch(() => didNotFinish);
-  if (outcome.kind === "failed") throw new Error(outcome.message);
-}
-
-async function googleSignInOutcome(client: GoogleSignInClient): Promise<GoogleSignInOutcome> {
-  const redirectUri = Linking.createURL("auth/callback");
-  const start = await requestGoogleSignIn(client, {
-    redirectTo: redirectUri,
-    skipBrowserRedirect: true,
+  return runGoogleSignIn(client, {
+    createRedirectUrl: (path) => Linking.createURL(path),
+    openAuthSession: (url, redirectUri) => WebBrowser.openAuthSessionAsync(url, redirectUri),
   });
-  if (start.kind === "failed") return start;
-  const result = await WebBrowser.openAuthSessionAsync(start.url, redirectUri);
-  if (result.type !== "success") return { kind: "idle" };
-  const callback = readAuthCallback(result.url, redirectUri);
-  return callback === null ? didNotFinish : completeAuthCallback(client, callback);
 }
 
 export async function signOut(client: SupabaseClient): Promise<void> {

@@ -1,13 +1,46 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
+  type ComposerProjectCandidate,
   type ComposerThreadCandidate,
 } from "./composerThreadItems.ts";
+import { makeThreadOpenLedger } from "./state/threadSearch.ts";
 
 const environmentId = EnvironmentId.make("env-composer");
+
+it("references projects by their host folder, leaving out other machines, archives and scratch", () => {
+  const project: ComposerProjectCandidate = {
+    id: ProjectId.make("common"),
+    environmentId,
+    title: "Common library",
+    workspaceRoot: "/work/Shared code",
+  };
+  const projects = [
+    project,
+    { ...project, id: ProjectId.make("remote"), environmentId: EnvironmentId.make("other") },
+    { ...project, id: ProjectId.make("archived"), archivedAt: "2026-10-01T00:00:00.000Z" },
+    { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+  ];
+  const expected = [
+    {
+      id: "project:env-composer:common",
+      type: "path",
+      path: "/work/Shared code",
+      label: "Common library",
+      description: "/work/Shared code",
+    },
+  ];
+  expect(matchComposerProjectItems({ projects, environmentId, query: " COMMON " })).toEqual(
+    expected,
+  );
+  expect(matchComposerProjectItems({ projects, environmentId, query: "shared" })).toEqual(expected);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "" })).toEqual([]);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "missing" })).toEqual([]);
+});
 
 function shell(
   id: string,
@@ -29,8 +62,9 @@ function shell(
   };
 }
 
-it("ranks thread mentions like the palette and leaves out subagent threads", () => {
+it("ranks thread mentions like the palette and leaves out subagent, remote-delegate, and departed threads", () => {
   const items = matchComposerThreadItems({
+    threadOpens: makeThreadOpenLedger(),
     shells: [
       shell("newer-mid-word", "Remodel the settings page", {
         updatedAt: "2026-10-20T00:00:00.000Z",
@@ -41,6 +75,22 @@ it("ranks thread mentions like the palette and leaves out subagent threads", () 
           rootThreadId: ThreadId.make("word"),
           parentThreadId: ThreadId.make("word"),
           relationshipToParent: "subagent",
+        },
+      }),
+      shell("remote-delegate", "Model task", {
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("env-parent"),
+          threadId: ThreadId.make("parent"),
+          title: "Model task",
+        },
+      }),
+      shell("departed", "Model handoff", {
+        handoff: {
+          handoffId: "h-1",
+          state: "departed",
+          environmentId: EnvironmentId.make("env-dest"),
+          label: "Dest",
+          threadId: ThreadId.make("dest"),
         },
       }),
       shell("other-environment", "Model docs", { environmentId: EnvironmentId.make("env-other") }),
@@ -57,6 +107,7 @@ it("ranks thread mentions like the palette and leaves out subagent threads", () 
 it("also offers threads on linked machines, naming the machine, but no other machine's", () => {
   const vps = EnvironmentId.make("env-vps");
   const items = matchComposerThreadItems({
+    threadOpens: makeThreadOpenLedger(),
     shells: [
       shell("here", "Deploy script"),
       shell("there", "Deploy script", { environmentId: vps }),
@@ -78,6 +129,7 @@ it("also offers threads on linked machines, naming the machine, but no other mac
   ]);
 
   const sameIdItems = matchComposerThreadItems({
+    threadOpens: makeThreadOpenLedger(),
     shells: [
       shell("same", "Deploy script"),
       shell("same", "Deploy script", { environmentId: vps }),

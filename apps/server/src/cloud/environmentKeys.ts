@@ -133,6 +133,7 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const signature = yield* Signature.Signature;
     const keyPair = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);
+    // Parsed lazily so corrupt key material fails Connect operations, not server startup.
     let privateKey: Jwk.PrivateKey | undefined;
     return EnvironmentSigningKey.of({
       publicKey: keyPair.publicKey,

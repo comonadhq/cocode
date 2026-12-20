@@ -1,5 +1,5 @@
 // Written the way an agent with only the skill would write it.
-// @effect-diagnostics globalDateInEffect:off
+// oxlint-disable effecttsgo/global-date-in-effect -- Eval fixture written as an agent would author a workflow module.
 // A replay in the same process finds the time it kept; a restarted server does not.
 const { workflow, wait, stop } = CoCode;
 

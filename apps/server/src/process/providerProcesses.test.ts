@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real processes stand in for servers and CLIs.
+// oxlint-disable effecttsgo/node-builtin-import -- real processes stand in for servers and CLIs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -20,6 +20,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessLauncher from "./ProcessLauncher.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 
+// Real child processes stand in for servers and CLIs; only PIDs captured at spawn are signalled.
 const ownedProcess = Effect.gen(function* () {
   const ready = yield* Deferred.make<void>();
   const exited = yield* Deferred.make<void>();

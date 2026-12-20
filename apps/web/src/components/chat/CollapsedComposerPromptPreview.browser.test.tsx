@@ -4,11 +4,9 @@ import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import { expect, it } from "vite-plus/test";
 
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
-import {
-  environmentContextRecord,
-  environmentContextReference,
-} from "~/lib/composerContextRecords";
+import { formatInlineContextReference } from "@cocode/client-runtime/composer-editor/inline-context-references";
+import { environmentContextRecord } from "@cocode/shared/composerContextReferences";
+import { environmentContextReference } from "~/lib/composerContextRecords";
 import { composerContextRecordsFromDraft } from "../composerContextPresentation";
 import { render } from "../../../test/render";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
@@ -30,6 +28,7 @@ function quote(text: string, comment?: string): string {
 
 it("shows quotes, file mentions, context references and skills as chips", async () => {
   const buildHost = environmentContextRecord(EnvironmentId.make("environment:build"), "Build host");
+  // No draft record backs this one, so the editor shows it as unresolved and so must the row.
   const terminal = formatInlineContextReference({
     kind: "terminal",
     contextId: "terminal_1",
@@ -74,5 +73,6 @@ it("shows quotes, file mentions, context references and skills as chips", async 
   expect(container.textContent).toBe(
     "Cache the parsed config. vs Also on 429? in package.json and file.txt per Terminal 1 on Build host with Review PR please",
   );
+  // The row is one tap target that expands the composer, so chips stay inert.
   expect(container.querySelector("button, a, [tabindex]")).toBeNull();
 });

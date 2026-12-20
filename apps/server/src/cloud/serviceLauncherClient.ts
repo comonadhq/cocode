@@ -8,18 +8,24 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as DatabaseMigrationProgress from "../persistence/DatabaseMigrationProgress.ts";
 import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
-import { BOOT_SERVICE_LOG_FILE, bootServiceUnitPath } from "./bootService.ts";
+import { bootServiceUnitPath } from "./bootService.ts";
 import {
+  generatedWindowsShimTarget,
+  isVersionExecutable,
+  launcherOwnsVersionsDir,
   ownsVersionExecutable,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
-  readPosixLauncher,
+  readPosixLauncherTarget,
   writePosixLauncher,
 } from "./pinnedRuntime.ts";
 import {
@@ -117,11 +123,14 @@ export class ServiceLauncherClient extends Context.Service<
   ServiceLauncherClient,
   {
     readonly managed: boolean;
+    /** The supervising launcher's protocol. A remote update never replaces the launcher,
+        so it can be older than this runtime's own. */
     readonly protocol: SupportedLauncherProtocol | undefined;
     readonly requestUpdate: (input: {
       readonly targetVersion: string;
       readonly dbPath: string;
     }) => Effect.Effect<string, ServiceLauncherClientError | ServiceLauncherRejectedError>;
+    /** Owned `cocode` launchers move to the new runtime only when this start commits the trial. */
     readonly prepareTrial: (input: {
       readonly baseDir: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
@@ -157,12 +166,77 @@ export const resolveServiceLauncherMode = Effect.fn("cloud.service_launcher_clie
   },
 );
 
+const repointWindowsShims = Effect.fn("cloud.service_launcher_client.repoint_windows_shims")(
+  function* (input: { readonly baseDir: string; readonly targetVersion: string }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const environment = yield* HostProcess.Environment;
+    const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
+    const realVersionsDir = yield* fs
+      .realPath(versionsDir)
+      .pipe(Effect.orElseSucceed(() => versionsDir));
+    const target = pinnedRuntimePaths(path, input.baseDir, input.targetVersion, "win32");
+    const installBinDir =
+      environment["COCODE_INSTALL_BIN_DIR"] ||
+      (environment["USERPROFILE"]
+        ? path.join(environment["USERPROFILE"], ".local", "bin")
+        : undefined);
+    // The service does not see the installer's bin dir or PATH; the installer records its shim.
+    const recorded = yield* fs
+      .readFileString(path.join(path.dirname(versionsDir), "launchers"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const candidates = new Set(
+      [
+        ...(installBinDir === undefined ? [] : [path.join(installBinDir, "cocode.cmd")]),
+        ...(environment["PATH"] ?? environment["Path"] ?? "")
+          .split(";")
+          .filter((directory) => directory.trim().length > 0)
+          .map((directory) => path.join(directory, "cocode.cmd")),
+        ...recorded
+          .split(/\r?\n/)
+          .filter((shim) => path.basename(shim).toLowerCase() === "cocode.cmd"),
+      ]
+        .filter((shim) => path.isAbsolute(shim))
+        .map((shim) => path.resolve(shim)),
+    );
+    for (const shim of candidates) {
+      yield* Effect.gen(function* () {
+        const contents = yield* fs.readFileString(shim).pipe(Effect.option);
+        if (Option.isNone(contents)) return;
+        const current = generatedWindowsShimTarget(contents.value);
+        if (current === undefined) return;
+        // The installer may have reached the same CoCode home through a junction.
+        if (
+          !isVersionExecutable(path, versionsDir, current) &&
+          !isVersionExecutable(
+            path,
+            realVersionsDir,
+            yield* fs.realPath(current).pipe(Effect.orElseSucceed(() => current)),
+          )
+        )
+          return;
+        yield* fs.writeFileString(shim, `@echo off\r\n"${target.entryPath}" %*`);
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Could not move the cocode command to the updated version", {
+                launchedAs: shim,
+                cause,
+              }),
+        ),
+      );
+    }
+  },
+);
+
 export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint_launchers")(
   function* (input: { readonly baseDir: string; readonly targetVersion: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const environment = yield* HostProcess.Environment;
     const platform = yield* HostProcess.Platform;
+    if (platform === "win32") return yield* repointWindowsShims(input);
     if (platform !== "linux" && platform !== "darwin") return;
     const installBinDir =
       environment["COCODE_INSTALL_BIN_DIR"] ||
@@ -199,6 +273,10 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       }
     }
     const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
+    const realVersionsDir = yield* fs
+      .realPath(versionsDir)
+      .pipe(Effect.orElseSucceed(() => versionsDir));
+    // The service does not see the installer's bin dir or PATH; the installer records its launcher.
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
@@ -209,15 +287,40 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
     }
     const target = pinnedRuntimePaths(path, input.baseDir, input.targetVersion, platform);
     for (const launchedAs of candidates) {
-      yield* Effect.gen(function* () {
-        const command = yield* readPosixLauncher(launchedAs);
-        if (
-          command === undefined ||
-          !(yield* ownsVersionExecutable(versionsDir, command.executable))
-        )
-          return;
-        yield* writePosixLauncher({ launcher: launchedAs, executable: target.entryPath });
-      }).pipe(
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const linkTarget = yield* fs.readLink(launchedAs).pipe(
+            Effect.asSome,
+            Effect.catchIf(
+              (error) =>
+                error.reason._tag === "NotFound" ||
+                (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "EINVAL",
+              () => Effect.succeedNone,
+            ),
+          );
+          // A legacy symlink, or the script install.sh and `cocode update` write.
+          const current = Option.isSome(linkTarget)
+            ? path.resolve(path.dirname(launchedAs), linkTarget.value)
+            : yield* readPosixLauncherTarget(launchedAs);
+          if (current === undefined) return;
+          // The installer may have reached the same CoCode home through a symlink.
+          if (
+            !launcherOwnsVersionsDir(path, versionsDir, current) &&
+            !(yield* ownsVersionExecutable(versionsDir, current)) &&
+            !launcherOwnsVersionsDir(
+              path,
+              realVersionsDir,
+              yield* fs.realPath(current).pipe(Effect.orElseSucceed(() => current)),
+            )
+          )
+            return;
+          yield* writePosixLauncher({
+            launcher: launchedAs,
+            executable: target.entryPath,
+            exclusive: false,
+          });
+        }),
+      ).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.interrupt
@@ -231,9 +334,31 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
   },
 );
 
+/** Completes when the launcher asks this server to stop, which Windows cannot signal. */
+export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client.await_stop")(
+  function* (options?: { readonly currentVersion?: string }) {
+    const startup = yield* resolveStartup(options).pipe(Effect.option);
+    if (Option.isNone(startup) || !startup.value.managed) return yield* Effect.never;
+    const { host } = startup.value;
+    return yield* Effect.callback<void>((resume) => {
+      const onMessage = (...args: ReadonlyArray<unknown>) => {
+        if (decodeServiceLauncherParentMessage(args[0])?.type === "stop") resume(Effect.void);
+      };
+      host.on("message", onMessage);
+      return Effect.sync(() => host.off("message", onMessage));
+    });
+  },
+);
+
+/**
+ * A protocol-3 launcher predates the launcher's 10 MiB log cap, and a remote update never
+ * replaces it, so the server caps the log that launchd or systemd appends to. Caps it once,
+ * then every 10 minutes for the rest of the scope.
+ */
 export const capLegacyLauncherLog = Effect.fn(
   "cloud.service_launcher_client.cap_legacy_launcher_log",
 )(function* () {
+  // Only a server the service manager started; tests and manual launches leave the unit alone.
   const unitName = (yield* HostProcess.Environment)[SERVICE_UNIT_ENV]?.trim();
   if (!unitName) return;
   const fs = yield* FileSystem.FileSystem;
@@ -242,13 +367,9 @@ export const capLegacyLauncherLog = Effect.fn(
   if (defaultUnitPath === undefined) return;
   const unitPath = path.join(path.dirname(defaultUnitPath), path.basename(unitName));
   const contents = yield* fs.readFileString(unitPath).pipe(Effect.option);
+  // A Windows task passes its log to the launcher as a flag, so it has no path here.
   const logPath = Option.isSome(contents) ? serviceUnitLogPathOf(contents.value) : undefined;
-  if (
-    logPath === undefined ||
-    !path.isAbsolute(logPath) ||
-    path.basename(logPath) !== BOOT_SERVICE_LOG_FILE
-  )
-    return;
+  if (logPath === undefined) return;
   const cap = Effect.promise(() => boundServiceLog(logPath));
   yield* cap;
   yield* cap.pipe(
@@ -262,6 +383,7 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   readonly currentVersion?: string;
 }) {
   const { host, context, managed } = yield* resolveStartup(options);
+  // prepareTrial runs later, outside whatever context built the client.
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const environment = yield* HostProcess.Environment;
@@ -398,5 +520,31 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
     prepareTrial,
   });
 });
+
+// Well inside the launcher's prepared deadline.
+const MIGRATING_REPORT_INTERVAL = "1 minute";
+
+/**
+ * The launcher restarts its prepared deadline on each report, so a long migration is not rolled
+ * back. Built before persistence, unlike the client, so it runs while migrations do.
+ */
+export const layerReportTrialMigrations = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { host, context } = yield* resolveStartup();
+    const pending = context?.update?.status === "pending" ? context.update : undefined;
+    if (pending === undefined) return;
+    const migration = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
+    yield* Ref.get(migration.current).pipe(
+      Effect.flatMap((step) =>
+        step === null
+          ? Effect.void
+          : // A closed channel reaches the callback instead of throwing.
+            Effect.sync(() => host.send({ type: "migrating", updateId: pending.id }, () => {})),
+      ),
+      Effect.repeat(Schedule.spaced(MIGRATING_REPORT_INTERVAL)),
+      Effect.forkScoped,
+    );
+  }).pipe(Effect.ignore),
+);
 
 export const layer = Layer.effect(ServiceLauncherClient, make());

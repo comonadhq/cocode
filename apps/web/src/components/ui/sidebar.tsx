@@ -1,6 +1,8 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { type M, T, useGT, useMessages } from "gt-react";
 import { PanelLeftCloseIcon, PanelLeftIcon } from "lucide-react";
 import * as React from "react";
 import { cn } from "~/lib/utils";
@@ -33,7 +35,6 @@ const SIDEBAR_WIDTH_MOBILE = "calc(100vw - var(--spacing) * 3)";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 16 * 16;
 const SIDEBAR_COLLAPSE_DRAG_RATIO = 0.75;
-const SIDEBAR_TITLEBAR_CONTROL_SIZE = "max-sm:[--workspace-titlebar-control-size:--spacing(8)]";
 
 type SidebarContextProps = {
   state: ResponsiveSidebarState;
@@ -116,6 +117,7 @@ function useSidebarVisibility() {
   return isMobile ? openMobile : open;
 }
 
+/** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
 function useMobileSidebarSheetMounted() {
   const context = React.use(SidebarContext);
   return context !== null && context.isMobile && context.mobileSheetMounted;
@@ -157,7 +159,7 @@ interface SidebarOpenState {
 }
 
 /** Per-provider open state, kept outside React so shortcuts can toggle it at event time. */
-function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undefined) {
+function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undefined, m: M) {
   let state: SidebarOpenState = {
     open: readStoredSidebarOpen(storageKey) ?? defaultOpen,
     openMobile: false,
@@ -174,7 +176,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
       moveFocusOutOfCollapsingSidebar();
     }
     if (open !== state.open) {
-      if (!isMobileViewport()) announceSidebarVisibility(open);
+      if (!isMobileViewport()) announceSidebarVisibility(open, m);
       publish({ ...state, open });
     }
     if (storageKey) writeLocalStorageValue(storageKey, open, defaultOpen, Schema.Boolean);
@@ -214,7 +216,8 @@ function SidebarProvider({
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
-  const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
+  const m = useStableCallback(useMessages());
+  const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -224,6 +227,7 @@ function SidebarProvider({
   if (openMobile && !mobileSheetMounted) {
     setMobileSheetMounted(true);
   }
+  // Widening mid-close unmounts the sheet before its close completes.
   if (!isMobile && !openMobile && mobileSheetMounted) {
     setMobileSheetMounted(false);
   }
@@ -248,11 +252,7 @@ function SidebarProvider({
     <SidebarContext value={contextValue}>
       <SidebarMobileContext value={mobileContextValue}>
         <div
-          className={cn(
-            "group/sidebar-wrapper flex min-h-svh w-full",
-            SIDEBAR_TITLEBAR_CONTROL_SIZE,
-            className,
-          )}
+          className={cn("group/sidebar-wrapper flex min-h-svh w-full", className)}
           data-sidebar-state={state}
           data-slot="sidebar-wrapper"
           style={
@@ -312,6 +312,8 @@ function Sidebar({
   resizable?: boolean | SidebarResizableOptions;
 }) {
   const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted } = useSidebar();
+  const gt = useGT();
+  // Not usePanelAnimationSettings: its navigation suppression would snap the sheet shut mid-exit when an item navigates.
   const panelAnimationDurationMs = useClientSettings(
     (settings) => settings.panelAnimationDurationMs,
   );
@@ -349,6 +351,7 @@ function Sidebar({
           }}
           open={openMobile}
         >
+          {/* Children stay mounted while closed so their window shortcuts, like thread jumps, keep working. */}
           <SheetPopup
             keepMounted
             {...(panelAnimationsActive ? {} : { transitionDurationMs: 0 })}
@@ -368,13 +371,14 @@ function Sidebar({
             }
           >
             <SheetHeader className="sr-only">
-              <SheetTitle>{props["aria-label"] ?? "Sidebar"}</SheetTitle>
-              <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+              <SheetTitle>{props["aria-label"] ?? gt`Sidebar`}</SheetTitle>
+              <SheetDescription>
+                <T>Displays the mobile sidebar.</T>
+              </SheetDescription>
             </SheetHeader>
             <div
               className={cn(
                 "flex h-full w-full flex-col pb-safe pt-safe",
-                SIDEBAR_TITLEBAR_CONTROL_SIZE,
                 side === "left" ? "pl-safe" : "pr-safe",
               )}
               {...props}
@@ -464,7 +468,9 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       {...props}
     >
       {isOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftIcon className="size-4" />}
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">
+        <T>Toggle Sidebar</T>
+      </span>
     </Button>
   );
 }
@@ -491,6 +497,7 @@ function commitSidebarWidth(
 
 function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOptions }) {
   const { setOpen } = useSidebar();
+  const gt = useGT();
   const [near, setNear] = React.useState(false);
   const suppressClick = React.useRef(false);
   const resize = useResizeDrag<HTMLButtonElement>((event) => {
@@ -549,7 +556,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
       onPointerLeave={() => setNear(false)}
     >
       <button
-        aria-label="Show sidebar"
+        aria-label={gt`Show sidebar`}
         className={cn(
           "absolute inset-0 cursor-e-resize before:absolute before:inset-y-0 before:left-0 before:w-1/2 before:rounded-md before:bg-sidebar-border",
           !near && "opacity-0",
@@ -587,12 +594,13 @@ function SidebarRail({
   ...props
 }: React.ComponentProps<"button">) {
   const { open, setOpen, toggleSidebar, onCollapse } = useSidebar();
+  const gt = useGT();
   const sidebarInstance = React.use(SidebarInstanceContext);
   const suppressClickRef = React.useRef(false);
   const resolvedResizable = sidebarInstance?.resizable ?? null;
   const canResize = resolvedResizable !== null && open;
-  const railLabel = canResize ? "Resize Sidebar" : "Toggle Sidebar";
-  const railTitle = canResize ? "Drag to resize sidebar" : "Toggle Sidebar";
+  const railLabel = canResize ? gt`Resize Sidebar` : gt`Toggle Sidebar`;
+  const railTitle = canResize ? gt`Drag to resize sidebar` : gt`Toggle Sidebar`;
   const resize = useResizeDrag<HTMLButtonElement>((event) => {
     const options = resolvedResizable;
     if (!options || !open) return null;
@@ -825,6 +833,7 @@ function SidebarContent({
         viewportTabIndex={-1}
         className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]"
       >
+        {/* overflow-x-clip: touch hit areas (Button's 44px ::after) at the right edge must not give the list a sideways scroll. */}
         <div
           className={cn(
             "flex w-full min-w-0 flex-col overflow-x-clip [overflow-anchor:none] group-data-[collapsible=icon]:overflow-hidden [&>[data-sidebar=group]+[data-sidebar=group]]:pt-0",

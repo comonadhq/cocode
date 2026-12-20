@@ -7,6 +7,7 @@ const STREAM_SECTORS = 8;
 const FREE = 0xffffffff;
 const END_OF_CHAIN = 0xfffffffe;
 
+// Version 3 container: FAT in sector 0, directory in sector 1, then two 4 KiB streams.
 function version3Container(sizeHighBits: number) {
   const sectors = 2 + STREAM_SECTORS * 2;
   const bytes = new ArrayBuffer(SECTOR * (sectors + 1));

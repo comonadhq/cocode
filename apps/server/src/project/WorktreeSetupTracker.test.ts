@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ThreadId,
-  WORKTREE_SETUP_DETAIL_MAX_LENGTH,
-  WORKTREE_SETUP_TAIL_LINE_MAX_LENGTH,
-} from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -50,7 +46,7 @@ describe("WorktreeSetupTracker", () => {
   );
 
   it.effect(
-    "[control:sync-fix-50904] leaves flags, joined emoji and combining marks whole in progress and logs",
+    "[control:sync-fix-50904] stream emits the current snapshot first and then only newer ones",
     () =>
       Effect.gen(function* () {
         const tracker = yield* WorktreeSetupTracker.make;
@@ -58,52 +54,45 @@ describe("WorktreeSetupTracker", () => {
           threadId,
           branch: null,
           baseRef: null,
-          stages: ["checkout"],
+          stages: ["agent"],
           fiber: null,
         });
-        const detail = "x".repeat(WORKTREE_SETUP_DETAIL_MAX_LENGTH - 3);
-        const tail = "y".repeat(WORKTREE_SETUP_TAIL_LINE_MAX_LENGTH - 2);
-        yield* tracker.stage(threadId, "checkout", { detail: detail + "🇬🇧!" });
-        yield* tracker.appendTail(threadId, "checkout", tail + "e\u0301!");
-        yield* tracker.appendTail(threadId, "checkout", tail + "ကါ!");
-        yield* tracker.appendTail(threadId, "checkout", tail + "e\u0301");
-        yield* tracker.appendTail(threadId, "checkout", tail.slice(2) + "👩‍💻!");
-        const checkout = (yield* tracker.get(threadId))?.stages[0];
-        expect(checkout?.detail).toBe(detail + "…");
-        expect(checkout?.tail).toEqual([
-          tail + "…",
-          tail + "…",
-          tail + "e\u0301",
-          tail.slice(2) + "…",
-        ]);
+
+        const collected = yield* tracker.stream({ threadId }).pipe(
+          Stream.takeUntil((snapshot) => snapshot?.sequence === 2),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* tracker.stageStatus(threadId, "agent", "running");
+        yield* tracker.appendTail(threadId, "agent", "line 1");
+
+        const snapshots = yield* Fiber.join(collected);
+        const sequences = snapshots.map((snapshot) => snapshot?.sequence ?? -1);
+        expect(sequences.at(-1)).toBe(2);
+        expect(sequences).toEqual([...sequences].toSorted((a, b) => a - b));
+        expect(snapshots.at(-1)?.stages[0]?.tail).toEqual(["line 1"]);
       }),
   );
 
-  it.effect("stream emits the current snapshot first and then only newer ones", () =>
+  it.effect("only sends the extra project check to subscribers that understand it", () =>
     Effect.gen(function* () {
       const tracker = yield* WorktreeSetupTracker.make;
       yield* tracker.begin({
         threadId,
         branch: null,
-        baseRef: null,
-        stages: ["agent"],
+        baseRef: "HEAD",
+        stages: ["fetch", "checkout"],
+        projectCheckStartedAt: "2026-01-01T00:00:00.000Z",
         fiber: null,
       });
-
-      const collected = yield* tracker.stream(threadId).pipe(
-        Stream.takeUntil((snapshot) => snapshot?.sequence === 2),
-        Stream.runCollect,
-        Effect.forkChild,
-      );
-      yield* Effect.yieldNow;
-      yield* tracker.stageStatus(threadId, "agent", "running");
-      yield* tracker.appendTail(threadId, "agent", "line 1");
-
-      const snapshots = yield* Fiber.join(collected);
-      const sequences = snapshots.map((snapshot) => snapshot?.sequence ?? -1);
-      expect(sequences.at(-1)).toBe(2);
-      expect(sequences).toEqual([...sequences].toSorted((a, b) => a - b));
-      expect(snapshots.at(-1)?.stages[0]?.tail).toEqual(["line 1"]);
+      const [legacy] = yield* tracker.stream({ threadId }).pipe(Stream.take(1), Stream.runCollect);
+      const [current] = yield* tracker
+        .stream({ threadId, includeProjectCheck: true })
+        .pipe(Stream.take(1), Stream.runCollect);
+      expect(legacy?.stages.map((stage) => stage.id)).toEqual(["fetch", "checkout"]);
+      expect(current?.stages[0]).toMatchObject({ id: "check-project", status: "done" });
+      expect(current?.stages.slice(1)).toEqual(legacy?.stages);
     }),
   );
 

@@ -1,4 +1,3 @@
-import { SEND_TO_USER_TOOL_NAME } from "@cocode/contracts";
 import {
   LEGACY_MCP_NAMESPACE_PATTERN,
   LEGACY_MCP_PREFIX_PATTERN,
@@ -65,6 +64,9 @@ export type CoCodeMcpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "widget-set"
+  | "widget-list"
+  | "widget-delete"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -101,7 +103,9 @@ export type CoCodeMcpToolSummaryAction =
   | "html-render"
   | "shared-context-retrieve"
   | "shared-context-propose"
-  | "send-to-user";
+  | "send-to-user"
+  | "search-repo-prs"
+  | "tool-search";
 
 export interface CoCodeMcpToolDefinition {
   readonly displayName: string;
@@ -132,7 +136,7 @@ const MCP_SERVER_REMOVE = tool(
   "mcp-server-remove",
 );
 
-const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
+const COCODE_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -258,6 +262,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     "background-wait",
   ),
   cocode_thread_interrupt: tool(
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a CoCode thread"],
+    "thread-interrupt",
+  ),
+  cocode_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a CoCode thread"],
     "thread-interrupt",
   ),
@@ -437,6 +445,7 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Organize", "Organizing", "Organized", "a thread"],
     "thread-organize",
   ),
+  cocode_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   cocode_thread_update: tool(
     ["Update", "Updating", "Updated", "CoCode thread metadata"],
     "thread-update",
@@ -470,6 +479,12 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   ),
   cocode_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   cocode_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  cocode_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
+  cocode_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
+  cocode_widget_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
+    "widget-delete",
+  ),
   cocode_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   cocode_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
@@ -514,8 +529,17 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Propose", "Proposing", "Proposed", "a shared-context change"],
     "shared-context-propose",
   ),
-  [SEND_TO_USER_TOOL_NAME]: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-};
+  ask_questions: tool(["Ask", "Asking", "Asked", "questions"], "question-respond"),
+  draft_issue_memories: tool(["Draft", "Drafting", "Drafted", "issue memories"], "list-issues"),
+  send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  tool_search: tool(["Search", "Searching", "Searched", "CoCode tools"], "tool-search"),
+} satisfies Record<string, CoCodeMcpToolDefinition>;
+
+/** Every CoCode MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+export type CoCodeMcpToolId = keyof typeof COCODE_MCP_TOOL_DEFINITIONS;
+
+const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> =
+  COCODE_MCP_TOOL_DEFINITIONS;
 
 export const COCODE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(COCODE_MCP_TOOLS));
 
@@ -577,6 +601,10 @@ function parseCoCodeMcpToolName(value: string): string | null {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+export function isCoCodeMcpServerName(server: string): boolean {
+  return COCODE_MCP_SERVER_ALIASES.has(server.toLowerCase());
 }
 
 export function resolveCoCodeMcpToolId(toolName: string | null | undefined): string | null {

@@ -165,6 +165,7 @@ export function createProjectFaviconCache(input: {
         const entry = decodeEntry(record);
         if (Option.isSome(entry)) entries.set(keyFor(entry.value), entry.value);
       }
+      // Icons loaded while storage was failing are newer than their saved copies.
       for (const [key] of loaded) entries.delete(key);
       for (const [key, entry] of loaded) entries.set(key, entry);
       trim();

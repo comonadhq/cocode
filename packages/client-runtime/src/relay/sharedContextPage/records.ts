@@ -9,6 +9,7 @@ import type {
   Suppression,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
+import { mSource, msg } from "gt-i18n";
 import {
   choice,
   control,
@@ -87,22 +88,22 @@ type MemoryTarget =
 
 export function memoryForm(target: MemoryTarget, data: SharedContextAccountData): PanelForm {
   const base = {
-    description: "Your memory takes priority over generated suggestions in its scope.",
-    submitLabel: "Save memory",
+    description: msg("Your memory takes priority over generated suggestions in its scope."),
+    submitLabel: msg("Save memory"),
   };
   switch (target.kind) {
     case "new": {
       const projects = data.overview.sharedProjects;
       return {
         ...base,
-        title: "Add a memory",
+        title: msg("Add a memory"),
         fields: [
           field("statement", "Memory", "", "multiline"),
           choice(
             "scope",
             "Applies to",
             [
-              { value: "personal", label: "Personal" },
+              { value: "personal", label: msg("Personal") },
               ...projects.map((project) => ({
                 value: `project:${project.sharedProjectId}`,
                 label: project.name,
@@ -130,7 +131,7 @@ export function memoryForm(target: MemoryTarget, data: SharedContextAccountData)
     case "project":
       return {
         ...base,
-        title: "Add a project memory",
+        title: msg("Add a project memory"),
         fields: [field("statement", "Memory", "", "multiline")],
         command: (values) => ({
           _tag: "correct-memory",
@@ -142,7 +143,7 @@ export function memoryForm(target: MemoryTarget, data: SharedContextAccountData)
     case "replace":
       return {
         ...base,
-        title: "Correct this memory",
+        title: msg("Correct this memory"),
         fields: [field("statement", "Memory", target.statement, "multiline")],
         command: (values) => ({
           _tag: "correct-memory",
@@ -281,7 +282,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
             ),
           ),
           forgotten === undefined
-            ? { kind: "forget", label: "Forget", record: ref(record) }
+            ? { kind: "forget", label: msg("Forget"), record: ref(record) }
             : control("Undo forgetting", {
                 _tag: "reverse-suppression",
                 suppressionId: forgotten.suppressionId,
@@ -289,7 +290,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
               }),
           ...body.evidence.map((evidence, index): PanelAction => ({
             kind: "query",
-            label: `Evidence ${index + 1}`,
+            label: mSource(msg`Evidence ${{ index: index + 1 }}`),
             query: { _tag: "source", sourceUnitId: evidence.sourceUnitId },
           })),
           remove,

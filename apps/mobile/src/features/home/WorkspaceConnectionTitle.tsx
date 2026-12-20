@@ -1,13 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
+import { useAtomValue } from "@effect/atom-react";
+import { useGT, useMessages } from "gt-react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { useDeadlinePassed } from "../../lib/clock";
 import { cn } from "../../lib/cn";
+import { useDeadlinePassed } from "../../lib/clock";
 import { syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import {
@@ -33,8 +34,10 @@ const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
  */
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
   const { state } = useWorkspaceState();
+  const m = useMessages();
+  // The syncing set is already delayed, so it shows without the delay below.
   const syncingRows = useAtomValue(syncingThreadsEnvironmentIdsAtom).size > 0;
-  const presentation = workspaceConnectionStatusPresentation(state, syncingRows);
+  const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows);
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));
@@ -107,6 +110,7 @@ export function WorkspaceConnectionTitle(props: {
   readonly maxWidth?: number;
 }) {
   const status = use(ConnectionStatusContext);
+  const gt = useGT();
   const size = props.size ?? "navbar";
   const { scale } = useAndroidControlSizing();
 
@@ -122,8 +126,9 @@ export function WorkspaceConnectionTitle(props: {
 
   return (
     <StatusFadeIn animate={status.fadeIn} grow={props.grow} maxWidth={props.maxWidth}>
+      {/* Syncing clears by itself, so it is a status, not a button. */}
       <Pressable
-        accessibilityHint={status.syncing ? undefined : "Opens environment settings"}
+        accessibilityHint={status.syncing ? undefined : gt`Opens environment settings`}
         accessibilityLabel={status.label}
         accessibilityLiveRegion={status.syncing ? "polite" : undefined}
         accessibilityRole={status.syncing ? "text" : "button"}
@@ -138,7 +143,7 @@ export function WorkspaceConnectionTitle(props: {
       >
         {status.syncing ? (
           <SymbolView
-            name="arrow.clockwise"
+            name="arrow.triangle.2.circlepath"
             size={Math.round((size === "pageTitle" ? 17 : 15) * scale)}
             tintColorClassName="accent-primary-text"
             type="monochrome"

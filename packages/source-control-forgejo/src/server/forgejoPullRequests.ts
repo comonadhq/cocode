@@ -13,6 +13,10 @@ const Branch = Schema.Struct({
   sha: Schema.String,
   repo: Schema.NullOr(Repository),
 });
+// Once a pull request's head branch is deleted, Forgejo reports `ref` as `refs/pull/<N>/head`
+// and keeps the branch name only in `label`. An AGit pull request (`flow` 1) has no branch, only a
+// `user/topic` label, and without `repo` (a deleted fork) the label could name any repository's
+// branch, so the ref stays in both cases.
 export function forgejoHeadBranch(pr: {
   readonly flow?: number | undefined;
   readonly head: {
@@ -53,9 +57,9 @@ export function toForgejoChangeRequest(raw: typeof ForgejoPullRequestSchema.Type
     mergedAt: raw.merged_at ?? null,
     updatedAt: raw.updated_at ?? Option.none(),
     isCrossRepository:
-      raw.head.repo !== null &&
       raw.base.repo !== null &&
-      raw.head.repo.full_name !== raw.base.repo.full_name,
+      (raw.head.repo === null ||
+        raw.head.repo.full_name.toLowerCase() !== raw.base.repo.full_name.toLowerCase()),
     headRepositoryNameWithOwner: raw.head.repo?.full_name ?? null,
     headRepositoryOwnerLogin: raw.head.repo?.owner.login ?? null,
   };

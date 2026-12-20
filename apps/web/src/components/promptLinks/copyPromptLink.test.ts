@@ -48,8 +48,8 @@ describe("composerPromptLink", () => {
       withContext: false,
     });
 
-    if (link === null) throw new Error("Expected a prompt link");
-    const parsed = parseNewThreadLink(new URL(link).search);
+    expect(link).not.toBeNull();
+    const parsed = parseNewThreadLink(new URL(link!).search);
     expect(parsed).toMatchObject({
       ok: true,
       value: { prompt: { text: '    if ready:\n        print("go")' } },

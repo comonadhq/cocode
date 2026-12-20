@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
   AuthSettingsWriteScope,
@@ -11,11 +12,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { projectScriptMenuLabel } from "@cocode/shared/projectScripts";
+import { projectScriptMenuLabel } from "@cocode/shared/projectScriptsCopy";
 import { ChevronDownIcon, DownloadIcon, PlusIcon, SettingsIcon, WrenchIcon } from "lucide-react";
 import React, { useState } from "react";
+import { T, useGT, useMessages, Var } from "gt-react";
 
 import { commandForProjectScript, primaryProjectScript } from "~/projectScripts";
+import { textDirection } from "~/textDirection";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
@@ -96,12 +99,16 @@ export default function ProjectScriptsControl({
   onUpdateScript,
   onDeleteScript,
 }: ProjectScriptsControlProps) {
+  const gt = useGT();
+  const messages = useMessages();
   const isPanel = displayMode === "panel";
   const ActionGroup = isPanel ? "div" : Group;
   const panelAnchorRef = React.useRef<HTMLDivElement | null>(null);
   const keybindings =
-    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
-    DEFAULT_RESOLVED_KEYBINDINGS;
+    useAtomValue(
+      serverEnvironment.configValueAtom(environmentId),
+      (config) => config?.keybindings,
+    ) ?? DEFAULT_RESOLVED_KEYBINDINGS;
   const [actionsMenuOpen, setActionsMenuOpen] = useState({
     presentation,
     scripts: false,
@@ -120,6 +127,9 @@ export default function ProjectScriptsControl({
   const primaryScript =
     (preferredScriptId ? scripts.find((script) => script.id === preferredScriptId) : undefined) ??
     primaryProjectScript(scripts);
+  const primaryScriptLabel = primaryScript && (
+    <bdi dir={textDirection(primaryScript.name)}>{primaryScript.name}</bdi>
+  );
   const importableScripts = fileScripts.filter(
     (fileScript) =>
       !scripts.some(
@@ -163,13 +173,12 @@ export default function ProjectScriptsControl({
     const result = await onAddScript(payload);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
 
-    const error = squashAtomCommandFailure(result);
-    const message = error instanceof Error ? error.message : undefined;
+    const message = thrownErrorMessage(squashAtomCommandFailure(result), messages);
     if (requestId !== editorRequestIdRef.current) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: `Failed to import ${fileScript.name}.`,
+          title: gt`Failed to import ${{ name: fileScript.name }}.`,
           ...(message ? { description: message } : {}),
         }),
       );
@@ -178,7 +187,7 @@ export default function ProjectScriptsControl({
     setEditorRequest({
       scriptId: null,
       initial: payload,
-      error: message ?? "Failed to import action.",
+      error: message ?? gt`Failed to import action.`,
     });
   };
 
@@ -186,7 +195,11 @@ export default function ProjectScriptsControl({
     <>
       {scripts.length > 0 && <MenuSeparator />}
       <MenuGroup>
-        <MenuGroupLabel>From cocode.json</MenuGroupLabel>
+        <MenuGroupLabel>
+          <T>
+            From <Var>cocode.json</Var>
+          </T>
+        </MenuGroupLabel>
         {importableScripts.map((fileScript) => (
           <MenuItem
             density={presentation === "menu" ? "touch" : "default"}
@@ -194,9 +207,12 @@ export default function ProjectScriptsControl({
             onClick={() => void importFileScript(fileScript)}
           >
             <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4" />
-            <MenuItemLabel>{fileScript.name}</MenuItemLabel>
+            <MenuItemLabel dir={textDirection(fileScript.name)}>{fileScript.name}</MenuItemLabel>
             <MenuShortcut>
-              <DownloadIcon className="size-3.5" aria-label="Import" />
+              <DownloadIcon
+                className="size-3.5"
+                aria-label={gt({ context: "verb, import an action from cocode.json" })`Import`}
+              />
             </MenuShortcut>
           </MenuItem>
         ))}
@@ -207,6 +223,8 @@ export default function ProjectScriptsControl({
   const scriptItems = (
     <>
       {scripts.map((script) => {
+        const label = projectScriptMenuLabel(script, messages);
+        const nameStart = label.indexOf(script.name);
         const shortcutLabel = shortcutLabelForCommand(
           keybindings,
           commandForProjectScript(script.id),
@@ -220,7 +238,17 @@ export default function ProjectScriptsControl({
             onClick={() => onRunScript?.(script)}
           >
             <ScriptIcon icon={script.icon} className="size-4" />
-            <MenuItemLabel>{projectScriptMenuLabel(script)}</MenuItemLabel>
+            <MenuItemLabel>
+              {nameStart < 0 ? (
+                label
+              ) : (
+                <>
+                  {label.slice(0, nameStart)}
+                  <bdi dir={textDirection(script.name)}>{script.name}</bdi>
+                  {label.slice(nameStart + script.name.length)}
+                </>
+              )}
+            </MenuItemLabel>
             <span className="relative ms-auto flex h-6 min-w-6 items-center justify-end">
               {shortcutLabel &&
                 (presentation === "menu" ? (
@@ -238,7 +266,7 @@ export default function ProjectScriptsControl({
                   variant="ghost"
                   size="icon-xs"
                   className="size-6"
-                  aria-label={`Edit ${script.name}`}
+                  aria-label={gt`Edit ${{ name: script.name }}`}
                   onPointerDown={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
@@ -259,7 +287,7 @@ export default function ProjectScriptsControl({
       {importMenuItems}
       <MenuItem density={presentation === "menu" ? "touch" : "default"} onClick={openAddDialog}>
         <PlusIcon className="size-4" />
-        <MenuItemLabel>{isPanel ? "Add project script" : "Add action"}</MenuItemLabel>
+        <MenuItemLabel>{isPanel ? gt`Add project script` : gt`Add action`}</MenuItemLabel>
       </MenuItem>
     </>
   );
@@ -275,7 +303,11 @@ export default function ProjectScriptsControl({
               onClick={() => onRunScript?.(primaryScript)}
             >
               <ScriptIcon icon={primaryScript.icon} className="size-4" />
-              <MenuItemLabel>Run {primaryScript.name}</MenuItemLabel>
+              <MenuItemLabel>
+                <T>
+                  Run <Var>{primaryScriptLabel}</Var>
+                </T>
+              </MenuItemLabel>
               <MenuShortcut>
                 {shortcutLabelForCommand(keybindings, commandForProjectScript(primaryScript.id))}
               </MenuShortcut>
@@ -288,7 +320,9 @@ export default function ProjectScriptsControl({
             >
               <MenuSubTrigger density="touch">
                 <ScriptIcon icon="play" className="size-4" />
-                <MenuItemLabel>Project actions</MenuItemLabel>
+                <MenuItemLabel>
+                  <T>Project actions</T>
+                </MenuItemLabel>
               </MenuSubTrigger>
               <MenuSubPopup>{scriptItems}</MenuSubPopup>
             </MenuSub>
@@ -298,14 +332,16 @@ export default function ProjectScriptsControl({
               onClick={openAddDialog}
             >
               <PlusIcon className="size-4" />
-              <MenuItemLabel>Add project action…</MenuItemLabel>
+              <MenuItemLabel>
+                <T>Add project action…</T>
+              </MenuItemLabel>
             </MenuItem>
           )}
         </>
       ) : primaryScript ? (
         <ActionGroup
           role="group"
-          aria-label="Project scripts"
+          aria-label={gt`Project scripts`}
           {...(isPanel
             ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
             : {})}
@@ -318,7 +354,7 @@ export default function ProjectScriptsControl({
                 part="primary"
                 panel={isPanel}
                 className={isPanel ? undefined : "w-7 sm:w-6 @3xl/header-actions:w-auto!"}
-                aria-label={`Run ${primaryScript.name}`}
+                aria-label={gt`Run ${{ name: primaryScript.name }}`}
                 // Tooltip replaces the button data-slot, so toolbar theming needs a separate hook.
                 data-toolbar-control=""
                 aria-disabled={!onRunScript || undefined}
@@ -327,8 +363,8 @@ export default function ProjectScriptsControl({
             }
             label={
               onRunScript
-                ? `Run ${primaryScript.name}`
-                : "Pair this client again with permission to run terminal commands."
+                ? gt`Run ${{ name: primaryScript.name }}`
+                : gt`Pair this client again with permission to run terminal commands.`
             }
           >
             <ScriptIcon
@@ -342,7 +378,7 @@ export default function ProjectScriptsControl({
                   cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
               )}
             >
-              {primaryScript.name}
+              {primaryScriptLabel}
             </span>
           </SharedTooltipTrigger>
           {isPanel ? (
@@ -363,13 +399,17 @@ export default function ProjectScriptsControl({
                       variant={isPanel ? "ghost" : "outline"}
                       part="secondary"
                       panel={isPanel}
-                      aria-label="Script actions"
+                      aria-label={gt`Script actions`}
                       data-toolbar-control=""
                     />
                   }
                 />
               }
-              label={<>Script actions</>}
+              label={
+                <>
+                  <T>Script actions</T>
+                </>
+              }
             >
               <ChevronDownIcon
                 className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
@@ -388,7 +428,7 @@ export default function ProjectScriptsControl({
         isPanel ? (
           <div
             role="group"
-            aria-label="Project actions"
+            aria-label={gt`Project actions`}
             className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}
             ref={panelAnchorRef}
           >
@@ -396,12 +436,12 @@ export default function ProjectScriptsControl({
               size="sm"
               variant="ghost"
               part="primary"
-              aria-label="Project actions"
+              aria-label={gt`Project actions`}
               onClick={() => openActionsMenu({ scripts: false, imports: true })}
             >
               <WrenchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                Actions
+                <T context="project actions menu">Actions</T>
               </span>
             </ThreadDetailsControl>
             <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
@@ -416,7 +456,7 @@ export default function ProjectScriptsControl({
                     size="sm"
                     variant="ghost"
                     part="secondary"
-                    aria-label="Choose project action"
+                    aria-label={gt`Choose project action`}
                   />
                 }
               >
@@ -434,11 +474,11 @@ export default function ProjectScriptsControl({
             onOpenChange={(open) => openActionsMenu({ scripts: false, imports: open })}
           >
             <MenuTrigger
-              render={<Button size="xs" variant="outline" aria-label="Project actions" />}
+              render={<Button size="xs" variant="outline" aria-label={gt`Project actions`} />}
             >
               <WrenchIcon className="size-3.5" />
               <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
-                Actions
+                <T context="project actions menu">Actions</T>
               </span>
               <ChevronDownIcon className="size-3.5" />
             </MenuTrigger>
@@ -454,12 +494,12 @@ export default function ProjectScriptsControl({
               part="row"
               panel={isPanel}
               className={isPanel ? undefined : "w-7 sm:w-6 @3xl/header-actions:w-auto!"}
-              aria-label={isPanel ? "Add project script" : "Add action"}
+              aria-label={isPanel ? gt`Add project script` : gt`Add action`}
               data-toolbar-control=""
               onClick={openAddDialog}
             />
           }
-          label={isPanel ? "Add project script" : "Add action"}
+          label={isPanel ? gt`Add project script` : gt`Add action`}
         >
           <PlusIcon className="size-3.5" />
           <span
@@ -468,7 +508,7 @@ export default function ProjectScriptsControl({
               isPanel && cn("not-sr-only ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS),
             )}
           >
-            {isPanel ? "Add project script" : "Add action"}
+            {isPanel ? gt`Add project script` : gt`Add action`}
           </span>
         </SharedTooltipTrigger>
       )}

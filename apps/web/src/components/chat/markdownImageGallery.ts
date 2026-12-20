@@ -48,6 +48,10 @@ export function markdownImageGallery(
   return index < 0 ? { images: [selected], index: 0 } : { images, index };
 }
 
+/**
+ * Widens the single-image preview of an image in an expanded tool row to the images its group
+ * viewed. Built from the group's entries: its thumbnail strip can be virtualized out of the DOM.
+ */
 export function workGroupImageGallery(
   viewedImages: ReadonlyArray<{ readonly path: string; readonly item: ExpandedImageItem | null }>,
   clickedPath: string | null,

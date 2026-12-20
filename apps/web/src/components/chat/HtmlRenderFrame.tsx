@@ -6,6 +6,7 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@cocode/shared/htmlRender";
+import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -20,8 +21,19 @@ import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
-const MAX_RETAINED_HEIGHTS = 200;
-const frameMeasurements = new Map<string, { readonly width: number; readonly height: number }>();
+const MAX_MEASURED_CONTENT_HEIGHTS = 200;
+
+// The height each render's page last reported, so a remounted frame opens at it before its page loads.
+const measuredContentHeights = new Map<string, number>();
+
+function rememberContentHeight(attachmentId: string, height: number) {
+  measuredContentHeights.delete(attachmentId);
+  measuredContentHeights.set(attachmentId, height);
+  if (measuredContentHeights.size > MAX_MEASURED_CONTENT_HEIGHTS) {
+    const oldest = measuredContentHeights.keys().next().value;
+    if (oldest !== undefined) measuredContentHeights.delete(oldest);
+  }
+}
 
 export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
@@ -29,10 +41,9 @@ export function HtmlRenderFrame(props: {
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
+  const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
-  const frameKey = JSON.stringify([props.environmentId, attachmentId]);
-  const [initialMeasurement] = useState(() => frameMeasurements.get(frameKey));
-  const [width, setWidth] = useState(initialMeasurement?.width ?? HTML_RENDER_COLUMN_WIDTH);
+  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
     return observeResize(box, ([entry]) => {
@@ -40,16 +51,10 @@ export function HtmlRenderFrame(props: {
     });
   };
   // Client fonts can exceed the server-measured height and cause nested scrolling.
-  const [measurement, setMeasurement] = useState(
-    initialMeasurement === undefined ? undefined : { ...initialMeasurement, frameKey },
+  const [contentHeight, setContentHeight] = useState(() =>
+    measuredContentHeights.get(attachmentId),
   );
-  const height = htmlRenderFrameHeight(
-    props.htmlRender,
-    width,
-    measurement?.frameKey === frameKey && measurement.width === width
-      ? measurement.height
-      : undefined,
-  );
+  const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -90,14 +95,8 @@ export function HtmlRenderFrame(props: {
             className="block size-full"
             containScroll
             onContentHeight={(height) => {
-              const next = { width, height };
-              frameMeasurements.delete(frameKey);
-              frameMeasurements.set(frameKey, next);
-              if (frameMeasurements.size > MAX_RETAINED_HEIGHTS) {
-                const oldest = frameMeasurements.keys().next().value;
-                if (oldest !== undefined) frameMeasurements.delete(oldest);
-              }
-              setMeasurement({ ...next, frameKey });
+              rememberContentHeight(attachmentId, height);
+              setContentHeight(height);
             }}
             onFullscreenChange={onFullscreenChange}
           />
@@ -105,7 +104,7 @@ export function HtmlRenderFrame(props: {
             <SharedTooltipTrigger
               render={
                 <Button
-                  aria-label="Open full screen"
+                  aria-label={gt`Open full screen`}
                   size="icon-xs"
                   variant="glass"
                   onClick={async () => {
@@ -120,13 +119,17 @@ export function HtmlRenderFrame(props: {
                     } else
                       toastManager.add({
                         type: "error",
-                        title: "Page unavailable",
-                        description: "Reconnect to the environment and try again.",
+                        title: gt`Page unavailable`,
+                        description: gt`Reconnect to the environment and try again.`,
                       });
                   }}
                 />
               }
-              label={<>Open full screen</>}
+              label={
+                <>
+                  <T>Open full screen</T>
+                </>
+              }
               side="left"
             >
               <Maximize2Icon className="size-3.5" />
@@ -143,7 +146,9 @@ export function HtmlRenderFrame(props: {
         </>
       ) : failed ? (
         <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-          Unable to load {title}
+          <T>
+            Unable to load <Var>{title}</Var>
+          </T>
         </p>
       ) : null}
     </div>

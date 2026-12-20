@@ -1,3 +1,4 @@
+import { useGT, useMessages } from "gt-react-native";
 import {
   WORKSPACE_TAB_LABELS,
   NAVIGATION_TAB_ICONS,
@@ -5,8 +6,8 @@ import {
 } from "./navigation-tabs";
 import {
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -20,6 +21,7 @@ import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
 import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
+  pinnedWorkspaceTabsAtom,
   workspaceTabForNativeSlot,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
@@ -44,34 +46,51 @@ function RetainedWorkspaceTab(props: {
   readonly slot: string;
   readonly tab: NavigationTab;
   readonly active: boolean;
+  /** Render a slot that hasn't been shown yet: its header, and the page it opens with. */
   readonly prewarm: boolean;
   readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
 }) {
   const workspace = useWorkspaceTabs()!;
+  // Whether this slot is the visible one, read by cleanups after the switch has committed.
   const activeRef = useRef(props.active);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the committed active flag to a ref that header cleanups read after the tab switch commits
   useLayoutEffect(() => {
     activeRef.current = props.active;
   }, [props.active]);
   const isActive = () => activeRef.current;
+  // Bound to this slot's tab, so a hidden slot keeps the page it showed while its search state
+  // stays live.
+  const slotAtom = useMemo(
+    () => pinnedWorkspaceTabsAtom(workspace.stateAtom, props.tab),
+    [workspace.stateAtom, props.tab],
+  );
+  const slotWorkspace = {
+    ...workspace,
+    // The settings slot also shows an overflow tab, which it does without Settings open.
+    settingsOpen: props.active ? workspace.settingsOpen : props.slot === "settings",
+    state: { ...workspace.state, selectedTab: props.tab },
+    stateAtom: slotAtom,
+  };
   const [content, setContent] = useState(
     props.active
-      ? { source: workspace, workspace, children: props.children, headerOnly: false }
+      ? { source: workspace, workspace: slotWorkspace, children: props.children, headerOnly: false }
       : null,
   );
   const stale = content?.source !== workspace || content?.children !== props.children;
   if (props.active && (content?.headerOnly !== false || stale))
-    setContent({ source: workspace, workspace, children: props.children, headerOnly: false });
+    setContent({
+      source: workspace,
+      workspace: slotWorkspace,
+      children: props.children,
+      headerOnly: false,
+    });
+  // A slot not shown yet follows the workspace, so the page it opens with stays current.
   else if (!props.active && props.prewarm && (content === null || (content.headerOnly && stale)))
     setContent({
       source: workspace,
-      workspace: {
-        ...workspace,
-        settingsOpen: props.slot === "settings",
-        state: { ...workspace.state, selectedTab: props.tab },
-      },
+      workspace: slotWorkspace,
       children: props.children,
       headerOnly: true,
     });
@@ -81,6 +100,7 @@ function RetainedWorkspaceTab(props: {
     headerOnly: content?.headerOnly === true,
   };
   const [optionsByRoute, setOptionsByRoute] = useState<ReadonlyMap<string, object>>(new Map());
+  // Stable, so writers and the cleanups that depend on them don't re-run on every write.
   const setRouteOptions = (routeKey: string, options: object) =>
     setOptionsByRoute((current) =>
       new Map(current).set(routeKey, { ...current.get(routeKey), ...options }),
@@ -89,16 +109,17 @@ function RetainedWorkspaceTab(props: {
   const mounted = content !== null && !content.headerOnly;
   const headerOnly = content?.headerOnly === true;
   const { slot, setMountedSlots, setPrewarmRequests } = props;
-  const markMounted = useEffectEvent((committedOptions: ReadonlyMap<string, object>) => {
-    if (committedOptions !== optionsByRoute) return;
-    setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot)));
-  });
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reports committed header options to UIKit before revealing the tab
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reports the slot's mount to the host, which uncovers the tab then
   useEffect(() => {
     if (!mounted) return;
-    const frame = requestAnimationFrame(() => markMounted(optionsByRoute));
+    // Each header write commits in the render after it; the slot is ready once a frame passes
+    // without one, which is when its native header and content are in place.
+    const frame = requestAnimationFrame(() =>
+      setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot))),
+    );
     return () => cancelAnimationFrame(frame);
-  }, [mounted, optionsByRoute]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each header write re-arms the frame
+  }, [mounted, optionsByRoute, slot, setMountedSlots]);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a replacement slot (e.g. a re-enabled fourth tab) must report its own mount
   useEffect(
     () => () =>
@@ -135,8 +156,11 @@ export function WorkspaceNativeTabs(props: {
   /** Renders a slot's tree for its own tab, which can lay out differently from the shown one. */
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
   readonly hidden: boolean;
+  /** The sidebar column draws the tabs itself, so they leave with it. */
   readonly tabsInSidebarColumn?: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
   const primaryTabs = order.slice(0, 4);
@@ -148,6 +172,7 @@ export function WorkspaceNativeTabs(props: {
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
+  // The tabs belong to the sidebar; over a page with the sidebar hidden they'd cover the composer.
   const hiddenWithSidebar =
     deviceType === "pad" &&
     layout.usesSplitView &&
@@ -220,7 +245,9 @@ export function WorkspaceNativeTabs(props: {
                 key={slot}
                 screenKey={slot}
                 title=""
-                tabBarItemAccessibilityLabel={settings ? "Settings" : WORKSPACE_TAB_LABELS[tab]}
+                tabBarItemAccessibilityLabel={
+                  settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
+                }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,
                   contentReady: mountedSlots.has(slot),

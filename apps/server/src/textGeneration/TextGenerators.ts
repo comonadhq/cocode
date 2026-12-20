@@ -20,7 +20,7 @@ import { HttpClient } from "effect/http";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { isKeptSettingsSecret, isSameTextGeneratorEndpoint } from "../settingsSecrets.ts";
+import { SECRET_REDACTED } from "../settingsSecrets.ts";
 import {
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
@@ -69,8 +69,11 @@ export const make = Effect.gen(function* () {
   const readConfig = Effect.fn("TextGenerators.readConfig")(function* (id: ProviderInstanceId) {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(
-        () =>
-          new TextGeneratorRequestError({ detail: "Couldn't read this environment's settings." }),
+        (cause) =>
+          new TextGeneratorRequestError({
+            detail: "Couldn't read this environment's settings.",
+            cause,
+          }),
       ),
     );
     return textGeneratorForSelection(settings, id);
@@ -133,13 +136,11 @@ export const make = Effect.gen(function* () {
       const config =
         input.config === undefined
           ? saved
-          : isKeptSettingsSecret(input.config.apiKey, saved?.apiKey)
-            ? {
+          : input.config.apiKey === SECRET_REDACTED
+            ? // The saved key goes only to the endpoint it was saved for.
+              {
                 ...input.config,
-                apiKey:
-                  saved !== undefined && isSameTextGeneratorEndpoint(saved, input.config)
-                    ? saved.apiKey
-                    : "",
+                apiKey: saved?.baseUrl === input.config.baseUrl ? saved.apiKey : "",
               }
             : input.config;
       if (config === undefined) {

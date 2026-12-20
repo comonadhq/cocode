@@ -1,156 +1,28 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EventId,
-  IsoDateTime,
-  ProjectId,
-  ProviderDriverKind,
-  ThreadId,
-  TurnItemId,
-  type ApplicationProjectEvent,
-  type ApplicationStoredEvent,
-  type OrchestrationV2DomainEvent,
-} from "@cocode/contracts";
+import type { ApplicationStoredEvent } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
-import {
-  threadCreated,
-  turnEvents,
-} from "../../integration/TransferBudgetV2Fixture.integration.ts";
 
 import { makeShellChangeLog, shellReplayFromChanges } from "./ShellChangeLog.ts";
 import {
+  SHELL_EVENT_BATCH_SIZE,
   coalesceShellApplicationEvents,
   planShellResume,
   shouldPublishShellApplicationEvent,
   toShellApplicationEvent,
 } from "./ShellStream.ts";
 
-const driver = ProviderDriverKind.make("codex");
-const projectTime = IsoDateTime.make("2026-06-01T00:00:00.000Z");
-const sampleTurn = turnEvents(driver, 0, false);
-const message = requirePresent(sampleTurn.find((event) => event.type === "message.updated"));
-const tool = requirePresent(sampleTurn.find((event) => event.type === "turn-item.updated"));
-const run = requirePresent(sampleTurn.find((event) => event.type === "run.updated"));
-const thread = threadCreated(driver);
+const threadEvent = (sequence: number, threadId: string, type: string, payload: object = {}) =>
+  ({ sequence, commandId: null, event: { threadId, type, payload } }) as ApplicationStoredEvent;
 
-const store = (sequence: number, event: OrchestrationV2DomainEvent): ApplicationStoredEvent => ({
-  sequence,
-  event,
-  commandId: event.type === "thread.pinned" ? CommandId.make(`pin:${sequence}`) : null,
-});
+const projectEvent = (sequence: number, projectId: string, type: string) =>
+  ({ sequence, aggregateKind: "project", aggregateId: projectId, type }) as ApplicationStoredEvent;
 
-function projectEvent(
-  sequence: number,
-  id: string,
-  type: ApplicationProjectEvent["type"],
-): ApplicationProjectEvent {
-  const projectId = ProjectId.make(id);
-  const record = {
-    sequence,
-    eventId: EventId.make(`project-change:${sequence}`),
-    aggregateKind: "project" as const,
-    aggregateId: projectId,
-    occurredAt: projectTime,
-    commandId: null,
-    causationEventId: null,
-    correlationId: null,
-    metadata: {},
-  };
-  switch (type) {
-    case "project.created":
-      return {
-        ...record,
-        type,
-        payload: {
-          projectId,
-          title: id,
-          workspaceRoot: "/fixture",
-          defaultModelSelection: null,
-          scripts: [],
-          createdAt: projectTime,
-          updatedAt: projectTime,
-        },
-      };
-    case "project.meta-updated":
-      return {
-        ...record,
-        type,
-        payload: { projectId, title: "Renamed project", updatedAt: projectTime },
-      };
-    case "project.deleted":
-      return { ...record, type, payload: { projectId, deletedAt: projectTime } };
-  }
-}
+const created = (sequence: number, threadId: string, subagent: boolean) =>
+  threadEvent(sequence, threadId, "thread.created", {
+    lineage: { relationshipToParent: subagent ? "subagent" : null },
+  });
 
-const created = (sequence: number, id: string, subagent: boolean) => {
-  const threadId = ThreadId.make(id);
-  return store(
-    sequence,
-    threadCreated(
-      driver,
-      threadId,
-      subagent
-        ? {
-            lineage: {
-              rootThreadId: ThreadId.make("parent"),
-              parentThreadId: ThreadId.make("parent"),
-              relationshipToParent: "subagent",
-            },
-          }
-        : {},
-    ),
-  );
-};
-
-function runUpdate(sequence: number, id: string) {
-  const threadId = ThreadId.make(id);
-  return store(sequence, { ...run, threadId, payload: { ...run.payload, threadId } });
-}
-
-const threadUpdates: ReadonlyArray<(threadId: ThreadId) => OrchestrationV2DomainEvent> = [
-  (threadId) => ({ ...message, threadId, payload: { ...message.payload, threadId } }),
-  (threadId) => ({ ...tool, threadId, payload: { ...tool.payload, threadId } }),
-  (threadId) => ({
-    ...tool,
-    threadId,
-    payload: {
-      id: TurnItemId.make(`fixture-secret:${threadId}`),
-      threadId,
-      runId: run.payload.id,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 0,
-      status: "running",
-      title: null,
-      startedAt: tool.occurredAt,
-      completedAt: null,
-      updatedAt: tool.occurredAt,
-      type: "secret_request",
-      label: "Fixture secret",
-      reason: "Fixture request",
-      delivery: "file",
-      secretStatus: "pending",
-    },
-  }),
-  (threadId) => ({ ...run, threadId, payload: { ...run.payload, threadId } }),
-  (threadId) => ({
-    ...thread,
-    type: "thread.pinned",
-    threadId,
-    payload: { ...thread.payload, id: threadId },
-  }),
-  (threadId) => ({
-    ...thread,
-    type: "thread.deleted",
-    threadId,
-    payload: { ...thread.payload, id: threadId },
-  }),
-];
-
+// A seeded generator keeps the history reproducible.
 function random(seed: number) {
   let state = seed;
   return (count: number) => {
@@ -158,6 +30,18 @@ function random(seed: number) {
     return state % count;
   };
 }
+
+const THREAD_UPDATES: ReadonlyArray<readonly [string, object?]> = [
+  ["message.updated"],
+  ["node.updated"],
+  ["provider-turn.updated"],
+  ["turn-item.updated", { type: "command_execution" }],
+  ["turn-item.updated", { type: "secret_request" }],
+  ["run.updated"],
+  ["thread.settled"],
+  ["thread.pinned"],
+  ["thread.deleted"],
+];
 
 describe("shellReplayFromChanges", () => {
   it("matches replaying and coalescing the events after any cursor", () => {
@@ -186,10 +70,8 @@ describe("shellReplayFromChanges", () => {
       }
       const threads = ["parent", "child", "archived-child"];
       if (sequence > lateChildAt) threads.push("late-child");
-      const build = requirePresent(threadUpdates[next(threadUpdates.length)]);
-      events.push(
-        store(sequence, build(ThreadId.make(requirePresent(threads[next(threads.length)])))),
-      );
+      const [type, payload] = THREAD_UPDATES[next(THREAD_UPDATES.length)]!;
+      events.push(threadEvent(sequence, threads[next(threads.length)]!, type, payload));
     }
     const log = makeShellChangeLog();
     log.record(events);
@@ -209,9 +91,10 @@ describe("shellReplayFromChanges", () => {
         const loggedIds = new Set(active);
         const changes = log.changesAfter(afterSequence);
         expect(changes?.throughSequence).toBe(3_000);
-        expect(
-          shellReplayFromChanges(requirePresent(changes).changes, afterSequence, loggedIds),
-        ).toEqual(expected);
+        expect(shellReplayFromChanges(changes!.changes, afterSequence, loggedIds)).toEqual(
+          expected,
+        );
+        // The live tail filters with the same set.
         expect(loggedIds).toEqual(replayedIds);
       }
     }
@@ -236,9 +119,10 @@ describe("planShellResume", () => {
     );
 
   it.effect(
-    "[control:post-140-shell-long-gap] replays changed rows across a long gap with few keys",
+    "[control:post-140-shell-long-gap] replays changed rows across short and long gaps with few keys",
     () =>
       Effect.gen(function* () {
+        // A reconstructed 89-minute gap: mostly subagent transcript, over few chats.
         const log = makeShellChangeLog();
         const threadIds = Array.from({ length: 45 }, (_, index) =>
           index < 38 ? `child:${index}` : `thread:${index}`,
@@ -248,13 +132,8 @@ describe("planShellResume", () => {
         const next = random(11);
         const events: Array<ApplicationStoredEvent> = [];
         for (let sequence = cursor + 1; sequence <= cursor + 66_998; sequence++) {
-          const build = requirePresent(threadUpdates[next(threadUpdates.length)]);
-          events.push(
-            store(
-              sequence,
-              build(ThreadId.make(requirePresent(threadIds[next(threadIds.length)]))),
-            ),
-          );
+          const [type, payload] = THREAD_UPDATES[next(6)]!;
+          events.push(threadEvent(sequence, threadIds[next(threadIds.length)]!, type, payload));
         }
         log.record(events);
         const head = cursor + 66_998;
@@ -265,7 +144,11 @@ describe("planShellResume", () => {
         expect(resume.throughSequence).toBe(head);
         expect(resume.changes).toHaveLength(45);
 
-        expect((yield* plan(log, head - 1_000, head)).kind).toBe("events");
+        const after = head - SHELL_EVENT_BATCH_SIZE;
+        expect((yield* plan(log, after, head)).kind).toBe("changes");
+        // Preserve parent updates across batch boundaries and commits the log has not seen.
+        expect((yield* plan(log, after - 1, head)).kind).toBe("events");
+        expect((yield* plan(log, after + 1, head + 1)).kind).toBe("events");
       }),
   );
 
@@ -274,23 +157,30 @@ describe("planShellResume", () => {
     () =>
       Effect.gen(function* () {
         const log = makeShellChangeLog(1_000);
+        // Over the event replay's budget, so only the log can avoid a snapshot.
         const overBudget = (after: number, head: number) =>
           plan(log, after, head, Number.MAX_SAFE_INTEGER).pipe(Effect.map((resume) => resume.kind));
         expect(yield* overBudget(0, 10)).toBe("snapshot");
 
+        // One more changed key than the cap: the oldest was evicted.
         log.record(
-          Array.from({ length: 1_001 }, (_, index) => runUpdate(index + 1, `thread:${index}`)),
+          Array.from({ length: 1_001 }, (_, index) =>
+            threadEvent(index + 1, `thread:${index}`, "run.updated"),
+          ),
         );
         expect(yield* overBudget(0, 1_001)).toBe("snapshot");
         expect(yield* overBudget(1, 1_001)).toBe("changes");
+        // A commit the database holds and the log has not recorded.
         expect(yield* overBudget(1, 1_002)).toBe("snapshot");
 
-        log.record([runUpdate(1_003, "thread:0")]);
+        // A sequence the log never saw, and one it saw twice.
+        log.record([threadEvent(1_003, "thread:0", "run.updated")]);
         expect(yield* overBudget(1_001, 1_003)).toBe("snapshot");
         expect(yield* overBudget(1_002, 1_003)).toBe("changes");
-        log.record([runUpdate(1_003, "thread:1")]);
+        log.record([threadEvent(1_003, "thread:1", "run.updated")]);
         expect(yield* overBudget(1_002, 1_003)).toBe("snapshot");
 
+        // A cursor past the log's head.
         expect(yield* overBudget(1_004, 1_010)).toBe("snapshot");
       }),
   );

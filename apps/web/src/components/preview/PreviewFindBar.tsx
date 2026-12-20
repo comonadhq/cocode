@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { FindBar } from "../FindBar";
 import { previewBridge } from "./previewBridge";
@@ -9,6 +10,7 @@ interface PreviewFindBarProps {
 }
 
 export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBarProps) {
+  const gt = useGT();
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ active: number; matches: number } | null>(null);
 
@@ -52,7 +54,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   const hasQuery = query.length > 0;
   return (
     <FindBar
-      label="Find in page"
+      label={gt`Find in page`}
       query={query}
       countLabel={
         hasQuery && result ? `${result.matches === 0 ? 0 : result.active}/${result.matches}` : ""

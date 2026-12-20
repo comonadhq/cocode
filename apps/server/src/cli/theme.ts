@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - publish commits and rollbacks
+// oxlint-disable effecttsgo/node-builtin-import -- publish commits and rollbacks
 // move exact directory entries with rename, which the FileSystem service does
 // not expose atomically.
 import * as NodeCrypto from "node:crypto";
@@ -10,12 +10,8 @@ import {
   environmentThemeFileHasColors,
 } from "@cocode/contracts";
 import { fromJsonStringPretty, fromLenientJson } from "@cocode/shared/schemaJson";
-import {
-  BUILT_IN_THEME_IDS,
-  MOBILE_DEFAULT_THEME_ID,
-  UNPUBLISHABLE_THEME_IDS,
-} from "@cocode/shared/themePalettes";
-import { parseThemeCss } from "@cocode/shared/themeCss";
+import { themeCssLoadsRemoteFiles } from "@cocode/shared/themeCss";
+import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@cocode/shared/themePalettes";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +27,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
 import {
   acquireThemePublishLock,
+  CSS_LOADS_FILES,
   EnvironmentThemeRefusedError,
   MAX_THEME_FILE_BYTES,
   readPublishedThemes,
@@ -39,6 +36,7 @@ import {
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag } from "./config.ts";
+import { resolveHostCliHint } from "./invocation.ts";
 
 const SparseSettings = Schema.Record(Schema.String, Schema.Unknown);
 const decodeSettingsJson = Schema.decodeUnknownEffect(fromLenientJson(SparseSettings));
@@ -121,14 +119,6 @@ export class ThemeFileColorlessError extends Schema.TaggedError<ThemeFileColorle
   }
 }
 
-class ThemeFileCssError extends Schema.TaggedError<ThemeFileCssError>()("ThemeFileCssError", {
-  filePath: Schema.String,
-}) {
-  override get message(): string {
-    return `${this.filePath} has invalid custom CSS. Use supported CSS rules and local resources.`;
-  }
-}
-
 export class ThemePublishError extends Schema.TaggedError<ThemePublishError>()(
   "ThemePublishError",
   { themesDir: Schema.String, cause: Schema.Defect() },
@@ -190,10 +180,10 @@ export class ThemeIdFlagUnusedError extends Schema.TaggedError<ThemeIdFlagUnused
 
 export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissingError>()(
   "ThemeTargetMissingError",
-  {},
+  { clearCommand: Schema.String },
 ) {
   override get message(): string {
-    return "Provide a theme id or file, or run `cocode theme clear` to remove the theme.";
+    return `Provide a theme id or file, or run \`${this.clearCommand}\` to remove the theme.`;
   }
 }
 
@@ -213,6 +203,8 @@ export const resolveSettingsPaths = Effect.fn(function* (explicitBaseDir: Option
   const userdataPaths = yield* ServerConfig.deriveServerPaths(baseDir, undefined, {
     baseDirIsExplicit: Option.isSome(configuredBaseDir),
   });
+  // A dev server with an implicit home keeps its state in `dev`; follow it unless a
+  // `userdata` server is running too, the same order `cocode pair` checks.
   let derivedPaths = userdataPaths;
   if (
     Option.isNone(configuredBaseDir) &&
@@ -249,6 +241,7 @@ export const readSettingsObject = Effect.fn(function* (settingsPath: string) {
 /** The server's in-process semaphore cannot serialize writes from this process. */
 const CONCURRENT_WRITE_ATTEMPTS = 5;
 
+/** Rewrites only the keys `update` changes; a running server picks the file up as it is saved. */
 export const updateSettingsFile = Effect.fn(function* (
   settingsPath: string,
   update: (settings: Readonly<Record<string, unknown>>) => Record<string, unknown>,
@@ -279,11 +272,11 @@ export const updateSettingsFile = Effect.fn(function* (
 
 const writeDefaultTheme = Effect.fn(function* (input: {
   readonly settingsPath: string;
-  readonly themeId: string | null;
+  readonly themeId: string;
 }) {
   const setAt = DateTime.formatIso(yield* DateTime.now);
   yield* updateSettingsFile(input.settingsPath, (settings) =>
-    input.themeId !== null
+    input.themeId.length > 0
       ? // The timestamp lets clients reapply the same theme.
         { ...settings, defaultTheme: input.themeId, defaultThemeSetAt: setAt }
       : Object.fromEntries(
@@ -333,15 +326,18 @@ const publishThemeFile = Effect.fn(function* (input: {
   if (!environmentThemeFileHasColors(decoded.value)) {
     return yield* new ThemeFileColorlessError({ filePath: input.filePath });
   }
-  if (parseThemeCss(decoded.value) === null) {
-    return yield* new ThemeFileCssError({ filePath: input.filePath });
-  }
 
   const fileBasename = path.basename(input.filePath).replace(THEME_JSON_SUFFIX, "");
   const themeId = Option.getOrElse(input.explicitId, () => fileBasename);
   // Match watcher validation so published files will not be skipped.
   if (!isEnvironmentThemeId(themeId) || UNPUBLISHABLE_THEME_IDS.has(themeId)) {
     return yield* new ThemeFileIdInvalidError({ themeId, filePath: input.filePath });
+  }
+  if (decoded.value.css !== undefined && themeCssLoadsRemoteFiles(decoded.value.css)) {
+    return yield* new EnvironmentThemeRefusedError({
+      themeId,
+      problem: CSS_LOADS_FILES,
+    });
   }
 
   const destinationPath = path.join(input.themesDir, `${themeId}.json`);
@@ -474,13 +470,10 @@ const publishThemeFile = Effect.fn(function* (input: {
   return { themeId, revert, cleanup };
 });
 
+/** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
 const resolvableThemeIds = Effect.fn(function* (themesDir: string) {
   const published = yield* readPublishedThemes(themesDir);
-  return [
-    MOBILE_DEFAULT_THEME_ID,
-    ...BUILT_IN_THEME_IDS,
-    ...published.map((theme) => theme.id),
-  ].toSorted();
+  return [...BUILT_IN_THEME_IDS, ...published.map((theme) => theme.id)].toSorted();
 });
 
 const themeSetCommand = Command.make("set", {
@@ -496,14 +489,16 @@ const themeSetCommand = Command.make("set", {
   ),
 }).pipe(
   Command.withDescription(
-    "Set the theme for this server's web app and the desktop app using this CoCode home.",
+    "Set the environment's theme. The web app this server serves and the desktop app on this machine switch to it; a desktop app connected from another machine does not.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       let target = yield* expandHomePath(flags.theme.trim());
       if (target.length === 0) {
-        return yield* new ThemeTargetMissingError();
+        return yield* new ThemeTargetMissingError({
+          clearCommand: yield* resolveHostCliHint("theme clear", flags.baseDir),
+        });
       }
       const paths = yield* resolveSettingsPaths(flags.baseDir);
 
@@ -553,10 +548,9 @@ const themeSetCommand = Command.make("set", {
         return yield* new ThemeIdInvalidError({ themeId: target });
       }
 
-      yield* writeDefaultTheme({
-        settingsPath: paths.settingsPath,
-        themeId: themeId === MOBILE_DEFAULT_THEME_ID ? "" : themeId,
-      }).pipe(Effect.onError(() => revertPublish));
+      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId }).pipe(
+        Effect.onError(() => revertPublish),
+      );
       yield* cleanupPublish;
       yield* Console.log(
         targetIsFile
@@ -572,7 +566,7 @@ const themeClearCommand = Command.make("clear", { baseDir: baseDirFlag }).pipe(
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const paths = yield* resolveSettingsPaths(flags.baseDir);
-      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId: null });
+      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId: "" });
       yield* Console.log(`Environment theme cleared in ${paths.settingsPath}.\n`);
     }),
   ),
@@ -587,9 +581,7 @@ const themeShowCommand = Command.make("show", { baseDir: baseDirFlag }).pipe(
       const defaultTheme =
         typeof settings.defaultTheme === "string" && settings.defaultTheme.length > 0
           ? settings.defaultTheme
-          : typeof settings.defaultThemeSetAt === "string" && settings.defaultThemeSetAt !== ""
-            ? MOBILE_DEFAULT_THEME_ID
-            : null;
+          : null;
 
       const published = (yield* readPublishedThemes(paths.themesDir))
         .map((theme) => theme.id)

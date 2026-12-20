@@ -1,6 +1,6 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
+import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/models";
+import { threadCanChangeProject } from "@cocode/client-runtime/state/peerLinks";
 import type {
   EnvironmentId,
   ProjectId,
@@ -32,6 +32,7 @@ export interface ThreadWorkspaceDialogRequest {
   readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
+  /** Preselected destination, set when the thread was dropped on a project folder. */
   readonly projectId?: ProjectId;
 }
 
@@ -71,21 +72,23 @@ export function openThreadWorkspaceDialog(
     id: ++nextRequestId,
     thread,
     mode,
-    ...(mode === "project" && projectId !== undefined ? { projectId } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
   });
 }
 
+/** Closes the dialog only while it still shows `request`, so a late move result spares a newer one. */
 export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest) {
   if (appAtomRegistry.get(threadWorkspaceDialogAtom) === request) {
     appAtomRegistry.set(threadWorkspaceDialogAtom, null);
   }
 }
 
-export function readCanMoveThreadWorkspace(thread: EnvironmentThreadShell): boolean {
+/** The limits "Move to project" in the thread menu and a drop on a project folder share. */
+export function canMoveThreadWorkspace(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
+) {
   return (
-    thread.archivedAt === null &&
-    thread.lineage.relationshipToParent !== "subagent" &&
-    threadCanStartHandoff(thread.handoff) &&
+    threadCanChangeProject(thread) &&
     appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId))
   );
 }

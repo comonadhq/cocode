@@ -2,6 +2,8 @@ import type { ScreenReaderAnnouncements } from "@cocode/contracts";
 import { memo, useEffect, useRef } from "react";
 
 import { useLiveRegion } from "../../hooks/useLiveRegion";
+import { useMessages } from "gt-react";
+
 import type { TimelineEntry } from "../../session-logic";
 
 import {
@@ -16,6 +18,7 @@ import {
   type TurnDetailMemory,
 } from "./turnDetailAnnouncement";
 
+// Long enough for a screen reader to finish a short label before the next one.
 const ACTIVITY_GAP_MS = 2_000;
 // A polite region queues what it can't say yet, so steps written while a
 // message is still being read would all be heard late. They wait this long.
@@ -36,6 +39,10 @@ function asOneAnnouncement(texts: ReadonlyArray<string>) {
     .join(" ");
 }
 
+/**
+ * The open thread's polite live regions. Status has its own, so "Needs
+ * approval" landing a moment after a message doesn't replace it unheard.
+ */
 export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
   threadKey,
   status,
@@ -53,10 +60,12 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
   /** See isDetailBehindShell. */
   readonly detailBehind: boolean;
   readonly level: ScreenReaderAnnouncements;
+  /** The thread's entries before any are hidden; unread at the "status" level. */
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly workspaceRoot: string | undefined;
   readonly windowsHost?: boolean;
 }) {
+  const m = useMessages();
   const { regionRef, announce, clear } = useLiveRegion();
   const {
     regionRef: detailRegionRef,
@@ -69,6 +78,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     memory: ThreadAnnouncementMemory;
     detail: TurnDetailMemory;
   } | null>(null);
+  // Messages are written at once; a step waits its turn, and a newer one replaces it.
   const stepRef = useRef<{
     quietUntil: number;
     waiting: { label: string; timer: ReturnType<typeof setTimeout> } | null;
@@ -97,6 +107,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     }
     const waitingLabel = takeWaiting();
     if (detailBehind) {
+      // The dropped step counts as unsaid, so it is read once the detail catches up.
       if (waitingLabel !== null && memoryRef.current !== null) {
         const { detail } = memoryRef.current;
         memoryRef.current = { ...memoryRef.current, detail: { ...detail, activity: null } };
@@ -104,20 +115,24 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
       return;
     }
     const previous = memoryRef.current?.threadKey === threadKey ? memoryRef.current : null;
-    const turn = nextThreadAnnouncement(previous?.memory ?? null, {
-      status,
-      requestId,
-      runId,
-      runStatus,
-    });
+    const turn = nextThreadAnnouncement(
+      previous?.memory ?? null,
+      { status, requestId, runId, runStatus },
+      m,
+    );
+    // A new level starts from what the turn already holds, so raising it mid-turn replays nothing.
     const previousDetail = previous?.level === level ? previous.detail : null;
-    const detail = nextTurnDetailAnnouncement(previousDetail, {
-      ...(level === "status"
-        ? NO_TURN_DETAIL
-        : turnDetail(entries, workspaceRoot, previousDetail?.tailId ?? null, windowsHost)),
-      level,
-      status,
-    });
+    const detail = nextTurnDetailAnnouncement(
+      previousDetail,
+      {
+        ...(level === "status"
+          ? NO_TURN_DETAIL
+          : turnDetail(entries, workspaceRoot, previousDetail?.tailId ?? null, windowsHost, m)),
+        level,
+        status,
+      },
+      m,
+    );
     memoryRef.current = { threadKey, level, memory: turn.memory, detail: detail.memory };
     if (previous === null) {
       step.quietUntil = 0;
@@ -136,6 +151,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
       announce(turn.announcement);
       step.quietUntil = Math.max(step.quietUntil, Date.now() + ACTIVITY_GAP_MS);
     }
+    // A waiting label is stale once its step is over or the level no longer reads steps.
     const label =
       level !== "everything" || detail.memory.activity === null
         ? null
@@ -152,6 +168,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     }
     const timer = setTimeout(speakStep, wait);
     step.waiting = { label, timer };
+    // The next run takes the label over; after an unmount nothing is left to speak it.
     return () => clearTimeout(timer);
   }, [
     threadKey,
@@ -163,7 +180,6 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     level,
     entries,
     workspaceRoot,
-    windowsHost,
     announce,
     clear,
     announceDetail,

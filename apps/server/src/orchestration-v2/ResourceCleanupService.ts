@@ -6,14 +6,16 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
+import {
+  parseAttachmentFileExtension,
+  removeAttachmentFiles,
+  resolveAttachmentPathById,
+} from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
   "ResourceCleanupError",
@@ -29,10 +31,10 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupPreviews: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
+  /** Releases the thread's device claims, as `device_close` does; the devices stay booted. */
   readonly cleanupDevices: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
-    threadId: ThreadId,
   ) => Effect.Effect<void, ResourceCleanupError>;
 }>("cocode/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
@@ -53,8 +55,6 @@ export const layer = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
@@ -93,6 +93,7 @@ export const layer = Layer.effect(
       cleanupDevices: Effect.fn("ResourceCleanupService.cleanupDevices")(function* (
         threadId: ThreadId,
       ) {
+        // One close per session, so a reconnecting host does not keep the other hosts' claims.
         const sessions = yield* devices.sessionsForThread(threadId);
         const [, failures] = yield* Effect.partition(
           sessions,
@@ -104,53 +105,34 @@ export const layer = Layer.effect(
         if (failure !== undefined)
           return yield* new ResourceCleanupError({ operation: "device", threadId, cause: failure });
       }),
-      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function* (
+      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function (
         attachmentIds: ReadonlyArray<string>,
-        threadId: ThreadId,
       ) {
-        if (attachmentIds.length === 0) return;
-        yield* threadCommands.withAttachmentLocks(
+        return Effect.forEach(
           attachmentIds,
-          Effect.gen(function* () {
-            const retained = yield* projections
-              .getRetainedAttachmentIds({ threadId, attachmentIds })
-              .pipe(
-                Effect.mapError(
-                  (cause) => new ResourceCleanupError({ operation: "attachment", threadId, cause }),
-                ),
-              );
-            yield* Effect.forEach(
-              attachmentIds.filter((id) => !retained.has(id)),
-              (attachmentId) => {
-                const extension = parseAttachmentFileExtension(attachmentId);
-                const path =
-                  resolveAttachmentPathById({
+          (attachmentId) => {
+            const extension = parseAttachmentFileExtension(attachmentId);
+            const path =
+              resolveAttachmentPathById({
+                attachmentsDir: config.attachmentsDir,
+                attachmentId,
+              }) ??
+              (extension
+                ? resolveAttachmentRelativePath({
                     attachmentsDir: config.attachmentsDir,
-                    attachmentId,
-                  }) ??
-                  (extension
-                    ? resolveAttachmentRelativePath({
-                        attachmentsDir: config.attachmentsDir,
-                        relativePath: `${attachmentId}.${extension}`,
-                      })
-                    : null);
-                return path === null
-                  ? Effect.void
-                  : fileSystem.remove(path, { force: true }).pipe(
-                      Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
-                      Effect.mapError(
-                        (cause) =>
-                          new ResourceCleanupError({
-                            operation: "attachment",
-                            attachmentId,
-                            cause,
-                          }),
-                      ),
-                    );
-              },
-              { discard: true, concurrency: 4 },
-            );
-          }),
+                    relativePath: `${attachmentId}.${extension}`,
+                  })
+                : null);
+            return path === null
+              ? Effect.void
+              : removeAttachmentFiles(fileSystem, path).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ResourceCleanupError({ operation: "attachment", attachmentId, cause }),
+                  ),
+                );
+          },
+          { discard: true, concurrency: 4 },
         );
       }),
     };

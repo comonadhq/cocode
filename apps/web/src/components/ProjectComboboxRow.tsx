@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+/** Settings shows only on the highlighted row; the pin keeps the far-right column. */
 export function ProjectRowActions(props: {
   readonly settings?: ReactNode;
   readonly pin?: ReactNode;

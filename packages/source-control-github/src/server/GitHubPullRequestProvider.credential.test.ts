@@ -7,13 +7,13 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 
-import * as GitHubAppAccess from "./GitHubAppAccess.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 import * as GitHubRest from "./GitHubRest.ts";
+import * as GitHubAppAccess from "./GitHubAppAccess.ts";
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
   enabled: false,
@@ -113,7 +113,7 @@ it.effect("keeps branch deletion on the credential that passed source repository
         GitHubPullRequestApi.layer.pipe(
           Layer.provideMerge(GitHubAppAccess.layer),
           // GraphQL reads go over `http` too, through the same credential and quota as REST.
-          Layer.provide(
+          Layer.provideMerge(
             GitHubRest.layer.pipe(
               Layer.provideMerge(Layer.mergeAll(credentials, http, appSignedOut)),
               Layer.provideMerge(GitHubQuota.layer),

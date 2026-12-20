@@ -86,6 +86,7 @@ export function readOfficeEncryptedStreams(bytes: ArrayBuffer) {
       offset,
       type: entries.getUint8(offset + 66),
       start: entries.getUint32(offset + 116, true),
+      // [MS-CFB] 2.6.1: version 3 uses 32-bit stream sizes and ignores the upper 32 bits.
       size:
         version === 3
           ? entries.getUint32(offset + 120, true)

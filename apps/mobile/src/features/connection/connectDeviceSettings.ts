@@ -3,6 +3,7 @@ import {
   type ConnectDeviceRevokeChoice,
 } from "@cocode/client-runtime/connect-devices";
 import type { EnvironmentId } from "@cocode/contracts";
+import { mSource, msg, type M } from "gt-react-native";
 
 export interface ConnectDeviceApprovalSwitchState {
   readonly visible: boolean;
@@ -12,15 +13,18 @@ export interface ConnectDeviceApprovalSwitchState {
   readonly managedReason: string | undefined;
 }
 
-export function deriveConnectDeviceApprovalSwitchState(input: {
-  readonly connected: boolean;
-  readonly approvalSetting: boolean | null;
-  readonly canWrite: boolean;
-  readonly managedReason: string | undefined;
-  readonly approvalLocked: boolean;
-  readonly managedOrganization: string | undefined;
-  readonly busy: boolean;
-}): ConnectDeviceApprovalSwitchState {
+export function deriveConnectDeviceApprovalSwitchState(
+  input: {
+    readonly connected: boolean;
+    readonly approvalSetting: boolean | null;
+    readonly canWrite: boolean;
+    readonly managedReason: string | undefined;
+    readonly approvalLocked: boolean;
+    readonly managedOrganization: string | undefined;
+    readonly busy: boolean;
+  },
+  resolve: M = mSource,
+): ConnectDeviceApprovalSwitchState {
   if (input.approvalSetting === null) {
     return {
       visible: false,
@@ -32,17 +36,21 @@ export function deriveConnectDeviceApprovalSwitchState(input: {
   }
   const lockReason =
     input.approvalLocked && input.managedOrganization !== undefined
-      ? `Managed by ${input.managedOrganization}.`
+      ? resolve(msg`Managed by ${{ organization: input.managedOrganization }}.`)
       : input.approvalLocked
-        ? "Managed by organization policy."
+        ? resolve(msg("Managed by organization policy."))
         : undefined;
   const managedReason = input.managedReason ?? lockReason;
   const description =
     managedReason !== undefined
       ? managedReason
       : !input.canWrite
-        ? "Your session does not have permission to manage access."
-        : "Devices that sign in to your CoCode Connect account wait until someone already connected here approves them.";
+        ? resolve(msg("Your session does not have permission to manage access."))
+        : resolve(
+            msg(
+              "Devices that sign in to your CoCode Connect account wait until someone already connected here approves them.",
+            ),
+          );
   return {
     visible: true,
     checked: input.approvalSetting,
@@ -64,13 +72,16 @@ export interface ConnectDeviceRevokeAlertPlan {
   readonly buttons: ReadonlyArray<ConnectDeviceRevokeAlertButton>;
 }
 
-export function planConnectDeviceRevokeAlert(input: {
-  readonly deviceName: string;
-  readonly approvalSetting: boolean | null;
-  readonly managedReason: string | undefined;
-  readonly approvalLocked: boolean;
-  readonly canWrite: boolean;
-}): ConnectDeviceRevokeAlertPlan {
+export function planConnectDeviceRevokeAlert(
+  input: {
+    readonly deviceName: string;
+    readonly approvalSetting: boolean | null;
+    readonly managedReason: string | undefined;
+    readonly approvalLocked: boolean;
+    readonly canWrite: boolean;
+  },
+  resolve: M = mSource,
+): ConnectDeviceRevokeAlertPlan {
   const choices = connectDeviceRevokeChoices({
     approvalSetting: input.approvalSetting,
     managedReason: input.managedReason,
@@ -78,22 +89,25 @@ export function planConnectDeviceRevokeAlert(input: {
   });
   if (input.canWrite && choices.includes("revoke-and-require-approval")) {
     return {
-      title: `Revoke ${input.deviceName}?`,
-      message:
-        "Approval for new devices is off, so a revoked device that is signed in to your CoCode Connect account can connect again on its own.",
+      title: resolve(msg`Revoke ${{ deviceName: input.deviceName }}?`),
+      message: resolve(
+        msg(
+          "Approval for new devices is off, so a revoked device that is signed in to your CoCode Connect account can connect again on its own.",
+        ),
+      ),
       buttons: [
         {
-          text: "Turn on approval and revoke",
+          text: resolve(msg("Turn on approval and revoke")),
           style: "destructive",
           choice: "revoke-and-require-approval",
         },
         {
-          text: "Revoke only",
+          text: resolve(msg("Revoke only")),
           style: "destructive",
           choice: "revoke",
         },
         {
-          text: "Cancel",
+          text: resolve(msg("Cancel")),
           style: "cancel",
           choice: "cancel",
         },
@@ -101,16 +115,16 @@ export function planConnectDeviceRevokeAlert(input: {
     };
   }
   return {
-    title: `Revoke ${input.deviceName}?`,
-    message: "This device will lose CoCode Connect access to this environment.",
+    title: resolve(msg`Revoke ${{ deviceName: input.deviceName }}?`),
+    message: resolve(msg("This device will lose CoCode Connect access to this environment.")),
     buttons: [
       {
-        text: "Cancel",
+        text: resolve(msg("Cancel")),
         style: "cancel",
         choice: "cancel",
       },
       {
-        text: "Revoke",
+        text: resolve(msg("Revoke")),
         style: "destructive",
         choice: "revoke",
       },
@@ -178,6 +192,7 @@ function validateRevokeGuard(
   targetEnvironmentId: EnvironmentId,
   state: LiveConnectDeviceTargetState,
   requireApprovalSave: boolean,
+  resolve: M = mSource,
 ): {
   readonly reason:
     | "environment-changed"
@@ -194,25 +209,27 @@ function validateRevokeGuard(
   if (!state.connected) {
     return {
       reason: "disconnected",
-      message: "Connect this environment before managing CoCode Connect devices.",
+      message: resolve(msg("Connect this environment before managing CoCode Connect devices.")),
     };
   }
   if (!state.canWrite) {
     return {
       reason: "unauthorized",
-      message: "Your session no longer has permission to manage CoCode Connect devices.",
+      message: resolve(
+        msg("Your session no longer has permission to manage CoCode Connect devices."),
+      ),
     };
   }
   if (state.targetDevice?.current === true) {
     return {
       reason: "current-device",
-      message: "This device is currently in use and cannot be revoked.",
+      message: resolve(msg("This device is currently in use and cannot be revoked.")),
     };
   }
   if (state.targetDevice !== null && !state.targetDevice.exists) {
     return {
       reason: "already-revoked",
-      message: "This device is no longer trusted.",
+      message: resolve(msg("This device is no longer trusted.")),
     };
   }
   if (requireApprovalSave) {
@@ -224,7 +241,8 @@ function validateRevokeGuard(
       return {
         reason: "approval-managed",
         message:
-          state.managedReason ?? "Device approval is managed by policy and cannot be changed here.",
+          state.managedReason ??
+          resolve(msg("Device approval is managed by policy and cannot be changed here.")),
       };
     }
   }
@@ -237,19 +255,22 @@ function validateRevokeGuard(
  * each write, saves approval before revoking for the combined action, never rolls back saved
  * approval on revoke failure, and refreshes the target before reporting partial failure.
  */
-export async function executeConnectDeviceRevoke(input: {
-  readonly targetEnvironmentId: EnvironmentId;
-  readonly proofKeyThumbprint: string;
-  readonly deviceName: string;
-  readonly choice: ConnectDeviceRevokeChoice | "cancel";
-  readonly readCurrentState: (environmentId: EnvironmentId) => LiveConnectDeviceTargetState;
-  readonly saveApproval: (environmentId: EnvironmentId) => Promise<ConnectDeviceMutationResult>;
-  readonly revokeDevice: (
-    environmentId: EnvironmentId,
-    proofKeyThumbprint: string,
-  ) => Promise<ConnectDeviceMutationResult>;
-  readonly refreshTarget: (environmentId: EnvironmentId) => Promise<void> | void;
-}): Promise<ConnectDeviceRevokeExecutionResult> {
+export async function executeConnectDeviceRevoke(
+  input: {
+    readonly targetEnvironmentId: EnvironmentId;
+    readonly proofKeyThumbprint: string;
+    readonly deviceName: string;
+    readonly choice: ConnectDeviceRevokeChoice | "cancel";
+    readonly readCurrentState: (environmentId: EnvironmentId) => LiveConnectDeviceTargetState;
+    readonly saveApproval: (environmentId: EnvironmentId) => Promise<ConnectDeviceMutationResult>;
+    readonly revokeDevice: (
+      environmentId: EnvironmentId,
+      proofKeyThumbprint: string,
+    ) => Promise<ConnectDeviceMutationResult>;
+    readonly refreshTarget: (environmentId: EnvironmentId) => Promise<void> | void;
+  },
+  resolve: M = mSource,
+): Promise<ConnectDeviceRevokeExecutionResult> {
   if (input.choice === "cancel") {
     return { kind: "cancelled" };
   }
@@ -261,6 +282,7 @@ export async function executeConnectDeviceRevoke(input: {
     input.targetEnvironmentId,
     initial,
     input.choice === "revoke-and-require-approval",
+    resolve,
   );
   if (initialFailure !== null) {
     return {
@@ -279,14 +301,25 @@ export async function executeConnectDeviceRevoke(input: {
         kind: "approval-save-failed",
         approvalSaved: false,
         message: saved.interrupted
-          ? "The connection dropped before approval could be turned on. The device was not revoked."
-          : `Could not turn on approval for new devices: ${saved.message}. The device was not revoked.`,
+          ? resolve(
+              msg(
+                "The connection dropped before approval could be turned on. The device was not revoked.",
+              ),
+            )
+          : resolve(
+              msg`Could not turn on approval for new devices: ${{ message: saved.message }}. The device was not revoked.`,
+            ),
       };
     }
     approvalSaved = true;
 
     const afterSave = input.readCurrentState(input.targetEnvironmentId);
-    const postSaveFailure = validateRevokeGuard(input.targetEnvironmentId, afterSave, false);
+    const postSaveFailure = validateRevokeGuard(
+      input.targetEnvironmentId,
+      afterSave,
+      false,
+      resolve,
+    );
     if (postSaveFailure !== null) {
       await input.refreshTarget(input.targetEnvironmentId);
       return {
@@ -296,7 +329,9 @@ export async function executeConnectDeviceRevoke(input: {
         message:
           postSaveFailure.message === null
             ? null
-            : `Approval for new devices is now on, but ${postSaveFailure.message}`,
+            : resolve(
+                msg`Approval for new devices is now on, but ${{ message: postSaveFailure.message }}`,
+              ),
       };
     }
   }
@@ -307,8 +342,10 @@ export async function executeConnectDeviceRevoke(input: {
       kind: "completed",
       approvalSaved,
       notice: approvalSaved
-        ? `Approval for new devices is on, and ${input.deviceName} was revoked.`
-        : `${input.deviceName} was revoked.`,
+        ? resolve(
+            msg`Approval for new devices is on, and ${{ deviceName: input.deviceName }} was revoked.`,
+          )
+        : resolve(msg`${{ deviceName: input.deviceName }} was revoked.`),
     };
   }
 
@@ -319,8 +356,10 @@ export async function executeConnectDeviceRevoke(input: {
       kind: "completed-after-refresh",
       approvalSaved,
       notice: approvalSaved
-        ? `Approval for new devices is on, and ${input.deviceName} is no longer trusted.`
-        : `${input.deviceName} is no longer trusted.`,
+        ? resolve(
+            msg`Approval for new devices is on, and ${{ deviceName: input.deviceName }} is no longer trusted.`,
+          )
+        : resolve(msg`${{ deviceName: input.deviceName }} is no longer trusted.`),
     };
   }
 
@@ -330,8 +369,12 @@ export async function executeConnectDeviceRevoke(input: {
       approvalSaved: true,
       refreshed: true,
       message: revoked.interrupted
-        ? `Approval for new devices is now on, but the connection dropped before confirming revoke for ${input.deviceName}. The device list has been refreshed. Retry if it is still listed.`
-        : `Approval for new devices is now on, but ${input.deviceName} could not be revoked: ${revoked.message}. The device list has been refreshed. Retry if it is still listed.`,
+        ? resolve(
+            msg`Approval for new devices is now on, but the connection dropped before confirming revoke for ${{ deviceName: input.deviceName }}. The device list has been refreshed. Retry if it is still listed.`,
+          )
+        : resolve(
+            msg`Approval for new devices is now on, but ${{ deviceName: input.deviceName }} could not be revoked: ${{ message: revoked.message }}. The device list has been refreshed. Retry if it is still listed.`,
+          ),
     };
   }
 
@@ -340,7 +383,11 @@ export async function executeConnectDeviceRevoke(input: {
     approvalSaved: false,
     refreshed: true,
     message: revoked.interrupted
-      ? `The connection dropped before confirming revoke for ${input.deviceName}. The device list has been refreshed.`
-      : `Could not revoke ${input.deviceName}: ${revoked.message}`,
+      ? resolve(
+          msg`The connection dropped before confirming revoke for ${{ deviceName: input.deviceName }}. The device list has been refreshed.`,
+        )
+      : resolve(
+          msg`Could not revoke ${{ deviceName: input.deviceName }}: ${{ message: revoked.message }}`,
+        ),
   };
 }

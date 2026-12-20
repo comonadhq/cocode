@@ -16,8 +16,8 @@ extension CoCodeComposerEditorView {
   }
 }
 
-func document(_ value: String, revision: Int, resetGeneration: Int = 0, isNativeEcho: Bool = false, tokensJson: String = "[]") -> String {
-  let payload: [String: Any] = [
+func document(_ value: String, revision: Int, resetGeneration: Int = 0, isNativeEcho: Bool = false, tokensJson: String = "[]", dictationId: Int? = nil) -> String {
+  var payload: [String: Any] = [
     "value": value,
     "selection": NSNull(),
     "tokensJson": tokensJson,
@@ -25,6 +25,7 @@ func document(_ value: String, revision: Int, resetGeneration: Int = 0, isNative
     "isNativeEcho": isNativeEcho,
     "resetGeneration": resetGeneration,
   ]
+  payload["dictationId"] = dictationId
   return String(data: try! JSONSerialization.data(withJSONObject: payload), encoding: .utf8)!
 }
 
@@ -48,6 +49,22 @@ func makeEditor(_ value: String, tokensJson: String = "[]") -> CoCodeComposerEdi
   return view
 }
 
+// The stack's back gesture waits on drags in the composer, and only while it has focus.
+do {
+  let view = makeEditor("hello")
+  let screen = UIViewController()
+  let navigation = UINavigationController(rootViewController: screen)
+  screen.view.addSubview(view)
+  navigation.view.addSubview(screen.view)
+  let blocker = view.editor.gestureRecognizers?.first { $0 is ComposerBackGestureBlocker }
+  check(blocker != nil, "The composer must install its back-gesture blocker")
+  check(blocker!.shouldBeRequiredToFail(by: navigation.interactivePopGestureRecognizer!),
+        "The edge back gesture must wait for drags in the composer")
+  check(blocker!.delegate?.gestureRecognizerShouldBegin?(blocker!) == false,
+        "An unfocused composer must not hold back the back gesture")
+}
+
+// A send clears the draft after an autocorrection the parent had not received yet.
 do {
   let view = makeEditor("hello wrold")
   replace(view, "wrold", with: "world")
@@ -64,6 +81,7 @@ do {
   check(typed?["eventCount"] as? Int == 1, "Typing after the clear must follow the parent's revision")
 }
 
+// An attachment-only send can reset an empty JS draft before a native keystroke is delivered.
 do {
   let view = makeEditor("")
   view.editor.insertText("x")
@@ -75,6 +93,7 @@ do {
   check(view.text == "n", "An ordinary mismatched echo overwrote newer native typing")
 }
 
+// Moving the editor to another draft can lower the parent's reset generation; that payload stays ordinary.
 do {
   let view = makeEditor("draft a")
   view.setControlledDocumentJson(document("", revision: 0, resetGeneration: 2))
@@ -87,6 +106,7 @@ do {
   )
 }
 
+// Without a reset, a payload behind the native revision still loses to newer typing.
 do {
   let view = makeEditor("ab")
   view.editor.selectedRange = NSRange(location: 2, length: 0)
@@ -95,6 +115,7 @@ do {
   check(view.text == "abc", "A stale controlled value overwrote newer native typing")
 }
 
+// A send clear during an IME composition must not come back when the composition commits.
 do {
   let view = makeEditor("hello ")
   view.editor.selectedRange = NSRange(location: 6, length: 0)
@@ -108,6 +129,21 @@ do {
     !view.onComposerChange.payloads.contains { ($0["value"] as? String)?.contains("hello") == true && ($0["resetGeneration"] as? Int) == 1 },
     "Committed composition republished the sent draft"
   )
+}
+
+// Only the transcript based on the latest marked text can commit the composition.
+do {
+  let view = makeEditor("hello ")
+  view.editor.selectedRange = NSRange(location: 6, length: 0)
+  view.editor.setMarkedText("wor", selectedRange: NSRange(location: 3, length: 0))
+  let revision = view.readState()["eventCount"] as! Int
+  view.setControlledDocumentJson(document("hello spoken", revision: revision - 1, dictationId: 1))
+  check(view.editor.markedTextRange != nil, "Stale dictation ended composition")
+  view.setControlledDocumentJson(document("hello wor spoken", revision: revision, dictationId: 1))
+  check(view.editor.markedTextRange == nil, "Dictation did not finish the composition")
+  view.editor.insertText("!")
+  check(view.text.contains("wor") && view.text.contains("spoken"), "Typing lost the composed text or transcript")
+  check(view.onComposerChange.payloads.last?["dictationId"] as? Int == 1, "Typing did not acknowledge dictation")
 }
 
 // An echo that only shifts a chip keeps the rendered text; moving or relabeling the chip redraws it.

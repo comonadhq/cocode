@@ -7,7 +7,7 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { useFloatingWorkspaceTabs, useWorkspaceComposePlacement } from "./useSystemWorkspaceTabBar";
+import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 
@@ -42,9 +42,10 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const compose = useWorkspaceCompose();
   // Floating tabs carry compose beside them, and keep its room when it's gone so the tabs hold still.
   const compact = useFloatingWorkspaceTabs();
-  const inDock = useWorkspaceComposePlacement() === "dock";
-  const sidebarCompose = inDock && !compact;
-  const onCompose = inDock ? compose?.onPress : undefined;
+  // A split view keeps compose in its sidebar, beside the tabs, and never in the detail column.
+  const sidebarPicker = useSidebarWorkspaceTabs() === "picker";
+  const sidebarCompose = sidebarPicker || (deviceType === "pad" && layout.usesSplitView);
+  const onCompose = compact || sidebarCompose ? compose?.onPress : undefined;
   const width =
     props.placement === "column"
       ? undefined
@@ -78,8 +79,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}
         showsCompose={onCompose !== undefined}
-        compact={compact}
         composeLabel={compose?.label ?? ""}
+        compact={compact}
         onCompose={() => onCompose?.()}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);

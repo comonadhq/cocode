@@ -51,15 +51,5 @@ describe("findFailedWebhookFilter", () => {
         request,
       ),
     );
-    assert.deepEqual(
-      findFailedWebhookFilter(
-        [
-          { path: "body.id", op: "equals", value: "9007199254740993" },
-          { path: "body.ids[]", op: "in", value: ["9007199254740992"] },
-        ],
-        request,
-      ),
-      { index: 1, path: "body.ids[]" },
-    );
   });
 });

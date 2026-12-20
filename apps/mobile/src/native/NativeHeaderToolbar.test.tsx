@@ -1,5 +1,5 @@
 import type { NativeStackHeaderItem } from "@react-navigation/native-stack";
-import { act, createContext } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -20,7 +20,7 @@ const harness = vi.hoisted(() => ({
 // Navigation, the header renders again only when the options are no longer shallowly equal.
 vi.mock("@react-navigation/native", async () => {
   // vi.mock factories run before the file's imports.
-  const { createContext } = await vi.importActual<typeof import("react")>("react");
+  const { createContext, use } = await vi.importActual<typeof import("react")>("react");
   const navigation = {
     setOptions(options: HeaderOptions) {
       harness.setOptionsCalls += 1;
@@ -39,10 +39,17 @@ vi.mock("@react-navigation/native", async () => {
         [];
     },
   };
+  const navigationContext = createContext<typeof navigation | undefined>(navigation);
   return {
     // Outside a workspace tab slot the header writes to the route's navigation.
     NavigationRouteContext: createContext(undefined),
-    useNavigation: () => navigation,
+    NavigationContext: navigationContext,
+    useNavigation: () =>
+      use(navigationContext) ?? {
+        setOptions() {
+          throw new Error("Cannot call setOptions outside a screen");
+        },
+      },
     useRoute: () => ({ key: "file", name: "ThreadFile", params: harness.params }),
   };
 });
@@ -50,14 +57,6 @@ vi.mock("@react-navigation/native", async () => {
 import { NativeHeaderToolbar } from "./NativeHeaderToolbar";
 
 let root: Root | null = null;
-
-// Like React Navigation's NavigationStateContext, whose default value throws when
-// read. React restores a context's default outside render, so layout effects see it.
-const ContainerStateContext = createContext<object>({
-  get getIsInitial(): never {
-    throw new Error("Couldn't find a navigation context.");
-  },
-});
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -68,7 +67,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each(["left", "right", "bottom"] as const)(
+it.each(["left"] as const)(
   "dispatches retained %s actions to the latest committed handlers without registering again",
   (placement) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

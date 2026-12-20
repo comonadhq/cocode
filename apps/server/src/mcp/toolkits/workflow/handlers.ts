@@ -45,6 +45,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
               ...(input.status === undefined ? {} : { status: input.status }),
               ...(input.tag === undefined ? {} : { tag: input.tag }),
               ...(input.subject === undefined ? {} : { subject: input.subject }),
+              // One more than asked, to tell whether more follow.
               ...(paged ? { limit: limit + 1 } : {}),
               ...(input.before === undefined ? {} : { before: input.before }),
             })

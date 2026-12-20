@@ -24,12 +24,12 @@ function run(xcrunBody) {
 
 test("retries a dropped CloudKit ticket lookup", () => {
   const result = run(`
-    count_file="\$(dirname "\$0")/count"
+    count_file="$(dirname "$0")/count"
     count=0
-    [[ -f "\$count_file" ]] && count="\$(cat "\$count_file")"
-    count=\$((count + 1))
-    printf '%s' "\$count" > "\$count_file"
-    if [[ "\$count" -lt 3 ]]; then
+    [[ -f "$count_file" ]] && count="$(cat "$count_file")"
+    count=$((count + 1))
+    printf '%s' "$count" > "$count_file"
+    if [[ "$count" -lt 3 ]]; then
       echo "The validate action failed! Error 68." >&2
       echo "The network connection was lost." >&2
       exit 68

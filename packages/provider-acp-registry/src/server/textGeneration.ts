@@ -85,6 +85,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
           yield* runtime.setSessionModel(model);
         }
       }
+      // Agent startup can take as long as the answer on a loaded machine; only the answer is timed.
       yield* runtime
         .prompt({ prompt: [{ type: "text", text: request.prompt }] })
         .pipe(TextGenerationOperations.timeoutResponse(request));

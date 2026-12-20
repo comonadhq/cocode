@@ -14,13 +14,8 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("~/state/pullRequests", () => ({
   pullRequestEnvironment: {
-    diff: ({ input }: { input: { cursor?: string; cacheHeadSha?: string } }) => {
-      const page = (state.heads.get(input.cacheHeadSha ?? "") ?? state.pages).get(
-        input.cursor ?? null,
-      );
-      if (page === undefined) throw new Error("Expected a fixture for this diff page");
-      return page;
-    },
+    diff: ({ input }: { input: { cursor?: string; cacheHeadSha?: string } }) =>
+      (state.heads.get(input.cacheHeadSha ?? "") ?? state.pages).get(input.cursor ?? null)!,
   },
 }));
 
@@ -97,7 +92,7 @@ it("reads the guide head's pages instead of the previous push's cached ones", as
       <Probe wantedPaths={["wanted.ts"]} />
     </RegistryContext.Provider>,
   );
-  const output = screen.container.querySelector("output")?.textContent;
-  if (!output) throw new Error("Expected rendered diff context");
-  expect(JSON.parse(output).files).toEqual([["wanted.ts", "NEW_HEAD\n"]]);
+  expect(JSON.parse(screen.container.querySelector("output")!.textContent!).files).toEqual([
+    ["wanted.ts", "NEW_HEAD\n"],
+  ]);
 });

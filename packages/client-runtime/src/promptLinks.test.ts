@@ -38,37 +38,19 @@ describe("parseNewThreadLink", () => {
   it("[control:sync-link-51652] [control:sync-fix-50999] [control:sync-fix-52308-repo] [control:sync-fix-52281] reads a repository by GitHub short form or by any known host's URL", () => {
     expect(
       parseNewThreadLink(
-        "?prompt=Rate+me&repo=https://github.com/octo/example.git&provider=Codex&model=gpt-5",
+        "?prompt=Rate+me&repo=https://github.com/pingdotgg/cocode.git&provider=Codex&model=gpt-5",
       ),
     ).toEqual({
       ok: true,
       value: {
         kind: "new",
         prompt: { text: "Rate me", hiddenCharacters: 0 },
-        repository: github("octo/example"),
+        repository: github("pingdotgg/cocode"),
         provider: "codex",
         model: "gpt-5",
       },
     });
-    const cursor = {
-      host: "origin.cursor.com",
-      path: "acme/app",
-      url: "https://origin.cursor.com/acme/app",
-    };
     for (const [repo, repository] of [
-      ["https://cursor.com/codebase/acme/app", cursor],
-      ["https://cursor.com/codebase/acme/app/tree/main", cursor],
-      ["https://cursor.com/codebase/acme/app/pull/42", cursor],
-      ["https://cursor.com/codebase/acme/app/commit/0123456", cursor],
-      [
-        "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
-        cursor,
-      ],
-      ["https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1", forgejoMounted],
-      [
-        "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
-        forgejoMounted,
-      ],
       ["octocat/Hello-World", github("octocat/Hello-World")],
       ["http://github.com/octocat/Hello-World", github("octocat/Hello-World")],
       ["https://www.github.com/octocat/Hello-World", github("octocat/Hello-World")],
@@ -112,6 +94,31 @@ describe("parseNewThreadLink", () => {
           url: "https://dev.azure.com/org/project/_git/web.git",
         },
       ],
+      ...(
+        [
+          "https://cursor.com/codebase/acme/app",
+          "https://cursor.com/codebase/acme/app/tree/main",
+          "https://cursor.com/codebase/acme/app/pull/42",
+          "https://cursor.com/codebase/acme/app/commit/0123456",
+          "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
+        ] as const
+      ).map(
+        (page) =>
+          [
+            page,
+            {
+              host: "origin.cursor.com",
+              path: "acme/app",
+              url: "https://origin.cursor.com/acme/app",
+            },
+          ] as const,
+      ),
+      ...(
+        [
+          "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
+          "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
+        ] as const
+      ).map((page) => [page, forgejoMounted] as const),
       [
         "https://gitlab.com/group/sub/project",
         {
@@ -132,11 +139,11 @@ describe("parseNewThreadLink", () => {
   });
 
   it("[control:sync-fix-52308] reads a pull request by GitHub short form or by any known host's URL", () => {
-    const cocode = { repository: github("octo/example"), number: 42 };
+    const cocode = { repository: github("pingdotgg/cocode"), number: 42 };
     for (const [pr, pullRequest] of [
-      ["octo/example/42", cocode],
-      ["octo/example#42", cocode],
-      ["https://github.com/octo/example/pull/42/files", cocode],
+      ["pingdotgg/cocode/42", cocode],
+      ["pingdotgg/cocode#42", cocode],
+      ["https://github.com/pingdotgg/cocode/pull/42/files", cocode],
       [
         "https://bitbucket.org/atlassian/python-bitbucket/pull-requests/7/overview",
         {
@@ -177,11 +184,13 @@ describe("parseNewThreadLink", () => {
     for (const repo of [
       "https://github.com/a/b/issues/9",
       "https://gitlab.com/group/project/-/issues/9",
+      "https://gitlab.com/groups/gitlab-org",
       "https://github.com/a/b/c",
       "https://bitbucket.org/ws/web/downloads",
       "https://source.tanstack.com/@TanStack/router/settings",
       "https://git.cafe/owner/repo/settings",
       "https://git.cafe/owner/repo/commit/0123456",
+      "https://git.cafe/owner/repo/commit/0123456/files",
       "https://source.tanstack.com/@TanStack/router.private",
       "https://bitbucket.example.test/projects/PROJ/repos/web/browse",
       "https://bitbucket.example.test/scm/proj/web.git",
@@ -201,21 +210,39 @@ const identity = (canonicalKey: string, origin?: string): RepositoryIdentity => 
 });
 
 describe("findPromptLinkProjects", () => {
-  it("keeps exact matches in order and never a fork of the repository", () => {
+  it("keeps exact matches in order, never a fork of the repository or an archived project", () => {
     const projects = [
       {
         id: "fork",
-        repositoryIdentity: identity("github.com/octo/example", "github.com/me/cocode"),
+        repositoryIdentity: identity("github.com/pingdotgg/cocode", "github.com/me/cocode"),
       },
       { id: "none", repositoryIdentity: null },
-      { id: "recent", repositoryIdentity: identity("github.com/Octo/Example") },
-      { id: "older", repositoryIdentity: identity("github.com/octo/example") },
+      {
+        id: "archived",
+        archivedAt: "2026-12-01T00:00:00.000Z",
+        repositoryIdentity: identity("github.com/pingdotgg/cocode"),
+      },
+      { id: "recent", repositoryIdentity: identity("github.com/PingDotGG/CoCode") },
+      { id: "older", repositoryIdentity: identity("github.com/pingdotgg/cocode") },
     ];
     const ids = (path: string) =>
       findPromptLinkProjects(projects, github(path)).map((project) => project.id);
-    expect(ids("octo/example")).toEqual(["recent", "older"]);
+    expect(ids("pingdotgg/cocode")).toEqual(["recent", "older"]);
     expect(ids("me/cocode")).toEqual(["fork"]);
     expect(ids("gitlab/x")).toEqual([]);
+
+    expect(
+      findPromptLinkProjects(
+        [
+          {
+            id: "archived-only",
+            archivedAt: "2026-12-01T00:00:00.000Z",
+            repositoryIdentity: identity("github.com/pingdotgg/cocode"),
+          },
+        ],
+        github("pingdotgg/cocode"),
+      ),
+    ).toEqual([]);
   });
 
   it("matches a Bitbucket checkout cloned over its SSH host", () => {

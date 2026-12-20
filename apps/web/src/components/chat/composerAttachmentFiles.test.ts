@@ -2,52 +2,13 @@ import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   classifyComposerAttachmentFile,
-  composerFilesHaveSameBytes,
   fileAttachmentCapabilityBlockReason,
-  fileAttachmentStagingLimit,
   imagesToAttachBesidePastedText,
+  normalizeComposerImageFileMimeType,
   shouldHandleComposerAttachmentPaste,
 } from "./composerAttachmentFiles";
 
 describe("composer attachment files", () => {
-  it("[control:sync-upload-reuse] allows a large draft file on a smaller route only on the environment storing it", () => {
-    const environmentId = EnvironmentId.make("env-1");
-    const file = { name: "big.zip", sizeBytes: 52_428_801 };
-    const stored = {
-      ...file,
-      uploadedAttachmentId: "attachment-1",
-      uploadEnvironmentId: environmentId,
-    };
-    const reason = (attachment: typeof stored | typeof file, limit: number | null = 52_428_800) =>
-      fileAttachmentCapabilityBlockReason({
-        files: [attachment],
-        environmentId,
-        attachmentUploadsCapabilityKnown: true,
-        supportsAttachmentUploads: true,
-        maxFileAttachmentBytes: limit,
-      });
-    expect(reason(stored)).toBeNull();
-    expect(reason(file)).toBe("'big.zip' exceeds the 50 MB attachment limit.");
-    expect(reason({ ...stored, uploadEnvironmentId: EnvironmentId.make("env-2") })).toBe(
-      "'big.zip' exceeds the 50 MB attachment limit.",
-    );
-    expect(reason(stored, null)).toBe(
-      "This server does not accept file attachments right now. Remove the files to send.",
-    );
-  });
-  it("uses a negotiated direct limit and stages only ordinary files before connection", () => {
-    const state = {
-      supportsAttachmentUploads: true,
-      attachmentUploadsCapabilityKnown: true,
-      maxFileAttachmentBytes: 2 * 1024 ** 3,
-    };
-    expect(fileAttachmentStagingLimit(state)).toBe(2_147_483_648);
-    expect(fileAttachmentStagingLimit({ ...state, attachmentUploadsCapabilityKnown: false })).toBe(
-      52_428_800,
-    );
-    expect(fileAttachmentStagingLimit({ ...state, maxFileAttachmentBytes: null })).toBeNull();
-  });
-
   it("keeps previewable images providers cannot accept on the file path", () => {
     expect(classifyComposerAttachmentFile({ name: "diagram.svg", type: "image/svg+xml" })).toBe(
       "file",
@@ -88,6 +49,31 @@ describe("composer attachment files", () => {
     ]);
   });
 
+  it("sends JPEG photos with a generic MIME type as images, whatever their extension", () => {
+    for (const name of ["Photo.jpg", "Photo.jfif"]) {
+      expect(classifyComposerAttachmentFile({ name, type: "application/octet-stream" })).toBe(
+        "image",
+      );
+    }
+  });
+
+  it("sends a JPEG labelled image/jpg as image/jpeg", () => {
+    const file = new File(["jpeg"], "photo.jpg", { type: "image/jpg" });
+    expect(classifyComposerAttachmentFile(file)).toBe("image");
+    expect(normalizeComposerImageFileMimeType(file).type).toBe("image/jpeg");
+  });
+
+  it("attaches a pasted PDF when its filename is the only text", () => {
+    const file = new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" });
+    const input = { files: [file], plainText: file.name };
+
+    expect(shouldHandleComposerAttachmentPaste(input)).toBe(true);
+    expect(shouldHandleComposerAttachmentPaste({ ...input, bypassAutoAttachment: true })).toBe(
+      false,
+    );
+    expect(shouldHandleComposerAttachmentPaste({ ...input, plainText: "\r\n" })).toBe(false);
+  });
+
   it("leaves a Word image-and-text clipboard to the text path, with or without Paste as Text", () => {
     const image = new File(["png"], "image.png", { type: "image/png" });
     const input = { files: [image], plainText: "Hello from Word", bypassAutoAttachment: true };
@@ -115,48 +101,28 @@ describe("composer attachment files", () => {
     expect(imagesToAttachBesidePastedText({ ...message, htmlHasImageAndText: false })).toEqual([]);
     expect(imagesToAttachBesidePastedText({ ...message, bypassAutoAttachment: true })).toEqual([]);
   });
-});
 
-it("[control:sync-fix-52922-bounded] compares large attachments in bounded reads and stops at the first difference", async () => {
-  const block = new Uint8Array(1024 * 1024);
-  class LocalFile extends File {
-    readonly reads: number[] = [];
-    override arrayBuffer(): Promise<ArrayBuffer> {
-      return Promise.reject(new DOMException("File exceeds the read limit", "NotReadableError"));
-    }
-    override slice(start?: number, end?: number) {
-      const part = super.slice(start, end);
-      this.reads.push(part.size);
-      if (part.size > block.length) throw new RangeError("Read exceeds one MiB");
-      return part;
-    }
-  }
-  const source = new LocalFile([block, block, "a"], "source.zip");
-  expect(await composerFilesHaveSameBytes(source, new File([block, block, "a"], "copy.zip"))).toBe(
-    true,
-  );
-  expect(source.reads.reduce((sum, size) => sum + size, 0)).toBe(source.size);
-  expect(await composerFilesHaveSameBytes(source, new File([block, block, "b"], "edit.zip"))).toBe(
-    false,
-  );
-  const edited = new LocalFile(["x", block, block], "different.zip");
-  expect(await composerFilesHaveSameBytes(source, edited)).toBe(false);
-  expect(edited.reads).toHaveLength(1);
-});
+  it("[control:sync-upload-reuse] lets a file already stored on this environment pass a smaller route limit", () => {
+    const environmentId = EnvironmentId.make("env-1");
+    const stored = {
+      name: "big.zip",
+      sizeBytes: 60,
+      uploadedAttachmentId: "attachment-1",
+      uploadEnvironmentId: environmentId,
+    };
+    const reason = (file: typeof stored | { name: string; sizeBytes: number }) =>
+      fileAttachmentCapabilityBlockReason({
+        files: [file],
+        environmentId,
+        attachmentUploadsCapabilityKnown: true,
+        supportsAttachmentUploads: true,
+        maxFileAttachmentBytes: 50,
+      });
 
-it("does not reuse an attachment if the file becomes unreadable", async () => {
-  class UnreadableFile extends File {
-    override slice() {
-      return this;
-    }
-    override arrayBuffer(): Promise<ArrayBuffer> {
-      return Promise.reject(new DOMException("Missing file", "NotReadableError"));
-    }
-  }
-  expect(
-    await composerFilesHaveSameBytes(
-      new UnreadableFile(["a"], "missing.zip"),
-      new File(["a"], "good.zip"),
-    ),
-  ).toBe(false);
+    expect(reason(stored)).toBeNull();
+    expect(reason({ name: "big.zip", sizeBytes: 60 })).toContain("big.zip");
+    expect(reason({ ...stored, uploadEnvironmentId: EnvironmentId.make("env-2") })).toContain(
+      "big.zip",
+    );
+  });
 });

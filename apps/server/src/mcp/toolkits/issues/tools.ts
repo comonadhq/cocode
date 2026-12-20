@@ -93,6 +93,24 @@ export class IssueThreadRequiredError extends Schema.TaggedError<IssueThreadRequ
   }
 }
 
+export class IssueThreadNotFoundError extends Schema.TaggedError<IssueThreadNotFoundError>()(
+  "IssueThreadNotFoundError",
+  { threadId: Schema.String },
+) {
+  override get message(): string {
+    return `Thread ${this.threadId} was not found.`;
+  }
+}
+
+export class IssueLinkFailedError extends Schema.TaggedError<IssueLinkFailedError>()(
+  "IssueLinkFailedError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not change the issue link.";
+  }
+}
+
 export const IssueToolError = Schema.Union([
   OrchestratorMcpFailure,
   McpCapabilityUnavailableError,
@@ -101,9 +119,9 @@ export const IssueToolError = Schema.Union([
   IssueTargetIncompleteError,
   IssueProjectRequiredError,
   IssueThreadRequiredError,
-  ThreadIssueService.IssueThreadNotFoundError,
+  IssueThreadNotFoundError,
   IssueService.IssueProjectNotFoundError,
-  ThreadIssueService.IssueLinkFailedError,
+  IssueLinkFailedError,
 ]);
 export type IssueToolError = typeof IssueToolError.Type;
 

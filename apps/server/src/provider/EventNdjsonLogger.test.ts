@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads, truncates and lists the log files the logger wrote, synchronously
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -85,7 +85,7 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
   );
 
   it.effect(
-    "[control:sync-fix-51606] buffers other threads in order during a blocked append",
+    "[control:sync-fix-51606] keeps accepting a bounded burst in order while a threshold append is stalled",
     () => {
       const warnings: Array<unknown> = [];
       return Effect.gen(function* () {
@@ -111,15 +111,13 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
         const body = "x".repeat(32 * 1024);
         const fork = Effect.forkChild({ startImmediately: true });
 
+        // The first 32 records trigger the 1 MiB flush. Small records then fill the waiting batch.
         for (let id = 0; id < 31; id++) yield* native.write({ id, body }, thread);
         const trigger = yield* native.write({ id: 31, body }, thread).pipe(fork);
         yield* entered.await;
         const concurrent = yield* canonical.write({ id: 0 }, other).pipe(fork);
-        const otherWrite = concurrent.pollUnsafe();
-        const triggerWrite = trigger.pollUnsafe();
-        if (otherWrite === undefined || triggerWrite === undefined) yield* resume.open;
-        assert.isDefined(otherWrite, "another thread waited for the blocked append");
-        assert.isDefined(triggerWrite, "the threshold write waited for its own append");
+        assert.isDefined(concurrent.pollUnsafe(), "another thread waited for the blocked append");
+        assert.isDefined(trigger.pollUnsafe(), "the threshold write waited for its own append");
 
         const expectedIds = Array.from({ length: 32 + 1024 - 1 }, (_, id) => id);
         for (let id = 32; id < expectedIds.length + 8; id++) yield* canonical.write({ id }, thread);

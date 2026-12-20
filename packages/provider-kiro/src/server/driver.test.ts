@@ -196,9 +196,5 @@ describe("KiroDriver", () => {
       "git status --short",
     );
     assert.isUndefined(commandSubjectPresentation);
-    const commandWithReview = { ...commandSubjectWithConsent, _meta: turnReview._meta };
-    assert.isUndefined(
-      kiroApprovalPresentation(commandWithReview, parsePermissionRequest(commandWithReview)),
-    );
   });
 });

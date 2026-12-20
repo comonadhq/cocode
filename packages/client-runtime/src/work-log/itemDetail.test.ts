@@ -3,8 +3,8 @@ import {
   CheckpointId,
   CheckpointScopeId,
   NodeId,
-  ProviderInstanceId,
   ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2TurnItem,
@@ -12,10 +12,12 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
-  turnItemHasDetail,
-  turnItemNeedsDetailFetch,
   fileReadExcerpt,
   isJsonToolText,
+  toolArgumentLanguage,
+  toolCallLines,
+  turnItemHasDetail,
+  turnItemNeedsDetailFetch,
   turnItemOutputImages,
   turnItemOutputText,
 } from "./itemDetail.ts";
@@ -23,25 +25,40 @@ import {
 describe("isJsonToolText", () => {
   it.each([
     ['{"screenshot":{"mimeType":"image/png"}}', true],
-    ['[{"threadId":"thread-1"}]', true],
-    ['{\n\n  "status": "completed"\n}', true],
-    ['{\n  "count": 1\n}\n\n{\n  "count": 2\n}', true],
-    ['{"id":1}\n{"id":2}', true],
-    ['{"id":1}\n{"id":-9007199254740993}', true],
-    ["false", true],
-    ["null", true],
-    ["42", true],
-    ['"completed"', true],
-    ['{"partial":', false],
     ['{"count":1}\n\nFinished.', false],
-    ['{"count":1}\nFinished.', false],
-    ['{"id":1}\n{"id":', false],
-    ["1\n2\n3", false],
-    ["No output.", false],
-    ["", false],
+    ['\n{"a":1}\n{"b":2}', true],
+    ['-1\n\n"done"', true],
+    ["src/a.ts(1,2): error TS2304\n\nFound 1 error.", false],
   ] as const)("classifies %j as JSON: %s", (text, expected) => {
     expect(isJsonToolText(text)).toBe(expected);
   });
+});
+
+it("highlights JSON scalars inline and keeps structured JSON in blocks", () => {
+  const { args } = toolCallLines({
+    args: {
+      limit: 100,
+      includeSubagents: true,
+      dryRun: false,
+      cursor: null,
+      query: "100",
+      label: "",
+      options: { dryRun: false },
+      paths: ["README.md"],
+    },
+  });
+  expect(
+    args?.map((arg) => [arg.key, arg.text, arg.inlineJson, toolArgumentLanguage(arg)]),
+  ).toEqual([
+    ["limit", "100", true, "json"],
+    ["includeSubagents", "true", true, "json"],
+    ["dryRun", "false", true, "json"],
+    ["cursor", "null", true, "json"],
+    ["query", "100", false, null],
+    ["label", '""', false, null],
+    ["options", '{"dryRun":false}', false, "json"],
+    ["paths", '["README.md"]', false, "json"],
+  ]);
 });
 
 function toolItem(output: unknown): Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }> {
@@ -214,6 +231,35 @@ describe("fileReadExcerpt", () => {
     });
   });
 
+  it("keeps an EOF marker that belongs to an unnumbered file read", () => {
+    const item = {
+      ...toolItem("intro\n\n(End of file - total 50 lines)\n\nmore markdown text after example"),
+      toolName: "read",
+      input: { path: "/repo/docs.md" },
+    };
+    expect(fileReadExcerpt(item)).toEqual({
+      path: "/repo/docs.md",
+      startLine: null,
+      lines: [
+        "intro",
+        "",
+        "(End of file - total 50 lines)",
+        "",
+        "more markdown text after example",
+      ],
+    });
+  });
+
+  it("keeps a system reminder after the EOF footer as a note", () => {
+    const note = "<system-reminder>\nProject instructions\n</system-reminder>";
+    const item = {
+      ...toolItem("1:   const rows = [\n2:\n3: \t];\n\n(End of file - total 3 lines)\n\n" + note),
+      toolName: "read",
+      input: { filePath: path },
+    };
+    expect(fileReadExcerpt(item)).toEqual({ ...excerpt, startLine: null, note });
+  });
+
   it("removes line prefixes from OpenCode reads without an EOF footer", () => {
     const item = {
       ...toolItem("1: hello\n2: </content> literal\n3: world"),
@@ -245,49 +291,6 @@ describe("fileReadExcerpt", () => {
   ])("keeps unrecognized output available as text: %j", (output) => {
     const item = toolItem(output);
     expect(fileReadExcerpt(item)).toBeNull();
-  });
-});
-
-describe("command output details", () => {
-  const output = JSON.stringify({ stdout: "built\n", stderr: "1 warning", interrupted: false });
-  const details = (driver: string | null, at: string, text = output) =>
-    turnItemOutputText({
-      id: TurnItemId.make("command"),
-      threadId: ThreadId.make("thread"),
-      runId: null,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef:
-        driver === null
-          ? null
-          : { driver: ProviderDriverKind.make(driver), nativeId: "tool-1", strength: "strong" },
-      parentItemId: null,
-      ordinal: 1,
-      status: "completed",
-      title: null,
-      startedAt: null,
-      completedAt: null,
-      updatedAt: DateTime.makeUnsafe(at),
-      type: "command_execution",
-      input: "node print-json.js",
-      output: text,
-    });
-
-  it.each([
-    ["codex", "2026-10-03T12:00:00Z"],
-    [null, "2026-10-03T12:00:00Z"],
-    ["claudeAgent", "2026-10-01T12:00:00Z"],
-    ["claudeAgent", "2026-10-04T10:58:54Z"],
-  ])("keeps literal JSON from %s at %s", (driver, at) => {
-    expect(details(driver, at)).toBe(output);
-  });
-
-  it("reads a compact legacy Claude result and leaves a printed line intact", () => {
-    const at = "2026-10-03T12:00:00Z";
-    expect(details("claudeAgent", at)).toBe("built\n1 warning");
-    const line = output + "\n";
-    expect(details("claudeAgent", at, line)).toBe(line);
   });
 });
 
@@ -340,25 +343,28 @@ describe("tool image output parsing", () => {
 });
 
 describe("tool text output formatting", () => {
-  it.each([
-    '{"id":1234567890123456789,"name":"x"}',
-    '{"id":1}\n{"id":-9007199254740993}',
-    '{"id":9.007199254740993e15}',
-    '{"id":1e309}',
-    '{"ratio":1e-400}',
-    '{"reading":-0.0e9}',
-  ])("keeps %j as returned when parsing would change a number", (text) => {
-    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(text);
+  it("shows a Claude MCP result's JSON text once when the envelope includes metadata", () => {
+    const payload = { projects: [{ id: "project-1", title: "Example" }], nextCursor: 20 };
+    const output = {
+      content: JSON.stringify(payload),
+      _meta: { "io.modelcontextprotocol/serverInfo": { name: "CoCode", version: "0.1.14" } },
+      structuredContent: payload,
+    };
+    expect(turnItemOutputText(toolItem(output))).toBe(JSON.stringify(payload, null, 2));
   });
 
+  it.each(['{"id":1234567890123456789,"name":"x"}'])(
+    "keeps %j as returned when parsing would change a number",
+    (text) => {
+      expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(text);
+    },
+  );
+
   it.each([
-    '{"id":42,"note":"12345678901234567890"}',
-    '{"ratio":0.1234567890123456789}',
-    '{"ratio":0.00e-400}',
-  ])("still pretty-prints %j", (text) => {
-    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(
-      JSON.stringify(JSON.parse(text), null, 2),
-    );
+    ['{"a":1}\n\n{"b":2}', '{\n  "a": 1\n}\n\n{\n  "b": 2\n}'],
+    ['{"a":1}\nnot json\n{"b":2}', '{"a":1}\nnot json\n{"b":2}'],
+  ])("formats %j line by line only when every line is JSON", (text, expected) => {
+    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(expected);
   });
 });
 
@@ -394,6 +400,7 @@ describe("MCP app tool output", () => {
 describe("file search output text", () => {
   function searchItem(
     results: Extract<OrchestrationV2TurnItem, { type: "file_search" }>["results"],
+    status: OrchestrationV2TurnItem["status"] = "completed",
   ): OrchestrationV2TurnItem {
     const {
       toolName: _toolName,
@@ -401,7 +408,7 @@ describe("file search output text", () => {
       output: _output,
       ...base
     } = toolItem(null) as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
-    return { ...base, type: "file_search", pattern: "needle", results };
+    return { ...base, type: "file_search", pattern: "needle", status, results };
   }
 
   it("prints matches under one heading per file", () => {

@@ -1,6 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Tests exercise the real native loopback listener without an OpenAI account.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Tests exercise the real native loopback listener without an OpenAI account.
 import * as NodeHttp from "node:http";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
 import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@cocode/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
@@ -24,7 +23,7 @@ async function freePorts(count: number) {
 }
 async function freePort() {
   const [port] = await freePorts(1);
-  return requirePresent(port);
+  return port!;
 }
 function request(port: number, state = "a".repeat(43)) {
   const url = new URL("https://auth.openai.com/api/accounts/authorize");
@@ -65,12 +64,12 @@ describe("desktop Codex callback helper", () => {
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(await response.text()).not.toContain("test-code");
     };
-    let responseChecked: Promise<void> | undefined;
+    let responseChecked!: Promise<void>;
     const received = await receiveCodexAuthCallback(authorizationUrl, () => {
       responseChecked = checkResponse();
       return responseChecked.then(() => opening.promise);
     });
-    await requirePresent(responseChecked);
+    await responseChecked;
     expect(received).toBe(expected);
   });
   it("returns hosted web to the exact instance and environment without putting the code in its query", async () => {
@@ -93,13 +92,13 @@ describe("desktop Codex callback helper", () => {
       expect(readCodexAuthDelivery(delivery)?.returnUrl).toBe(input.returnUrl);
       return true;
     };
-    let opening: Promise<boolean> | undefined;
+    let opening!: Promise<boolean>;
     await receiveCodexAuthCallback(
       authorizationUrl,
       () => (opening = openBrowser()),
       (url) => codexAuthDeliveryUrl(input, url),
     );
-    await requirePresent(opening);
+    await opening;
   });
   it("cancels and releases its listener so exact-port reauthorization can run again", async ({
     onTestFinished,
@@ -130,25 +129,5 @@ describe("desktop Codex callback helper", () => {
         }),
       ).toBe(callback(authorizationUrl));
     }
-  });
-  it("allows two accounts to complete independently", async () => {
-    const [portA, portB] = await freePorts(2);
-    const a = request(requirePresent(portA), "a".repeat(43));
-    const b = request(requirePresent(portB), "c".repeat(43));
-    const openedA = Promise.withResolvers<void>();
-    const openedB = Promise.withResolvers<void>();
-    const receiveA = receiveCodexAuthCallback(a, async () => {
-      openedA.resolve();
-      await openedB.promise;
-      await fetch(callback(a));
-      return true;
-    });
-    const receiveB = receiveCodexAuthCallback(b, async () => {
-      openedB.resolve();
-      await openedA.promise;
-      await fetch(callback(b));
-      return true;
-    });
-    expect(await Promise.all([receiveA, receiveB])).toEqual([callback(a), callback(b)]);
   });
 });

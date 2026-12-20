@@ -4,14 +4,20 @@ import {
   type PullRequestRef,
   type PullRequestReviewGuide,
 } from "@cocode/contracts";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+const guideDiffFiles = vi.hoisted(() => new Map<string, FileDiffMetadata>());
 vi.mock(import("./guide/useReviewGuideWriter"), () => ({ useReviewGuideWriter: vi.fn() }));
 vi.mock(import("./guide/useGuideDiffFiles"), () => ({
-  useGuideDiffFiles: () => ({ files: new Map(), loading: false, error: null, retry: () => {} }),
+  useGuideDiffFiles: () => ({
+    files: guideDiffFiles,
+    loading: false,
+    error: null,
+    retry: () => {},
+  }),
 }));
-
 import { render } from "../../../test/render";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
 import { useChatShortcuts } from "../chat/useChatShortcuts";
@@ -23,12 +29,6 @@ const reference: PullRequestRef = {
   repository: "owner/repo",
   number: 1,
 };
-
-const verboseFailure = [
-  "Codex CLI command failed: OpenAI Codex v0.164.0",
-  ...Array.from({ length: 200 }, (_, line) => `prompt line ${line}: read the change in order`),
-  "ERROR: provider auth command `sh` timed out after 5000 ms",
-].join("\n");
 
 const threeStopGuide: PullRequestReviewGuide = {
   headSha: "head",

@@ -52,6 +52,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         });
         assert.isTrue(Option.isSome(yield* secretStore.get("cloud-link-ed25519-key-pair")));
 
+        // Unparseable key material must fail signing, not the layer every server starts.
         const signingKey = yield* EnvironmentSigningKey.pipe(Effect.provide(layer));
         assert.strictEqual(signingKey.publicKey, "public");
         const error = yield* Effect.flip(signingKey.sign({ typ: "test+jwt", payload: {} }));

@@ -2,7 +2,10 @@ import { useRef } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
-import { filterSidebarV2VisibleThreads } from "../Sidebar.logic";
+import {
+  filterVisibleThreadListThreads,
+  type VisibleThreadListThread,
+} from "@cocode/client-runtime/state/thread-list";
 
 // AppSidebarLayout owns this so drawer and Settings remounts preserve the chosen project scope.
 // Only route changes may widen that scope; scroll position is lost on remount.
@@ -11,6 +14,7 @@ import { filterSidebarV2VisibleThreads } from "../Sidebar.logic";
 export interface SidebarRouteReveal {
   observedKey: string | null;
   pendingKey: string | null;
+  // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
 }
 
@@ -42,6 +46,7 @@ export function useActiveRowReveal(
 ) {
   const mountRevealOwed = useRef(true);
   pendingSidebarRouteReveal(reveal, routeKey, inPlace);
+  // Returns a ref cleanup while it waits on a hidden row, so an unmount releases the wait.
   const revealRow = (row: HTMLElement | null, rowKey: string): (() => void) | undefined => {
     if (row === null) return undefined;
     if (reveal.pendingKey !== rowKey && !mountRevealOwed.current) return undefined;
@@ -72,9 +77,12 @@ export function useActiveRowReveal(
         mountRevealOwed.current = false;
         return;
       }
+      // The closed narrow sheet keeps rows mounted but hidden, and opening it does not
+      // re-render them, so wait for the row's outer box (outside content-visibility:auto
+      // skipped descendants) to appear before spending the reveal.
       if (row.getClientRects().length === 0) {
-        const outerRow = row.closest<HTMLElement>("[data-thread-item], li") ?? row;
-        const observedTargets = outerRow === row ? row : [outerRow, row];
+        const observedBox = row.closest<HTMLElement>("[data-thread-item], li") ?? row;
+        const observedTargets = observedBox === row ? row : [observedBox, row];
         stopWaiting = observeResize(observedTargets, (entries) => {
           if (!entries.some((e) => e.contentRect.width > 0 || e.contentRect.height > 0)) return;
           if (row.getClientRects().length === 0) return;
@@ -97,7 +105,7 @@ export function useActiveRowReveal(
   return revealRow;
 }
 
-type RevealableThread = Parameters<typeof filterSidebarV2VisibleThreads>[0][number];
+type RevealableThread = VisibleThreadListThread;
 
 // Render records the route before deciding, so the first render of a new route
 // already widens the scope. Only a route reveal widens: the once-per-mount
@@ -119,7 +127,8 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   const widensScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
-    filterSidebarV2VisibleThreads([thread], scopedProjectKeys, delegatedUnderParent).length === 0 &&
-    filterSidebarV2VisibleThreads([thread], null, delegatedUnderParent).length === 1;
+    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
+      0 &&
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
   return { pendingKey, widensScope };
 }

@@ -1,4 +1,5 @@
 import type * as DateTime from "effect/DateTime";
+import { mSource, msg } from "gt-i18n";
 import type { Intent } from "./sharedContextFlow.ts";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
@@ -44,18 +45,18 @@ export function isDangerous(action: PanelAction): boolean {
 export function busyLabel(intent: Intent): string | null {
   switch (intent.kind) {
     case "control":
-      return intent.confirmation === undefined ? "Saving…" : null;
+      return intent.confirmation === undefined ? msg("Saving…") : null;
     case "clear-held":
-      return intent.confirmed ? "Clearing held data…" : null;
+      return intent.confirmed ? msg("Clearing held data…") : null;
     case "retry-import":
-      return "Queuing import…";
+      return msg("Queuing import…");
     case "forget":
     case "forget-batch":
     case "delete":
     case "query":
-      return "Loading preview…";
+      return msg("Loading preview…");
     case "work-scope":
-      return "Loading topics…";
+      return msg("Loading topics…");
     case "form":
     case "scan":
       return null;
@@ -72,19 +73,19 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
       const blocked = cloudConfigured ? null : UNAVAILABLE;
       return {
         kind: "signed-out",
-        title: "Sign in to use shared context",
+        title: msg("Sign in to use shared context"),
         detail:
           blocked ??
-          "Shared context keeps selected memories and plans in a private account archive.",
+          msg("Shared context keeps selected memories and plans in a private account archive."),
         signInBlocked: blocked,
       };
     }
     case "loading":
-      return { kind: "loading", title: "Loading shared context…" };
+      return { kind: "loading", title: msg("Loading shared context…") };
     case "failed":
       return {
         kind: "failed",
-        title: "Could not load shared context",
+        title: msg("Could not load shared context"),
         detail: view.message,
         retry: retryLabel(view.retrying),
         retrying: view.retrying,
@@ -92,15 +93,16 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
     case "disabled":
       return {
         kind: "disabled",
-        title: "Turn on shared context",
-        detail:
+        title: msg("Turn on shared context"),
+        detail: msg(
           "Turning on creates a private archive. Nothing uploads until you link a project and turn on capture.",
+        ),
         enable: formAction("Turn on", capacityForm()),
       };
     case "ready":
       return view.refreshing
         ? { kind: "refreshing", title: REFRESHING }
-        : { kind: "ready", title: "Shared context is on" };
+        : { kind: "ready", title: msg("Shared context is on") };
     default: {
       const unhandled: never = view;
       return unhandled;
@@ -121,8 +123,10 @@ export function refreshFailure(
 ): LoadFailure | null {
   if (view.refreshError === null) return null;
   return {
-    title: "Could not refresh shared context",
-    detail: `${view.refreshError} Showing data from ${formatTime(view.checkedAt)}.`,
+    title: msg("Could not refresh shared context"),
+    detail: mSource(
+      msg`${{ error: view.refreshError }} Showing data from ${{ time: formatTime(view.checkedAt) }}.`,
+    ),
     retry: retryLabel(view.refreshing),
     retrying: view.refreshing,
   };

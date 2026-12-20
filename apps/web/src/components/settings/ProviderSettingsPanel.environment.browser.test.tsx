@@ -1,5 +1,4 @@
 import { RegistryContext } from "@effect/atom-react";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
@@ -44,7 +43,7 @@ vi.mock(import("../../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([]).pipe(Atom.keepAlive);
   state.providers = providers;
-  const config = Atom.make({ environment: { capabilities: {} } });
+  const config = Atom.make(null);
   const providerAuth = Atom.make(null);
   state.providerAuthQuery = providerAuth;
   const commandLabels = {
@@ -170,6 +169,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 }));
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { providerManualRefreshStampAtom } from "../../state/server";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -283,63 +283,6 @@ describe("EnvironmentProviderSettings routing", () => {
       {},
     );
   });
-
-  it.each([false, true])(
-    "builds a custom model save on the last one before its config echo (replied %s)",
-    async (replied) => {
-      await setup();
-      const first = { slug: "model-a", name: "Original A" };
-      const second = { slug: "model-b", name: "Original B" };
-      const stored = (customModels: ReadonlyArray<{ slug: string; name: string }>) => ({
-        ...DEFAULT_UNIFIED_SETTINGS,
-        providerInstances: {
-          [customId]: { driver: ProviderDriverKind.make("codex"), config: { customModels } },
-        },
-      });
-      state.settings = stored([first, second]);
-      const replies: Array<() => void> = [];
-      state.mutateProviderInstance.mockImplementation(
-        () => new Promise((resolve) => replies.push(() => resolve(AsyncResult.success({})))),
-      );
-      await using screen = await render(panel({ targetInstanceId: customId }));
-      const rename = async (slug: string, name: string) => {
-        await userEvent.click(screen.getByRole("button", { name: `Edit ${slug}`, exact: true }));
-        await userEvent.fill(
-          screen.getByRole("textbox", { name: "Display name", exact: true }),
-          name,
-        );
-        await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
-      };
-
-      await rename("model-a", "Entered A");
-      if (replied) await act(() => requirePresent(replies[0])());
-      await rename("model-b", "Entered B");
-
-      expect(state.mutateProviderInstance.mock.calls[1]?.[0]).toEqual({
-        operation: "upsert",
-        instanceId: customId,
-        instance: {
-          driver: ProviderDriverKind.make("codex"),
-          config: {
-            customModels: [
-              { ...first, name: "Entered A" },
-              { ...second, name: "Entered B" },
-            ],
-          },
-        },
-      });
-
-      // The first save's echo lands after both replied, ahead of the second's.
-      await act(() => replies.forEach((reply) => reply()));
-      state.settings = stored([{ ...first, name: "Entered A" }, second]);
-      await screen.rerender(panel({ targetInstanceId: customId }));
-      await rename("model-a", "Again A");
-      expect(state.mutateProviderInstance.mock.calls[2]?.[0].instance.config.customModels).toEqual([
-        { ...first, name: "Again A" },
-        { ...second, name: "Entered B" },
-      ]);
-    },
-  );
 
   it("routes explicit ACP browser authentication consent to the selected environment", async () => {
     await setup();
@@ -501,5 +444,44 @@ describe("EnvironmentProviderSettings instance removal", () => {
         instanceId: customId,
       }),
     );
+  });
+  it("lets a provider manager without settings access turn on automatic CLI updates", async () => {
+    await setup();
+    state.canWriteSettings = false;
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("switch", { name: "Automatically update provider CLIs" }));
+
+    expect(state.updateSettings).toHaveBeenCalledWith({ autoUpdateProviders: true });
+  });
+
+  it("records the latest server checkedAt on refresh completion after a concurrent provider push", async () => {
+    await setup();
+    const initial = provider();
+    await setProviders([initial]);
+    let resolveRefresh!: (value: AsyncResult.AsyncResult<undefined>) => void;
+    state.refresh.mockImplementationOnce(
+      () =>
+        new Promise<AsyncResult.AsyncResult<undefined>>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: /Refresh provider status/ }));
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+
+    // A concurrent provider push advances checkedAt before the refresh RPC resolves.
+    const concurrentCheckedAt = "2026-07-24T12:01:00.000Z";
+    await setProviders([{ ...initial, checkedAt: concurrentCheckedAt }]);
+
+    await act(async () => {
+      resolveRefresh(AsyncResult.success(undefined));
+    });
+
+    await expect
+      .poll(
+        () => appAtomRegistry.get(providerManualRefreshStampAtom(environmentId))?.serverCheckedAt,
+      )
+      .toBe(concurrentCheckedAt);
   });
 });

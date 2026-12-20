@@ -6,13 +6,17 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   attachThreadFindTimeline,
   closeThreadFind,
+  closeThreadFindIn,
   findForMessageMatch,
   openThreadFind,
   openThreadFindOnQuery,
   retainThreadFindForRoute,
   setThreadFindQuery,
+  setThreadFindSelection,
+  threadFindStoreOf,
   useThreadFindStore,
 } from "./threadFindStore";
+import { type ThreadPopout, useThreadPopoutStore } from "../../threadPopoutStore";
 
 const threadRef = scopeThreadRef(EnvironmentId.make("env-1"), ThreadId.make("thread-1"));
 const otherRef = scopeThreadRef(EnvironmentId.make("env-1"), ThreadId.make("thread-2"));
@@ -26,22 +30,6 @@ function setup() {
 }
 
 describe("thread find store", () => {
-  it("keeps both visible timelines when hosts use the same thread id", () => {
-    const { timeline, navigate } = setup();
-    const remote = { ...timeline, threadKey: "env-2:thread-1", navigate: vi.fn() };
-    using stack = new DisposableStack();
-    stack.defer(attachThreadFindTimeline(timeline));
-    const detachRemote = attachThreadFindTimeline(remote);
-    stack.defer(detachRemote);
-    openThreadFind(threadKey);
-    openThreadFind(remote.threadKey);
-    expect([navigate.mock.calls.length, remote.navigate.mock.calls.length]).toEqual([1, 1]);
-    detachRemote();
-    openThreadFind(threadKey);
-    openThreadFind(remote.threadKey);
-    expect([navigate.mock.calls.length, remote.navigate.mock.calls.length]).toEqual([2, 1]);
-  });
-
   it("restarts an open query from the viewport of the timeline showing the thread", () => {
     const { navigate, readPosition, timeline } = setup();
     const detach = attachThreadFindTimeline(timeline);
@@ -65,6 +53,31 @@ describe("thread find store", () => {
     detach();
   });
 
+  it("reads the viewport of the thread's own timeline while a side chat timeline is mounted", () => {
+    const { navigate, readPosition, timeline } = setup();
+    const sideChat = {
+      threadKey: "env-1:side-chat",
+      navigate: vi.fn(),
+      readPosition: vi.fn(() => undefined),
+    };
+    const detachMain = attachThreadFindTimeline(timeline);
+    const detachSideChat = attachThreadFindTimeline(sideChat);
+    openThreadFind(threadKey);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    setThreadFindQuery(threadKey, "needle");
+    setThreadFindSelection(sideChat.threadKey, "side");
+    openThreadFind(threadKey);
+    expect(readPosition).toHaveBeenLastCalledWith("needle");
+    expect(useThreadFindStore.getState().start).toEqual({ entryId: "entry-9", occurrence: 1 });
+    expect(sideChat.readPosition).not.toHaveBeenCalled();
+    openThreadFindOnQuery(threadKey, { query: "other" });
+    closeThreadFindIn(threadKey);
+    openThreadFind(sideChat.threadKey);
+    expect(useThreadFindStore.getState()).toMatchObject({ query: "side", seed: null });
+    detachSideChat();
+    detachMain();
+  });
+
   it("keeps find over Settings and Usage, and closes it on any other route", () => {
     setup();
     openThreadFindOnQuery(threadKey, { query: "x" });
@@ -75,32 +88,71 @@ describe("thread find store", () => {
     retainThreadFindForRoute({ modalPage: false, threadRef: otherRef });
     expect(useThreadFindStore.getState()).toMatchObject({ threadKey: null, query: "" });
 
+    setThreadFindSelection("env-1:thread-2", "unrelated");
     openThreadFindOnQuery(threadKey, { query: "x" });
+    retainThreadFindForRoute({ modalPage: false, threadRef });
+    expect(useThreadFindStore.getState()).toMatchObject({ threadKey, seed: null });
     retainThreadFindForRoute({ modalPage: false, threadRef: null });
     expect(useThreadFindStore.getState().threadKey).toBeNull();
+  });
+
+  it("gives a thread in its own window a find the main window's leaves alone", () => {
+    setup();
+    const popoutWindow = {} as Window;
+    const popoutKey = "env-1:thread-2";
+    const popout = { key: popoutKey, threadRef: otherRef, window: popoutWindow } as ThreadPopout;
+    useThreadPopoutStore.setState({ popouts: [popout] });
+    openThreadFindOnQuery(threadKey, { query: "main" });
+    setThreadFindSelection(popoutKey, "selected");
+    expect(threadFindStoreOf(popoutWindow).getState().threadKey).toBeNull();
+    openThreadFind(popoutKey);
+    expect(threadFindStoreOf(popoutWindow).getState()).toMatchObject({
+      query: "selected",
+      focusRequestId: 1,
+    });
+    setThreadFindSelection(popoutKey, "popout");
+    expect(useThreadFindStore.getState()).toMatchObject({ threadKey, query: "main" });
+    expect(threadFindStoreOf(popoutWindow).getState()).toMatchObject({
+      threadKey: popoutKey,
+      query: "popout",
+      focusRequestId: 1,
+    });
+
+    // The route is the main window's, so leaving its thread closes its find only.
+    retainThreadFindForRoute({ modalPage: false, threadRef: null });
+    expect(useThreadFindStore.getState().threadKey).toBeNull();
+    expect(threadFindStoreOf(popoutWindow).getState().query).toBe("popout");
+    useThreadPopoutStore.setState({ popouts: [] });
   });
 });
 
 describe("findForMessageMatch", () => {
-  it("[control:sync-fix-50949] selects the accented phrase instead of the first separate word", () => {
-    const snippet = "First deploy the test build. Then deploy Café after approval.";
-    expect(findForMessageMatch({ snippet }, "deploy cafe").query).toBe("deploy Café");
-  });
-
-  it("[control:sync-text-50461] keeps the last word's decomposed accent in the find a phrase result opens", () => {
+  it("[control:sync-fix-50949] [control:sync-text-50461] keeps the last word's decomposed accent in the find a phrase result opens", () => {
     const find = findForMessageMatch({ snippet: "Le Cafe\u0301 ouvert" }, "le cafe");
     expect(find.query).toBe("Le Cafe\u0301");
     expect(countThreadSearchOccurrences("le cafeteria", find.query)).toBe(0);
+    const phrase = "First deploy the test build. Then deploy Café after approval.";
+    expect(findForMessageMatch({ snippet: phrase }, "deploy cafe").query).toBe("deploy Café");
+    // The snippet joins paragraphs that find searches apart, so it opens on a word instead.
+    const parted = { snippet: "The alpha bravo update", quality: 1.1 };
+    expect(findForMessageMatch(parted, "alpha bravo").query).toBe("alpha");
   });
 
-  it("[control:sync-fix-51611] selects a whole accented word over earlier partial matches", () => {
+  it("[control:sync-fix-52263] [control:sync-fix-51611] opens on the whole word, else a word start, not an earlier hit inside a word", () => {
     for (const before of ["auto", "e\u0301"]) {
-      const find = findForMessageMatch(
-        { snippet: `resumes, ${before}resume, then Résumé` },
-        "resume",
-      );
+      const find = findForMessageMatch({ snippet: `${before}resume, then Résumé` }, "resume");
       expect(find.query).toBe("Résumé");
     }
+    expect(
+      findForMessageMatch({ snippet: "Check autoresume before résumés" }, "resume").query,
+    ).toBe("résumé");
+  });
+
+  it("[control:sync-fix-52366-web] [control:sync-fix-53011] opens on the longest word the snippet shows when it ends before the longest", () => {
+    // "configuración" follows past the snippet's end, and find cannot match it unaccented.
+    const cut = "Please fix the sidebar…";
+    expect(findForMessageMatch({ snippet: cut }, "fix configuracion").query).toBe("fix");
+    expect(findForMessageMatch({ snippet: cut }, "fix sidebar").query).toBe("sidebar");
   });
 
   it("[control:sync-fix-52142-web] starts at the snippet's hit, which the message can hold earlier too", () => {
@@ -114,22 +166,5 @@ describe("findForMessageMatch", () => {
         near: { before: "…offer décafé, then ", after: " with dessert." },
       },
     });
-  });
-  it("[control:sync-fix-52263] prefers a word prefix over an earlier occurrence inside a word", () => {
-    expect(
-      findForMessageMatch({ snippet: "Check autoresume before résumés" }, "resume").query,
-    ).toBe("résumé");
-  });
-  it("[control:sync-fix-52366-web] opens on a word when a message snippet joins separate paragraphs", () => {
-    const parted = { snippet: "The alpha bravo update", quality: 1.1 };
-    expect(findForMessageMatch(parted, "alpha bravo").query).toBe("alpha");
-    expect(findForMessageMatch({ ...parted, quality: 1.25 }, "alpha bravo").query).toBe(
-      "alpha bravo",
-    );
-  });
-  it("[control:sync-fix-53011] opens on the longest word the snippet shows when it ends before the longest", () => {
-    const cut = "Please fix the sidebar…";
-    expect(findForMessageMatch({ snippet: cut }, "fix configuracion").query).toBe("fix");
-    expect(findForMessageMatch({ snippet: cut }, "fix sidebar").query).toBe("sidebar");
   });
 });

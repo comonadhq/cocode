@@ -24,6 +24,7 @@ export function useInlineActionConfirm(scopeKey: string) {
         const controller = new AbortController();
         const { signal } = controller;
         const release = () => setArmed((current) => (current === entry ? null : current));
+        // The button's own window: a thread pop-out is another one.
         const doc = node.ownerDocument;
         const view = doc.defaultView ?? window;
         doc.addEventListener(

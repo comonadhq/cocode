@@ -10,9 +10,8 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 
-import { makeCli, layerCliRuntime } from "../binCli.ts";
+import { layerCliRuntime, runCliWith } from "../binCli.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { makePersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { describeRunningServer } from "./policy.ts";
@@ -29,7 +28,7 @@ const policy = {
 
 it.layer(layerCliRuntime)("cocode policy", (it) => {
   const runPolicy = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
-    Command.runWith(makeCli(), { version: "0.0.0" })(["policy", ...args]).pipe(
+    runCliWith(["policy", ...args], { version: "0.0.0" }).pipe(
       Effect.andThen(TestConsole.logLines),
       Effect.map((lines) => lines.join("\n")),
       Effect.provide(
@@ -116,11 +115,9 @@ it.layer(layerCliRuntime)("cocode policy", (it) => {
         JSON.stringify({ schemaVersion: 1, organization: "Tilde Corp" }),
       );
 
-      yield* Command.runWith(makeCli(), { version: "0.0.0" })([
-        "policy",
-        "check",
-        "~/policy.json",
-      ]).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      yield* runCliWith(["policy", "check", "~/policy.json"], { version: "0.0.0" }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
 
       assert.include((yield* TestConsole.logLines).join("\n"), `Managed by Tilde Corp (${file}`);
     }).pipe(Effect.scoped, Effect.provide(Layer.fresh(TestConsole.layer))),

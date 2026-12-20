@@ -22,6 +22,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
@@ -55,7 +56,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
     );
     // A save rewrites the instance from its saved settings, so it waits until they have loaded.
     if (configs.some((config) => config === null)) {
-      setError(gt("Could not save usage access"));
+      setError(gt`Could not save usage access`);
       return;
     }
     setSaving(true);
@@ -90,8 +91,8 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
       const cause = squashAtomCommandFailure(failure);
       setError(
         cause instanceof Error
-          ? (errorDisplayMessage(cause) ?? cause.message)
-          : gt("Could not save usage access"),
+          ? (errorDisplayMessage(cause, messages) ?? cause.message)
+          : gt`Could not save usage access`,
       );
     }
   };
@@ -100,12 +101,12 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
     <View>
       <EmptyState
         variant="plain"
-        title={gt("Show agent usage?")}
-        detail={gt("CoCode reads these from each agent, system-wide. Pick which agents to allow.")}
+        title={gt`Show agent usage?`}
+        detail={gt`CoCode reads these from each agent, system-wide. Pick which agents to allow.`}
       />
       <View className="gap-5">
         <SettingsSection
-          footer={gt("You can change this for each agent in web or desktop Settings → Providers.")}
+          footer={gt`You can change this for each agent in web or desktop Settings → Providers.`}
         >
           {prompts.map((prompt) => {
             const key = promptKey(prompt);
@@ -125,11 +126,8 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
                 label={label}
                 description={
                   showEnvironment
-                    ? gt("{environment} · {detail}", {
-                        environment: prompt.environmentLabel,
-                        detail: usageAccessReadsLabel(prompt.driver),
-                      })
-                    : usageAccessReadsLabel(prompt.driver)
+                    ? gt`${{ environment: prompt.environmentLabel }} · ${{ detail: usageAccessReadsLabel(prompt.driver, messages) }}`
+                    : usageAccessReadsLabel(prompt.driver, messages)
                 }
                 disabled={saving}
                 accessory={
@@ -155,7 +153,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
         {error ? <ErrorBanner message={error} /> : null}
         <View className="gap-2.5">
           <Button
-            label={gt("Allow")}
+            label={gt`Allow`}
             tone="primary"
             fullWidth
             loading={saving}
@@ -163,7 +161,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
             onPress={() => void answer(true)}
           />
           <Button
-            label={gt("Don't allow")}
+            label={gt`Don't allow`}
             fullWidth
             disabled={saving}
             onPress={() => void answer(false)}

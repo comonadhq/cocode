@@ -3,19 +3,17 @@ import { createElement, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
-
-vi.mock(import("../cloud/publicConfig"), () => ({
-  resolveCloudPublicConfig: () => ({
-    supabaseUrl: "https://supabase.test",
-    supabasePublishableKey: "publishable-key",
-    relayUrl: null,
-  }),
-}));
-
 import { AuthProvider, useAuth } from "./AuthProvider";
 
 const SUPABASE_ORIGIN = "https://supabase.test";
 const STORAGE_KEY = "sb-supabase-auth-token";
+
+function stubCloudEnv(): Disposable {
+  vi.stubEnv("VITE_COCODE_SUPABASE_URL", SUPABASE_ORIGIN);
+  vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+  vi.stubEnv("VITE_COCODE_RELAY_URL", "");
+  return { [Symbol.dispose]: () => void vi.unstubAllEnvs() };
+}
 
 const storedSession: Session = {
   access_token: "access-owner",
@@ -80,6 +78,7 @@ function SignedInEmail() {
 
 describe("Google sign-in with the real Supabase client", () => {
   it("keeps the session and sends no token request when /device?code= meets a stale PKCE verifier", async () => {
+    using _env = stubCloudEnv();
     using supabase = stubSupabaseFetch();
     using _auth = storeAuth({ "": storedSession, "-code-verifier": "stale-verifier" });
     using _page = visit("/device?code=ABCD-EFGH");

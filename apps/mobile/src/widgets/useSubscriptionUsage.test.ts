@@ -121,6 +121,7 @@ describe("installSubscriptionUsageRefresh", () => {
       ]),
     );
     registry.set(shellAtom(connected), { status: "live", error: Option.none() });
+    // A shell that failed never goes live; its quotas still refresh.
     registry.set(shellAtom(failed), { status: "cached", error: Option.some("Shell failed") });
 
     const dispose = installSubscriptionUsageRefresh();
@@ -133,6 +134,7 @@ describe("installSubscriptionUsageRefresh", () => {
     await Promise.resolve();
     expect(fixture.refreshed).toEqual([connected, failed]);
 
+    // The refresh waits for the thread list, so it never competes with it on a cold start.
     registry.set(shellAtom(syncing), { status: "live", error: Option.none() });
     expect(fixture.refreshed).toEqual([connected, failed, syncing]);
 

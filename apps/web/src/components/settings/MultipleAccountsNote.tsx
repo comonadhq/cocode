@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderDriverKind } from "@cocode/contracts";
+import { T, Var } from "gt-react";
 import { InfoIcon } from "lucide-react";
 
-import { serverEnvironment } from "../../state/server";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { Alert, AlertDescription } from "../ui/alert";
 
 const USER_DOCS_URL = "https://github.com/comonadhq/cocode/blob/main/docs/user";
@@ -26,10 +27,14 @@ export function MultipleAccountsNote({
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderDriverKind;
 }) {
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const docs = MULTIPLE_ACCOUNT_DOCS.get(driver);
-  const hasSignedInAccount = providers?.some(
-    (provider) => provider.driver === driver && provider.auth.status === "authenticated",
+  const hasSignedInAccount = useAtomValue(
+    providersIgnoringCheckedAtAtom(environmentId),
+    (providers) =>
+      docs !== undefined &&
+      providers.some(
+        (provider) => provider.driver === driver && provider.auth.status === "authenticated",
+      ),
   );
   if (!docs || !hasSignedInAccount) return null;
   return (
@@ -37,15 +42,17 @@ export function MultipleAccountsNote({
       <InfoIcon aria-hidden />
       <AlertDescription>
         <p>
-          We do not recommend managing multiple {docs.name} accounts in CoCode.{" "}
-          <a
-            href={docs.url}
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            More info
-          </a>
+          <T>
+            We do not recommend managing multiple <Var>{docs.name}</Var> accounts in CoCode.{" "}
+            <a
+              href={docs.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              More info
+            </a>
+          </T>
         </p>
       </AlertDescription>
     </Alert>

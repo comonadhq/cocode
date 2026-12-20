@@ -1,21 +1,24 @@
 import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import {
   type LinkedPrompt,
-  parseThreadLinkPrompt,
   promptLinkAppPath,
   promptLinkDeepLink,
   promptLinkRepositoryName,
 } from "@cocode/shared/promptLinks";
-import { useRawLocationHref } from "./useRawLocationSearch";
+import { parseThreadLinkPrompt } from "@cocode/shared/promptLinksCopy";
 import * as Schema from "effect/Schema";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
+import type { MessageResolver } from "../../i18n/messages";
+
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { isHostedStaticApp } from "~/hostedPairing";
 import { useEnvironments } from "~/state/environments";
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { useRawLocationHref } from "./useRawLocationSearch";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -30,33 +33,39 @@ interface LinkSummary {
   readonly details: ReadonlyArray<string>;
 }
 
-const PROMPT_HEADER = {
-  title: "Open this prompt",
-  description: "It opens as a draft. Nothing runs until you press Send.",
-};
-
 function summarize(
   appPath: string,
+  resolve: MessageResolver,
   locale: string | undefined,
 ): { ok: true; value: LinkSummary } | { ok: false; error: string } {
+  const PROMPT_HEADER = {
+    title: resolve(msg("Open this prompt")),
+    description: resolve(msg("It opens as a draft. Nothing runs until you press Send.")),
+  };
   const url = new URL(appPath, window.location.origin);
   if (url.pathname !== "/new") {
-    const prompt = parseThreadLinkPrompt(url.search, locale);
+    const prompt = parseThreadLinkPrompt(url.search, resolve, { locale });
     if (!prompt.ok) return prompt;
     return {
       ok: true,
       value:
         prompt.value === null
           ? {
-              title: "Open this thread",
-              description: "It opens in CoCode if you're connected to the machine it runs on.",
+              title: resolve(msg("Open this thread")),
+              description: resolve(
+                msg("It opens in CoCode if you're connected to the machine it runs on."),
+              ),
               prompt: null,
               details: [],
             }
-          : { ...PROMPT_HEADER, prompt: prompt.value, details: ["Opens one of your threads."] },
+          : {
+              ...PROMPT_HEADER,
+              prompt: prompt.value,
+              details: [resolve(msg("Opens one of your threads."))],
+            },
     };
   }
-  const link = parseNewThreadLink(url.search, locale);
+  const link = parseNewThreadLink(url.search, resolve, { locale });
   if (!link.ok) return link;
   if (link.value.kind === "pull-request") {
     const { repository, number } = link.value.pullRequest;
@@ -65,7 +74,11 @@ function summarize(
       value: {
         ...PROMPT_HEADER,
         prompt: link.value.prompt,
-        details: [`Pull request ${promptLinkRepositoryName(repository)}#${number}`],
+        details: [
+          resolve(
+            msg`Pull request ${{ pullRequest: `${promptLinkRepositoryName(repository)}#${number}` }}`,
+          ),
+        ],
       },
     };
   }
@@ -76,8 +89,12 @@ function summarize(
       ...PROMPT_HEADER,
       prompt: link.value.prompt,
       details: [
-        repository ? `Repository ${promptLinkRepositoryName(repository)}` : "No project",
-        ...(provider ? [`Model ${model ? `${provider} ${model}` : provider}`] : []),
+        repository
+          ? resolve(msg`Repository ${{ repository: promptLinkRepositoryName(repository) }}`)
+          : resolve(msg("No project")),
+        ...(provider
+          ? [resolve(msg`Model ${{ model: model ? `${provider} ${model}` : provider }}`)]
+          : []),
       ],
     },
   };
@@ -87,15 +104,14 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
   const href = useRawLocationHref();
   const { environments, isReady } = useEnvironments();
   const [opener, setOpener] = useLocalStorage(OPENER_STORAGE_KEY, null, Opener);
-  const [continuedLink, setContinuedLink] = useState<string | null>(null);
+  const [continued, setContinued] = useState(false);
   const appPath =
     enabled && isHostedStaticApp()
       ? promptLinkAppPath(new URL(href, window.location.origin).href, window.location.origin)
       : null;
-  const appUrl = appPath === null ? null : new URL(appPath, window.location.origin);
-  const link = appUrl ? appUrl.pathname + "?" + appUrl.searchParams.toString() : null;
-  if (continuedLink !== null && continuedLink !== link) setContinuedLink(null);
-  if (appPath === null || continuedLink === link) return null;
+  // Continue here holds until the link leaves the URL: the /threads/ redirect re-encodes it.
+  if (appPath === null && continued) setContinued(false);
+  if (appPath === null || continued) return null;
   const canContinue = isReady && environments.length > 0;
   if (opener === "browser") {
     if (canContinue) return null;
@@ -108,7 +124,7 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
       openInAppRemembered={opener === "app"}
       onChoose={(choice, remember) => {
         if (remember) setOpener(choice);
-        if (choice === "browser") setContinuedLink(link);
+        if (choice === "browser") setContinued(true);
       }}
     />
   );
@@ -125,7 +141,10 @@ function HostedPromptLinkLanding({
   readonly openInAppRemembered: boolean;
   readonly onChoose: (choice: "app" | "browser", remember: boolean) => void;
 }) {
-  const summary = summarize(appPath, useFormattingLocale());
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const summary = summarize(appPath, m, locale);
   const [remember, setRemember] = useState(false);
   const deepLink = promptLinkDeepLink(appPath);
   const onPhone = /android|iphone|ipad/i.test(navigator.userAgent);
@@ -141,7 +160,7 @@ function HostedPromptLinkLanding({
   if (!summary.ok) {
     return (
       <StandalonePage>
-        <StandalonePageHeader title="Could not open the link" description={summary.error} />
+        <StandalonePageHeader title={gt`Could not open the link`} description={summary.error} />
       </StandalonePage>
     );
   }
@@ -152,10 +171,17 @@ function HostedPromptLinkLanding({
       <StandalonePageHeader title={title} description={description} />
       {prompt !== null && prompt.hiddenCharacters > 0 ? (
         <Alert className="mt-5" variant="error">
-          <AlertTitle>This prompt had hidden characters, it may be malicious</AlertTitle>
+          <AlertTitle>
+            <T>This prompt had hidden characters, it may be malicious</T>
+          </AlertTitle>
           <AlertDescription>
-            CoCode removed {prompt.hiddenCharacters} hidden character
-            {prompt.hiddenCharacters === 1 ? "" : "s"}. Read the prompt before you send it.
+            {gt`${plural(
+              { count: prompt.hiddenCharacters },
+              {
+                one: part`CoCode removed ${{ count: prompt.hiddenCharacters }} hidden character. Read the prompt before you send it.`,
+                other: part`CoCode removed ${{ count: prompt.hiddenCharacters }} hidden characters. Read the prompt before you send it.`,
+              },
+            )}`}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -169,17 +195,17 @@ function HostedPromptLinkLanding({
       ) : null}
       <div className="mt-6 flex flex-wrap gap-2">
         <Button render={<a href={deepLink} />} onClick={() => onChoose("app", remember)}>
-          {onPhone ? "Open in app" : "Open in desktop app"}
+          {onPhone ? gt`Open in app` : gt`Open in desktop app`}
         </Button>
         {canContinue ? (
           <Button variant="outline" onClick={() => onChoose("browser", remember)}>
-            Continue here
+            <T>Continue here</T>
           </Button>
         ) : null}
       </div>
       <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
         <Checkbox checked={remember} onCheckedChange={(checked) => setRemember(checked === true)} />
-        Remember my choice
+        <T>Remember my choice</T>
       </label>
     </StandalonePage>
   );

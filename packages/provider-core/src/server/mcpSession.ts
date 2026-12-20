@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  ProjectId,
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
@@ -13,6 +14,7 @@ import type * as Effect from "effect/Effect";
  * freeze their toolbox per turn).
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "cocode-tool-exposure";
+/** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct pair. */
 export const MCP_DIRECT_TOOLS_HEADER = "cocode-direct-tools";
 export const CODEX_DIRECT_ONLY_COCODE_TOOLS = ["cocode_thread_wait", "delegate_task"] as const;
 export const CODEX_DIRECT_ONLY_COCODE_TOOL_SET: ReadonlySet<string> = new Set(
@@ -38,7 +40,12 @@ export interface McpProviderSessionTools {
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
+  /** Servers of the agent's own config the session skips, sorted; absent means none. */
   readonly disabledAgentMcpServers?: ReadonlyArray<string>;
+  /**
+   * Changes whenever `servers` or `disabledSkills` do, without exposing a
+   * secret. Adapters compare it to decide when a live process is stale.
+   */
   readonly fingerprint: string;
 }
 
@@ -51,6 +58,7 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly subagent?: boolean;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
   readonly endpoint: string;
@@ -63,6 +71,13 @@ export interface McpProviderSessionConfig {
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
+  readonly mcpProject?:
+    | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
+    | undefined;
+  /**
+   * Labs MCP gateway: whether CoCode must sign this routed server in again before it can serve it.
+   * Only then should Settings offer sign-in for a failed startup.
+   */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
 }
 

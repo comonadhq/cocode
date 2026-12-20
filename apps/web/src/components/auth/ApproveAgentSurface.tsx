@@ -3,11 +3,16 @@ import {
   type ConnectMcpApprovalCall,
   ConnectMcpApprovalUnavailableError,
 } from "@cocode/client-runtime/state/connectMcpApproval";
-import { AuthMcpAuthorizationRequest, EnvironmentId } from "@cocode/contracts";
+import {
+  type AuthMcpApprovalDetails,
+  AuthMcpAuthorizationRequest,
+  EnvironmentId,
+} from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { getMessages, msg, T, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
@@ -36,18 +41,21 @@ function readRequest() {
   return { environmentId: environment, authorization };
 }
 
+/** Sends each call with the owner's CoCode Connect session and remembers where the environment is. */
 function connectTransport(
   environmentId: EnvironmentId,
   onEnvironment: (environment: { readonly url: string; readonly label: string }) => void,
 ): McpApprovalTransport {
-  const send = async (call: ConnectMcpApprovalCall): Promise<McpApprovalAnswer> => {
+  const send = async (
+    call: ConnectMcpApprovalCall,
+  ): Promise<McpApprovalAnswer<AuthMcpApprovalDetails>> => {
     const result = await runConnectMcpApproval(environmentId, call);
     if (Result.isFailure(result)) {
       return {
         kind: "error",
         message: isUnavailable(result.failure)
           ? result.failure.message
-          : "Could not reach this environment. Try again.",
+          : (await getMessages())(msg("Could not reach this environment. Try again.")),
       };
     }
     onEnvironment({ url: result.success.environmentUrl, label: result.success.environmentLabel });
@@ -70,8 +78,14 @@ function connectTransport(
   };
 }
 
+/**
+ * The consent screen for an agent sign-in on a CoCode Connect environment: the owner signs in to
+ * CoCode Connect here and approves with that session, so no sign-in code is needed.
+ */
 export function ApproveAgentSurface() {
+  const gt = useGT();
   const [request] = useState(readRequest);
+  // Another site could frame this page and steer a click onto Approve.
   const [framed] = useState(() => window.top !== window.self);
   const [environment, setEnvironment] = useState<{
     readonly url: string;
@@ -86,24 +100,24 @@ export function ApproveAgentSurface() {
   if (request === null || transport === null) {
     return (
       <Message
-        title="This sign-in link is incomplete"
-        description="Close this page and start the sign-in again from your agent."
+        title={gt`This sign-in link is incomplete`}
+        description={gt`Close this page and start the sign-in again from your agent.`}
       />
     );
   }
   if (framed) {
     return (
       <Message
-        title="Open this page in its own window"
-        description="Agent sign-ins cannot be approved inside another site."
+        title={gt`Open this page in its own window`}
+        description={gt`For your safety, agent sign-ins cannot be approved inside another site.`}
       />
     );
   }
   if (!isLoaded || (isSignedIn && (session === null || session.accountId !== userId))) {
     return (
       <Message
-        title="Connecting to CoCode Connect"
-        description="One moment while your account loads."
+        title={gt`Connecting to CoCode Connect`}
+        description={gt`One moment while your account loads.`}
       >
         <Spinner size="lg" tone="muted" />
       </Message>
@@ -112,10 +126,12 @@ export function ApproveAgentSurface() {
   if (!isSignedIn) {
     return (
       <Message
-        title="Sign in to approve"
-        description="Sign in to CoCode Connect with the account this environment is linked to."
+        title={gt`Sign in to approve`}
+        description={gt`Sign in to CoCode Connect with the account this environment is linked to.`}
       >
-        <Button onClick={requestSignInDialog}>Sign in</Button>
+        <Button onClick={requestSignInDialog}>
+          <T>Sign in</T>
+        </Button>
       </Message>
     );
   }
@@ -127,20 +143,27 @@ export function ApproveAgentSurface() {
       authorization={request.authorization}
       transport={transport}
       requireLevelChoice
-      {...(environment === null ? {} : { environmentLabel: environment.label })}
+      environmentLabel={environment?.label}
       footer={
         <div className="mt-6 flex flex-wrap gap-2">
           {environment === null ? null : (
             <Button
               size="sm"
               variant="link"
-              render={<a href={`${new URL("/connect-agent", environment.url)}?${search}`} />}
+              render={
+                <a href={`${new URL("/connect-agent", environment.url).toString()}?${search}`} />
+              }
             >
-              Use a sign-in code instead
+              <T>Use a sign-in code instead</T>
             </Button>
           )}
-          <Button size="sm" variant="link" onClick={() => void signOut({ scope: "local" })}>
-            Use another account
+          <Button
+            size="sm"
+            variant="link"
+            type="button"
+            onClick={() => void signOut({ scope: "local" })}
+          >
+            <T>Use another account</T>
           </Button>
         </div>
       }
@@ -157,10 +180,11 @@ function Message({
   readonly description: string;
   readonly children?: ReactNode;
 }) {
+  const gt = useGT();
   return (
     <StandalonePage>
-      <StandalonePageHeader context="Agent sign-in" title={title} description={description} />
-      <div className="mt-6">{children}</div>
+      <StandalonePageHeader context={gt`Agent sign-in`} title={title} description={description} />
+      {children ? <div className="mt-6">{children}</div> : null}
     </StandalonePage>
   );
 }

@@ -1,5 +1,6 @@
+import { useGT } from "gt-react";
 import { ArrowLeftIcon, FileDiffIcon, LockIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -7,10 +8,10 @@ import { Badge } from "../ui/badge";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestMetaLine } from "./pullRequestPresentation";
-import { useDelayedPullRequestIntent } from "./usePullRequestIntentPrefetch";
 
 export function PullRequestPrivateMark({ className }: { className?: string }) {
-  const label = "Private";
+  const gt = useGT();
+  const label = gt`Private`;
   return (
     <SharedTooltipTrigger
       render={<LockIcon role="img" aria-label={label} className={cn("shrink-0", className)} />}
@@ -20,11 +21,12 @@ export function PullRequestPrivateMark({ className }: { className?: string }) {
 }
 
 export function PullRequestPrivateBadge() {
+  const gt = useGT();
   return (
     <Badge size="control" variant="outline">
       <span className="flex items-center gap-1 text-muted-foreground">
         <LockIcon className="size-3.5" />
-        Private
+        {gt`Private`}
       </span>
     </Badge>
   );
@@ -49,6 +51,7 @@ export function PullRequestDetailHeaderBody({
   files: ReactNode;
   diffStat: ReactNode;
 }) {
+  const gt = useGT();
   return (
     <div className="col-span-2 mt-1 min-w-0 px-4 pb-4">
       {title}
@@ -63,7 +66,10 @@ export function PullRequestDetailHeaderBody({
         <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
           {base}
           <ArrowLeftIcon
-            aria-label="receives changes from"
+            aria-label={gt({
+              context:
+                "screen reader label for an arrow between the base branch, read before it, and the head branch, read after it",
+            })`receives changes from`}
             className="size-3.5 shrink-0 opacity-60"
           />
           {head}
@@ -91,54 +97,51 @@ export function PullRequestDetailTabBar<Tab extends string>({
   value,
   onValueChange,
   onTabIntent,
-  intentScope,
   inert,
   children,
 }: {
   tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }>;
   value: Tab;
   onValueChange?: (tab: Tab) => void;
-  onTabIntent?: (tab: Tab | null) => void;
-  intentScope?: string;
+  onTabIntent?: (tab: Tab) => void;
   inert?: boolean;
   children?: ReactNode;
 }) {
-  const delayIntent = useDelayedPullRequestIntent<Tab>((next) => onTabIntent?.(next), intentScope);
+  const gt = useGT();
+  // A pointer passing over a tab is not intent; it must rest like a list row does.
+  const pointerIntent = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A rest timer still pending when the bar unmounts must not read for a closed panel.
+  useEffect(() => () => clearTimeout(pointerIntent.current), []);
   return (
     <nav
       className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2"
-      aria-label="Pull request tabs"
+      aria-label={gt`Pull request tabs`}
       inert={inert}
     >
       <ToggleGroup
-        className="shrink-0"
+        className="max-w-full shrink-0 flex-wrap"
         size="segmented"
         variant="segmented"
         value={[value]}
         onValueChange={(next) => {
           const nextTab = tabs.find((item) => item.value === next[0])?.value;
-          if (nextTab) {
-            delayIntent(null);
-            onValueChange?.(nextTab);
-          }
+          if (nextTab) onValueChange?.(nextTab);
         }}
       >
         {tabs.map((tab) => (
           <Toggle
             key={tab.value}
             value={tab.value}
-            onPointerEnter={(event) => {
-              if (onTabIntent && event.pointerType !== "touch") delayIntent(tab.value);
-            }}
-            onPointerLeave={(event) => {
-              if (event.currentTarget !== document.activeElement) delayIntent(null);
-            }}
-            onFocus={() => {
-              if (onTabIntent) delayIntent(tab.value);
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.matches(":hover")) delayIntent(null);
-            }}
+            onPointerEnter={
+              onTabIntent
+                ? () => {
+                    clearTimeout(pointerIntent.current);
+                    pointerIntent.current = setTimeout(() => onTabIntent(tab.value), 150);
+                  }
+                : undefined
+            }
+            onPointerLeave={onTabIntent ? () => clearTimeout(pointerIntent.current) : undefined}
+            onFocus={onTabIntent ? () => onTabIntent(tab.value) : undefined}
           >
             {tab.label}
           </Toggle>
@@ -158,7 +161,7 @@ export function PullRequestChecksStatusLine({
   return (
     <span
       className={cn(
-        "ml-auto flex h-4 min-w-0 flex-1 flex-wrap content-start items-center justify-end gap-x-1.5 overflow-hidden text-xs",
+        "ml-auto flex h-4 min-w-4 flex-1 flex-wrap content-start items-center justify-end gap-x-1.5 overflow-hidden text-xs",
         className,
       )}
       {...props}

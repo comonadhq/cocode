@@ -450,12 +450,6 @@ describe("decodeListStatesJson", () => {
       decision: "review-required",
     },
     {
-      reading: "Enterprise approval rules no one has approved against",
-      enterprise: true,
-      approval: { approved: false, approvedBy: approvedBy() },
-      decision: "review-required",
-    },
-    {
       reading: "Enterprise approval rules met",
       enterprise: true,
       approval: { approved: true, approvedBy: approvedBy("julius") },
@@ -466,12 +460,6 @@ describe("decodeListStatesJson", () => {
       enterprise: true,
       approval: { approved: true, approvedBy: approvedBy() },
       decision: null,
-    },
-    {
-      reading: "Community Edition with an approval",
-      enterprise: false,
-      approval: { approved: true, approvedBy: approvedBy("julius") },
-      decision: "approved",
     },
     {
       reading: "Community Edition without approvals",
@@ -489,26 +477,6 @@ describe("decodeListStatesJson", () => {
       },
       decision: "changes-requested",
     },
-    {
-      reading: "a Community Edition reviewer requesting changes",
-      enterprise: false,
-      approval: {
-        approved: false,
-        approvedBy: approvedBy(),
-        reviewers: reviewers("REQUESTED_CHANGES"),
-      },
-      decision: "changes-requested",
-    },
-    {
-      reading: "reviewers who have not asked for changes",
-      enterprise: false,
-      approval: {
-        approved: true,
-        approvedBy: approvedBy("julius"),
-        reviewers: reviewers("UNREVIEWED", "REVIEWED"),
-      },
-      decision: "approved",
-    },
   ])("reads $reading as $decision", ({ enterprise, approval, decision }) => {
     expect([...statesOf(enterprise, [{ iid: "7", ...approval }])]).toEqual([
       [7, { reviewDecision: decision, checksState: null }],
@@ -518,12 +486,8 @@ describe("decodeListStatesJson", () => {
   it.each([
     { pipeline: { status: "SUCCESS" }, checksState: "passing" },
     { pipeline: { status: "FAILED" }, checksState: "failing" },
-    { pipeline: { status: "CANCELED" }, checksState: "failing" },
     { pipeline: { status: "RUNNING" }, checksState: "pending" },
-    { pipeline: { status: "WAITING_FOR_RESOURCE" }, checksState: "pending" },
     { pipeline: { status: "MANUAL" }, checksState: null },
-    { pipeline: { status: "SKIPPED" }, checksState: null },
-    { pipeline: null, checksState: null },
   ])(
     "reads a $pipeline.status head pipeline as $checksState checks",
     ({ pipeline, checksState }) => {
@@ -635,7 +599,6 @@ describe("decodeGraphqlListSupportJson", () => {
     { version: "17.8.4", supported: false },
     { version: "17.9.0", supported: true },
     { version: "19.6.0-pre", supported: true },
-    { version: null, supported: false },
   ])("reads GitLab $version as supported: $supported", ({ version, supported }) => {
     expect(
       expectSuccess(

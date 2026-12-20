@@ -1,6 +1,7 @@
 import { useFocusEffect, useIsFocused, useRoute } from "@react-navigation/native";
 import { Camera, CameraView, type CameraType } from "expo-camera";
 import type { ImagePickerResult } from "expo-image-picker";
+import { useGT } from "gt-react-native";
 import { use, useCallback, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
@@ -9,7 +10,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { FullWindowOverlay } from "react-native-screens";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppForeground } from "../../lib/appState";
-import { captureComposerPhoto, requestComposerCameraAccess } from "../../lib/composerImages";
+import { removeTemporaryCapture } from "../../lib/composerImages";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 
 type Capture = {
@@ -18,6 +19,7 @@ type Capture = {
 };
 
 export function useComposerCamera() {
+  const gt = useGT();
   const pending = useRef<Capture | null>(null);
   const [capture, setCapture] = useState<Capture | null>(null);
 
@@ -34,7 +36,7 @@ export function useComposerCamera() {
     }, [active]),
   );
 
-  const takePhoto = () => {
+  const captureMedia = (_maxVideoBytes?: number) => {
     if (!active || pending.current) return Promise.resolve(null);
     const { promise, resolve, reject } = Promise.withResolvers<ImagePickerResult | null>();
     const request: Capture = {
@@ -54,24 +56,25 @@ export function useComposerCamera() {
     };
     pending.current = request;
     const open = async () => {
-      const permission = await requestComposerCameraAccess(
-        Camera,
-        () => pending.current === request,
-      );
+      let permission = await Camera.getCameraPermissionsAsync();
       if (pending.current !== request) return;
-      if (permission === "granted") {
+      if (!permission.granted && permission.canAskAgain) {
+        permission = await Camera.requestCameraPermissionsAsync();
+      }
+      if (pending.current !== request) return;
+      if (permission.granted) {
         void KeyboardController.dismiss();
         setCapture(request);
         return;
       }
       request.resolve(null);
-      if (permission === "settings") {
+      if (!permission.canAskAgain) {
         Dialog.alert(
-          "Camera access needed",
-          "Camera access was denied for this app. Open Settings to enable it.",
+          gt`Camera access needed`,
+          gt`Camera access was denied for this app. Open Settings to enable it.`,
           [
-            { text: "Cancel", style: "cancel" },
-            { text: "Open Settings", onPress: () => void Linking.openSettings() },
+            { text: gt`Cancel`, style: "cancel" },
+            { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
           ],
         );
       }
@@ -80,10 +83,11 @@ export function useComposerCamera() {
     return promise;
   };
 
-  return { camera: capture && <ComposerCamera request={capture} />, takePhoto };
+  return { camera: capture && <ComposerCamera request={capture} />, captureMedia };
 }
 
 function ComposerCamera({ request }: { request: Capture }) {
+  const gt = useGT();
   const overSheet = useRoute().name === "ThreadReviewComment";
   const camera = useRef<CameraView>(null);
   const insets = useSafeAreaInsets();
@@ -98,10 +102,16 @@ function ComposerCamera({ request }: { request: Capture }) {
     const current = camera.current;
     if (phase !== "ready" || !current) return;
     setPhase("capturing");
-    void captureComposerPhoto(
-      () => current.takePictureAsync({ quality: 0.9 }),
-      request.resolve,
-    ).catch(request.reject);
+    void (async () => {
+      const { uri, width, height } = await current.takePictureAsync({ quality: 0.9 });
+      const accepted = request.resolve({
+        canceled: false,
+        assets: [
+          { uri, width, height, type: "image", mimeType: "image/jpeg", fileName: "photo.jpg" },
+        ],
+      });
+      if (!accepted) await removeTemporaryCapture(uri);
+    })().catch(request.reject);
   };
 
   return (
@@ -109,7 +119,7 @@ function ComposerCamera({ request }: { request: Capture }) {
       <View className="flex-1" accessibilityViewIsModal onAccessibilityEscape={close}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cancel"
+          accessibilityLabel={gt`Cancel`}
           className="flex-1"
           onPress={close}
         />
@@ -136,7 +146,7 @@ function ComposerCamera({ request }: { request: Capture }) {
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Take Photo"
+            accessibilityLabel={gt`Take Photo`}
             disabled={phase !== "ready"}
             onPress={shoot}
             className="size-[80px] items-center justify-center rounded-full border-4 border-white bg-black/25 active:opacity-70 disabled:opacity-50"

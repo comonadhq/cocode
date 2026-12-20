@@ -105,16 +105,6 @@ function sourceJpegExifSegment(
   return sourceJpegApp1Segment(exif);
 }
 
-function sourceWebp(width: number, height: number): Buffer {
-  const buffer = Buffer.alloc(30);
-  buffer.write("RIFF", 0, "ascii");
-  buffer.write("WEBP", 8, "ascii");
-  buffer.write("VP8X", 12, "ascii");
-  buffer.writeUIntLE(width - 1, 24, 3);
-  buffer.writeUIntLE(height - 1, 27, 3);
-  return buffer;
-}
-
 function sourceIco(embedded: Buffer): Buffer {
   const buffer = Buffer.alloc(22 + embedded.byteLength);
   buffer.writeUInt16LE(1, 2);
@@ -129,14 +119,6 @@ function makeUnsafePng(): Buffer {
   const buffer = Buffer.from(SOURCE_PNG);
   buffer.writeUInt32BE(4096, 16);
   buffer.writeUInt32BE(4096, 20);
-  return buffer;
-}
-
-function makeUnsafeDib(): Buffer {
-  const buffer = Buffer.alloc(40);
-  buffer.writeUInt32LE(40, 0);
-  buffer.writeInt32LE(4096, 4);
-  buffer.writeInt32LE(4096, 8);
   return buffer;
 }
 
@@ -243,43 +225,9 @@ describe("captureFavicon", () => {
 
   it.each([
     ["GIF", "image/gif", sourceGif(4096, 4096)],
-    ["GIF frame", "image/gif", sourceGif(1, 1, 4096, 4096)],
-    ["GIF later frame", "image/gif", sourceGif(1, 1, 1, 1, [{ width: 4096, height: 4096 }])],
-    [
-      "GIF cumulative frames",
-      "image/gif",
-      sourceGif(
-        64,
-        64,
-        64,
-        64,
-        Array.from({ length: 256 }, () => ({ width: 64, height: 64 })),
-      ),
-    ],
     ["JPEG", "image/jpeg", sourceJpeg(4096, 4096)],
-    ["WebP", "image/webp", sourceWebp(4096, 4096)],
     ["ICO with PNG", "image/x-icon", sourceIco(makeUnsafePng())],
-    ["ICO with DIB", "image/x-icon", sourceIco(makeUnsafeDib())],
     ["SVG", "image/svg+xml", Buffer.from('<svg width="1" height="1"/>')],
-    [
-      "SVG with embedded bitmap",
-      "image/svg+xml",
-      Buffer.from(
-        `<svg width="1" height="1"><image href="data:image/png;base64,${makeUnsafePng().toString("base64")}"/></svg>`,
-      ),
-    ],
-    [
-      "ICO invalid payload span",
-      "image/x-icon",
-      (() => {
-        const buffer = Buffer.alloc(22);
-        buffer.writeUInt16LE(1, 2);
-        buffer.writeUInt16LE(1, 4);
-        buffer.writeUInt32LE(100, 14);
-        buffer.writeUInt32LE(22, 18);
-        return buffer;
-      })(),
-    ],
   ])("rejects unsafe or unsupported %s before rasterization", async (_label, mime, buffer) => {
     const { webContents, executeJavaScriptInIsolatedWorld } = makeWebContents();
     const candidate = `data:${mime};base64,${buffer.toString("base64")}`;

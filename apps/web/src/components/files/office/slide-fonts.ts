@@ -38,6 +38,9 @@ export function slideFonts(deck: PresentationHandle, fonts: FontFaceSet) {
 
     if (!source) return;
 
+    // A family without the requested style gets the face it has, which the browser then slants or emboldens. The engine
+    // draws a bold run with a family's regular face but never the reverse, so a heavier stand-in, such as Arial Black's
+    // bold one, registers at the requested style.
     const style = {
       bold: requested.bold && source.weight === 700,
       italic: requested.italic && source.style === "italic",

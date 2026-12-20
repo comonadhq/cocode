@@ -6,6 +6,8 @@ import {
 } from "@cocode/client-runtime/connection";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import * as Clock from "effect/Clock";
+import { translatableDetail } from "@cocode/client-runtime/errors";
+import { msg } from "gt-react-native";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -80,7 +82,9 @@ const layerCapabilities = Layer.effectContext(
           if (session === null) {
             return yield* new ConnectionBlockedError({
               reason: "authentication",
-              detail: "Sign in to CoCode Connect to connect this environment.",
+              ...translatableDetail(
+                msg`Sign in to ${{ product: "CoCode Connect" }} to connect this environment.`,
+              ),
             });
           }
           const token = yield* session.readClerkToken().pipe(
@@ -95,7 +99,9 @@ const layerCapabilities = Layer.effectContext(
           if (token === null) {
             return yield* new ConnectionBlockedError({
               reason: "authentication",
-              detail: "The CoCode Connect session is unavailable.",
+              ...translatableDetail(
+                msg`The ${{ product: "CoCode Connect" }} session is unavailable.`,
+              ),
             });
           }
           return token;
@@ -116,7 +122,9 @@ const layerCapabilities = Layer.effectContext(
               (cause) =>
                 new ConnectionTransientError({
                   reason: "remote-unavailable",
-                  detail: `Could not load the mobile device identity: ${String(cause)}`,
+                  ...translatableDetail(
+                    msg`Could not load the mobile device identity: ${{ cause: String(cause) }}`,
+                  ),
                 }),
             ),
             Effect.asSome,
@@ -136,7 +144,9 @@ const layerCapabilities = Layer.effectContext(
             Effect.fail(
               new ConnectionBlockedError({
                 reason: "unsupported",
-                detail: "SSH environments are only available in the desktop app.",
+                ...translatableDetail(
+                  msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
+                ),
               }),
             ),
           ),
@@ -144,7 +154,9 @@ const layerCapabilities = Layer.effectContext(
             Effect.fail(
               new ConnectionBlockedError({
                 reason: "unsupported",
-                detail: "SSH environments are only available in the desktop app.",
+                ...translatableDetail(
+                  msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
+                ),
               }),
             ),
           ),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -8,7 +9,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
+  type ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_CLIENT_SETTINGS,
@@ -17,6 +18,7 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
@@ -180,13 +182,11 @@ describe("resolveIdleCompaction", () => {
 
 describe("ClientSettings from older builds", () => {
   it("keeps remaining quota by default and round trips both usage display choices", () => {
-    const patch = Schema.decodeUnknownSync(ClientSettingsPatch);
     let settings = decodeClientSettings({ chatWidth: "wide" });
     expect(settings.usageLimitsShowUsed).toBe(false);
     for (const usageLimitsShowUsed of [true, false]) {
-      settings = decodeClientSettings(
-        encodeClientSettings({ ...settings, ...patch({ usageLimitsShowUsed }) }),
-      );
+      const patch: ClientSettingsPatch = { usageLimitsShowUsed };
+      settings = decodeClientSettings(encodeClientSettings({ ...settings, ...patch }));
       expect(settings).toMatchObject({ chatWidth: "wide", usageLimitsShowUsed });
     }
   });
@@ -304,6 +304,61 @@ describe("ServerSettings project overrides across versions", () => {
   });
 });
 
+describe("resolveReportedProviderEnabled", () => {
+  const instanceId = ProviderInstanceId.make("grok");
+  const projectId = ProjectId.make("project-a");
+  const grok = { driver: ProviderDriverKind.make("grok"), enabled: true };
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: { [instanceId]: grok },
+  };
+  // Older servers omit `availability`.
+  const live = {
+    instanceId,
+    driver: "grok",
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+  };
+
+  it("follows instance settings for Grok across auth and availability states", () => {
+    expect(resolveReportedProviderEnabled(settings, null, live)).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, { ...live, auth: { status: "unknown" } }),
+    ).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        auth: { status: "unauthenticated" },
+      }),
+    ).toBe(true);
+    expect(resolveReportedProviderEnabled(DEFAULT_SERVER_SETTINGS, null, live)).toBe(false);
+  });
+
+  it("still honors every off switch for a live legacy Grok", () => {
+    const off = (instance: ServerSettings["providerInstances"][ProviderInstanceId]) =>
+      resolveReportedProviderEnabled(
+        { ...settings, providerInstances: { [instanceId]: instance } },
+        null,
+        live,
+      );
+    expect(off({ ...grok, enabled: false })).toBe(false);
+    expect(off({ driver: grok.driver, config: { enabled: false } })).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(
+        {
+          ...settings,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
+          },
+        },
+        projectId,
+        live,
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
@@ -351,3 +406,25 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+it.each(["chatgpt", "openai"])(
+  "disables retired %s read aloud without resetting other preferences",
+  (provider) => {
+    const settings = decodeClientSettings({
+      speechCorrectionWord: "correct",
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        provider,
+        speed: 1.25,
+        backgroundPlayback: false,
+      },
+    });
+    expect(settings.readAloud).toEqual({
+      ...DEFAULT_READ_ALOUD_SETTINGS,
+      provider: "off",
+      speed: 1.25,
+      backgroundPlayback: false,
+    });
+    expect(settings.speechCorrectionWord).toBe("correct");
+  },
+);

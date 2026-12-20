@@ -1,14 +1,14 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import {
   assertBaseProjection,
   assertNoAcpClientFileOrTerminalRequests,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 import {
   GROK_AUTO_BLOCKED_COMMAND_PROMPT,
   GROK_AUTO_BLOCKED_PATH,

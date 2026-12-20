@@ -229,12 +229,10 @@ const make = Effect.gen(function* () {
           !failures.has(credentialKey) &&
           !isCursorCacheFresh(caches.get(credentialKey), nowMs, retentionStartMs)
         ) {
-          const widerRefresh = yield* startRefresh(credential, credentialKey, retentionStartMs);
-          yield* Deferred.await(widerRefresh);
+          const retry = yield* startRefresh(credential, credentialKey, retentionStartMs);
+          yield* Deferred.await(retry);
         }
-      } else {
-        refreshing = true;
-      }
+      } else refreshing = true;
     }
 
     const cache = caches.get(credentialKey);
@@ -251,7 +249,6 @@ const make = Effect.gen(function* () {
     }
     // Account history spans machines; a stable fingerprint prevents duplicate environment counts.
     const source = `cursor-account:${cache.accountKey}`;
-    const visibleSinceMs = Math.max(windowStartMs, retentionStartMs);
     return {
       dir: source,
       hostId: "cursor.com",
@@ -259,7 +256,7 @@ const make = Effect.gen(function* () {
       files: [
         {
           path: source,
-          records: cache.records.filter((record) => record.timestampMs >= visibleSinceMs),
+          records: cache.records.filter((record) => record.timestampMs >= windowStartMs),
         },
       ],
       ...(failureMessage === undefined
@@ -292,6 +289,9 @@ const make = Effect.gen(function* () {
             ),
           { concurrency: 2 },
         );
+        // Keys for one account share its source, and a repeated source would count sessions twice.
+        // A failed key can hold older records, so a current read wins, then a refresh the client
+        // must follow up on.
         const rank = (source: ProviderUsageScan) =>
           source.status === "ok" ? 2 : source.refreshing ? 1 : 0;
         const byAccount = new Map<string, ProviderUsageScan>();

@@ -111,14 +111,8 @@ function shallowEqual(previous: object, next: object): boolean {
 
 const ThreadScreenContext = createContext<ReturnType<typeof createThreadScreenStore> | null>(null);
 
-function useThreadScreenStore() {
-  const store = useContext(ThreadScreenContext);
-  if (store === null) throw new Error("Thread screen store is missing.");
-  return store;
-}
-
 function ThreadScreenOutlet() {
-  const store = useThreadScreenStore();
+  const store = useContext(ThreadScreenContext)!;
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (content === null) return null;
   const screenProps = "props" in content ? content.props : null;
@@ -140,7 +134,7 @@ export function ThreadScreenHost({ children }: { readonly children: ReactNode })
   return (
     <ThreadScreenContext.Provider value={store}>
       {children}
-      <View className="flex-1 bg-screen android:overflow-hidden android:rounded-t-[28px] android:bg-thread-canvas">
+      <View className="flex-1 bg-screen android:bg-header">
         <ThreadScreenOutlet />
       </View>
     </ThreadScreenContext.Provider>
@@ -152,7 +146,7 @@ export function ThreadScreenBinding({
   header,
   ...props
 }: ThreadDetailScreenProps & { readonly header?: ReactNode }) {
-  const store = useThreadScreenStore();
+  const store = useContext(ThreadScreenContext)!;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the route's thread screen props to the external store the outlet reads
   useLayoutEffect(() => {
     store.publish({ props, header });
@@ -167,8 +161,8 @@ export function ThreadScreenFallback({
   readonly children: ReactNode;
   readonly header?: ReactNode;
 }) {
-  const store = useThreadScreenStore();
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the fallback content to the external store the outlet reads
+  const store = useContext(ThreadScreenContext)!;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the fallback content and header to the external store the outlet reads
   useLayoutEffect(() => {
     store.publish({ fallback: children, header });
   });

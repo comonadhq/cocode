@@ -10,17 +10,19 @@ import type {
   ThreadId,
 } from "@cocode/contracts";
 import { Link2Icon, Link2OffIcon, MessageSquareIcon } from "lucide-react";
-import { useState } from "react";
+import { useMessages, msg, T, useGT, plural, part } from "gt-react";
+import { useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   useAnyEnvironmentHiding,
   useEnvironmentThreadRefs,
-  useServerConfigs,
-  useThreadShell,
+  useQuietThreadShellSelector,
 } from "~/state/entities";
 import { issueEnvironment } from "~/state/issues";
+import { environmentPresentations } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadShells, threadEnvironment } from "~/state/threads";
@@ -48,21 +50,33 @@ export function IssueThreadLinks({
   issue: Pick<IssueDetail, "url" | "displayKey" | "title">;
   threadRef: ScopedThreadRef | null;
 }) {
-  const thread = useThreadShell(threadRef?.environmentId === environmentId ? threadRef : null);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const listsThreads =
-    useServerConfigs().get(environmentId)?.environment.capabilities.issueLinkedThreads === true;
-  const link = useAtomCommand(threadEnvironment.linkIssue, { reportFailure: false });
-  const unlink = useAtomCommand(threadEnvironment.unlinkIssue, { reportFailure: false });
-  const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
-  const hidingAnywhere = useAnyEnvironmentHiding();
-  const loadedThreadRefs = useEnvironmentThreadRefs(environmentId);
+  const m = useMessages();
+  const gt = useGT();
   const key = {
     tracker: reference.tracker,
     host: reference.host,
     scope: reference.scope,
     key: reference.key,
   };
+  const sameEnvThreadRef = threadRef?.environmentId === environmentId ? threadRef : null;
+  const linkState = useQuietThreadShellSelector(sameEnvThreadRef, (shell) => {
+    if (shell === null) return "missing" as const;
+    return (shell.issues ?? []).some((existing) => threadIssueKeysEqual(existing, key))
+      ? ("linked" as const)
+      : ("unlinked" as const);
+  });
+  const threadExists = linkState !== "missing";
+  const linkedHere = linkState === "linked";
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const listsThreads = useAtomValue(
+    environmentPresentations.serverConfigsAtom,
+    (configs) => configs.get(environmentId)?.environment.capabilities.issueLinkedThreads === true,
+  );
+  const link = useAtomCommand(threadEnvironment.linkIssue, { reportFailure: false });
+  const unlink = useAtomCommand(threadEnvironment.unlinkIssue, { reportFailure: false });
+  const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
+  const hidingAnywhere = useAnyEnvironmentHiding();
+  const loadedThreadRefs = useEnvironmentThreadRefs(environmentId);
   const relationsAtom = issueEnvironment.linkedThreads({ environmentId, input: key });
   const relations = useEnvironmentQuery(listsThreads ? relationsAtom : null);
   // Retain the last count while refresh temporarily clears query data.
@@ -72,8 +86,8 @@ export function IssueThreadLinks({
   }
   const [pending, setPending] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  const linkedHere = (thread?.issues ?? []).some((existing) => threadIssueKeysEqual(existing, key));
   const changeLink = async (threadId: ThreadId, remove: boolean) => {
     if (pending) return;
     setPending(true);
@@ -95,8 +109,11 @@ export function IssueThreadLinks({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: remove ? "Could not unlink the issue" : "Could not link the issue",
-        description: readableFailure(squashAtomCommandFailure(result), "The server refused it."),
+        title: remove ? m(msg("Could not unlink the issue")) : m(msg("Could not link the issue")),
+        description: readableFailure(
+          squashAtomCommandFailure(result),
+          m(msg("The server refused it.")),
+        ),
       });
       return;
     }
@@ -113,8 +130,14 @@ export function IssueThreadLinks({
   );
   const linkedThreadsLabel =
     linkedThreads.length > 0
-      ? `Linked from ${linkedThreads.length} ${linkedThreads.length === 1 ? "thread" : "threads"}`
-      : "Linked threads";
+      ? gt`${plural(
+          { count: linkedThreads.length },
+          {
+            one: part`Linked from ${{ count: linkedThreads.length }} thread`,
+            other: part`Linked from ${{ count: linkedThreads.length }} threads`,
+          },
+        )}`
+      : gt`Linked threads`;
   // A failed read shows "?" and falls back to searching threads for the issue's link.
   const relationsKnown = (relations.data ?? lastRelations) !== null;
   return (
@@ -139,30 +162,33 @@ export function IssueThreadLinks({
               <span aria-hidden>{linkedThreads.length || "?"}</span>
             </Button>
           }
-          label={`${linkedThreadsLabel}. Search in the command palette.`}
+          label={gt`${{ label: linkedThreadsLabel }}. Search in the command palette.`}
         />
       ) : null}
       {canOperate ? (
         <SharedTooltipTrigger
           render={
             <Button
+              ref={triggerRef}
               size="icon-xs"
               variant="ghost"
-              aria-label={linkedHere ? "Unlink from thread" : "Link to thread"}
-              aria-pressed={thread === null ? undefined : linkedHere}
+              aria-label={linkedHere ? gt`Unlink from thread` : gt`Link to thread`}
+              aria-pressed={!threadExists ? undefined : linkedHere}
               disabled={pending}
               onClick={() => {
-                if (thread === null) setPickerOpen(true);
-                else void changeLink(thread.id, linkedHere);
+                if (!threadExists || sameEnvThreadRef === null) setPickerOpen(true);
+                else void changeLink(sameEnvThreadRef.threadId, linkedHere);
               }}
             />
           }
           label={
-            linkedHere
-              ? "Unlink from this thread"
-              : thread === null
-                ? "Link to thread"
-                : "Link to this thread"
+            linkedHere ? (
+              <T>Unlink from this thread</T>
+            ) : !threadExists ? (
+              gt`Link to thread`
+            ) : (
+              <T>Link to this thread</T>
+            )
           }
         >
           {linkedHere ? (
@@ -174,8 +200,10 @@ export function IssueThreadLinks({
       ) : null}
       {pickerOpen ? (
         <Dialog open onOpenChange={setPickerOpen}>
-          <DialogPopup className="max-w-md" showCloseButton={false}>
-            <DialogTitle className="sr-only">Link issue to a thread</DialogTitle>
+          <DialogPopup className="max-w-md" finalFocus={triggerRef} showCloseButton={false}>
+            <DialogTitle className="sr-only">
+              <T>Link issue to a thread</T>
+            </DialogTitle>
             <ThreadLinkPicker
               environmentId={environmentId}
               pending={pending}

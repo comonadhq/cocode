@@ -39,6 +39,8 @@ export class ThreadWorkspaceError extends Schema.TaggedError<ThreadWorkspaceErro
   }
 }
 
+// Project refusals and the orchestrator's own string rejections are written for users;
+// wrapped lower-level failures are not.
 const isProjectInvalid = Schema.is(ProjectService.ProjectInvalidError);
 const isDispatchError = Schema.is(OrchestratorDispatchError);
 const workspaceFailure = (fallback: string) => (cause: unknown) =>
@@ -61,6 +63,10 @@ export class ThreadWorkspaceService extends Context.Service<
       { readonly projectId: ProjectId; readonly cwd: string },
       ThreadWorkspaceError
     >;
+    /**
+     * Turns a No project thread's folder into a project, in place, and moves the other
+     * threads in that folder with it, except side chats. Running it again finishes a partial move.
+     */
     readonly promote: (input: {
       readonly threadId: ThreadId;
     }) => Effect.Effect<{ readonly projectId: ProjectId }, ThreadWorkspaceError>;
@@ -90,12 +96,16 @@ const make = Effect.gen(function* () {
         () => new ThreadWorkspaceError({ reason: "Thread not found." }),
       ),
     );
+    if (thread.lineage.sideChat) {
+      return yield* new ThreadWorkspaceError({ reason: "Side chats cannot change projects." });
+    }
     const project = yield* projects
       .getById(thread.projectId)
       .pipe(Effect.mapError(fail("Could not read the thread's project.")));
     const folder = thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot;
     const scratchRoot = Option.getOrUndefined(yield* managedFolders.scratchRoot);
     const isScratch = yield* managedFolders.isScratchProject(thread.projectId);
+    // A thread already rooted at its folder is a partial earlier promotion; finish it.
     const alreadyPromoted =
       Option.isSome(project) && project.value.workspaceRoot === folder && !isScratch;
     if (
@@ -115,6 +125,7 @@ const make = Effect.gen(function* () {
     const moveSet = new Map<ThreadId, OrchestrationV2ThreadShell>();
     if (isScratch) moveSet.set(thread.id, thread);
     for (const candidate of [...snapshot.threads, ...snapshot.archivedThreads]) {
+      if (candidate.lineage.sideChat) continue;
       if (yield* managedFolders.isScratchProject(candidate.projectId)) {
         moveSet.set(candidate.id, candidate);
       }
@@ -155,6 +166,7 @@ const make = Effect.gen(function* () {
 
   const randomId = random.uuidV4();
 
+  // bootstrap returns the project that already owns the folder, so retries reuse it.
   const createProject = Effect.fn("ThreadWorkspaceService.createProject")(function* (
     title: string,
     workspaceRoot: string,
@@ -169,6 +181,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.map(({ project }) => project.id),
+        // bootstrap reads before locking; racing creates return the winner in a conflict.
         Effect.catchTags({
           ProjectConflictError: (conflict) => Effect.succeed(conflict.conflictingProjectId),
         }),
@@ -187,10 +200,18 @@ const make = Effect.gen(function* () {
       if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) {
         return yield* new ThreadWorkspaceError({ reason: "Thread is unavailable." });
       }
-      if (thread.lineage.relationshipToParent === "subagent") {
+      if (
+        thread.lineage.relationshipToParent === "subagent" ||
+        thread.handoff?.state === "pending" ||
+        thread.handoff?.state === "departing" ||
+        thread.handoff?.state === "departed"
+      ) {
         return yield* new ThreadWorkspaceError({
           reason: "This thread cannot change workspace.",
         });
+      }
+      if (thread.lineage.sideChat && (target.type === "project" || target.type === "scratch")) {
+        return yield* new ThreadWorkspaceError({ reason: "Side chats cannot change projects." });
       }
       const blocker = yield* threads
         .getThreadRecords(threadId, ["runs", "runtimeRequests"], {
@@ -245,6 +266,7 @@ const make = Effect.gen(function* () {
             reason: "This thread does not use the project directory.",
           });
         }
+        // A capture can still read the project's tracked folders after its thread is archived.
         const rooted = yield* threads.getShellSnapshot({ projectId }).pipe(
           Effect.map(({ threads, archivedThreads }) =>
             [...threads, ...archivedThreads].filter(
@@ -277,79 +299,75 @@ const make = Effect.gen(function* () {
             });
           }
         }
-        return yield* Effect.uninterruptible(
-          Effect.gen(function* () {
-            const repaired = yield* projects
-              .update({
-                commandId: CommandId.make(`repair-project-directory:${yield* randomId}`),
-                projectId,
-                workspaceRoot: directoryTarget.path,
-                expectedMissingWorkspaceRoot: project.workspaceRoot,
-              })
-              .pipe(Effect.mapError(workspaceFailure("Could not change the project folder.")));
-            for (const candidate of rooted) {
-              if (candidate.archivedAt !== null) continue;
-              yield* threads
-                .dispatch({
-                  type: "thread.workspace.move",
-                  commandId: CommandId.make(`repair-project-directory-session:${yield* randomId}`),
-                  threadId: candidate.id,
-                  projectId,
-                  worktreePath: null,
-                  expectedProjectId: projectId,
-                  expectedWorktreePath: null,
-                })
-                .pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning("thread-workspace.repair-session-detach-failed", {
-                      threadId: candidate.id,
-                      cause,
-                    }),
-                  ),
-                );
-            }
-            return { projectId, cwd: repaired.workspaceRoot };
-          }),
-        );
-      }
-      const worktreePath = yield* Effect.gen(function* () {
-        if (directoryTarget?.type === "directory") {
-          return yield* fileSystem
-            .realPath(directoryTarget.path)
+        const repaired = yield* projects
+          .update({
+            commandId: CommandId.make(`repair-project-directory:${yield* randomId}`),
+            projectId,
+            workspaceRoot: directoryTarget.path,
+            expectedMissingWorkspaceRoot: project.workspaceRoot,
+          })
+          .pipe(Effect.mapError(workspaceFailure("Could not change the project folder.")));
+        for (const candidate of rooted) {
+          if (candidate.archivedAt !== null) continue;
+          yield* threads
+            .dispatch({
+              type: "thread.workspace.move",
+              commandId: CommandId.make(`repair-project-directory-session:${yield* randomId}`),
+              threadId: candidate.id,
+              projectId,
+              worktreePath: null,
+              expectedProjectId: projectId,
+              expectedWorktreePath: null,
+            })
             .pipe(
-              Effect.mapError(
-                fail(`The destination directory is unavailable: ${directoryTarget.path}`),
+              Effect.catch((cause) =>
+                Effect.logWarning("thread-workspace.repair-session-detach-failed", {
+                  threadId: candidate.id,
+                  cause,
+                }),
               ),
             );
         }
-        if (!isScratch) return null;
+        return { projectId, cwd: repaired.workspaceRoot };
+      }
+      let worktreePath: string | null = null;
+      if (directoryTarget?.type === "directory") {
+        worktreePath = yield* fileSystem
+          .realPath(directoryTarget.path)
+          .pipe(
+            Effect.mapError(
+              fail(`The destination directory is unavailable: ${directoryTarget.path}`),
+            ),
+          );
+      } else if (isScratch) {
         if (thread.projectId === projectId && thread.worktreePath !== null) {
-          const worktreePath = thread.worktreePath;
-          const exists = yield* fileSystem.stat(worktreePath).pipe(
+          const existingPath = thread.worktreePath;
+          const exists = yield* fileSystem.stat(existingPath).pipe(
             Effect.map((stat) => stat.type === "Directory"),
             Effect.catch((error) =>
               error.reason._tag === "NotFound"
                 ? Effect.succeed(false)
                 : Effect.fail(
                     new ThreadWorkspaceError({
-                      reason: `Could not check the thread's folder: ${worktreePath}`,
+                      reason: `Could not check the thread's folder: ${existingPath}`,
                       cause: error,
                     }),
                   ),
             ),
           );
-          if (exists) return worktreePath;
+          if (exists) worktreePath = existingPath;
         }
-        const folder = yield* managedFolders
+        worktreePath ??= yield* managedFolders
           .folderForThread({ threadId, projectId, text: thread.title })
-          .pipe(Effect.mapError(fail("Could not create a No project folder.")));
-        if (Option.isNone(folder)) {
-          return yield* new ThreadWorkspaceError({
-            reason: "Could not create a No project folder.",
-          });
-        }
-        return folder.value;
-      });
+          .pipe(
+            Effect.map(Option.getOrNull),
+            Effect.filterOrFail(
+              (folder) => folder !== null,
+              () => new ThreadWorkspaceError({ reason: "Could not create a No project folder." }),
+            ),
+            Effect.mapError(fail("Could not create a No project folder.")),
+          );
+      }
       const commandId = CommandId.make(`thread-workspace-move:${yield* randomId}`);
       yield* Effect.uninterruptible(
         Effect.gen(function* () {

@@ -1,11 +1,23 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import {
+  errorDisplayMessage,
+  MarkedText,
+  messageFromError,
+  translatableMessage,
+  translatableError,
+} from "@cocode/client-runtime/errors";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import * as Dialog from "../components/ui/Dialog";
+import { msg, useMessages } from "gt-react-native";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@cocode/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId } from "@cocode/contracts";
 import { readFilePreviewResponse } from "@cocode/client-runtime/file-preview";
-import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@cocode/shared/filePreview";
+import {
+  isFilePreviewDecodeError,
+  filePreviewKind,
+  FILE_TEXT_PREVIEW_MAX_BYTES,
+} from "@cocode/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import * as Effect from "effect/Effect";
@@ -45,7 +57,7 @@ async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
       key.environmentId === null
         ? null
         : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null);
-    if (!refreshed) throw new Error("Reconnect to this environment and try again.");
+    if (!refreshed) throw translatableError(msg("Reconnect to this environment and try again."));
     target = refreshed;
   }
   const response = await fetch(target, {
@@ -62,6 +74,7 @@ class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError
   "AttachmentTextReadError",
   {
     message: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     cause: Schema.Defect(),
   },
 ) {}
@@ -74,7 +87,9 @@ export const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
       try: (signal) => readAttachmentText(key, signal),
       catch: (cause) =>
         new AttachmentTextReadError({
-          message: cause instanceof Error ? cause.message : "Could not read this file.",
+          ...(cause instanceof Error
+            ? messageFromError(cause)
+            : translatableMessage(msg("Could not read this file."))),
           cause,
         }),
     }),
@@ -94,6 +109,7 @@ export function useAttachmentDocument(input: {
   readonly environmentId: EnvironmentId | null;
   readonly attachment: FileBackedComposerAttachment | null;
 }) {
+  const resolve = useMessages();
   const richKind = filePreviewKind(input);
   const kind =
     richKind === "epub" && !input.attachment && input.environmentId
@@ -136,9 +152,12 @@ export function useAttachmentDocument(input: {
       : noAttachmentText,
   );
   const content = AsyncResult.isSuccess(text) ? text.value : null;
-  const contentError = AsyncResult.isFailure(text)
-    ? (Option.getOrNull(AsyncResult.error(text))?.message ?? "Could not read this file.")
-    : null;
+  const readError = Option.getOrNull(AsyncResult.error(text));
+  const openNative = needsText && isFilePreviewDecodeError(readError?.cause);
+  const contentError =
+    readError && !openNative
+      ? (errorDisplayMessage(readError, resolve) ?? resolve(msg("Could not read this file.")))
+      : null;
   const table =
     content && delimiter
       ? parseDelimitedPreview(content.text, delimiter, { inputComplete: !content.truncated })
@@ -150,9 +169,12 @@ export function useAttachmentDocument(input: {
     rendered,
   });
   const error = attachment
-    ? localPreview.error && (localPreview.error.message || "The local file is unavailable.")
+    ? localPreview.error &&
+      (errorDisplayMessage(localPreview.error, resolve) ??
+        resolve(msg("The local file is unavailable.")))
     : AsyncResult.isFailure(remote)
-      ? (Option.getOrNull(AsyncResult.error(remote))?.message ?? "The attachment is unavailable.")
+      ? (errorDisplayMessage(Option.getOrNull(AsyncResult.error(remote)), resolve) ??
+        resolve(msg("The attachment is unavailable.")))
       : null;
   const share = async () => {
     if (!uri || sharing) return;
@@ -173,13 +195,13 @@ export function useAttachmentDocument(input: {
     if (AsyncResult.isFailure(result)) {
       const cause = squashAtomCommandFailure(result);
       Dialog.alert(
-        "Could not share file",
-        cause instanceof Error ? cause.message : "Please try again.",
+        resolve(msg("Could not share file")),
+        errorDisplayMessage(cause, resolve) ?? resolve(msg("Please try again.")),
       );
     }
   };
   return {
-    kind,
+    kind: openNative ? ("unsupported" as const) : kind,
     ...presentation,
     uri,
     /** Native viewers resolve their own fresh URL from this instead of reusing `uri`. */
@@ -187,7 +209,7 @@ export function useAttachmentDocument(input: {
     content,
     table,
     error: error ?? contentError,
-    needsText,
+    needsText: needsText && !openNative,
     rendered,
     setRendered,
     revision,

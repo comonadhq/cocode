@@ -1,14 +1,31 @@
+import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import { chunkTerminalWrite, terminalWritePhase, type TerminalWriteInput } from "@cocode/contracts";
 
-/** Sends one chunk of terminal input; resolves false when it failed and the rest should drop. */
+// v0.1.12 ignores plainWrite, so it holds no paste. Its RPC decoder rejects empty
+// data with this exact string defect before the terminal handler runs.
+export function isLegacyPlainWriteAbort(result: AtomCommandResult<unknown, unknown>) {
+  if (result._tag !== "Failure" || result.cause.reasons.length !== 1) return false;
+  const reason = result.cause.reasons[0];
+  return (
+    reason?._tag === "Die" &&
+    reason.defect === 'Expected a value with a length of at least 1\n  at ["data"]'
+  );
+}
+
+/**
+ * Sends one chunk of terminal input; resolves false when it failed and the rest should drop.
+ * `cancelled` turns true once a later Ctrl+C or Ctrl+D supersedes this write, so its failure is expected.
+ */
 type SendTerminalChunk = (
   chunk: string,
   framing?: Pick<TerminalWriteInput, "bracketedPaste" | "plainWrite">,
+  cancelled?: () => boolean,
 ) => Promise<boolean | "not-dispatched">;
 
 /**
  * Orders one terminal's input into writes that fit `terminal.write`. A split write goes one chunk
  * per round trip and later input waits behind it; other writes go out immediately, like keystrokes.
+ * Ctrl+C or Ctrl+D skips the queue and cancels the input still queued or sending before it.
  */
 export function createTerminalInputWriter(onIdle = () => {}) {
   let pending: Promise<void> | null = null;
@@ -31,8 +48,9 @@ export function createTerminalInputWriter(onIdle = () => {}) {
     interrupted: () => void,
     generation: number,
   ) => {
+    const cancelled = () => generation !== interrupts;
     if (closeInterruptedPaste !== null && !(await closePaste())) {
-      interrupted();
+      if (!cancelled()) interrupted();
       return;
     }
     const split = chunks.length > 1;
@@ -40,15 +58,16 @@ export function createTerminalInputWriter(onIdle = () => {}) {
     let opened = false;
     try {
       for (const [index, chunk] of chunks.entries()) {
-        if (generation !== interrupts) return;
+        if (cancelled()) return;
         const phase = terminalWritePhase(index, chunks.length);
         const result = await send(
           chunk,
           phase ? (bracketed ? { bracketedPaste: phase } : { plainWrite: phase }) : undefined,
+          cancelled,
         );
         if (result !== true) {
           if (result !== "not-dispatched") opened = split;
-          if (opened && generation === interrupts) interrupted();
+          if (opened && !cancelled()) interrupted();
           return;
         }
         opened = split;
@@ -56,12 +75,8 @@ export function createTerminalInputWriter(onIdle = () => {}) {
       opened = false;
     } finally {
       if (opened) {
-        if (bracketed) {
-          closeInterruptedPaste = () => recover(true);
-          await closePaste();
-        } else {
-          await recover(false);
-        }
+        closeInterruptedPaste = () => recover(bracketed);
+        await closePaste();
       }
     }
   };
@@ -110,14 +125,12 @@ export function createTerminalInputWriter(onIdle = () => {}) {
   };
 }
 
-const KITTY_INTERRUPT = /\[(?:99|100)(?::[\d:]*)?;(\d+)(?::1)?(?:;[\d:]*)?u/g;
-
+const KITTY_INTERRUPT = /\x1b\[(?:99|100)(?::[\d:]*)?;(\d+)(?::1)?(?:;[\d:]*)?u/g;
+/** Ctrl+C or Ctrl+D, as raw control bytes or as Kitty keyboard protocol presses (lock keys ignored). */
 function isInterrupt(data: string) {
-  if (data.includes("\x03") || data.includes("\x04")) return true;
-  if (!data.includes("\x1b[")) return false;
-  for (const match of data.matchAll(KITTY_INTERRUPT)) {
-    if (data[match.index - 1] === "\x1b" && ((Number(match[1]) - 1) & ~(64 | 128)) === 4)
-      return true;
+  if (/[\x03\x04]/.test(data)) return true;
+  for (const [, modifiers] of data.matchAll(KITTY_INTERRUPT)) {
+    if (((Number(modifiers) - 1) & ~(64 | 128)) === 4) return true;
   }
   return false;
 }

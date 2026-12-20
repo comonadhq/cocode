@@ -79,6 +79,14 @@ export const LINK_EXPIRES_AT_HEADER = "cocode-link-expires-at";
  */
 export const SENDER_THREAD_HEADER = "cocode-sender-thread";
 
+/** A header because older peers reject unknown tool arguments. */
+export const QUESTION_CURSOR_HEADER = "cocode-question-cursor";
+
+/**
+ * `CoCode-Link-Label: <URI-encoded name>`: a linked environment's current name. The
+ * session keeps the name it had when it paired, so a rename reaches here this way.
+ * Read only from a linked client.
+ */
 export const LINK_LABEL_HEADER = "cocode-link-label";
 
 export interface ClientModes {
@@ -146,6 +154,7 @@ export const withRuntimeModeCeiling = (
 
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
 export interface McpInvocationScope {
+  readonly questionCursor?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
   readonly issuedAt: number;

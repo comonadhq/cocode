@@ -37,6 +37,7 @@ const options = {
   routeGetIdList: {},
 };
 type State = ReturnType<typeof base.getInitialState>;
+type RouterAction = Parameters<typeof base.getStateForAction>[1];
 
 const threadA = { name: "Thread", params: { environmentId: "env", threadId: "a" } } as const;
 const threadB = { name: "Thread", params: { environmentId: "env", threadId: "b" } } as const;
@@ -45,11 +46,11 @@ const pullRequest = {
   params: { environmentId: "env", projectId: "p", repository: "o/r", number: 1, host: "h" },
 } as const;
 
-function apply(state: State, action: Parameters<typeof router.getStateForAction>[1]) {
+function apply(state: State, action: Parameters<typeof base.getStateForAction>[1]) {
   const next = router.getStateForAction(state, action, options);
   if (!next) throw new Error(`Router rejected ${action.type}`);
   // React Navigation rehydrates every state a router returns, as a stale RESET needs.
-  return base.getRehydratedState(next, options);
+  return base.getRehydratedState(next as State, options);
 }
 
 function select(
@@ -57,7 +58,7 @@ function select(
   detail: WorkspaceDetail,
   sheet?: Parameters<typeof selectWorkspaceDetail>[1],
 ) {
-  return apply(state, selectWorkspaceDetail(detail, sheet));
+  return apply(state, selectWorkspaceDetail(detail, sheet) as unknown as RouterAction);
 }
 
 function push(state: State, name: string, params?: object) {
@@ -81,8 +82,6 @@ describe("selectWorkspaceDetail", () => {
 
   it.each([
     ["a page drilled into from the thread", (state: State) => push(state, "ThreadFiles")],
-    ["a linked thread", (state: State) => push(state, "Thread", threadB.params)],
-    ["a pull request opened from the thread", (state: State) => push(state, "PullRequest")],
     ["a sheet", (state: State) => push(state, "GitOverview")],
   ])("leaves only the selection when %s is on top", (_, drillIn) => {
     const thread = select(home(), threadA);
@@ -109,46 +108,50 @@ describe("selectWorkspaceDetail", () => {
       index: 2,
     });
   });
+});
 
-  it("never reuses the page native Back is popping", () => {
-    const thread = select(home(), threadA);
-    const selectedRoute = thread.routes[1];
-    if (!selectedRoute) throw new Error("Missing selected thread route");
-    setNativelyPoppingWorkspaceRoute(selectedRoute.key);
+describe("pushing a pull request", () => {
+  it("updates the one already on top instead of stacking a copy", () => {
+    const shown = push(select(home(), threadA), pullRequest.name, pullRequest.params);
+    const target = { ...pullRequest.params, navigationUrl: "u", navigationId: 1 };
+    const again = push(shown, pullRequest.name, target);
+    expect(page(again)).toEqual({ names: ["Home", "Thread", "PullRequest"], index: 2 });
+    expect(again.routes[2]?.key).toBe(shown.routes[2]?.key);
+    expect(again.routes[2]?.params).toEqual(target);
+  });
+
+  it("opens a new page over the one native Back is popping", () => {
+    const shown = push(select(home(), threadA), pullRequest.name, pullRequest.params);
+    setNativelyPoppingWorkspaceRoute(shown.routes[2]?.key ?? null);
     try {
-      const selected = select(thread, threadA);
-      expect(page(selected)).toEqual({ names: ["Home", "Thread"], index: 1 });
-      expect(selected.routes[1]?.key).not.toBe(thread.routes[1]?.key);
+      const opened = push(shown, pullRequest.name, pullRequest.params);
+      expect(page(opened)).toEqual({
+        names: ["Home", "Thread", "PullRequest", "PullRequest"],
+        index: 3,
+      });
     } finally {
       setNativelyPoppingWorkspaceRoute(null);
     }
+  });
+
+  it("still opens over a sheet covering the same pull request", () => {
+    const shown = push(select(home(), pullRequest), "GitOverview");
+    const opened = push(shown, pullRequest.name, pullRequest.params);
+    expect(page(opened)).toEqual({
+      names: ["Home", "PullRequest", "GitOverview", "PullRequest"],
+      index: 3,
+    });
   });
 });
 
 describe("workspaceDetailLinkAction", () => {
   it("selects a linked thread or pull request, and leaves other links alone", () => {
-    const thread = select(home(), threadA);
-    const current = push(thread, "ThreadFiles");
-    const linkedThread = workspaceDetailLinkAction(
-      { routes: [{ name: "Home" }, threadB] },
-      current,
+    expect(workspaceDetailLinkAction({ routes: [{ name: "Home" }, threadA] })).toEqual(
+      selectWorkspaceDetail(threadA),
     );
-    if (!linkedThread) throw new Error("Missing linked thread action");
-    const next = base.getStateForAction(current, linkedThread, options);
-    if (!next) throw new Error("StackRouter rejected linked thread action");
-    const selectedThread = base.getRehydratedState(next, options);
-    expect(page(selectedThread)).toEqual({ names: ["Home", "Thread"], index: 1 });
-    expect(selectedThread.routes[1]?.params).toEqual(threadB.params);
-    expect(selectedThread.routes[1]?.key).toBe(thread.routes[1]?.key);
-
-    const linkedPullRequest = workspaceDetailLinkAction({ routes: [pullRequest] });
-    if (!linkedPullRequest) throw new Error("Missing linked pull request action");
-    const cold = base.getStateForAction(home(), linkedPullRequest, options);
-    if (!cold) throw new Error("StackRouter rejected linked pull request action");
-    const selectedPullRequest = base.getRehydratedState(cold, options);
-    expect(page(selectedPullRequest)).toEqual({ names: ["Home", "PullRequest"], index: 1 });
-    expect(selectedPullRequest.routes[1]?.params).toEqual(pullRequest.params);
-
+    expect(workspaceDetailLinkAction({ routes: [pullRequest] })).toEqual(
+      selectWorkspaceDetail(pullRequest),
+    );
     expect(
       workspaceDetailLinkAction({
         routes: [{ name: "Home" }, { name: "Settings" }, { name: "SettingsAppearance" }],

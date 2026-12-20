@@ -1,4 +1,4 @@
-import type { OrchestratorFixtureInput } from "../shared.ts";
+import type { OrchestratorFixtureInput } from "../../../../../testkit/fixtures/shared.ts";
 import { GROK_BACKGROUND_BASH_PROMPT } from "../grok_background_bash/input.ts";
 
 export function grokBackgroundBashFastWakeInput(): OrchestratorFixtureInput {

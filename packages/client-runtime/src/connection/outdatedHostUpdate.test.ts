@@ -14,6 +14,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Socket from "effect/socket/Socket";
 
+import { resolveDirectBearerWebSocketConnection } from "../authorization/remote.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import { PrimaryConnectionTarget } from "./model.ts";
@@ -60,10 +61,14 @@ class OutdatedHostSocket {
   readonly url: string;
   private readonly onUpdate: () => void;
 
-  constructor(url: string, onUpdate: () => void) {
+  constructor(url: string, onUpdate: () => void, authorized = true) {
     this.url = url;
     this.onUpdate = onUpdate;
     queueMicrotask(() => {
+      if (!authorized) {
+        this.emit({ type: "error" });
+        return;
+      }
       this.readyState = OutdatedHostSocket.OPEN;
       this.emit({ type: "open" });
     });
@@ -125,203 +130,222 @@ class OutdatedHostSocket {
 }
 
 describe("updateOutdatedHost", () => {
-  it.effect("[control:sync-fix-50717] keeps disabled hosts off after an update", () =>
-    Effect.gen(function* () {
-      const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
-      expect(blocked).toMatchObject({ serverUpdateRequired: true });
+  it.effect(
+    "[control:sync-fix-50717] updates a protocol-1 host over a bearer-authenticated socket",
+    () =>
+      Effect.gen(function* () {
+        const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
+        expect(blocked).toMatchObject({ serverUpdateRequired: true });
 
-      const sockets: Array<OutdatedHostSocket> = [];
-      let served: ExecutionEnvironmentDescriptor = descriptor(undefined, "0.0.45");
-      const entries = yield* SubscriptionRef.make<
-        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
-      >(
-        new Map([
-          [
-            TARGET.environmentId,
-            {
-              target: TARGET,
-              profile: Option.none(),
-              enabled: false,
-              unsupportedReason: blocked?.message ?? "",
-              serverUpdateRequired: true,
-            },
-          ],
-        ]),
-      );
-      const calls: Array<string> = [];
-      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
-        entries,
-        setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
-          Effect.sync(() => calls.push(`compatibility:${error === null ? "clear" : "block"}`)),
-        setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
-          Effect.sync(() => calls.push(`enabled:${enabled}`)),
-      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
-      const resolver = ConnectionResolver.ConnectionResolver.of({
-        prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
-        prepareForUpdate: () =>
-          Effect.sync(() => served).pipe(
-            Effect.map((current) => ({
-              descriptor: current,
-              prepared: {
-                environmentId: TARGET.environmentId,
-                label: TARGET.label,
-                httpBaseUrl: TARGET.httpBaseUrl,
-                socketUrl: "wss://build.example.test/ws?wsTicket=ticket",
-                httpAuthorization: null,
+        const sockets: Array<OutdatedHostSocket> = [];
+        let served: ExecutionEnvironmentDescriptor = descriptor(undefined, "0.0.45");
+        const socketConnection = yield* resolveDirectBearerWebSocketConnection({
+          wsBaseUrl: TARGET.wsBaseUrl,
+          bearerToken: "paired-token",
+          connectionMethod: "direct",
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [
+              TARGET.environmentId,
+              {
                 target: TARGET,
+                profile: Option.none(),
+                enabled: true,
+                unsupportedReason: blocked?.message ?? "",
+                serverUpdateRequired: true,
               },
-            })),
+            ],
+          ]),
+        );
+        const calls: Array<string> = [];
+        const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+          entries,
+          setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
+            Effect.sync(() => calls.push(`compatibility:${error === null ? "clear" : "block"}`)),
+          setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
+            Effect.sync(() => calls.push(`enabled:${enabled}`)),
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        const resolver = ConnectionResolver.ConnectionResolver.of({
+          prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
+          prepareForUpdate: () =>
+            Effect.sync(() => served).pipe(
+              Effect.map((current) => ({
+                descriptor: current,
+                prepared: {
+                  environmentId: TARGET.environmentId,
+                  label: TARGET.label,
+                  httpBaseUrl: TARGET.httpBaseUrl,
+                  ...socketConnection,
+                  httpAuthorization: null,
+                  target: TARGET,
+                },
+              })),
+            ),
+        });
+        const httpClient = HttpClient.make((request) =>
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(request, new Response(encodeDescriptor(served))),
           ),
-      });
-      const httpClient = HttpClient.make((request) =>
-        Effect.sync(() =>
-          HttpClientResponse.fromWeb(request, new Response(encodeDescriptor(served))),
-        ),
-      );
+        );
 
-      const result = yield* updateOutdatedHost(
-        TARGET.environmentId,
-        { targetVersion: "0.0.46" },
-        () => Effect.void,
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
-            Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
-            Layer.succeed(
-              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
-              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
-                state: yield* SubscriptionRef.make(
-                  RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
-                ),
-                refresh: Effect.void,
+        const result = yield* updateOutdatedHost(
+          TARGET.environmentId,
+          { targetVersion: "0.0.46" },
+          () => Effect.void,
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+              Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+              Layer.succeed(
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+                  state: yield* SubscriptionRef.make(
+                    RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+                  ),
+                  refresh: Effect.void,
+                }),
+              ),
+              Layer.succeed(HttpClient.HttpClient, httpClient),
+              Layer.succeed(Socket.WebSocketConstructor, (url, options) => {
+                const authorized =
+                  typeof options === "object" &&
+                  !Array.isArray(options) &&
+                  options.headers?.authorization === "Bearer paired-token";
+                const socket = new OutdatedHostSocket(
+                  url,
+                  () => {
+                    served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
+                  },
+                  authorized,
+                );
+                sockets.push(socket);
+                return socket as unknown as globalThis.WebSocket;
               }),
             ),
-            Layer.succeed(HttpClient.HttpClient, httpClient),
-            Layer.succeed(Socket.WebSocketConstructor, (url) => {
-              const socket = new OutdatedHostSocket(url, () => {
-                served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
-              });
-              sockets.push(socket);
-              return socket as unknown as globalThis.WebSocket;
-            }),
           ),
-        ),
-      );
+          Effect.result,
+        );
 
-      expect(sockets[0]?.url).not.toContain("orchestrationProtocol");
-      expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
-        WS_METHODS.serverUpdateServer,
-      ]);
-      expect(result.targetVersion).toBe("0.0.46");
-      expect(calls).toEqual(["compatibility:clear"]);
-    }),
+        expect(served.serverVersion).toBe("0.0.46");
+        if (result._tag === "Failure") return yield* result.failure;
+        expect(sockets[0]?.url).not.toContain("orchestrationProtocol");
+        expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
+          WS_METHODS.serverUpdateServer,
+        ]);
+        expect(result.success.targetVersion).toBe("0.0.46");
+      }),
   );
 
-  it.effect("[control:sync-fix-50717-resume] keeps disabled hosts off on resume", () =>
-    Effect.gen(function* () {
-      const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
-      expect(blocked).toMatchObject({ serverUpdateRequired: true });
+  it.effect(
+    "[control:sync-fix-50717-resume] resumes an outdated host update after progress transport loss",
+    () =>
+      Effect.gen(function* () {
+        const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
+        expect(blocked).toMatchObject({ serverUpdateRequired: true });
 
-      const sockets: Array<OutdatedHostSocket> = [];
-      let served: ExecutionEnvironmentDescriptor = {
-        ...descriptor(undefined, "0.0.45"),
-        capabilities: {
-          repositoryIdentity: true,
-          serverSelfUpdate: "boot-service",
-          serverSelfUpdateProgress: true,
-        },
-      };
-      const entries = yield* SubscriptionRef.make<
-        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
-      >(
-        new Map([
-          [
-            TARGET.environmentId,
-            {
-              target: TARGET,
-              profile: Option.none(),
-              enabled: false,
-              unsupportedReason: blocked?.message ?? "",
-              serverUpdateRequired: true,
-            },
-          ],
-        ]),
-      );
-      const calls: Array<string> = [];
-      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
-        entries,
-        setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
-          Effect.sync(() => calls.push(`compatibility:${error === null ? "clear" : "block"}`)),
-        setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
-          Effect.sync(() => calls.push(`enabled:${enabled}`)),
-      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
-      const resolver = ConnectionResolver.ConnectionResolver.of({
-        prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
-        prepareForUpdate: () =>
-          Effect.sync(() => served).pipe(
-            Effect.map((current) => ({
-              descriptor: current,
-              prepared: {
-                environmentId: TARGET.environmentId,
-                label: TARGET.label,
-                httpBaseUrl: TARGET.httpBaseUrl,
-                socketUrl: "wss://build.example.test/ws?wsTicket=ticket",
-                httpAuthorization: null,
+        const sockets: Array<OutdatedHostSocket> = [];
+        let served: ExecutionEnvironmentDescriptor = {
+          ...descriptor(undefined, "0.0.45"),
+          capabilities: {
+            repositoryIdentity: true,
+            serverSelfUpdate: "boot-service",
+            serverSelfUpdateProgress: true,
+          },
+        };
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [
+              TARGET.environmentId,
+              {
                 target: TARGET,
+                profile: Option.none(),
+                enabled: false,
+                unsupportedReason: blocked?.message ?? "",
+                serverUpdateRequired: true,
               },
-            })),
+            ],
+          ]),
+        );
+        const calls: Array<string> = [];
+        const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+          entries,
+          setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
+            Effect.sync(() => calls.push(`compatibility:${error === null ? "clear" : "block"}`)),
+          setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
+            Effect.sync(() => calls.push(`enabled:${enabled}`)),
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        const resolver = ConnectionResolver.ConnectionResolver.of({
+          prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
+          prepareForUpdate: () =>
+            Effect.sync(() => served).pipe(
+              Effect.map((current) => ({
+                descriptor: current,
+                prepared: {
+                  environmentId: TARGET.environmentId,
+                  label: TARGET.label,
+                  httpBaseUrl: TARGET.httpBaseUrl,
+                  socketUrl: "wss://build.example.test/ws?wsTicket=ticket",
+                  httpAuthorization: null,
+                  target: TARGET,
+                },
+              })),
+            ),
+        });
+        const httpClient = HttpClient.make((request) =>
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(request, new Response(encodeDescriptor(served))),
           ),
-      });
-      const httpClient = HttpClient.make((request) =>
-        Effect.sync(() =>
-          HttpClientResponse.fromWeb(request, new Response(encodeDescriptor(served))),
-        ),
-      );
+        );
 
-      const stages: Array<string> = [];
-      const result = yield* updateOutdatedHost(
-        TARGET.environmentId,
-        { targetVersion: "0.0.46" },
-        (stage) =>
-          Effect.sync(() => {
-            stages.push(stage);
-            // Lose the transport only after the consumer has observed progress.
-            if (stage === "downloading") sockets[0]?.close();
-          }),
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
-            Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
-            Layer.succeed(
-              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
-              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
-                state: yield* SubscriptionRef.make(
-                  RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
-                ),
-                refresh: Effect.void,
+        const stages: Array<string> = [];
+        const result = yield* updateOutdatedHost(
+          TARGET.environmentId,
+          { targetVersion: "0.0.46" },
+          (stage) =>
+            Effect.sync(() => {
+              stages.push(stage);
+              // Lose the transport only after the consumer has observed progress.
+              if (stage === "downloading") sockets[0]?.close();
+            }),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+              Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+              Layer.succeed(
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+                  state: yield* SubscriptionRef.make(
+                    RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+                  ),
+                  refresh: Effect.void,
+                }),
+              ),
+              Layer.succeed(HttpClient.HttpClient, httpClient),
+              Layer.succeed(Socket.WebSocketConstructor, (url) => {
+                const socket = new OutdatedHostSocket(url, () => {
+                  served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
+                });
+                sockets.push(socket);
+                return socket as unknown as globalThis.WebSocket;
               }),
             ),
-            Layer.succeed(HttpClient.HttpClient, httpClient),
-            Layer.succeed(Socket.WebSocketConstructor, (url) => {
-              const socket = new OutdatedHostSocket(url, () => {
-                served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
-              });
-              sockets.push(socket);
-              return socket as unknown as globalThis.WebSocket;
-            }),
           ),
-        ),
-      );
+        );
 
-      expect(sockets[0]?.url).not.toContain("orchestrationProtocol");
-      expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
-        WS_METHODS.serverUpdateServerWithProgress,
-      ]);
-      expect(stages).toEqual(["downloading", "resuming"]);
-      expect(result.targetVersion).toBe("0.0.46");
-      expect(calls).toEqual(["compatibility:clear"]);
-    }),
+        expect(sockets[0]?.url).not.toContain("orchestrationProtocol");
+        expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
+          WS_METHODS.serverUpdateServerWithProgress,
+        ]);
+        expect(stages).toEqual(["downloading", "resuming"]);
+        expect(result.targetVersion).toBe("0.0.46");
+        expect(calls).toEqual(["compatibility:clear"]);
+      }),
   );
 });

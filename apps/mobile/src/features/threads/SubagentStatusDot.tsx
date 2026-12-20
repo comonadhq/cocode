@@ -24,6 +24,7 @@ export function SubagentStatusDot({
 }: {
   readonly tone: SubagentRowTone;
   readonly placement?: "inline" | "sheet";
+  /** A still, translucent ring that marks a running agent in a list. */
   readonly halo?: boolean;
 }) {
   const dot = (

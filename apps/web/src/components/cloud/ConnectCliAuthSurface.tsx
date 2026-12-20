@@ -1,4 +1,5 @@
 import { readConnectAuthorizeRequest } from "@cocode/shared/connectAuth";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from "react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
@@ -10,17 +11,18 @@ import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { Button } from "../ui/button";
 
 const invalidLinkMessage = {
-  context: "Authorization request",
-  title: "This connect link is incomplete",
-  description:
+  context: msg("Authorization request"),
+  title: msg("This connect link is incomplete"),
+  description: msg(
     "The link is missing its authorization request. Re-run `cocode connect` in your terminal and open the freshly printed URL.",
+  ),
 } as const;
 
 const failureMessage = {
-  expired: "This request expired or does not exist. Run `cocode connect` again.",
-  not_accepted: "CoCode Connect did not accept this request. Run `cocode connect` again.",
-  unavailable: "Could not reach CoCode Connect. Try again.",
-  sign_in: "Your session ended. Sign in again, then retry.",
+  expired: msg("This request expired or does not exist. Run `cocode connect` again."),
+  not_accepted: msg("CoCode Connect did not accept this request. Run `cocode connect` again."),
+  unavailable: msg("Could not reach CoCode Connect. Try again."),
+  sign_in: msg("Your session ended. Sign in again, then retry."),
 } satisfies Record<CliApprovalFailure, string>;
 
 function FailureActions({
@@ -35,7 +37,7 @@ function FailureActions({
       return (
         <div className="mt-6">
           <Button type="button" onClick={onRetry}>
-            Retry
+            <T>Retry</T>
           </Button>
         </div>
       );
@@ -43,10 +45,10 @@ function FailureActions({
       return (
         <div className="mt-6 flex flex-wrap gap-2">
           <Button type="button" onClick={requestSignInDialog}>
-            Sign in
+            <T>Sign in</T>
           </Button>
           <Button type="button" variant="outline" onClick={onRetry}>
-            Retry
+            <T>Retry</T>
           </Button>
         </div>
       );
@@ -57,6 +59,8 @@ function FailureActions({
 }
 
 export function ConnectCliAuthorizeSurface() {
+  const gt = useGT();
+  const m = useMessages();
   const [request] = useState(() => readConnectAuthorizeRequest(new URL(window.location.href)));
   const { isLoaded, isSignedIn, getSession } = useAuth();
   const authorizing = useRef(false);
@@ -92,7 +96,11 @@ export function ConnectCliAuthorizeSurface() {
   if (!request) {
     return (
       <StandalonePage>
-        <StandalonePageHeader {...invalidLinkMessage} />
+        <StandalonePageHeader
+          context={m(invalidLinkMessage.context)}
+          title={m(invalidLinkMessage.title)}
+          description={m(invalidLinkMessage.description)}
+        />
       </StandalonePage>
     );
   }
@@ -100,14 +108,14 @@ export function ConnectCliAuthorizeSurface() {
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context="Browser authorization"
-        title="Connecting your terminal"
+        context={gt`Browser authorization`}
+        title={gt`Connecting your terminal`}
         description={
           failure
-            ? failureMessage[failure]
+            ? m(failureMessage[failure])
             : isSignedIn
-              ? "Sending approval back to your terminal…"
-              : "Sign in to continue authorizing CoCode Connect for your CLI."
+              ? gt`Sending approval back to your terminal…`
+              : gt`Sign in to continue authorizing CoCode Connect for your CLI.`
         }
       />
       {failure ? (
@@ -115,7 +123,7 @@ export function ConnectCliAuthorizeSurface() {
       ) : isLoaded && !isSignedIn ? (
         <div className="mt-6">
           <Button type="button" onClick={requestSignInDialog}>
-            Sign in
+            <T>Sign in</T>
           </Button>
         </div>
       ) : null}

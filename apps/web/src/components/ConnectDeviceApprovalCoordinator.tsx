@@ -1,60 +1,92 @@
 import { useNavigate } from "@tanstack/react-router";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
+import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
 import { mapAtomCommandResult } from "@cocode/client-runtime/state/runtime";
+import { AuthAccessWriteScope, type EnvironmentId } from "@cocode/contracts";
 import {
-  AuthAccessWriteScope,
-  type EnvironmentId,
-  managedCapabilityDenial,
-} from "@cocode/contracts";
-import { unseenConnectDevices } from "@cocode/client-runtime/connect-device-notices";
+  mergeUnseenConnectDevices,
+  unseenConnectDevices,
+} from "@cocode/client-runtime/connect-device-notices";
+import { describeConnectDeviceClient } from "@cocode/client-runtime/connect-devices";
+import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
+import { useMessages, msg, plural, part } from "gt-react";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
+
 import { authEnvironment } from "../state/auth";
-import { useEnvironments } from "../state/environments";
+import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { useManagedPolicy } from "../state/managedPolicy";
+import { environmentPresentations } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
-import { useEnvironmentScope } from "../state/session";
+import { useEnvironmentsWithScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
-import { describeConnectDeviceClient } from "@cocode/client-runtime/connect-devices";
 import { answerFailedAfterReport } from "./settings/ConnectDeviceApprovalSettings";
 import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
+
+const accessChangesAtom = environmentAtomList("web-connect-device-access", (environmentId) =>
+  authEnvironment.accessChanges({ environmentId, input: null }),
+);
+
+interface ManagedHost {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly approvalRequired: boolean;
+}
+
+const connectedManagedHostsAtom = Atom.make((get) => {
+  const next: Array<ManagedHost> = [];
+  for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
+    if (presentation.connection.phase !== "connected" || !presentation.serverConfig) {
+      continue;
+    }
+    next.push({
+      environmentId,
+      label: presentation.entry.target.label,
+      approvalRequired: connectDeviceApprovalSetting(presentation.serverConfig) === true,
+    });
+  }
+  const previous = Option.getOrNull(get.self<ReadonlyArray<ManagedHost>>());
+  if (
+    previous !== null &&
+    previous.length === next.length &&
+    next.every(
+      (host, index) =>
+        host.environmentId === previous[index]!.environmentId &&
+        host.label === previous[index]!.label &&
+        host.approvalRequired === previous[index]!.approvalRequired,
+    )
+  ) {
+    return previous;
+  }
+  return next;
+}).pipe(Atom.withLabel("web-connect-device-managed-hosts"));
 
 /**
  * Asks whoever can approve to look at CoCode Connect devices waiting on an environment, and tells
  * them about devices that got in without approval.
  */
 export function ConnectDeviceApprovalCoordinator() {
-  const { environments } = useEnvironments();
-  return environments.map((environment) =>
-    environment.connection.phase === "connected" && environment.serverConfig ? (
-      <EnvironmentConnectDevices
-        key={environment.environmentId}
-        environmentId={environment.environmentId}
-        environmentLabel={environment.label}
-        approvalRequired={connectDeviceApprovalSetting(environment.serverConfig) === true}
-      />
-    ) : null,
-  );
-}
-
-function EnvironmentConnectDevices({
-  approvalRequired,
-  ...props
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly approvalRequired: boolean;
-}) {
-  const canApprove = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
-  if (!canApprove) return null;
+  const connected = useAtomValue(connectedManagedHostsAtom);
+  const managed = useEnvironmentsWithScope(connected, AuthAccessWriteScope);
+  const hosts = connected.filter((host) => managed.has(host.environmentId));
   return (
     <>
-      {approvalRequired ? <ConnectDeviceRequestToasts {...props} /> : null}
-      <NewConnectDeviceToast {...props} announce={!approvalRequired} />
+      {hosts.map((host) =>
+        host.approvalRequired ? (
+          <ConnectDeviceRequestToasts
+            key={host.environmentId}
+            environmentId={host.environmentId}
+            environmentLabel={host.label}
+          />
+        ) : null,
+      )}
+      <NewConnectDeviceToast hosts={hosts} />
     </>
   );
 }
@@ -62,74 +94,109 @@ function EnvironmentConnectDevices({
 const CONNECT_DEVICES_SEEN_KEY = "cocode:connect-devices-seen-through";
 const ConnectDevicesSeenThrough = Schema.Record(Schema.String, Schema.Number);
 
-/** Devices approved by hand are already known, so only `announce` hosts that skip approval. */
-function NewConnectDeviceToast({
-  environmentId,
-  environmentLabel,
-  announce,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly announce: boolean;
-}) {
+/**
+ * One toast for every new device, however many environments it signed in to. Devices approved
+ * by hand are already known, so hosts that require approval only move their watermark.
+ */
+function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<ManagedHost> }) {
+  const m = useMessages();
   const navigate = useNavigate();
-  const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
-  // Older servers omit the list.
-  const devices =
-    access.data?.type === "snapshot" ? (access.data.payload.connectDevices ?? null) : null;
+  const access = useAtomValue(
+    accessChangesAtom(environmentIdsKey(hosts.map((host) => host.environmentId))),
+  );
   const shown = useRef<{ toastId: string; renderedKey: string } | null>(null);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens, updates and closes an imperative toastManager toast to match devices this client has not announced
   useEffect(() => {
-    if (devices === null) return;
-    const seenThrough = readLocalStorageValue(
-      CONNECT_DEVICES_SEEN_KEY,
-      {},
-      ConnectDevicesSeenThrough,
-    )[environmentId];
-    const { unseen, newest } = unseenConnectDevices(devices, seenThrough);
-    const markSeen = () =>
+    const seen = readLocalStorageValue(CONNECT_DEVICES_SEEN_KEY, {}, ConnectDevicesSeenThrough);
+    const watched = hosts.flatMap((host, index) => {
+      const event = AsyncResult.getOrElse(access[index]!, () => null);
+      // Older servers omit the list.
+      const devices = event?.type === "snapshot" ? event.payload.connectDevices : undefined;
+      return devices === undefined
+        ? []
+        : [{ ...host, ...unseenConnectDevices(devices, seen[host.environmentId]) }];
+    });
+    const markSeen = (targets: Readonly<typeof watched>) =>
       writeLocalStorageValue(
         CONNECT_DEVICES_SEEN_KEY,
         (current) => ({
           ...current,
-          [environmentId]: Math.max(current[environmentId] ?? 0, newest),
+          ...Object.fromEntries(
+            targets.map((host) => [
+              host.environmentId,
+              Math.max(current[host.environmentId] ?? 0, host.newest),
+            ]),
+          ),
         }),
         {},
         ConnectDevicesSeenThrough,
       );
+    const notice = mergeUnseenConnectDevices(watched.filter((host) => !host.approvalRequired));
+    const quiet = watched.filter(
+      (host) => !notice.hosts.includes(host) && seen[host.environmentId] !== host.newest,
+    );
+    if (quiet.length > 0) markSeen(quiet);
     const close = () => {
       if (shown.current) toastManager.close(shown.current.toastId);
       shown.current = null;
     };
-    if (!announce || unseen.length === 0) {
-      close();
-      if (seenThrough !== newest) markSeen();
-      return;
-    }
-    const renderedKey = unseen.map((device) => device.proofKeyThumbprint).join(",");
+    const [firstHost] = notice.hosts;
+    const [firstDevice] = notice.devices;
+    if (!firstHost || !firstDevice) return close();
+    const device = describeConnectDeviceClient(firstDevice);
+    // The watermark is part of the key: Dismiss and Review save the one they were built with.
+    // So is the device text: a reconnect can change a known device's details.
+    const renderedKey = [
+      ...notice.hosts.map((host) => `${host.environmentId}:${host.newest}`),
+      ...notice.devices.map(({ proofKeyThumbprint }) => proofKeyThumbprint),
+      device,
+    ].join(",");
     if (shown.current?.renderedKey === renderedKey) return;
-    const [first] = unseen;
     const options = stackedThreadToast({
       type: "warning",
-      title: `New device signed in to ${environmentLabel}`,
+      title:
+        notice.hosts.length === 1
+          ? m(msg`New device signed in to ${{ environmentLabel: firstHost.label }}`)
+          : m(
+              msg`New device signed in to ${plural(
+                { count: notice.hosts.length },
+                {
+                  one: part`${{ count: notice.hosts.length }} environment`,
+                  other: part`${{ count: notice.hosts.length }} environments`,
+                },
+              )}`,
+            ),
       description:
-        unseen.length === 1 && first
-          ? `${describeConnectDeviceClient(first)} connected through CoCode Connect. Not you? Review it.`
-          : `${unseen.length} ${unseen.length === 1 ? "device" : "devices"} connected through CoCode Connect. Not you? Review them.`,
+        notice.devices.length === 1
+          ? m(
+              msg`${{ device }} connected through ${{ product: "CoCode Connect" }}. Not you? Review it.`,
+            )
+          : m(
+              msg`${plural(
+                { count: notice.devices.length },
+                {
+                  one: part`${{ count: notice.devices.length }} device`,
+                  other: part`${{ count: notice.devices.length }} devices`,
+                },
+              )} connected through ${{ product: "CoCode Connect" }}. Not you? Review them.`,
+            ),
       timeout: 0,
       actionProps: {
-        children: "Review",
+        children: m(msg({ context: "verb, opens the device in settings" })`Review`),
         onClick: () => {
-          markSeen();
+          markSeen(notice.hosts);
           close();
-          void navigate({ to: "/settings/access", search: { machine: environmentId } });
+          void navigate({
+            to: "/settings/access",
+            search: { machine: firstHost.environmentId },
+          });
         },
       },
       data: {
         hideCopyButton: true,
         onClose: () => {
-          markSeen();
+          markSeen(notice.hosts);
           // A dismissed toast is gone, so the next unseen device needs a new one.
           if (shown.current?.renderedKey === renderedKey) shown.current = null;
         },
@@ -143,7 +210,7 @@ function NewConnectDeviceToast({
     }
   });
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes this environment's imperative toast when it goes away
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the imperative toast when the coordinator goes away
   useEffect(
     () => () => {
       if (shown.current) toastManager.close(shown.current.toastId);
@@ -161,14 +228,16 @@ function ConnectDeviceRequestToasts({
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
 }) {
+  const m = useMessages();
   const navigate = useNavigate();
   const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
   const deny = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
-  const connectDenial = managedCapabilityDenial(useManagedPolicy(environmentId), "connect");
+  const connectDenial = managedCapabilityDenial(useManagedPolicy(environmentId), "connect", m);
   const toasts = useRef(new Map<string, { toastId: string; renderedKey: string }>());
   const [, setRetryGeneration] = useState(0);
-  const offerAgainIfFailed = async (id: string, failed: Promise<boolean>) => {
+  // A failed approve or deny forgets its toast and re-renders, so the request is offered again.
+  const settle = async (id: string, failed: Promise<boolean>) => {
     if (!(await failed)) return;
     toasts.current.delete(id);
     setRetryGeneration((generation) => generation + 1);
@@ -183,17 +252,18 @@ function ConnectDeviceRequestToasts({
         )
       : null;
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Opens, updates and closes imperative toasts to match the waiting requests.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens, updates and closes imperative toastManager toasts to match the pending requests
   useEffect(() => {
     if (requests === null) return;
+    // The server publishes no event when a request expires, so the toast ends itself then.
     const now = Date.now();
     const live = requests.flatMap((entry) => {
       const remainingMs = DateTime.toEpochMillis(entry.expiresAt) - now;
       return remainingMs > 0 ? [{ ...entry, remainingMs }] : [];
     });
-    const liveIds = new Set(live.map(({ id }) => id));
+    const pendingIds = new Set(live.map(({ id }) => id));
     for (const [id, tracked] of toasts.current) {
-      if (liveIds.has(id)) continue;
+      if (pendingIds.has(id)) continue;
       toastManager.close(tracked.toastId);
       toasts.current.delete(id);
     }
@@ -208,23 +278,25 @@ function ConnectDeviceRequestToasts({
       };
       const options = stackedThreadToast({
         type: "info",
-        title: `A device wants to connect to ${environmentLabel}`,
+        title: m(msg`A device wants to connect to ${{ environmentLabel }}`),
         description:
           connectDenial === undefined
-            ? `${device}. Approve only if it shows code ${request.verificationCode}.`
+            ? m(
+                msg`${{ device }}. Approve only if it shows code ${{ code: request.verificationCode }}.`,
+              )
             : `${device}. ${connectDenial}`,
         timeout: remainingMs,
         ...(connectDenial === undefined
           ? {
               actionProps: {
-                children: "Approve",
+                children: m(msg("Approve")),
                 onClick: () => {
                   close();
-                  void offerAgainIfFailed(
+                  void settle(
                     id,
                     approve({ environmentId, input: { pairingLinkId: id } }).then((result) =>
                       answerFailedAfterReport(
-                        "Could not approve the device",
+                        m(msg("Could not approve the device")),
                         mapAtomCommandResult(result, ({ approved }) => approved),
                       ),
                     ),
@@ -236,14 +308,14 @@ function ConnectDeviceRequestToasts({
         data: {
           hideCopyButton: true,
           secondaryActionProps: {
-            children: "Deny",
+            children: m(msg("Deny")),
             onClick: () => {
               close();
-              void offerAgainIfFailed(
+              void settle(
                 id,
                 deny({ environmentId, input: { id } }).then((result) =>
                   answerFailedAfterReport(
-                    "Could not deny the device",
+                    m(msg("Could not deny the device")),
                     mapAtomCommandResult(result, ({ revoked }) => revoked),
                   ),
                 ),
@@ -254,8 +326,9 @@ function ConnectDeviceRequestToasts({
             {
               id: "review",
               props: {
-                children: "Review",
-                onClick: () => void navigate({ to: "/settings/access" }),
+                children: m(msg({ context: "verb, opens the device in settings" })`Review`),
+                onClick: () =>
+                  void navigate({ to: "/settings/access", search: { machine: environmentId } }),
               },
             },
           ],
@@ -270,7 +343,7 @@ function ConnectDeviceRequestToasts({
     }
   });
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Closes this environment's toasts when it stops needing approval.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes this environment's imperative toasts when it stops needing approval
   useEffect(() => {
     const tracked = toasts.current;
     return () => {

@@ -12,14 +12,13 @@ function stubEnvironment(input: {
   startViewTransition?: StartViewTransition;
 }) {
   const styles = new Map<string, string>();
-  const dataset: Record<string, string | undefined> = {};
   const root = {
     style: {
       setProperty: (name: string, value: string) => styles.set(name, value),
       removeProperty: (name: string) => styles.delete(name),
       getPropertyValue: (name: string) => styles.get(name) ?? "",
     },
-    dataset,
+    dataset: {} as Record<string, string>,
   };
   vi.stubGlobal("window", {
     matchMedia: (query: string) => ({
@@ -63,7 +62,10 @@ describe("runMobileComposerTransition", () => {
   });
 
   it("applies the update once inside a mobile view transition and resolves after it", async () => {
-    const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     const startViewTransition = vi.fn((update: () => void) => {
       void Promise.resolve().then(update);
       return { finished };

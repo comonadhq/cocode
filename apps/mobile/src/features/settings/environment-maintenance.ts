@@ -7,6 +7,7 @@ import {
 } from "@cocode/contracts";
 import { cliReleaseIndexPageUrl, newestCliReleaseVersion } from "@cocode/shared/cliRelease";
 import { compareSemverVersions } from "@cocode/shared/semver";
+import { getMessages, msg } from "gt-react-native";
 import * as Schema from "effect/Schema";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
@@ -52,7 +53,13 @@ async function fetchReleases(url: string, accessToken: string, signal: AbortSign
     signal,
     headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
   });
-  if (!response.ok) throw new Error(`Could not check releases (${response.status}). Try again.`);
+  if (!response.ok) {
+    throw new Error(
+      (await getMessages())(
+        msg`Could not check releases (${{ status: response.status }}). Try again.`,
+      ),
+    );
+  }
   return response;
 }
 
@@ -63,7 +70,8 @@ export async function findEnvironmentUpdate(
   getAccessToken: () => Promise<string | null>,
 ) {
   const accessToken = await getAccessToken();
-  if (!accessToken) throw new Error("Sign in to CoCode to check for updates.");
+  if (!accessToken)
+    throw new Error((await getMessages())(msg("Sign in to CoCode to check for updates.")));
   let version: string | undefined;
   for (let page = 1; version === undefined; page++) {
     const response = await fetchReleases(cliReleaseIndexPageUrl(page), accessToken, signal);
@@ -72,6 +80,7 @@ export async function findEnvironmentUpdate(
     if (releases.length < 100) break;
   }
 
-  if (version === undefined) throw new Error("No stable release was found.");
+  if (version === undefined)
+    throw new Error((await getMessages())(msg("No stable release was found.")));
   return compareSemverVersions(version, currentVersion) > 0 ? version : null;
 }

@@ -1,3 +1,5 @@
+import { useMessages, msg } from "gt-react";
+
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import type { UnifiedSettings } from "@cocode/contracts";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -34,6 +36,7 @@ interface PullRequestDraftThreadInput {
  * worktree on the project's draft thread, reusing the one already open when there is one.
  */
 export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
+  const m = useMessages();
   const {
     routeKind,
     draftId,
@@ -70,7 +73,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
     checkoutPullRequest: DraftCheckoutPullRequest;
   }) => {
     if (!activeProject) {
-      throw new Error("No active project is available for this pull request.");
+      throw new Error(m(msg("No active project is available for this pull request.")));
     }
     const activeProjectRef = scopeProjectRef(activeProject.environmentId, activeProject.id);
     const logicalProjectKey = deriveLogicalProjectKeyFromSettings(
@@ -133,6 +136,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
     worktreePath: string | null;
     pullRequestUrl: string;
   }) => {
+    // The draft carries the pull request until its first send makes it a thread, which links it.
     await openOrReuseProjectDraftThread({
       branch: input.branch,
       worktreePath: input.worktreePath,

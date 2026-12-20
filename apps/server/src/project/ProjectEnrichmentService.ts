@@ -12,6 +12,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 
+import { withoutParentSpan } from "../serverActivation.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
@@ -51,6 +52,7 @@ export class ProjectEnrichmentService extends Context.Service<
       workspaceRoot: string,
     ) => Effect.Effect<RepositoryIdentity | null>;
     readonly invalidate: (workspaceRoots: Iterable<string>) => Effect.Effect<void>;
+    /** Re-resolves past both identity caches and publishes a found identity, leaving the favicon alone. */
     readonly refreshRepositoryIdentity: (workspaceRoot: string) => Effect.Effect<void>;
     readonly subscribeChanges: Effect.Effect<
       PubSub.Subscription<ProjectEnrichmentChange>,
@@ -92,7 +94,9 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   const maxPending = Math.max(1, options.maxPending ?? DEFAULT_MAX_PENDING);
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
 
+  // Outlives the cache entry so an expired or refreshing identity still reads as its last value.
   const lastRepositoryIdentities = new Map<string, RepositoryIdentity>();
+  // `invalidate` drops a root's in-flight lookup so its late result cannot overwrite a newer one.
   const lookupsInFlight = new Map<string, object>();
   const rememberRepositoryIdentity = (
     workspaceRoot: string,
@@ -232,6 +236,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
         resolve(workspaceRoot).pipe(Effect.ensuring(removePending(lane, workspaceRoot))),
       ),
       Effect.forever,
+      withoutParentSpan,
     );
     return Effect.forEach(Array.from({ length: concurrency }), () => Effect.forkScoped(worker), {
       discard: true,
@@ -341,9 +346,12 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
 
   const refreshRepositoryIdentity: ProjectEnrichmentService["Service"]["refreshRepositoryIdentity"] =
     Effect.fn("ProjectEnrichmentService.refreshRepositoryIdentity")(function* (workspaceRoot) {
-      if ((yield* repositoryIdentityResolver.resolve(workspaceRoot, { refresh: true })) === null) {
-        return;
-      }
+      // Remote-less folders hit this after every turn; publishing their unchanged null would
+      // push a shell frame to every subscriber. A Git timeout keeps the last identity too.
+      const identity = yield* repositoryIdentityResolver
+        .resolve(workspaceRoot, { refresh: true })
+        .pipe(Effect.orElseSucceed(() => null));
+      if (identity === null) return;
       yield* Cache.invalidate(repositoryIdentityCache, workspaceRoot);
       yield* resolveRepositoryIdentity(workspaceRoot);
     });

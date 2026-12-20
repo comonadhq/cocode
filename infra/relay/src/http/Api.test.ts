@@ -1,14 +1,28 @@
-import * as HttpServer from "effect/http/HttpServer";
 import {
   RelayClientAuth,
   RelayClientPrincipal,
+  RelayListDevicesResponse,
   type RelayClientDeviceRecord,
+  type RelayManagedEndpoint,
 } from "@cocode/contracts/relay";
 import * as HostRequests from "../environments/HostRequests.ts";
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
+import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as Devices from "../agentActivity/Devices.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
+import * as AgentActivityRows from "../agentActivity/AgentActivityRows.ts";
+import * as LiveActivities from "../agentActivity/LiveActivities.ts";
+import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
+import * as ApnsClient from "../agentActivity/ApnsClient.ts";
+import * as ApnsProviderTokens from "../agentActivity/ApnsProviderTokens.ts";
+import * as ApnsDeliveryQueue from "../agentActivity/ApnsDeliveryQueue.ts";
+import * as ApnsDeliveries from "../agentActivity/ApnsDeliveries.ts";
+import * as FcmClient from "../agentActivity/FcmClient.ts";
+import * as FcmAssertionSigner from "../agentActivity/FcmAssertionSigner.ts";
+import * as FcmDeliveryQueueSender from "../agentActivity/FcmDeliveryQueueSender.ts";
+import * as FcmDeliveries from "../agentActivity/FcmDeliveries.ts";
+import * as WebCrypto from "../WebCrypto.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -27,12 +41,12 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -49,7 +63,7 @@ import {
   RelayEnvironmentLinkUnavailableError,
   RelayEnvironmentLinkRequest,
 } from "@cocode/contracts/relay";
-import { relayProtectedErrorMessage } from "@cocode/client-runtime/relay";
+import { relayRequestFailureDetail } from "@cocode/client-runtime/relay";
 import {
   RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
   RELAY_MCP_CLIENTS_PUBLISH_TYP,
@@ -73,9 +87,11 @@ import * as EnvironmentBinding from "../sharedContext/EnvironmentBinding.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
+import type { HeldHook } from "../hooks/HookInboxStore.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
+import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
@@ -84,6 +100,11 @@ import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import { relayEnvironmentLinks, relayMcpClientSnapshots } from "../persistence/schema.ts";
 
 const ALLOWED_USER_ID = "11111111-1111-4111-8111-111111111111";
+
+const relayCloudMintKeys = NodeCrypto.generateKeyPairSync("ed25519", {
+  privateKeyEncoding: { format: "pem", type: "pkcs8" },
+  publicKeyEncoding: { format: "pem", type: "spki" },
+});
 
 const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   relayIssuer: "https://relay.example.test",
@@ -99,100 +120,324 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
   hostedAppUrl: "https://code.comonad.co.uk",
   apnsDeliveryJobSigningSecret: Redacted.make("apns-delivery-secret"),
-  cloudMintPrivateKey: Redacted.make("cloud-mint-private-key"),
-  cloudMintPublicKey: "cloud-mint-public-key",
+  cloudMintPrivateKey: Redacted.make(relayCloudMintKeys.privateKey),
+  cloudMintPublicKey: relayCloudMintKeys.publicKey,
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
 };
 
+const managedRelaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
+  ...relaySettings,
+  managedEndpointBaseDomain: "example.test",
+  managedEndpointNamespace: "dev",
+};
+
 const encodeLinkRequest = Schema.encodeEffect(Schema.fromJsonString(RelayEnvironmentLinkRequest));
 const decodeLinkUnavailableError = Schema.decodeUnknownEffect(RelayEnvironmentLinkUnavailableError);
+const decodeListDevicesResponse = Schema.decodeUnknownEffect(RelayListDevicesResponse);
 const decodeAccountId = Schema.decodeSync(Sc.AccountId);
-const decodeBindingView = Schema.decodeSync(Sc.BindingView);
+const decodeDirectAccountControlEnvelope = Schema.decodeSync(Sc.DirectAccountControlEnvelope);
+
+function makeInMemoryHookInbox(options?: { readonly shouldFailClear?: () => boolean }) {
+  const held = new Map<string, Array<HeldHook>>();
+  const cleared: Array<string> = [];
+  const layer = Layer.succeed(
+    HookInbox.HookInbox,
+    HookInbox.HookInbox.of({
+      hold: ({ endpointKey, hook }) =>
+        Effect.sync(() => {
+          const entries = held.get(endpointKey) ?? [];
+          entries.push(hook);
+          held.set(endpointKey, entries);
+          return true;
+        }),
+      wake: ({ endpointKey }) => Effect.sync(() => (held.get(endpointKey)?.length ?? 0) > 0),
+      clear: ({ endpointKey }) =>
+        options?.shouldFailClear?.()
+          ? Effect.fail(
+              new HookInbox.HookInboxError({
+                operation: "clear",
+                endpointKey,
+                cause: new Error("unavailable"),
+              }),
+            )
+          : Effect.sync(() => {
+              held.delete(endpointKey);
+              cleared.push(endpointKey);
+            }),
+    }),
+  );
+  return { held, cleared, layer };
+}
+
+function makeInMemoryManagedEndpointClients(options?: {
+  readonly shouldFailDeleteTunnel?: () => boolean;
+}) {
+  let nextTunnelNumber = 1;
+  let nextDnsNumber = 1;
+  const tunnels = new Map<
+    string,
+    {
+      readonly id: string;
+      readonly name: string;
+      ingress: ReadonlyArray<{
+        readonly hostname?: string | null;
+        readonly path?: string | null;
+        readonly service: string;
+      }>;
+      readonly token: string;
+    }
+  >();
+  const dnsRecords = new Map<string, { readonly id: string; name: string; content: string }>();
+  const createdTunnelIds: Array<string> = [];
+
+  const tunnelNotFound = (
+    operation: "get" | "put-configuration" | "get-configuration" | "get-token" | "delete",
+    tunnelId: string,
+  ) =>
+    new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+      operation,
+      tunnelId,
+      cause: { _tag: "TunnelNotFound", status: 404 },
+    });
+
+  const layerTunnel = ManagedEndpointProvider.layerTunnelClient(
+    ManagedEndpointProvider.ManagedEndpointTunnelClient.of({
+      get: (tunnelId) =>
+        Effect.suspend(() => {
+          const entry = tunnels.get(tunnelId);
+          return entry
+            ? Effect.succeed({ id: entry.id, name: entry.name, status: "healthy" })
+            : Effect.fail(tunnelNotFound("get", tunnelId));
+        }),
+      list: (request) =>
+        Effect.sync(() => ({
+          result: [...tunnels.values()]
+            .filter(
+              (entry) =>
+                (request.name === undefined || entry.name === request.name) &&
+                (request.includePrefix === undefined ||
+                  entry.name.startsWith(request.includePrefix)),
+            )
+            .map((entry) => ({ id: entry.id, name: entry.name, status: "healthy" })),
+        })),
+      create: (request) =>
+        Effect.sync(() => {
+          const id = `tunnel-${nextTunnelNumber++}`;
+          const entry = { id, name: request.name, ingress: [], token: `token-${id}` };
+          tunnels.set(id, entry);
+          createdTunnelIds.push(id);
+          return { id, name: entry.name, status: "healthy" };
+        }),
+      putConfiguration: (tunnelId, config) =>
+        Effect.suspend(() => {
+          const entry = tunnels.get(tunnelId);
+          if (!entry) return Effect.fail(tunnelNotFound("put-configuration", tunnelId));
+          entry.ingress = config.ingress;
+          return Effect.void;
+        }),
+      getConfiguration: (tunnelId) =>
+        Effect.suspend(() => {
+          const entry = tunnels.get(tunnelId);
+          return entry
+            ? Effect.succeed({ ingress: entry.ingress })
+            : Effect.fail(tunnelNotFound("get-configuration", tunnelId));
+        }),
+      getToken: (tunnelId) =>
+        Effect.suspend(() => {
+          const entry = tunnels.get(tunnelId);
+          return entry
+            ? Effect.succeed(entry.token)
+            : Effect.fail(tunnelNotFound("get-token", tunnelId));
+        }),
+      delete: (tunnelId) =>
+        Effect.suspend(() => {
+          if (options?.shouldFailDeleteTunnel?.()) {
+            return Effect.fail(
+              new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+                operation: "delete",
+                tunnelId,
+                cause: new Error("unavailable"),
+              }),
+            );
+          }
+          tunnels.delete(tunnelId);
+          return Effect.void;
+        }),
+    }),
+  );
+
+  const layerDns = ManagedEndpointProvider.layerDnsClient(
+    ManagedEndpointProvider.ManagedEndpointDnsClient.of({
+      listRecords: (hostname) =>
+        Effect.sync(() =>
+          [...dnsRecords.values()]
+            .filter((record) => record.name === hostname)
+            .map((record) => ({ id: record.id })),
+        ),
+      createRecord: (request) =>
+        Effect.sync(() => {
+          const id = `dns-${nextDnsNumber++}`;
+          dnsRecords.set(id, { id, name: request.name, content: request.content });
+          return { id };
+        }),
+      updateRecord: (dnsRecordId, request) =>
+        Effect.sync(() => {
+          dnsRecords.set(dnsRecordId, {
+            id: dnsRecordId,
+            name: request.name,
+            content: request.content,
+          });
+        }),
+      deleteRecord: (dnsRecordId) =>
+        Effect.sync(() => {
+          dnsRecords.delete(dnsRecordId);
+        }),
+    }),
+  );
+
+  return {
+    tunnels,
+    dnsRecords,
+    createdTunnelIds,
+    layer: Layer.merge(layerTunnel, layerDns),
+  };
+}
+
+function makeRelayRuntimeLayer(options?: {
+  readonly settings?: RelayConfiguration.RelayConfiguration["Service"];
+  readonly hookInbox?: ReturnType<typeof makeInMemoryHookInbox>;
+  readonly managedEndpointClients?: ReturnType<typeof makeInMemoryManagedEndpointClients>;
+}) {
+  const settings = options?.settings ?? relaySettings;
+  const hookInbox = options?.hookInbox ?? makeInMemoryHookInbox();
+  const managedEndpointClients =
+    options?.managedEndpointClients ?? makeInMemoryManagedEndpointClients();
+  const apnsQueue: Array<unknown> = [];
+  const fcmQueue: Array<unknown> = [];
+
+  const layerBase = Layer.mergeAll(
+    Layer.succeed(RelayConfiguration.RelayConfiguration, settings),
+    PgliteRelayDb.layerMigrated,
+    NodeServices.layer,
+    NodeCryptoLayer.layer,
+    FetchHttpClient.layer,
+    Layer.succeed(WebCrypto.WebCrypto, { subtle: globalThis.crypto.subtle }),
+    hookInbox.layer,
+    managedEndpointClients.layer,
+    Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
+      send: (body) =>
+        Effect.sync(() => {
+          apnsQueue.push(body);
+        }),
+    }),
+    Layer.succeed(FcmDeliveryQueueSender.FcmDeliveryQueueSender, {
+      send: (body) =>
+        Effect.sync(() => {
+          fcmQueue.push(body);
+        }),
+    }),
+  );
+
+  return Layer.empty.pipe(
+    Layer.provideMerge(AgentActivityPublisher.layer),
+    Layer.provideMerge(
+      HostRequests.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(HostRequests.layerStore, HostRequests.layerSupabaseAccountAddresses),
+        ),
+      ),
+    ),
+    Layer.provideMerge(EnvironmentLinker.layer),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        EnvironmentPublishSignatures.layer,
+        McpClientSnapshots.layer,
+        HeldHooks.layer,
+        SharedContextLedger.layer,
+      ),
+    ),
+    Layer.provideMerge(ManagedEndpointProvider.layer),
+    Layer.provideMerge(DpopProofs.layer),
+    Layer.provideMerge(ApnsDeliveries.layer),
+    Layer.provideMerge(
+      FcmDeliveries.layer.pipe(
+        Layer.provideMerge(FcmClient.layer.pipe(Layer.provide(FcmAssertionSigner.layer))),
+      ),
+    ),
+    Layer.provideMerge(ApnsClient.layer.pipe(Layer.provideMerge(ApnsProviderTokens.layer))),
+    Layer.provideMerge(ApnsDeliveryQueue.layer),
+    Layer.provideMerge(Layer.mergeAll(AgentActivityRows.layer, Devices.layer)),
+    Layer.provideMerge(EnvironmentCredentials.layer),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        EnvironmentLinks.layer,
+        ManagedEndpointAllocations.layer,
+        ManagedTunnelLimits.layer,
+      ),
+    ),
+    Layer.provideMerge(LiveActivities.layer),
+    Layer.provideMerge(DeliveryAttempts.layer),
+    Layer.provideMerge(RelayTokens.layer.pipe(Layer.provideMerge(CloudMintSigner.layer))),
+    Layer.provideMerge(layerBase),
+  );
+}
+
+const layerTestClientAuth = (userId = "user-1", token = "test-token") =>
+  Layer.succeed(RelayClientAuth, {
+    clientBearer: (effect) =>
+      Effect.provideService(effect, RelayClientPrincipal, { userId, token }),
+  });
+
+const buildClientApiEffect = HttpRouter.toHttpEffect(
+  HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.client)).pipe(
+    Layer.provide(RelayHttpApi.layerClientApi),
+    Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
+  ),
+);
 
 describe("managed endpoint provisioning errors", () => {
   it.effect("returns the failed stage without exposing provider secrets through HTTP", () => {
     let traceId = "";
-    const handlers = RelayHttpApi.layerClientApi.pipe(
-      HttpRouter.provideRequest(
-        Layer.mergeAll(
-          Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(RelayDb.RelayTransactions, {}),
-          Layer.mock(HookInbox.HookInbox, {}),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-          NodeCryptoLayer.layer,
-          Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
-          Layer.mock(EnvironmentLinker.EnvironmentLinker, {
-            link: () =>
-              Effect.gen(function* () {
-                traceId = (yield* Effect.currentSpan.pipe(Effect.orDie)).traceId;
-                return yield* new ManagedEndpointProvider.ManagedEndpointProvisioningFailed({
-                  userId: "user-1",
-                  environmentId: "environment-1",
-                  stage: "ensure-tunnel",
-                  tunnelId: "private-tunnel-id",
-                  cause: new Error("private-provider-token"),
-                });
-              }),
-          }),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(Devices.Devices, {}),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provideMerge(
-        Layer.succeed(RelayClientAuth, {
-          clientBearer: (effect) =>
-            Effect.provideService(effect, RelayClientPrincipal, {
+    const linkerOverride = Layer.succeed(
+      EnvironmentLinker.EnvironmentLinker,
+      EnvironmentLinker.EnvironmentLinker.of({
+        link: () =>
+          Effect.gen(function* () {
+            traceId = (yield* Effect.currentSpan.pipe(Effect.orDie)).traceId;
+            return yield* new ManagedEndpointProvider.ManagedEndpointProvisioningFailed({
               userId: "user-1",
-              token: "test-token",
-            }),
-        }),
-      ),
+              environmentId: "environment-1",
+              stage: "ensure-tunnel",
+              tunnelId: "private-tunnel-id",
+              cause: new Error("private-provider-token"),
+            });
+          }),
+      }),
     );
+
     return Effect.gen(function* () {
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          HttpRouter.toWebHandler(
-            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.client)).pipe(
-              Layer.provide(handlers),
-              Layer.provide(HttpServer.layerServices),
-            ),
-            { disableLogger: true },
-          ),
-        ),
-        (app) => Effect.promise(() => app.dispose()),
-      );
+      const httpEffect = yield* buildClientApiEffect;
       const payload = yield* encodeLinkRequest({
         proof: "test-proof",
         notificationsEnabled: false,
         liveActivitiesEnabled: false,
         managedTunnelsEnabled: true,
       });
-      const response = yield* Effect.promise(() =>
-        app.handler(
-          new Request("https://relay.example.test/v1/client/environment-links", {
-            method: "POST",
-            headers: {
-              authorization: "Bearer test-token",
-              "content-type": "application/json",
-            },
-            body: payload,
-          }),
-        ),
+      const response = yield* sendRelayRequest(
+        httpEffect,
+        new Request("https://relay.example.test/v1/client/environment-links", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer test-token",
+            "content-type": "application/json",
+          },
+          body: payload,
+        }),
       );
-      expect(response.status).toBe(503);
-      const body = yield* Effect.promise(() => response.json());
+      const web = HttpServerResponse.toWeb(response);
+      expect(web.status).toBe(503);
+      const body = yield* Effect.promise(() => web.json());
       expect(body).toEqual({
         _tag: "RelayEnvironmentLinkUnavailableError",
         code: "environment_link_unavailable",
@@ -201,20 +446,36 @@ describe("managed endpoint provisioning errors", () => {
         traceId,
       });
       const error = yield* decodeLinkUnavailableError(body);
-      expect(relayProtectedErrorMessage(error)).toBe(
+      expect(relayRequestFailureDetail({ relayError: error })).toBe(
         "Relay cannot provision the managed endpoint (managed_endpoint_provisioning_failed). Failed stage: ensure-tunnel.",
       );
-    }).pipe(Effect.scoped);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(linkerOverride, layerTestClientAuth()).pipe(
+          Layer.provideMerge(makeRelayRuntimeLayer()),
+        ),
+      ),
+    );
   });
 });
 
 describe("device listing compatibility", () => {
   it.effect("keeps v1 iOS-only while v2 returns every platform for the same account", () => {
+    const preferences = {
+      notificationsEnabled: true,
+      liveActivitiesEnabled: true,
+      notifyOnApproval: true,
+      notifyOnInput: true,
+      notifyOnCompletion: true,
+      notifyOnFailure: true,
+    };
     const iphone: RelayClientDeviceRecord = {
       deviceId: "iphone",
       label: "iPhone",
       platform: "ios",
       iosMajorVersion: 18,
+      androidApiLevel: null,
       appVersion: "1.0.0",
       notifications: {
         enabled: true,
@@ -234,75 +495,72 @@ describe("device listing compatibility", () => {
       iosMajorVersion: null,
       androidApiLevel: 36,
     };
-    const layerHandlers = RelayHttpApi.layerClientApi.pipe(
-      HttpRouter.provideRequest(
-        Layer.mergeAll(
-          Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(RelayDb.RelayTransactions, {}),
-          Layer.mock(HookInbox.HookInbox, {}),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-          NodeCryptoLayer.layer,
-          Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
-          Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(Devices.Devices, {
-            listForUser: ({ userId }) => {
-              expect(userId).toBe("user-1");
-              return Effect.succeed([iphone, android]);
-            },
-          }),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provideMerge(
-        Layer.succeed(RelayClientAuth, {
-          clientBearer: (effect) =>
-            Effect.provideService(effect, RelayClientPrincipal, {
-              userId: "user-1",
-              token: "test-token",
-            }),
-        }),
-      ),
-    );
+
     return Effect.gen(function* () {
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          HttpRouter.toWebHandler(
-            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.client)).pipe(
-              Layer.provide(layerHandlers),
-              Layer.provide(HttpServer.layerServices),
-            ),
-            { disableLogger: true },
-          ),
-        ),
-        (app) => Effect.promise(() => app.dispose()),
-      );
+      yield* TestClock.setTime(DateTime.makeUnsafe("2026-09-09T00:00:00.000Z").epochMilliseconds);
+      const devicesService = yield* Devices.Devices;
+      yield* devicesService.register({
+        userId: "user-1",
+        registration: {
+          deviceId: "iphone",
+          label: "iPhone",
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: "ios-push-token",
+          preferences,
+        },
+      });
+      yield* devicesService.register({
+        userId: "user-1",
+        registration: {
+          deviceId: "android",
+          label: "Android",
+          platform: "android",
+          androidApiLevel: 36,
+          appVersion: "1.0.0",
+          pushToken: "android-push-token",
+          preferences,
+        },
+      });
+      yield* devicesService.register({
+        userId: "user-2",
+        registration: {
+          deviceId: "other-iphone",
+          label: "Other iPhone",
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: "other-push-token",
+          preferences,
+        },
+      });
+
+      const httpEffect = yield* buildClientApiEffect;
       for (const [version, devices] of [
         ["v1", [iphone]],
         ["v2", [iphone, android]],
       ] as const) {
-        const response = yield* Effect.promise(() =>
-          app.handler(
-            new Request(`https://relay.example.test/${version}/client/devices`, {
-              headers: { authorization: "Bearer test-token" },
-            }),
-          ),
+        const response = yield* sendRelayRequest(
+          httpEffect,
+          new Request(`https://relay.example.test/${version}/client/devices`, {
+            headers: { authorization: "Bearer test-token" },
+          }),
         );
-        expect(response.status).toBe(200);
-        expect(response.headers.get("cache-control")).toBe("no-store");
-        expect(yield* Effect.promise(() => response.json())).toEqual({ devices });
+        const web = HttpServerResponse.toWeb(response);
+        expect(web.status).toBe(200);
+        expect(web.headers.get("cache-control")).toBe("no-store");
+        const body = yield* decodeListDevicesResponse(yield* Effect.promise(() => web.json()));
+        expect(
+          body.devices.toSorted((left, right) => left.deviceId.localeCompare(right.deviceId)),
+        ).toEqual(
+          [...devices].toSorted((left, right) => left.deviceId.localeCompare(right.deviceId)),
+        );
       }
-    }).pipe(Effect.scoped);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerTestClientAuth().pipe(Layer.provideMerge(makeRelayRuntimeLayer()))),
+    );
   });
 });
 
@@ -322,76 +580,35 @@ describe("Cloudflare rate-limit retry hint", () => {
           }),
     });
 
-  const linkResponse = (failure: ManagedEndpointProvider.ManagedEndpointProvisioningFailed) => {
-    const layerHandlers = RelayHttpApi.layerClientApi.pipe(
-      HttpRouter.provideRequest(
-        Layer.mergeAll(
-          Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(RelayDb.RelayTransactions, {}),
-          Layer.mock(HookInbox.HookInbox, {}),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-          NodeCryptoLayer.layer,
-          Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
-          Layer.mock(EnvironmentLinker.EnvironmentLinker, { link: () => Effect.fail(failure) }),
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.mock(Devices.Devices, {}),
-          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-        ),
-      ),
-      Layer.provideMerge(
-        Layer.succeed(RelayClientAuth, {
-          clientBearer: (effect) =>
-            Effect.provideService(effect, RelayClientPrincipal, {
-              userId: "user-1",
-              token: "test-token",
-            }),
-        }),
-      ),
+  it.effect("tells a link refused during a Cloudflare pause when to retry", () => {
+    let nextFailure = provisioningFailed();
+    const linkerOverride = Layer.succeed(
+      EnvironmentLinker.EnvironmentLinker,
+      EnvironmentLinker.EnvironmentLinker.of({
+        link: () => Effect.fail(nextFailure),
+      }),
     );
-    return Effect.acquireRelease(
-      Effect.sync(() =>
-        HttpRouter.toWebHandler(
-          HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.client)).pipe(
-            Layer.provide(layerHandlers),
-            Layer.provide(HttpServer.layerServices),
-          ),
-          { disableLogger: true },
-        ),
-      ),
-      (app) => Effect.promise(() => app.dispose()),
-    ).pipe(
-      Effect.flatMap((app) =>
-        Effect.promise(() =>
-          app.handler(
-            new Request("https://relay.example.test/v1/client/environment-links", {
-              method: "POST",
-              headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-              body: JSON.stringify({
-                proof: "signed-proof",
-                notificationsEnabled: true,
-                liveActivitiesEnabled: true,
-                managedTunnelsEnabled: true,
-              }),
-            }),
-          ),
-        ),
-      ),
-    );
-  };
 
-  it.effect("tells a link refused during a Cloudflare pause when to retry", () =>
-    Effect.gen(function* () {
-      const paused = yield* linkResponse(
+    return Effect.gen(function* () {
+      const httpEffect = yield* buildClientApiEffect;
+      const postLink = (failure: ManagedEndpointProvider.ManagedEndpointProvisioningFailed) => {
+        nextFailure = failure;
+        return sendRelayRequest(
+          httpEffect,
+          new Request("https://relay.example.test/v1/client/environment-links", {
+            method: "POST",
+            headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+            body: JSON.stringify({
+              proof: "signed-proof",
+              notificationsEnabled: true,
+              liveActivitiesEnabled: true,
+              managedTunnelsEnabled: true,
+            }),
+          }),
+        ).pipe(Effect.map(HttpServerResponse.toWeb));
+      };
+
+      const paused = yield* postLink(
         provisioningFailed(
           new ManagedEndpointProvider.CloudflareApiPaused({ retryAfterMillis: 24_100 }),
         ),
@@ -399,11 +616,18 @@ describe("Cloudflare rate-limit retry hint", () => {
       expect(paused.status).toBe(503);
       expect(paused.headers.get("retry-after")).toBe("25");
 
-      const other = yield* linkResponse(provisioningFailed());
+      const other = yield* postLink(provisioningFailed());
       expect(other.status).toBe(503);
       expect(other.headers.get("retry-after")).toBeNull();
-    }).pipe(Effect.scoped),
-  );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(linkerOverride, layerTestClientAuth()).pipe(
+          Layer.provideMerge(makeRelayRuntimeLayer()),
+        ),
+      ),
+    );
+  });
 });
 
 describe("relay client authentication", () => {
@@ -452,12 +676,20 @@ describe("relay environment authentication", () => {
       stage: "lookup-credential",
       cause: "database unavailable",
     });
-    const credentials: EnvironmentCredentials.EnvironmentCredentials["Service"] = {
-      create: () => Effect.die("unused create"),
-      authenticate: () => Effect.fail(failure),
-      authenticateBound: () => Effect.fail(failure),
-      revokeForEnvironmentPublicKey: () => Effect.die("unused revoke"),
-    };
+    const failingCredentialsLayer = Layer.effect(
+      EnvironmentCredentials.EnvironmentCredentials,
+      Effect.map(EnvironmentCredentials.EnvironmentCredentials, (real) =>
+        EnvironmentCredentials.EnvironmentCredentials.of({
+          ...real,
+          authenticate: () => Effect.fail(failure),
+          authenticateBound: () => Effect.fail(failure),
+        }),
+      ),
+    ).pipe(
+      Layer.provide(EnvironmentCredentials.layer),
+      Layer.provide(PgliteRelayDb.layerMigrated),
+      Layer.provide(NodeCryptoLayer.layer),
+    );
 
     return Effect.gen(function* () {
       const auth = yield* RelayEnvironmentAuth;
@@ -484,80 +716,12 @@ describe("relay environment authentication", () => {
         route: {} as never,
       }),
       Effect.provide(
-        RelayHttpApi.layerEnvironmentAuth.pipe(
-          Layer.provide(Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, credentials)),
-        ),
+        RelayHttpApi.layerEnvironmentAuth.pipe(Layer.provide(failingCredentialsLayer)),
       ),
       Effect.scoped,
     );
   });
 });
-
-function layerRelayUnlinkTest(input?: {
-  readonly revokeSharedContext?: SharedContextLedger.SharedContextLedger["Service"]["revokeEnvironment"];
-  readonly withTransaction?: RelayDb.RelayTransactions["Service"]["withTransaction"];
-  readonly getForUser?: EnvironmentLinks.EnvironmentLinks["Service"]["getForUser"];
-  readonly revokeForUser?: EnvironmentLinks.EnvironmentLinks["Service"]["revokeForUser"];
-  readonly revokeCredential?: EnvironmentCredentials.EnvironmentCredentials["Service"]["revokeForEnvironmentPublicKey"];
-  readonly prepareDeprovision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["prepareDeprovision"];
-  readonly deprovision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["deprovision"];
-  readonly provision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["provision"];
-  readonly reconcileOrigin?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["reconcileOrigin"];
-  readonly release?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["release"];
-  readonly clearInbox?: HookInbox.HookInbox["Service"]["clear"];
-  readonly removeSnapshot?: McpClientSnapshots.McpClientSnapshots["Service"]["removeUnlinked"];
-}) {
-  return Layer.mergeAll(
-    Layer.mock(SharedContextLedger.SharedContextLedger, {
-      revokeEnvironment: input?.revokeSharedContext ?? (() => Effect.void),
-    }),
-    Layer.mock(HookInbox.HookInbox, {
-      clear: input?.clearInbox ?? (() => Effect.void),
-    }),
-    Layer.mock(McpClientSnapshots.McpClientSnapshots, {
-      removeUnlinked: input?.removeSnapshot ?? (() => Effect.void),
-    }),
-    Layer.succeed(
-      RelayDb.RelayTransactions,
-      RelayDb.RelayTransactions.of({
-        withTransaction: input?.withTransaction ?? ((effect) => effect),
-      }),
-    ),
-    Layer.succeed(
-      EnvironmentLinks.EnvironmentLinks,
-      EnvironmentLinks.EnvironmentLinks.of({
-        upsert: () => Effect.die("unused upsert"),
-        listDeliveryUsersForEnvironment: () => Effect.die("unused listDeliveryUsersForEnvironment"),
-        listForUser: () => Effect.die("unused listForUser"),
-        getForUser: input?.getForUser ?? (() => Effect.succeed(null)),
-        findActiveManagedForEnvironment: () => Effect.die("unused findActiveManagedForEnvironment"),
-        updateLiveActivityPreference: () =>
-          Effect.die("unexpected Live Activity preference update"),
-        setHoldWebhooksWhileOffline: () => Effect.die("unused setHoldWebhooksWhileOffline"),
-        revokeForUser: input?.revokeForUser ?? (() => Effect.succeed(false)),
-      }),
-    ),
-    Layer.succeed(
-      EnvironmentCredentials.EnvironmentCredentials,
-      EnvironmentCredentials.EnvironmentCredentials.of({
-        create: () => Effect.die("unused create"),
-        authenticate: () => Effect.die("unused authenticate"),
-        authenticateBound: () => Effect.die("unused authenticateBound"),
-        revokeForEnvironmentPublicKey: input?.revokeCredential ?? (() => Effect.succeed(false)),
-      }),
-    ),
-    Layer.succeed(
-      ManagedEndpointProvider.ManagedEndpointProvider,
-      ManagedEndpointProvider.ManagedEndpointProvider.of({
-        provision: input?.provision ?? (() => Effect.die("unused provision")),
-        reconcileOrigin: input?.reconcileOrigin ?? (() => Effect.succeed("ready")),
-        prepareDeprovision: input?.prepareDeprovision ?? (() => Effect.succeed(null)),
-        deprovision: input?.deprovision ?? (() => Effect.succeed(true)),
-        release: input?.release ?? (() => Effect.die("unused release")),
-      }),
-    ),
-  );
-}
 
 const linkedEnvironmentRecord = {
   environmentId: EnvironmentId.make("environment-1"),
@@ -572,22 +736,70 @@ const linkedEnvironmentRecord = {
 } as const;
 
 const SNAPSHOT_TIME = "2026-10-31T12:00:00.000Z";
+const DEFAULT_ORIGIN = { localHttpHost: "127.0.0.1", localHttpPort: 3773 } as const;
 
 const insertEnvironmentLink = Effect.fn("test.insertEnvironmentLink")(function* (input: {
   readonly userId: string;
   readonly environmentPublicKey: string;
+  readonly environmentId?: EnvironmentId;
+  readonly endpoint?: RelayManagedEndpoint;
 }) {
   const db = yield* RelayDb.RelayDb;
-  yield* db.insert(relayEnvironmentLinks).values({
-    userId: input.userId,
-    environmentId: linkedEnvironmentRecord.environmentId,
-    environmentPublicKey: input.environmentPublicKey,
-    endpointHttpBaseUrl: linkedEnvironmentRecord.endpoint.httpBaseUrl,
-    endpointWsBaseUrl: linkedEnvironmentRecord.endpoint.wsBaseUrl,
-    endpointProviderKind: linkedEnvironmentRecord.endpoint.providerKind,
-    createdAt: SNAPSHOT_TIME,
-    updatedAt: SNAPSHOT_TIME,
+  const endpoint = input.endpoint ?? linkedEnvironmentRecord.endpoint;
+  const environmentId = input.environmentId ?? linkedEnvironmentRecord.environmentId;
+  yield* db
+    .insert(relayEnvironmentLinks)
+    .values({
+      userId: input.userId,
+      environmentId,
+      environmentPublicKey: input.environmentPublicKey,
+      endpointHttpBaseUrl: endpoint.httpBaseUrl,
+      endpointWsBaseUrl: endpoint.wsBaseUrl,
+      endpointProviderKind: endpoint.providerKind,
+      managedTunnelsEnabled: endpoint.providerKind === "cloudflare_tunnel",
+      createdAt: SNAPSHOT_TIME,
+      updatedAt: SNAPSHOT_TIME,
+    })
+    .onConflictDoUpdate({
+      target: [relayEnvironmentLinks.userId, relayEnvironmentLinks.environmentId],
+      set: {
+        environmentPublicKey: input.environmentPublicKey,
+        endpointHttpBaseUrl: endpoint.httpBaseUrl,
+        endpointWsBaseUrl: endpoint.wsBaseUrl,
+        endpointProviderKind: endpoint.providerKind,
+        managedTunnelsEnabled: endpoint.providerKind === "cloudflare_tunnel",
+        revokedAt: null,
+        updatedAt: SNAPSHOT_TIME,
+      },
+    });
+});
+
+const seedManagedEnvironmentLink = Effect.fn("test.seedManagedEnvironmentLink")(function* (input?: {
+  readonly userId?: string;
+  readonly environmentId?: EnvironmentId;
+  readonly environmentPublicKey?: string;
+}) {
+  const userId = input?.userId ?? "user-1";
+  const environmentId = input?.environmentId ?? linkedEnvironmentRecord.environmentId;
+  const environmentPublicKey = input?.environmentPublicKey ?? "public-key";
+  const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+  const provisioned = yield* provider.provision({
+    userId,
+    environmentId,
+    origin: DEFAULT_ORIGIN,
   });
+  yield* insertEnvironmentLink({
+    userId,
+    environmentId,
+    environmentPublicKey,
+    endpoint: provisioned.endpoint,
+  });
+  const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
+  const allocation = yield* allocations.get({ userId, environmentId });
+  if (allocation === null || allocation.tunnelId === null) {
+    throw new Error("Expected provisioned managed endpoint allocation.");
+  }
+  return { provisioned, allocation, tunnelId: allocation.tunnelId };
 });
 
 describe("relay managed tunnel recovery", () => {
@@ -612,7 +824,7 @@ describe("relay managed tunnel recovery", () => {
           action: "recover",
           environmentId: "environment-1",
           cloudUserId: "user-1",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: DEFAULT_ORIGIN,
         },
       });
       const request = {
@@ -621,7 +833,7 @@ describe("relay managed tunnel recovery", () => {
         userId: "user-1",
         environmentId: "environment-1",
         environmentPublicKey: keyPair.publicKey,
-        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+        origin: DEFAULT_ORIGIN,
       };
 
       yield* verifyEnvironmentTunnelRecoveryProof(request);
@@ -647,7 +859,7 @@ describe("relay managed tunnel recovery", () => {
           environmentId: "environment-1",
           environmentPublicKey: keyPair.publicKey,
           tunnelId: "existing-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: DEFAULT_ORIGIN,
         }),
       );
       expect(wrongAction).toMatchObject({ _tag: "Unauthorized" });
@@ -679,7 +891,7 @@ describe("relay managed tunnel recovery", () => {
           environmentId: "environment-1",
           cloudUserId: "user-1",
           tunnelId: "existing-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: DEFAULT_ORIGIN,
         },
       });
 
@@ -703,204 +915,157 @@ describe("relay managed tunnel recovery", () => {
   );
 
   it.effect("registers recovery for an existing tunnel without provisioning it", () => {
-    let recoveryEnabledFor: {
-      readonly userId: string;
-      readonly environmentId: string;
-      readonly tunnelId: string;
-      readonly environmentPublicKey: string;
-      readonly origin: { readonly localHttpHost: string; readonly localHttpPort: number };
-    } | null = null;
-
+    const clients = makeInMemoryManagedEndpointClients();
     return Effect.gen(function* () {
+      const { allocation, tunnelId } = yield* seedManagedEnvironmentLink();
+      const createdBefore = clients.createdTunnelIds.length;
+
       expect(
         yield* registerEnvironmentTunnelRecovery({
           userId: "user-1",
           environmentId: "environment-1",
           environmentPublicKey: "public-key",
-          tunnelId: "existing-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          tunnelId,
+          origin: DEFAULT_ORIGIN,
         }),
       ).toEqual({ status: "ready" });
-      expect(recoveryEnabledFor).toEqual({
+      expect(clients.createdTunnelIds).toHaveLength(createdBefore);
+
+      const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
+      const [stored] = yield* allocations.listByTunnelNames([allocation.tunnelName]);
+      expect(stored).toMatchObject({
         userId: "user-1",
         environmentId: "environment-1",
-        tunnelId: "existing-tunnel",
-        environmentPublicKey: "public-key",
-        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+        tunnelId,
+        origin: DEFAULT_ORIGIN,
+        recoveryEnabled: true,
       });
     }).pipe(
       Effect.provide(
-        Layer.merge(
-          layerRelayUnlinkTest({
-            getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-            provision: () => Effect.die("registration must not provision a tunnel"),
-          }),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations)({
-            enableRecovery: (input) =>
-              Effect.sync(() => {
-                recoveryEnabledFor = input;
-                return true;
-              }),
-          }),
-        ),
+        makeRelayRuntimeLayer({
+          settings: managedRelaySettings,
+          managedEndpointClients: clients,
+        }),
       ),
     );
   });
 
   it.effect("requests recovery without enabling a stale tunnel", () => {
-    let recoveryEnabled = false;
-
+    const clients = makeInMemoryManagedEndpointClients();
     return Effect.gen(function* () {
+      const { allocation, tunnelId } = yield* seedManagedEnvironmentLink();
+      clients.tunnels.delete(tunnelId);
+
       expect(
         yield* registerEnvironmentTunnelRecovery({
           userId: "user-1",
           environmentId: "environment-1",
           environmentPublicKey: "public-key",
-          tunnelId: "deleted-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          tunnelId,
+          origin: DEFAULT_ORIGIN,
         }),
       ).toEqual({ status: "recovery_required" });
-      expect(recoveryEnabled).toBe(false);
+
+      const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
+      const [stored] = yield* allocations.listByTunnelNames([allocation.tunnelName]);
+      expect(stored?.recoveryEnabled).toBe(false);
     }).pipe(
       Effect.provide(
-        Layer.merge(
-          layerRelayUnlinkTest({
-            getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-            reconcileOrigin: () => Effect.succeed("recovery_required"),
-          }),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations)({
-            enableRecovery: () =>
-              Effect.sync(() => {
-                recoveryEnabled = true;
-                return true;
-              }),
-          }),
-        ),
+        makeRelayRuntimeLayer({
+          settings: managedRelaySettings,
+          managedEndpointClients: clients,
+        }),
       ),
     );
   });
 
-  it.effect("rejects recovery registration for a different environment key", () => {
-    let recoveryEnabled = false;
-
-    return Effect.gen(function* () {
+  it.effect("rejects recovery registration for a different environment key", () =>
+    Effect.gen(function* () {
+      const { allocation, tunnelId } = yield* seedManagedEnvironmentLink();
       const error = yield* Effect.flip(
         registerEnvironmentTunnelRecovery({
           userId: "user-1",
           environmentId: "environment-1",
           environmentPublicKey: "different-public-key",
-          tunnelId: "existing-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          tunnelId,
+          origin: DEFAULT_ORIGIN,
         }),
       );
 
       expect(error).toMatchObject({ _tag: "Unauthorized" });
-      expect(recoveryEnabled).toBe(false);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          layerRelayUnlinkTest({
-            getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-          }),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations)({
-            enableRecovery: () =>
-              Effect.sync(() => {
-                recoveryEnabled = true;
-                return true;
-              }),
-          }),
-        ),
-      ),
-    );
-  });
+      const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
+      const [stored] = yield* allocations.listByTunnelNames([allocation.tunnelName]);
+      expect(stored?.recoveryEnabled).toBe(false);
+    }).pipe(Effect.provide(makeRelayRuntimeLayer({ settings: managedRelaySettings }))),
+  );
 
   it.effect("recovers a linked environment and marks its tunnel as recoverable", () => {
-    let recoveryEnabledFor: {
-      readonly userId: string;
-      readonly environmentId: string;
-      readonly tunnelId: string;
-      readonly environmentPublicKey: string;
-    } | null = null;
-    const runtime = {
-      providerKind: "cloudflare_tunnel" as const,
-      connectorToken: "replacement-token",
-      tunnelId: "replacement-tunnel",
-    };
-
+    const clients = makeInMemoryManagedEndpointClients();
     return Effect.gen(function* () {
-      expect(
-        yield* recoverEnvironmentTunnelRecord({
-          userId: "user-1",
-          environmentId: "environment-1",
-          environmentPublicKey: "public-key",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
-        }),
-      ).toEqual({
-        endpoint: linkedEnvironmentRecord.endpoint,
-        endpointRuntime: runtime,
-      });
-      expect(recoveryEnabledFor).toEqual({
+      const { provisioned, allocation, tunnelId } = yield* seedManagedEnvironmentLink();
+      clients.tunnels.delete(tunnelId);
+
+      const recovered = yield* recoverEnvironmentTunnelRecord({
         userId: "user-1",
         environmentId: "environment-1",
-        tunnelId: "replacement-tunnel",
         environmentPublicKey: "public-key",
-        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+        origin: DEFAULT_ORIGIN,
+      });
+      const replacementTunnelId = recovered.endpointRuntime.tunnelId;
+      expect(replacementTunnelId).toBeDefined();
+      expect(replacementTunnelId).not.toBe(tunnelId);
+      expect(recovered).toEqual({
+        endpoint: provisioned.endpoint,
+        endpointRuntime: {
+          providerKind: "cloudflare_tunnel",
+          connectorToken: `token-${replacementTunnelId}`,
+          tunnelId: replacementTunnelId,
+          tunnelName: allocation.tunnelName,
+        },
+      });
+
+      const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
+      const [stored] = yield* allocations.listByTunnelNames([allocation.tunnelName]);
+      expect(stored).toMatchObject({
+        userId: "user-1",
+        environmentId: "environment-1",
+        tunnelId: replacementTunnelId,
+        origin: DEFAULT_ORIGIN,
+        recoveryEnabled: true,
       });
     }).pipe(
       Effect.provide(
-        Layer.merge(
-          layerRelayUnlinkTest({
-            getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-            provision: () =>
-              Effect.succeed({
-                endpoint: linkedEnvironmentRecord.endpoint,
-                runtime,
-              }),
-          }),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations)({
-            enableRecovery: (input) =>
-              Effect.sync(() => {
-                recoveryEnabledFor = input;
-                return true;
-              }),
-          }),
-        ),
+        makeRelayRuntimeLayer({
+          settings: managedRelaySettings,
+          managedEndpointClients: clients,
+        }),
       ),
     );
   });
 
   it.effect("rejects a credential from a different environment owner", () => {
-    let provisioned = false;
-
+    const clients = makeInMemoryManagedEndpointClients();
     return Effect.gen(function* () {
+      const { tunnelId } = yield* seedManagedEnvironmentLink();
+      clients.tunnels.delete(tunnelId);
+      const createdBefore = clients.createdTunnelIds.length;
+
       const error = yield* Effect.flip(
         recoverEnvironmentTunnelRecord({
           userId: "user-1",
           environmentId: "environment-1",
           environmentPublicKey: "different-public-key",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: DEFAULT_ORIGIN,
         }),
       );
       expect(error).toMatchObject({ _tag: "Unauthorized" });
-      expect(provisioned).toBe(false);
+      expect(clients.createdTunnelIds).toHaveLength(createdBefore);
     }).pipe(
       Effect.provide(
-        Layer.merge(
-          layerRelayUnlinkTest({
-            getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-            provision: () =>
-              Effect.sync(() => {
-                provisioned = true;
-                return {
-                  endpoint: linkedEnvironmentRecord.endpoint,
-                  runtime: { providerKind: "cloudflare_tunnel", connectorToken: "token" },
-                };
-              }),
-          }),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations)({
-            enableRecovery: () => Effect.die("unused"),
-          }),
-        ),
+        makeRelayRuntimeLayer({
+          settings: managedRelaySettings,
+          managedEndpointClients: clients,
+        }),
       ),
     );
   });
@@ -910,92 +1075,173 @@ describe("relay environment unlink", () => {
   it.effect(
     "drops the unlinked endpoint's held webhooks, even if clearing or teardown fails",
     () => {
-      const cleared: Array<string> = [];
-      const endpointKey = "0123456789abcdef";
-      const unlink = (clearFails: boolean, teardownFails = false) =>
-        unlinkEnvironmentRecord({
+      let clearFails = false;
+      let teardownFails = false;
+      const hookInbox = makeInMemoryHookInbox({ shouldFailClear: () => clearFails });
+      const clients = makeInMemoryManagedEndpointClients({
+        shouldFailDeleteTunnel: () => teardownFails,
+      });
+
+      return Effect.gen(function* () {
+        const provisionAndLink = Effect.fnUntraced(function* () {
+          const { allocation } = yield* seedManagedEnvironmentLink();
+          const endpointKey = HeldHooks.endpointKeyForTunnelName("dev", allocation.tunnelName);
+          if (endpointKey === null) {
+            throw new Error(`Expected endpoint key for ${allocation.tunnelName}`);
+          }
+          return endpointKey;
+        });
+
+        const endpointKey = yield* provisionAndLink();
+        expect(
+          yield* unlinkEnvironmentRecord({
+            userId: "user-1",
+            environmentId: "environment-1",
+            managedEndpointNamespace: "dev",
+          }),
+        ).toBe(true);
+        expect(hookInbox.cleared).toEqual([endpointKey]);
+
+        yield* provisionAndLink();
+        clearFails = true;
+        expect(
+          yield* unlinkEnvironmentRecord({
+            userId: "user-1",
+            environmentId: "environment-1",
+            managedEndpointNamespace: "dev",
+          }),
+        ).toBe(true);
+        expect(hookInbox.cleared).toEqual([endpointKey]);
+
+        yield* provisionAndLink();
+        clearFails = false;
+        teardownFails = true;
+        // A later link under another key shares the inbox, so it is emptied before teardown can fail.
+        const failed = yield* unlinkEnvironmentRecord({
           userId: "user-1",
           environmentId: "environment-1",
           managedEndpointNamespace: "dev",
-        }).pipe(
-          Effect.provide(
-            layerRelayUnlinkTest({
-              getForUser: () => Effect.succeed(linkedEnvironmentRecord),
-              revokeForUser: () => Effect.succeed(true),
-              prepareDeprovision: () =>
-                Effect.succeed({
-                  userId: "user-1",
-                  environmentId: "environment-1",
-                  hostname: "dev-0123456789abcdef.example.test",
-                  tunnelId: "tunnel-1",
-                  tunnelName: `cocoderelay-managedendpoint-dev-${endpointKey}`,
-                  dnsRecordId: "dns-1",
-                  readyAt: "2026-07-28T00:00:00.000Z",
-                  tunnelReleasedAt: null,
-                  origin: null,
-                  updatedAt: "2026-07-28T00:00:00.000Z",
-                  generation: 1,
-                }),
-              clearInbox: (input) =>
-                clearFails
-                  ? Effect.fail(
-                      new HookInbox.HookInboxError({
-                        operation: "clear",
-                        endpointKey: input.endpointKey,
-                        cause: new Error("unavailable"),
-                      }),
-                    )
-                  : Effect.sync(() => void cleared.push(input.endpointKey)),
-              ...(teardownFails
-                ? {
-                    deprovision: (input) =>
-                      Effect.fail(
-                        new ManagedEndpointProvider.ManagedEndpointDeprovisioningFailed({
-                          userId: input.userId,
-                          environmentId: input.environmentId,
-                          stage: "delete-tunnel",
-                          cause: new Error("unavailable"),
-                        }),
-                      ),
-                  }
-                : {}),
-            }),
-          ),
-        );
-      return Effect.gen(function* () {
-        expect(yield* unlink(false)).toBe(true);
-        expect(cleared).toEqual([endpointKey]);
-        expect(yield* unlink(true)).toBe(true);
-        // A later link under another key shares the inbox, so it is emptied before teardown can fail.
-        yield* unlink(false, true).pipe(Effect.flip);
-        expect(cleared).toEqual([endpointKey, endpointKey]);
-      });
+        }).pipe(Effect.flip);
+        expect(failed._tag).toBe("ManagedEndpointDeprovisioningFailed");
+        expect(hookInbox.cleared).toEqual([endpointKey, endpointKey]);
+      }).pipe(
+        Effect.provide(
+          makeRelayRuntimeLayer({
+            settings: managedRelaySettings,
+            hookInbox,
+            managedEndpointClients: clients,
+          }),
+        ),
+      );
     },
   );
 
   it.effect("commits database revocation before deprovisioning the managed endpoint", () => {
     const calls: Array<string> = [];
-    const deprovisionTarget = {
-      userId: "user-1",
-      environmentId: "environment-1",
-      hostname: "environment-1.example.test",
-      tunnelId: "tunnel-1",
-      tunnelName: "environment-1-tunnel",
-      dnsRecordId: "dns-1",
-      readyAt: "2026-07-28T00:00:00.000Z",
-      origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
-      updatedAt: "generation-before-unlink",
-      generation: 1,
-      tunnelReleasedAt: null,
-    } satisfies ManagedEndpointProvider.ManagedEndpointDeprovisionTarget;
+    let preparedTarget: ManagedEndpointProvider.ManagedEndpointDeprovisionTarget | null = null;
+    const baseRuntime = makeRelayRuntimeLayer({ settings: managedRelaySettings });
+    const instrumentedRuntime = Layer.mergeAll(
+      Layer.effect(
+        RelayDb.RelayTransactions,
+        Effect.map(RelayDb.RelayTransactions, (real) =>
+          RelayDb.RelayTransactions.of({
+            ...real,
+            withTransaction: (effect) => {
+              calls.push("transaction");
+              return real.withTransaction(effect);
+            },
+          }),
+        ),
+      ),
+      Layer.effect(
+        SharedContextLedger.SharedContextLedger,
+        Effect.map(SharedContextLedger.SharedContextLedger, (real) =>
+          SharedContextLedger.SharedContextLedger.of({
+            ...real,
+            revokeEnvironment: (input) =>
+              Effect.sync(() => {
+                calls.push("shared-context");
+              }).pipe(Effect.andThen(real.revokeEnvironment(input))),
+          }),
+        ),
+      ),
+      Layer.effect(
+        EnvironmentLinks.EnvironmentLinks,
+        Effect.map(EnvironmentLinks.EnvironmentLinks, (real) =>
+          EnvironmentLinks.EnvironmentLinks.of({
+            ...real,
+            getForUser: (input) =>
+              Effect.sync(() => {
+                calls.push("lookup");
+              }).pipe(Effect.andThen(real.getForUser(input))),
+            revokeForUser: (input) =>
+              Effect.sync(() => {
+                calls.push("link");
+              }).pipe(Effect.andThen(real.revokeForUser(input))),
+          }),
+        ),
+      ),
+      Layer.effect(
+        EnvironmentCredentials.EnvironmentCredentials,
+        Effect.map(EnvironmentCredentials.EnvironmentCredentials, (real) =>
+          EnvironmentCredentials.EnvironmentCredentials.of({
+            ...real,
+            revokeForEnvironmentPublicKey: (input) =>
+              Effect.sync(() => {
+                calls.push("credential");
+              }).pipe(Effect.andThen(real.revokeForEnvironmentPublicKey(input))),
+          }),
+        ),
+      ),
+      Layer.effect(
+        McpClientSnapshots.McpClientSnapshots,
+        Effect.map(McpClientSnapshots.McpClientSnapshots, (real) =>
+          McpClientSnapshots.McpClientSnapshots.of({
+            ...real,
+            removeUnlinked: (input) =>
+              Effect.sync(() => {
+                calls.push("snapshot");
+              }).pipe(Effect.andThen(real.removeUnlinked(input))),
+          }),
+        ),
+      ),
+      Layer.effect(
+        ManagedEndpointProvider.ManagedEndpointProvider,
+        Effect.map(ManagedEndpointProvider.ManagedEndpointProvider, (real) =>
+          ManagedEndpointProvider.ManagedEndpointProvider.of({
+            ...real,
+            prepareDeprovision: (input) =>
+              Effect.sync(() => {
+                calls.push("prepare");
+              }).pipe(
+                Effect.andThen(real.prepareDeprovision(input)),
+                Effect.tap((target) =>
+                  Effect.sync(() => {
+                    preparedTarget = target;
+                  }),
+                ),
+              ),
+            deprovision: (request) =>
+              Effect.sync(() => {
+                expect(request.target).toBe(preparedTarget);
+                calls.push("deprovision");
+              }).pipe(Effect.andThen(real.deprovision(request))),
+          }),
+        ),
+      ),
+    ).pipe(Layer.provideMerge(baseRuntime));
 
     return Effect.gen(function* () {
+      yield* seedManagedEnvironmentLink();
+      calls.length = 0;
+
       expect(
         yield* unlinkEnvironmentRecord({
           userId: "user-1",
           environmentId: "environment-1",
         }),
       ).toBe(true);
+      expect(preparedTarget).not.toBeNull();
       expect(calls).toEqual([
         "prepare",
         "lookup",
@@ -1006,50 +1252,7 @@ describe("relay environment unlink", () => {
         "snapshot",
         "deprovision",
       ]);
-    }).pipe(
-      Effect.provide(
-        layerRelayUnlinkTest({
-          revokeSharedContext: () =>
-            Effect.sync(() => {
-              calls.push("shared-context");
-            }),
-          withTransaction: (effect) => {
-            calls.push("transaction");
-            return effect;
-          },
-          getForUser: () =>
-            Effect.sync(() => {
-              calls.push("lookup");
-              return linkedEnvironmentRecord;
-            }),
-          revokeForUser: () =>
-            Effect.sync(() => {
-              calls.push("link");
-              return true;
-            }),
-          revokeCredential: () =>
-            Effect.sync(() => {
-              calls.push("credential");
-              return true;
-            }),
-          removeSnapshot: () =>
-            Effect.sync(() => {
-              calls.push("snapshot");
-            }),
-          prepareDeprovision: () =>
-            Effect.sync(() => {
-              calls.push("prepare");
-              return deprovisionTarget;
-            }),
-          deprovision: (request) =>
-            Effect.sync(() => {
-              expect(request.target).toBe(deprovisionTarget);
-              calls.push("deprovision");
-              return true;
-            }),
-        }),
-      ),
-    );
+    }).pipe(Effect.provide(instrumentedRuntime));
   });
 
   it.effect("deletes the MCP client snapshot once no live link holds its environment key", () =>
@@ -1079,25 +1282,7 @@ describe("relay environment unlink", () => {
         yield* unlinkEnvironmentRecord({ userId: "user-2", environmentId: "environment-1" }),
       ).toBe(true);
       expect(yield* storedSnapshots()).toEqual([]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          EnvironmentLinks.layer,
-          EnvironmentCredentials.layer,
-          McpClientSnapshots.layer.pipe(Layer.provide(DpopProofs.layer)),
-          SharedContextLedger.layer,
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
-            prepareDeprovision: () => Effect.succeed(null),
-            deprovision: () => Effect.succeed(true),
-          }),
-          Layer.mock(HookInbox.HookInbox, {}),
-        ).pipe(
-          Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
-          Layer.provideMerge(PgliteRelayDb.layerMigrated),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(makeRelayRuntimeLayer())),
   );
 });
 
@@ -1137,29 +1322,9 @@ describe("relay MCP client snapshot routes", () => {
         HttpApiBuilder.layer(
           HttpApi.make("RelayApi").add(RelayApi.groups.client, RelayApi.groups.server),
         ).pipe(
-          Layer.provide(
-            Layer.mergeAll(RelayHttpApi.layerClientApi, RelayHttpApi.layerServerApi).pipe(
-              HttpRouter.provideRequest(
-                Layer.mergeAll(
-                  Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
-                  Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-                  Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-                  Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
-                  Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-                  Layer.mock(HookInbox.HookInbox, {}),
-                  Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-                ),
-              ),
-            ),
-          ),
+          Layer.provide(Layer.mergeAll(RelayHttpApi.layerClientApi, RelayHttpApi.layerServerApi)),
           Layer.provide([
-            Layer.succeed(RelayClientAuth, {
-              clientBearer: (effect) =>
-                Effect.provideService(effect, RelayClientPrincipal, {
-                  userId: "user-1",
-                  token: "client-token",
-                }),
-            }),
+            layerTestClientAuth("user-1", "client-token"),
             Layer.succeed(RelayEnvironmentAuth, {
               environmentBearer: (effect) =>
                 Effect.provideService(effect, RelayEnvironmentPrincipal, {
@@ -1167,16 +1332,6 @@ describe("relay MCP client snapshot routes", () => {
                   environmentPublicKey,
                 }),
             }),
-            Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-            Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
-            Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
-            Layer.mock(SharedContextLedger.SharedContextLedger, {}),
-            Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-            Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-            Layer.mock(Devices.Devices, {}),
-            Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
-            Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
-            Layer.mock(HeldHooks.HeldHooks, {}),
           ]),
           Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
         ),
@@ -1240,17 +1395,7 @@ describe("relay MCP client snapshot routes", () => {
           ],
         },
       });
-    }).pipe(
-      Effect.provide(
-        McpClientSnapshots.layer.pipe(
-          Layer.provide(DpopProofs.layer),
-          Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
-          Layer.provideMerge(PgliteRelayDb.layerMigrated),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
-        ),
-      ),
-      Effect.scoped,
-    ),
+    }).pipe(Effect.provide(makeRelayRuntimeLayer()), Effect.scoped),
   );
 });
 
@@ -1267,23 +1412,27 @@ describe("relay routing fallback", () => {
           EnvironmentPublishSignatures.EnvironmentPublishSignatures["Service"]["verify"]
         >[0]
       > = [];
-      const layerPublisher = Layer.succeed(AgentActivityPublisher.AgentActivityPublisher, {
-        publish: (input) =>
-          Effect.sync(() => {
-            published.push(input);
-            return { ok: true as const, deliveries: [] };
+      const layerPublisher = Layer.effect(
+        AgentActivityPublisher.AgentActivityPublisher,
+        Effect.map(AgentActivityPublisher.AgentActivityPublisher, (real) =>
+          AgentActivityPublisher.AgentActivityPublisher.of({
+            ...real,
+            publish: (input) =>
+              Effect.sync(() => {
+                published.push(input);
+                return { ok: true as const, deliveries: [] };
+              }),
           }),
-        replayForLiveActivityRegistration: () => Effect.succeed(null),
-        endIdleLiveActivities: Effect.void,
-      });
+        ),
+      );
       const layerSignatures = Layer.succeed(
         EnvironmentPublishSignatures.EnvironmentPublishSignatures,
-        {
+        EnvironmentPublishSignatures.EnvironmentPublishSignatures.of({
           verify: (input) =>
             Effect.sync(() => {
               verified.push(input);
             }),
-        },
+        }),
       );
       const layerAuth = Layer.succeed(RelayEnvironmentAuth, {
         environmentBearer: (effect) =>
@@ -1298,25 +1447,10 @@ describe("relay routing fallback", () => {
         HttpApi.make("RelayApi").add(RelayApi.groups.server),
       ).pipe(
         Layer.provide(
-          RelayHttpApi.layerServerApi.pipe(
-            HttpRouter.provideRequest(
-              Layer.mergeAll(
-                Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-                Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-                Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
-                Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-              ),
-            ),
-            Layer.provide([
-              layerPublisher,
-              layerSignatures,
-              Layer.mock(HeldHooks.HeldHooks, {}),
-              Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-            ]),
-          ),
+          RelayHttpApi.layerServerApi.pipe(Layer.provide([layerPublisher, layerSignatures])),
         ),
         Layer.provide(layerAuth),
-        Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]),
+        Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
       );
       const httpEffect = yield* HttpRouter.toHttpEffect(
         Layer.mergeAll(layerRoutes, RelayHttpApi.layerNotFoundRoute, RelayHttpApi.layerCors),
@@ -1354,7 +1488,7 @@ describe("relay routing fallback", () => {
         })),
       );
       expect(verified.map((input) => input.threadId)).toEqual(threadIds);
-    }).pipe(Effect.scoped, Effect.provide(NodeCryptoLayer.layerSignature)),
+    }).pipe(Effect.scoped, Effect.provide(makeRelayRuntimeLayer())),
   );
 });
 
@@ -1366,45 +1500,35 @@ describe("relay OpenAPI and docs routes", () => {
         const environmentId = EnvironmentId.make("env-openapi-1");
         const environmentPublicKey = "env-openapi-pub-1";
         const accountId = decodeAccountId("acct-openapi-1");
-        const bindingView = decodeBindingView({
-          accountId,
+
+        yield* insertEnvironmentLink({
+          userId: accountId,
           environmentId,
-          bindingId: "cred-openapi-1",
-          enabled: true,
-          epoch: 1,
-          head: 0,
-          headChangeId: "change-zero",
+          environmentPublicKey,
         });
+        const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+        const validEnvCred = yield* credentials.create({
+          userId: accountId,
+          environmentId,
+          environmentPublicKey,
+        });
+        const ledger = yield* SharedContextLedger.SharedContextLedger;
+        const actor = yield* SharedContextLedger.controlActorFrom({
+          userId: accountId,
+          token: "openapi-user-session",
+        });
+        yield* ledger.control(
+          actor,
+          decodeDirectAccountControlEnvelope({
+            idempotencyKey: "enable-openapi-shared-context",
+            command: { _tag: "enable-shared-context", limitBytes: 26214400 },
+          }),
+        );
+
         const envApi = HttpApi.make("RelayApi").add(
           RelayApi.groups.server,
           RelayApi.groups.sharedContextEnvironment,
         );
-        const credentialsLayer = Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {
-          authenticate: (token) =>
-            Effect.succeed(
-              token === "valid-env-cred"
-                ? Option.some({
-                    environmentId,
-                    environmentPublicKey,
-                    credentialId: "cred-openapi-1",
-                  })
-                : Option.none(),
-            ),
-          authenticateBound: (token) =>
-            Effect.succeed(
-              token === "valid-env-cred"
-                ? {
-                    kind: "bound" as const,
-                    principal: {
-                      accountId,
-                      environmentId,
-                      environmentPublicKey,
-                      credentialId: "cred-openapi-1",
-                    },
-                  }
-                : { kind: "not-authorized" as const },
-            ),
-        });
         const routesLayer = Layer.mergeAll(
           HttpApiBuilder.layer(envApi, { openapiPath: "/openapi.json" }).pipe(
             Layer.provide([
@@ -1415,22 +1539,10 @@ describe("relay OpenAPI and docs routes", () => {
               RelayHttpApi.layerEnvironmentAuth,
               EnvironmentBinding.layerSharedContextEnvironmentAuth,
             ]),
-            Layer.provide([
-              credentialsLayer,
-              Layer.mock(HeldHooks.HeldHooks, {
-                wake: () => Effect.succeed(false),
-              }),
-              Layer.mock(SharedContextLedger.SharedContextLedger, {
-                binding: () => Effect.succeed(bindingView),
-              }),
-              Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
-              Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
-              Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
-            ]),
           ),
           HttpApiScalar.layer(RelayApi, { path: "/docs" }),
           RelayHttpApi.layerDocsRedirectRoute,
-        ).pipe(Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]));
+        ).pipe(Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]));
         const httpEffect = yield* HttpRouter.toHttpEffect(
           Layer.mergeAll(routesLayer, RelayHttpApi.layerNotFoundRoute, RelayHttpApi.layerCors),
         ).pipe(Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG));
@@ -1479,7 +1591,7 @@ describe("relay OpenAPI and docs routes", () => {
           httpEffect,
           new Request(`https://relay.test/v1/environments/${environmentId}/hooks/wake`, {
             method: "POST",
-            headers: { authorization: "Bearer valid-env-cred" },
+            headers: { authorization: `Bearer ${validEnvCred}` },
           }),
         );
         const bindingMissing = yield* sendRelayRequest(
@@ -1489,7 +1601,7 @@ describe("relay OpenAPI and docs routes", () => {
         const bindingValid = yield* sendRelayRequest(
           httpEffect,
           new Request("https://relay.test/v1/shared-context/environment/binding", {
-            headers: { authorization: "Bearer valid-env-cred" },
+            headers: { authorization: `Bearer ${validEnvCred}` },
           }),
         );
         expect({
@@ -1503,16 +1615,7 @@ describe("relay OpenAPI and docs routes", () => {
           bindingMissing: 401,
           bindingValid: 200,
         });
-      }).pipe(
-        Effect.scoped,
-        Effect.provide([
-          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
-          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
-          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
-          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-          NodeCryptoLayer.layerSignature,
-        ]),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(makeRelayRuntimeLayer())),
   );
 });
 
@@ -1535,58 +1638,58 @@ describe("host request creation rate limiting", () => {
   it.effect("rejects rate-limited client IPs before invoking host request creation", () => {
     let createCalls = 0;
     const seenKeys: Array<string> = [];
-    const layerHandlers = RelayHttpApi.layerHostEnrollmentApi.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
-          Layer.mock(HostRequests.HostRequests, {
-            create: () =>
-              Effect.sync(() => {
-                createCalls += 1;
-                throw new Error("should not reach hostRequests.create");
-              }),
-          }),
-          Layer.succeed(HostRequests.HostRequestRateLimiter, {
-            allowCreate: (key) =>
-              Effect.sync(() => {
-                seenKeys.push(key);
-                return false;
-              }),
-          }),
-        ),
+    const instrumentedHostRequests = Layer.effect(
+      HostRequests.HostRequests,
+      Effect.map(HostRequests.HostRequests, (real) =>
+        HostRequests.HostRequests.of({
+          ...real,
+          create: (input) =>
+            Effect.sync(() => {
+              createCalls += 1;
+            }).pipe(Effect.andThen(real.create(input))),
+        }),
       ),
     );
+    const layerRateLimiter = Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: (key) =>
+        Effect.sync(() => {
+          seenKeys.push(key);
+          return false;
+        }),
+    });
+
     return Effect.gen(function* () {
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          HttpRouter.toWebHandler(
-            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.hostEnrollment)).pipe(
-              Layer.provide(layerHandlers),
-              Layer.provide(HttpServer.layerServices),
-            ),
-            { disableLogger: true },
-          ),
-        ),
-        (app) => Effect.promise(() => app.dispose()),
-      );
-      const response = yield* Effect.promise(() =>
-        app.handler(
-          new Request("https://relay.example.test/v1/host-requests", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "cf-connecting-ip": "203.0.113.10",
-            },
-            body: JSON.stringify({ proof: "unverified-proof" }),
-          }),
+      const httpEffect = yield* HttpRouter.toHttpEffect(
+        HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.hostEnrollment)).pipe(
+          Layer.provide(RelayHttpApi.layerHostEnrollmentApi),
+          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
         ),
       );
-      expect(response.status).toBe(429);
-      expect(response.headers.get("retry-after")).toBe(
+      const response = yield* sendRelayRequest(
+        httpEffect,
+        new Request("https://relay.example.test/v1/host-requests", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.10",
+          },
+          body: JSON.stringify({ proof: "unverified-proof" }),
+        }),
+      );
+      const web = HttpServerResponse.toWeb(response);
+      expect(web.status).toBe(429);
+      expect(web.headers.get("retry-after")).toBe(
         String(HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.periodSeconds),
       );
       expect(seenKeys).toEqual(["203.0.113.10"]);
       expect(createCalls).toBe(0);
-    }).pipe(Effect.scoped);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(instrumentedHostRequests, layerRateLimiter).pipe(
+          Layer.provideMerge(makeRelayRuntimeLayer()),
+        ),
+      ),
+    );
   });
 });

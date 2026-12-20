@@ -1,4 +1,7 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
+import { scopedSettingsTargetMember } from "./scopedSettings";
 import { AuthSettingsWriteScope } from "@cocode/contracts";
 import { EnvironmentId, type CoCodeProjectFileScript } from "@cocode/contracts";
 import {
@@ -7,8 +10,10 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { useMessages, T, useGT } from "gt-react";
 import { useState } from "react";
 import { useCoCodeProjectFileState } from "../../hooks/useCoCodeProjectFileScripts";
+import { textDirection } from "../../textDirection";
 import { useEnvironments } from "../../state/environments";
 import {
   EMPTY_PROJECT_SCRIPT_INPUT,
@@ -41,13 +46,10 @@ import { useSettingsScope } from "./SettingsScopeContext";
 const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
 
 export function ProjectActionsSettings() {
+  const m = useMessages();
+  const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
-  const actionsLock = useSettingsControlLock({
-    serverScoped: true,
-    settingKeys: ACTION_SETTING_KEYS,
-  });
   const representativeConfig = target
     ? environments.find((environment) => environment.environmentId === target.environmentId)
         ?.serverConfig
@@ -60,16 +62,13 @@ export function ProjectActionsSettings() {
   );
   const canWriteSettings = useScopedSettingsWriteAllowed();
   const [request, setRequest] = useState<ProjectScriptEditorRequest | null>(null);
-  const memberById = new Map(
-    isProjectScope ? scope.members.map((member) => [member.id, member]) : [],
-  );
   const { saving, persist, submit } = useProjectScriptSettings(
     targets.flatMap((candidate) => {
       const environment = environments.find(
         (entry) => entry.environmentId === candidate.environmentId,
       );
       if (!environment?.serverConfig) return [];
-      const member = candidate.projectId ? memberById.get(candidate.projectId) : undefined;
+      const member = scopedSettingsTargetMember(scope, candidate);
       return [
         {
           environmentId: candidate.environmentId,
@@ -81,7 +80,7 @@ export function ProjectActionsSettings() {
     }),
   );
 
-  const representativeMember = target?.projectId ? memberById.get(target.projectId) : undefined;
+  const representativeMember = target ? scopedSettingsTargetMember(scope, target) : undefined;
   const cocodeFile = useCoCodeProjectFileState(
     representativeMember?.environmentId ?? EnvironmentId.make("none"),
     representativeMember?.workspaceRoot ?? null,
@@ -117,11 +116,19 @@ export function ProjectActionsSettings() {
         scriptId: null,
         initial: payload,
         ...(createdScriptId ? { createdScriptId } : {}),
-        error: error instanceof Error ? error.message : "Failed to import action.",
+        error:
+          error instanceof Error
+            ? (thrownErrorMessage(error, m) ?? error.message)
+            : gt`Failed to import action.`,
       });
     }
   };
 
+  const isEnvironmentScope = scope.kind !== "project" && scope.kind !== "checkout";
+  const actionsLock = useSettingsControlLock({
+    serverScoped: true,
+    settingKeys: ACTION_SETTING_KEYS,
+  });
   const importMenu =
     importableScripts.length > 0 ? (
       <Menu>
@@ -136,14 +143,16 @@ export function ProjectActionsSettings() {
             />
           }
         >
-          Import scripts
+          <T>Import scripts</T>
           <ChevronDownIcon className="size-3.5" />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuGroup>
-            <MenuGroupLabel>Import from cocode.json</MenuGroupLabel>
+            <MenuGroupLabel>
+              <T>Import from cocode.json</T>
+            </MenuGroupLabel>
             <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-              Add actions declared by this checkout without editing them first.
+              <T>Add actions declared by this checkout without editing them first.</T>
             </p>
           </MenuGroup>
           <MenuSeparator />
@@ -154,7 +163,12 @@ export function ProjectActionsSettings() {
             >
               <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{fileScript.name}</div>
+                <div
+                  dir={textDirection(fileScript.name)}
+                  className="w-fit max-w-full truncate font-medium"
+                >
+                  {fileScript.name}
+                </div>
                 <div className="truncate font-mono text-muted-foreground">{fileScript.command}</div>
               </div>
             </MenuItem>
@@ -162,14 +176,15 @@ export function ProjectActionsSettings() {
         </MenuPopup>
       </Menu>
     ) : null;
+
   return (
     <SettingsSection
       id="project-actions"
-      title={isProjectScope ? "Actions" : "Default actions"}
+      title={isEnvironmentScope ? gt`Default actions` : gt`Actions`}
       description={
-        isProjectScope
-          ? undefined
-          : "Inherited by every project on this environment unless overridden."
+        isEnvironmentScope
+          ? gt`Inherited by every project on this environment unless overridden.`
+          : undefined
       }
       headerAction={
         importMenu && actionsLock.reason !== undefined ? (
@@ -181,8 +196,8 @@ export function ProjectActionsSettings() {
     >
       {mixed ? (
         <SettingsRow
-          title="Different actions across checkouts"
-          description="Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout."
+          title={gt`Different actions across checkouts`}
+          description={gt`Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.`}
         />
       ) : (
         <ProjectActionsList
@@ -192,13 +207,6 @@ export function ProjectActionsSettings() {
           onEdit={(script) => setRequest(editorRequestForScript(script, keybindings))}
         />
       )}
-      {cocodeFile.status === "invalid" ? (
-        <SettingsRow
-          title="cocode.json is invalid"
-          description="A cocode.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values."
-          className="text-warning"
-        />
-      ) : null}
       <SettingsRow
         serverScoped
         settingKeys={ACTION_SETTING_KEYS}
@@ -206,13 +214,13 @@ export function ProjectActionsSettings() {
         title={
           <span className="inline-flex items-center gap-2">
             <PlusIcon className="size-3.5 text-muted-foreground" />
-            Add action
+            {gt`Add action`}
           </span>
         }
         description={
-          isProjectScope
-            ? "Runs in this checkout or its worktree, with an optional shortcut."
-            : "Runs in each project's checkout or worktree, with an optional shortcut."
+          isEnvironmentScope
+            ? gt`Runs in each project's checkout or worktree, with an optional shortcut.`
+            : gt`Runs in this checkout or its worktree, with an optional shortcut.`
         }
         onResetOverride={() => void persist(() => null)}
         control={
@@ -223,10 +231,17 @@ export function ProjectActionsSettings() {
             onClick={() => setRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT })}
           >
             <PlusIcon className="size-3.5" />
-            Add
+            {gt({ context: "verb, adds a project action" })`Add`}
           </Button>
         }
       />
+      {cocodeFile.status === "invalid" ? (
+        <SettingsRow
+          title={gt`cocode.json is invalid`}
+          description={gt`A cocode.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
+          className="text-warning"
+        />
+      ) : null}
       {target && (
         <ProjectScriptEditorDialog
           environmentId={target.environmentId}

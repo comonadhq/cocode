@@ -1,4 +1,3 @@
-import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -11,14 +10,13 @@ vi.mock("expo-sqlite", () => ({ openDatabaseAsync }));
 import * as MobileDatabase from "./mobile-database";
 
 describe("offline pull request cache", () => {
-  const environmentId = EnvironmentId.make("cached-environment");
-  const otherEnvironment = EnvironmentId.make("other-environment");
+  const environmentId = "cached-environment" as import("@cocode/contracts").EnvironmentId;
+  const otherEnvironment = "other-environment" as import("@cocode/contracts").EnvironmentId;
 
   async function sqliteDatabase() {
     const { DatabaseSync } = await import("node:sqlite");
     const sqlite = new DatabaseSync(":memory:");
     sqlite.exec("PRAGMA user_version = 1");
-    const migrations = vi.fn();
     const database = {
       execAsync: async (sql: string) => {
         sqlite.exec(sql);
@@ -30,7 +28,6 @@ describe("offline pull request cache", () => {
       getAllAsync: async (sql: string, ...args: Array<string | number>) =>
         sqlite.prepare(sql).all(...args),
       withExclusiveTransactionAsync: async (run: (transaction: unknown) => Promise<void>) => {
-        migrations();
         await run(database);
       },
       closeAsync: async () => {
@@ -38,57 +35,35 @@ describe("offline pull request cache", () => {
       },
     };
     openDatabaseAsync.mockResolvedValueOnce(database);
-    return {
-      sqlite,
-      migrations,
-      reopen: () =>
-        openDatabaseAsync.mockResolvedValueOnce({ ...database, closeAsync: async () => undefined }),
-    };
+    return sqlite;
   }
 
   it.effect(
-    "[control:sync-fix-51419] retains connection settings and skips schema work on reopen",
+    "[control:sync-fix-51419] restores saved records and clears them with the environment",
     () =>
       Effect.gen(function* () {
-        const { sqlite, migrations, reopen } = yield* Effect.promise(sqliteDatabase);
-        const first = yield* MobileDatabase.make;
-        yield* first.saveCache(environmentId, "shell", "snapshot", 1, '{"ok":true}');
-        expect(migrations).toHaveBeenCalledTimes(1);
-        sqlite.exec("PRAGMA foreign_keys = OFF");
-        reopen();
-        const reopened = yield* MobileDatabase.make;
-        expect(yield* reopened.loadCache(environmentId, "shell", "snapshot")).toEqual(
-          Option.some('{"ok":true}'),
+        yield* Effect.promise(sqliteDatabase);
+        const database = yield* MobileDatabase.make;
+        yield* database.saveCache(environmentId, "pull-request", "v1:list", 1, '{"entries":[]}');
+        yield* database.saveCache(otherEnvironment, "pull-request", "v1:list", 1, "other");
+        expect(yield* database.loadCache(environmentId, "pull-request", "v1:list")).toEqual(
+          Option.some('{"entries":[]}'),
         );
-        expect(sqlite.prepare("PRAGMA foreign_keys").get()?.foreign_keys).toBe(1);
-        expect(migrations).toHaveBeenCalledTimes(1);
+        yield* database.clearEnvironmentCache(environmentId);
+        expect((yield* database.loadCache(environmentId, "pull-request", "v1:list"))._tag).toBe(
+          "None",
+        );
+        expect((yield* database.loadCache(otherEnvironment, "pull-request", "v1:list"))._tag).toBe(
+          "Some",
+        );
       }),
-  );
-
-  it.effect("restores saved records and clears them with the environment", () =>
-    Effect.gen(function* () {
-      yield* Effect.promise(sqliteDatabase);
-      const database = yield* MobileDatabase.make;
-      yield* database.saveCache(environmentId, "pull-request", "v1:list", 1, '{"entries":[]}');
-      yield* database.saveCache(otherEnvironment, "pull-request", "v1:list", 1, "other");
-      expect(yield* database.loadCache(environmentId, "pull-request", "v1:list")).toEqual(
-        Option.some('{"entries":[]}'),
-      );
-      yield* database.clearEnvironmentCache(environmentId);
-      expect((yield* database.loadCache(environmentId, "pull-request", "v1:list"))._tag).toBe(
-        "None",
-      );
-      expect((yield* database.loadCache(otherEnvironment, "pull-request", "v1:list"))._tag).toBe(
-        "Some",
-      );
-    }),
   );
 
   it.effect(
     "trims pull-request caches by expiry, count, and UTF-8 bytes without touching other scopes",
     () =>
       Effect.gen(function* () {
-        const { sqlite } = yield* Effect.promise(sqliteDatabase);
+        const sqlite = yield* Effect.promise(sqliteDatabase);
         const database = yield* MobileDatabase.make;
         const now = 1_700_000_000_000;
         using _now = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -124,12 +99,13 @@ describe("offline pull request cache", () => {
         // Adding a newest entry pushes total over 32 MiB, evicting the expired entry and `patch-7` (highest key on tie).
         yield* database.saveCache(environmentId, "pull-request", "newest", 1, "ok");
 
-        const remaining = sqlite
-          .prepare(
-            "SELECT cache_key FROM client_cache WHERE environment_id = ? AND kind = 'pull-request' ORDER BY cache_key",
-          )
-          .all(environmentId)
-          .map((row) => row.cache_key);
+        const remaining = (
+          sqlite
+            .prepare(
+              "SELECT cache_key FROM client_cache WHERE environment_id = ? AND kind = 'pull-request' ORDER BY cache_key",
+            )
+            .all(environmentId) as Array<{ readonly cache_key: string }>
+        ).map((row) => row.cache_key);
 
         expect(remaining).toEqual([
           "newest",
@@ -147,8 +123,8 @@ describe("offline pull request cache", () => {
           .prepare(
             "SELECT COUNT(*) AS count FROM client_cache WHERE environment_id = ? OR kind = ?",
           )
-          .get(otherEnvironment, "other-kind");
-        expect(untouched?.count).toBe(2);
+          .get(otherEnvironment, "other-kind") as { readonly count: number };
+        expect(untouched.count).toBe(2);
 
         // Verify 256-row cap with small entries.
         sqlite.exec(
@@ -168,8 +144,46 @@ describe("offline pull request cache", () => {
           .prepare(
             "SELECT COUNT(*) AS count FROM client_cache WHERE environment_id = ? AND kind = 'pull-request'",
           )
-          .get(environmentId);
-        expect(countRow?.count).toBe(256);
+          .get(environmentId) as { readonly count: number };
+        expect(countRow.count).toBe(256);
       }),
+  );
+
+  it.effect("skips schema migration on reopen once user_version is current", () =>
+    Effect.gen(function* () {
+      const { DatabaseSync } = yield* Effect.promise(() => import("node:sqlite"));
+      const sqlite = new DatabaseSync(":memory:");
+      sqlite.exec("PRAGMA user_version = 1");
+      const withExclusiveTransactionAsync = vi.fn(
+        async (run: (transaction: unknown) => Promise<void>) => {
+          await run(database);
+        },
+      );
+      const database = {
+        execAsync: async (sql: string) => {
+          sqlite.exec(sql);
+        },
+        runAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).run(...args),
+        getFirstAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).get(...args),
+        getAllAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).all(...args),
+        withExclusiveTransactionAsync,
+        closeAsync: async () => undefined,
+      };
+      openDatabaseAsync.mockResolvedValueOnce(database).mockResolvedValueOnce(database);
+
+      const first = yield* MobileDatabase.make;
+      yield* first.saveCache(environmentId, "shell", "snapshot", 1, '{"ok":true}');
+      expect(withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+
+      const reopened = yield* MobileDatabase.make;
+      expect(withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+      expect(yield* reopened.loadCache(environmentId, "shell", "snapshot")).toEqual(
+        Option.some('{"ok":true}'),
+      );
+      sqlite.close();
+    }),
   );
 });

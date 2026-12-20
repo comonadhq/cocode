@@ -1,5 +1,3 @@
-import { capitalizeTerm } from "@cocode/client-runtime/source-control-clients";
-import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   PullRequestAction,
@@ -7,7 +5,7 @@ import type {
   PullRequestRef,
   PullRequestUpdateMethod,
 } from "@cocode/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -16,9 +14,11 @@ import {
   MessageSquareIcon,
   PlayIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMessages, msg, Select, T, useGT } from "gt-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { AnimatedWidth } from "~/components/AnimatedWidth";
+
 import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -36,16 +36,18 @@ import {
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import {
-  readableFailure,
-  type resolvePullRequestPrimaryControl,
-  type resolvePullRequestViewerReview,
-} from "./pullRequestDetail.logic";
+import { readableFailure, type resolvePullRequestPrimaryControl } from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
-import type { resolvePullRequestState } from "./pullRequestPresentation";
+import { ApprovalNote, type resolvePullRequestState } from "./pullRequestPresentation";
 import type { PickableEnvironment } from "./pullRequestProjectAssignment.logic";
-import { pullRequestReviewKey, usePullRequestReviewStore } from "./pullRequestReviewStore";
+import {
+  pullRequestReviewKey,
+  usePendingReviewComments,
+  usePullRequestReviewStore,
+} from "./pullRequestReviewStore";
 import { useInlineActionConfirm } from "./useInlineActionConfirm";
+
+import type { ChangeRequestTermKind } from "./changeRequestTerm";
 
 export type PerformPullRequestAction = (
   action: PullRequestAction,
@@ -110,9 +112,9 @@ export function PullRequestCheckoutMenu({
   pickableEnvironments: ReadonlyArray<PickableEnvironment>;
   actingEnvironmentId: EnvironmentId;
   onActingEnvironmentChange: (environmentId: EnvironmentId) => void;
-  /** The host's word for a change request, as in "pull request". */
-  term: string;
+  term: ChangeRequestTermKind;
 }) {
+  const gt = useGT();
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -123,35 +125,48 @@ export function PullRequestCheckoutMenu({
               <Button
                 size="xs"
                 variant="outline"
-                aria-label={handoff?.startsWith("checkout") ? "Checking out..." : "Check out"}
+                aria-label={handoff?.startsWith("checkout") ? gt`Checking out...` : gt`Check out`}
               >
                 <GitBranchIcon aria-hidden className="size-3.5" />
                 <span className="@max-[35rem]/pr-header:hidden">
-                  {handoff?.startsWith("checkout") ? "Checking out..." : "Check out"}
+                  {handoff?.startsWith("checkout") ? gt`Checking out...` : gt`Check out`}
                 </span>
                 <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
               </Button>
             }
           />
         }
-        label={`Check out this ${term}`}
+        label={
+          <>
+            <T>
+              Check out this{" "}
+              <Select value={term} mr="merge request" cr="change request">
+                pull request
+              </Select>
+            </T>
+          </>
+        }
       />
       <MenuPopup align="end" side="bottom">
         <MenuItem disabled={!canPrepareWorktree} onClick={() => onCheckout("worktree")}>
           <GitBranchIcon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
-            <span>In a separate worktree</span>
+            <span>
+              <T>In a separate worktree</T>
+            </span>
             <span className="text-xs text-muted-foreground">
-              Its own folder and thread. Nothing you have open moves.
+              <T>Its own folder and thread. Nothing you have open moves.</T>
             </span>
           </span>
         </MenuItem>
         <MenuItem disabled={!canCheckoutHere} onClick={() => onCheckout("local")}>
           <FolderGit2Icon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
-            <span>In this repository</span>
+            <span>
+              <T>In this repository</T>
+            </span>
             <span className="text-xs text-muted-foreground">
-              Switches the branch you are working in.
+              <T>Switches the branch you are working in.</T>
             </span>
           </span>
         </MenuItem>
@@ -177,6 +192,7 @@ export function PullRequestResolveConflictsButton({
   unavailable: boolean;
   onResolve: () => void;
 }) {
+  const gt = useGT();
   return (
     <SharedTooltipTrigger
       render={
@@ -186,16 +202,16 @@ export function PullRequestResolveConflictsButton({
             variant="destructive-outline"
             disabled={handoff !== null || unavailable}
             onClick={onResolve}
-            aria-label={handoff === "conflicts" ? "Preparing..." : "Resolve conflicts"}
+            aria-label={handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
           >
             <PullRequestGlyph.conflicting aria-hidden className="size-3.5" />
             <span className="@max-[30rem]/pr-header:hidden">
-              {handoff === "conflicts" ? "Preparing..." : "Resolve conflicts"}
+              {handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
             </span>
           </Button>
         </span>
       }
-      label={handoff === "conflicts" ? "Preparing..." : "Resolve conflicts"}
+      label={handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
     />
   );
 }
@@ -228,8 +244,10 @@ export function PullRequestPrimaryAction({
   perform: PerformPullRequestAction;
   resolveConflicts: ReactNode;
 }) {
+  const gt = useGT();
   const inlineConfirm = useInlineActionConfirm(pullRequestKey);
   const actionPending = pendingAction !== null;
+  const autoMergeButtonLabel = gt`Auto-merge`;
   return (
     <>
       {autoMergeArmed && primaryAction !== "auto-merge-armed" ? (
@@ -240,7 +258,7 @@ export function PullRequestPrimaryAction({
               <span className="@max-[30rem]/pr-header:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
-          label={`${armedAutoMergeLabel}: the host will merge this on its own once its requirements are met`}
+          label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
         />
       ) : null}
       {primaryAction === "resolve" ? (
@@ -254,14 +272,20 @@ export function PullRequestPrimaryAction({
                 variant="default"
                 disabled={actionPending}
                 onClick={() => void perform("ready")}
-                aria-label="Ready for review"
+                aria-label={gt`Ready for review`}
               >
                 <PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />
-                <span className="@max-[30rem]/pr-header:hidden">Ready for review</span>
+                <span className="@max-[30rem]/pr-header:hidden">
+                  <T>Ready for review</T>
+                </span>
               </Button>
             </span>
           }
-          label={<>Ready for review</>}
+          label={
+            <>
+              <T>Ready for review</T>
+            </>
+          }
         />
       ) : primaryAction === "enable-auto-merge" ? (
         <SharedTooltipTrigger
@@ -281,9 +305,9 @@ export function PullRequestPrimaryAction({
                   : {})}
                 aria-label={
                   pendingAction === "enable-auto-merge"
-                    ? "Enabling..."
+                    ? gt`Enabling...`
                     : inlineConfirm.isArmed("enable-auto-merge")
-                      ? "Confirm auto-merge?"
+                      ? gt`Confirm auto-merge?`
                       : pendingAutoMergeLabel
                 }
               >
@@ -295,14 +319,14 @@ export function PullRequestPrimaryAction({
                 <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
-                      {pendingAutoMergeLabel}
+                      {autoMergeButtonLabel}
                     </span>
                     <span className="col-start-1 row-start-1">
                       {pendingAction === "enable-auto-merge"
-                        ? "Enabling..."
+                        ? gt`Enabling...`
                         : inlineConfirm.isArmed("enable-auto-merge")
-                          ? "Confirm auto-merge?"
-                          : pendingAutoMergeLabel}
+                          ? gt`Confirm auto-merge?`
+                          : autoMergeButtonLabel}
                     </span>
                   </span>
                 </AnimatedWidth>
@@ -312,9 +336,9 @@ export function PullRequestPrimaryAction({
           label={
             mergeBlockedReason ??
             (pendingAction === "enable-auto-merge"
-              ? "Enabling..."
+              ? gt`Enabling...`
               : inlineConfirm.isArmed("enable-auto-merge")
-                ? "Confirm auto-merge?"
+                ? gt`Confirm auto-merge?`
                 : pendingAutoMergeLabel)
           }
         />
@@ -326,7 +350,7 @@ export function PullRequestPrimaryAction({
               <span className="@max-[30rem]/pr-header:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
-          label={`${armedAutoMergeLabel}: the host will merge this on its own once its requirements are met`}
+          label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
         />
       ) : primaryAction === "merge" ? (
         <SharedTooltipTrigger
@@ -343,9 +367,9 @@ export function PullRequestPrimaryAction({
                   : {})}
                 aria-label={
                   pendingAction === "merge"
-                    ? "Merging..."
+                    ? gt`Merging...`
                     : inlineConfirm.isArmed("merge")
-                      ? "Confirm merge?"
+                      ? gt`Confirm merge?`
                       : selectedMergeMethodLabel
                 }
               >
@@ -361,9 +385,9 @@ export function PullRequestPrimaryAction({
                     </span>
                     <span className="col-start-1 row-start-1">
                       {pendingAction === "merge"
-                        ? "Merging..."
+                        ? gt`Merging...`
                         : inlineConfirm.isArmed("merge")
-                          ? "Confirm merge?"
+                          ? gt`Confirm merge?`
                           : selectedMergeMethodLabel}
                     </span>
                   </span>
@@ -374,9 +398,9 @@ export function PullRequestPrimaryAction({
           label={
             mergeBlockedReason ??
             (pendingAction === "merge"
-              ? "Merging..."
+              ? gt`Merging...`
               : inlineConfirm.isArmed("merge")
-                ? "Confirm merge?"
+                ? gt`Confirm merge?`
                 : selectedMergeMethodLabel)
           }
         />
@@ -393,126 +417,6 @@ export function PullRequestPrimaryAction({
   );
 }
 
-export function PullRequestApproveAction({
-  environmentId,
-  reference,
-  review,
-  reviewsReadAt,
-  term,
-  emphasized,
-  onFinishReview,
-  onSettled,
-}: {
-  environmentId: EnvironmentId;
-  reference: PullRequestRef;
-  review: NonNullable<ReturnType<typeof resolvePullRequestViewerReview>>;
-  reviewsReadAt: number;
-  term: string;
-  emphasized: boolean;
-  onFinishReview: () => void;
-  onSettled: () => void;
-}) {
-  const reviewKey = pullRequestReviewKey(reference);
-  const inlineConfirm = useInlineActionConfirm(reviewKey);
-  const canSubmit = useAtomValue(pullRequestEnvironment.submitReview.permissionAtom(environmentId));
-  const submitReview = useAtomCommand(pullRequestEnvironment.submitReview, {
-    reportFailure: false,
-  });
-  const [pending, setPending] = useState(false);
-  const [approvedAt, setApprovedAt] = useState<number | "submitted" | null>(null);
-  if (approvedAt === "submitted") setApprovedAt(reviewsReadAt);
-  else if (approvedAt !== null && approvedAt !== reviewsReadAt) setApprovedAt(null);
-  const hasDraft = usePullRequestReviewStore(
-    (store) =>
-      (store.drafts[reviewKey]?.length ?? 0) > 0 || Boolean(store.summaries[reviewKey]?.trim()),
-  );
-  if (!canSubmit) return null;
-  const variant = emphasized ? "default" : "outline";
-  if (hasDraft) {
-    return (
-      <SharedTooltipTrigger
-        label="Finish review"
-        render={
-          <span className="inline-flex shrink-0">
-            <Button size="xs" variant={variant} onClick={onFinishReview}>
-              <MessageSquareIcon aria-hidden className="size-3.5" />
-              <span className="@max-[30rem]/pr-header:sr-only">Finish review</span>
-            </Button>
-          </span>
-        }
-      />
-    );
-  }
-  if (review.approved || approvedAt !== null) {
-    return (
-      <SharedTooltipTrigger
-        label="Approved"
-        render={
-          <Badge size="control" variant="success" role="img" aria-label="Approved">
-            <CheckIcon aria-hidden className="size-3.5" />
-            <span className="@max-[30rem]/pr-header:hidden">Approved</span>
-          </Badge>
-        }
-      />
-    );
-  }
-
-  const approve = async () => {
-    if (pending) return;
-    setPending(true);
-    const result = await submitReview({
-      environmentId,
-      input: {
-        ...reference,
-        expectedHeadSha: review.headSha,
-        expectedViewer: review.viewer,
-        verdict: "approve",
-        body: "",
-        comments: [],
-      },
-    });
-    setPending(false);
-    if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: "The review could not be submitted",
-        description: readableFailure(
-          squashAtomCommandFailure(result),
-          "The host refused the review.",
-        ),
-      });
-    } else {
-      setApprovedAt("submitted");
-      toastManager.add({ type: "success", title: `${capitalizeTerm(term)} approved` });
-    }
-    onSettled();
-  };
-
-  const armed = inlineConfirm.isArmed("approve");
-  const label = pending ? "Approving..." : armed ? "Confirm approval?" : "Approve";
-  return (
-    <SharedTooltipTrigger
-      label={label}
-      render={
-        <span className="inline-flex shrink-0">
-          <Button
-            size="xs"
-            variant={variant}
-            disabled={pending}
-            aria-label={label}
-            {...inlineConfirm.props("approve", () => void approve())}
-          >
-            <CheckIcon aria-hidden className="size-3.5" />
-            <AnimatedWidth className={cn(!armed && !pending && "@max-[30rem]/pr-header:hidden")}>
-              {label}
-            </AnimatedWidth>
-          </Button>
-        </span>
-      }
-    />
-  );
-}
-
 export function PullRequestApproveWorkflowsButton({
   pullRequestKey,
   pendingAction,
@@ -522,6 +426,7 @@ export function PullRequestApproveWorkflowsButton({
   pendingAction: PullRequestAction | null;
   perform: PerformPullRequestAction;
 }) {
+  const gt = useGT();
   const inlineConfirm = useInlineActionConfirm(pullRequestKey);
   const actionPending = pendingAction !== null;
   return (
@@ -535,26 +440,26 @@ export function PullRequestApproveWorkflowsButton({
             {...inlineConfirm.props("approve-workflows", () => void perform("approve-workflows"))}
             aria-label={
               pendingAction === "approve-workflows"
-                ? "Approving..."
+                ? gt`Approving...`
                 : inlineConfirm.isArmed("approve-workflows")
-                  ? "Confirm approve?"
-                  : "Approve workflows to run"
+                  ? gt`Confirm approve?`
+                  : gt`Approve workflows to run`
             }
           >
             <PlayIcon aria-hidden className="size-3.5" />
             <span className="inline-grid">
               <span aria-hidden className="invisible col-start-1 row-start-1">
-                Approve workflows to run
+                <T>Approve workflows to run</T>
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1">
-                Confirm approve?
+                <T>Confirm approve?</T>
               </span>
               <span className="col-start-1 row-start-1">
                 {pendingAction === "approve-workflows"
-                  ? "Approving..."
+                  ? gt`Approving...`
                   : inlineConfirm.isArmed("approve-workflows")
-                    ? "Confirm approve?"
-                    : "Approve workflows to run"}
+                    ? gt`Confirm approve?`
+                    : gt`Approve workflows to run`}
               </span>
             </span>
           </Button>
@@ -562,11 +467,191 @@ export function PullRequestApproveWorkflowsButton({
       }
       label={
         pendingAction === "approve-workflows"
-          ? "Approving..."
+          ? gt`Approving...`
           : inlineConfirm.isArmed("approve-workflows")
-            ? "Confirm approve?"
-            : "Approve workflows to run"
+            ? gt`Confirm approve?`
+            : gt`Approve workflows to run`
       }
+    />
+  );
+}
+
+export function PullRequestApproveAction({
+  environmentId,
+  reference,
+  pullRequestKey,
+  headSha,
+  viewerReview,
+  reviewsReadAt,
+  emphasized,
+  approvalAdvisory,
+  onFinishReview,
+  onApproved,
+}: {
+  environmentId: EnvironmentId;
+  reference: PullRequestRef;
+  pullRequestKey: string;
+  headSha: string | undefined;
+  viewerReview: "approve" | "approved";
+  reviewsReadAt: number;
+  emphasized: boolean;
+  approvalAdvisory: boolean;
+  onFinishReview: () => void;
+  onApproved: () => void;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const inlineConfirm = useInlineActionConfirm(pullRequestKey);
+  const approvalNoteId = useId();
+  const [pending, setPending] = useState(false);
+  // Holds the approved state until a subsequent activity read lands or the head moves;
+  // `readAt` latches on the first render after completion so mid-flight refreshes do not clear it.
+  const [approvedHead, setApprovedHead] = useState<{
+    readonly sha: string | undefined;
+    readonly readAt: number | null;
+  } | null>(null);
+  if (approvedHead !== null) {
+    if (approvedHead.sha !== headSha || viewerReview === "approved") {
+      setApprovedHead(null);
+    } else if (approvedHead.readAt === null) {
+      setApprovedHead({ sha: approvedHead.sha, readAt: reviewsReadAt });
+    } else if (approvedHead.readAt !== reviewsReadAt) {
+      setApprovedHead(null);
+    }
+  }
+  const pendingComments = usePendingReviewComments(reference);
+  const reviewKey = pullRequestReviewKey(reference);
+  const summaryStarted = usePullRequestReviewStore(
+    (store) => (store.summaries[reviewKey] ?? "").trim().length > 0,
+  );
+  const submitReview = useAtomCommand(pullRequestEnvironment.submitReview, {
+    reportFailure: false,
+  });
+  const variant = emphasized ? "default" : "outline";
+  const tooltip = (label: string) => {
+    if (!approvalAdvisory) return label;
+    return (
+      <>
+        {label}
+        <span className="mt-0.5 block text-muted-foreground">
+          <ApprovalNote />
+        </span>
+      </>
+    );
+  };
+
+  // A started draft is finished in the composer so one-click approve never leaves it behind.
+  if (pendingComments.length > 0 || summaryStarted) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <span className="inline-flex shrink-0">
+            <Button size="xs" variant={variant} onClick={onFinishReview}>
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+              <span className="@max-[30rem]/pr-header:sr-only">
+                <T>Finish review</T>
+              </span>
+            </Button>
+          </span>
+        }
+        label={
+          <>
+            <T>Finish review</T>
+          </>
+        }
+      />
+    );
+  }
+
+  if (viewerReview === "approved" || approvedHead !== null) {
+    const approvedLabel = gt`You approved`;
+    return (
+      <SharedTooltipTrigger
+        key="approved"
+        render={
+          <Badge
+            size="control"
+            variant="outline"
+            role="img"
+            aria-label={approvedLabel}
+            tabIndex={approvalAdvisory ? 0 : undefined}
+          >
+            <CheckIcon aria-hidden className="size-3.5" />
+            <span className="@max-[30rem]/pr-header:hidden">{approvedLabel}</span>
+          </Badge>
+        }
+        label={tooltip(approvedLabel)}
+      />
+    );
+  }
+
+  const approve = async () => {
+    if (pending) return;
+    setPending(true);
+    const result = await submitReview({
+      environmentId,
+      input: {
+        ...reference,
+        ...(headSha === undefined ? {} : { expectedHeadSha: headSha }),
+        verdict: "approve",
+        body: "",
+        comments: [],
+      },
+    });
+    setPending(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: m(msg("The review could not be submitted")),
+        description: readableFailure(
+          squashAtomCommandFailure(result),
+          m(msg("Something went wrong. Try again.")),
+        ),
+      });
+    } else {
+      setApprovedHead({ sha: headSha, readAt: null });
+      toastManager.add({
+        type: "success",
+        title: m(msg("Review submitted")),
+      });
+    }
+    onApproved();
+  };
+
+  const armed = inlineConfirm.isArmed("approve-review");
+  const approveLabel = gt({ context: "review verdict" })`Approve`;
+  const label = pending ? gt`Approving...` : armed ? gt`Confirm approve?` : approveLabel;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span className="inline-flex shrink-0">
+          <Button
+            size="xs"
+            variant={variant}
+            disabled={pending}
+            {...inlineConfirm.props("approve-review", () => void approve())}
+            aria-label={label}
+            aria-describedby={approvalAdvisory ? approvalNoteId : undefined}
+          >
+            <CheckIcon aria-hidden className="size-3.5" />
+            <AnimatedWidth className={cn(!armed && !pending && "@max-[30rem]/pr-header:hidden")}>
+              <span className="grid">
+                <span aria-hidden className="invisible col-start-1 row-start-1">
+                  {approveLabel}
+                </span>
+                <span className="col-start-1 row-start-1">{label}</span>
+              </span>
+            </AnimatedWidth>
+          </Button>
+          {/* The tooltip anchors to the wrapper for disabled hover, so the button needs its own. */}
+          {approvalAdvisory ? (
+            <span id={approvalNoteId} hidden>
+              <ApprovalNote />
+            </span>
+          ) : null}
+        </span>
+      }
+      label={tooltip(label)}
     />
   );
 }

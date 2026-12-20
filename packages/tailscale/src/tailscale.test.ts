@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercises real POSIX directory lock semantics in temp directories without adding @effect/platform-node to @cocode/tailscale.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises real POSIX directory lock semantics in temp directories without adding @effect/platform-node to @cocode/tailscale.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

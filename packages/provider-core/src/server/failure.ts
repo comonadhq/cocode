@@ -1,4 +1,5 @@
-import { graphemePrefix } from "@cocode/shared/String";
+import { graphemeSegmenter } from "./graphemes.ts";
+
 import {
   GoogleAccountVerificationUrl,
   type NodeId,
@@ -19,7 +20,6 @@ import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(
@@ -85,6 +85,7 @@ export function providerProcessExitGuidance(output: unknown): string {
     : "Check the server logs for the provider's output, then retry the turn.";
 }
 
+// codex_protocol::protocol::validate_thread_goal_objective
 const CODEX_GOAL_VALIDATION_MESSAGE =
   /^goal objective must (?:not be empty|be at most \d{1,6} characters)$/u;
 
@@ -96,6 +97,7 @@ const OPENCODE_GOAL_LENGTH_REJECTION =
 const CODEX_ACCESS_REQUIREMENT_REJECTION =
   /invalid value for `(approval_policy|sandbox_mode)`: `([A-Za-z]{1,32})(?:\([^`]{0,512}\)| \{[^`]{0,512}\})?` is not in the allowed set /u;
 
+// Codex 0.177+ checks access against managed `allowed_permission_profiles` instead.
 const CODEX_PERMISSION_PROFILE_REJECTION =
   /managed requirements do not allow `(:?[A-Za-z][\w-]{0,63})`/u;
 
@@ -129,8 +131,8 @@ function curatedCauseMessages(cause: unknown): {
         cause = Cause.squash(cause);
         continue;
       }
-      if (!Predicate.isObject(cause)) break;
-      const tag = cause["_tag"];
+      if (typeof cause !== "object") break;
+      const tag = (cause as Record<string, unknown>)._tag;
       switch (tag) {
         case "ContextHandoffBudgetError":
           return { known: new ContextHandoffBudgetError().message, category: categoryMessage() };
@@ -157,9 +159,11 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
+          // Only Codex's fixed-shape goal validation and managed-requirements
+          // text is actionable and safe to show; other request error text stays hidden.
           const rejection = stringField(cause, "message");
           if (
-            cause["method"] === "thread/goal/set" &&
+            (cause as Record<string, unknown>).method === "thread/goal/set" &&
             rejection !== undefined &&
             CODEX_GOAL_VALIDATION_MESSAGE.test(rejection)
           ) {
@@ -204,7 +208,7 @@ function curatedCauseMessages(cause: unknown): {
         case "CodexAppServerProcessExitedError": {
           const exit = `provider process exited${processExitStatus(cause)}`;
           const stage = category === undefined ? `The ${exit}` : `${category.summary}: the ${exit}`;
-          const guidance = providerProcessExitGuidance(cause["stderr"]);
+          const guidance = providerProcessExitGuidance((cause as Record<string, unknown>).stderr);
           return {
             known: `${stage}. ${guidance}`,
             category: categoryMessage(),
@@ -212,7 +216,7 @@ function curatedCauseMessages(cause: unknown): {
         }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
         case "AcpRequestError":
-          if (cause["code"] !== -32000) break;
+          if ((cause as Record<string, unknown>).code !== -32000) break;
           return {
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
@@ -326,7 +330,13 @@ function redactProviderFailureText(value: string): string {
 function boundedText(value: string, maxLength: number): string {
   const redacted = redactProviderFailureText(value);
   if (redacted.length <= maxLength) return redacted;
-  return `${graphemePrefix(redacted, Math.max(0, maxLength - 1))}…`;
+  const limit = Math.max(0, maxLength - 1);
+  let prefix = "";
+  for (const { segment } of graphemeSegmenter().segment(redacted)) {
+    if (prefix.length + segment.length > limit) break;
+    prefix += segment;
+  }
+  return `${prefix}…`;
 }
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
@@ -408,6 +418,11 @@ export function makeProviderFailureTurnItem(input: {
   };
 }
 
+/**
+ * Longest a provider retry may run before the adapter fails the turn. Codex counts
+ * the whole retry window; Claude counts silence since the latest attempt, since a
+ * hung request can take minutes per attempt and its CLI bounds quick failures.
+ */
 export const PROVIDER_RETRY_BUDGET_MS = 10 * 60 * 1000;
 
 export function makeProviderRetryTurnItem(input: {

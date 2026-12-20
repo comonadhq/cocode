@@ -9,8 +9,12 @@ import {
 type AssistantCitationCommentDismissal =
   | { kind: "commit"; comment: string }
   | { kind: "close" }
-  | { kind: "confirm-discard" }
   | { kind: "keep-open" };
+
+/** Whether a comment draft differs from the saved comment; whitespace at either end does not count. */
+export function assistantCitationCommentChanged(draft: string, savedComment: string | undefined) {
+  return draft.trim() !== (savedComment ?? "").trim();
+}
 
 export function resolveAssistantCitationCommentDismissal({
   reason,
@@ -21,9 +25,8 @@ export function resolveAssistantCitationCommentDismissal({
   draft: string | null;
   savedComment: string | undefined;
 }): AssistantCitationCommentDismissal {
-  if (draft === null) return { kind: "close" };
-  if (draft.trim() === (savedComment ?? "").trim()) return { kind: "close" };
-  if (reason === "escape-key") return { kind: "confirm-discard" };
+  if (reason === "escape-key" || draft === null) return { kind: "close" };
+  if (!assistantCitationCommentChanged(draft, savedComment)) return { kind: "close" };
   if (draft.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH) return { kind: "keep-open" };
   return { kind: "commit", comment: draft };
 }
@@ -32,6 +35,10 @@ function assistantCitationBaseHref(citation: AssistantCitation): string {
   return formatAssistantCitationHref(withAssistantCitationComment(citation, ""));
 }
 
+/**
+ * One citation among identical siblings in a stored prompt. Stored markdown has no node ids, so
+ * a change in the sibling count invalidates it rather than retargeting a surviving sibling.
+ */
 export type AssistantCitationOccurrence = {
   readonly baseHref: string;
   readonly index: number;
@@ -44,6 +51,7 @@ function matchingCitations(prompt: string, baseHref: string) {
   );
 }
 
+/** The occurrence of `citation` whose markdown starts at `mdStart` in `prompt`, or null. */
 export function findAssistantCitationOccurrence(
   prompt: string,
   mdStart: number,
@@ -63,6 +71,7 @@ function locateAssistantCitationOccurrence(
   return matches.length === occurrence.count ? (matches[occurrence.index] ?? null) : null;
 }
 
+/** The stored comment of `occurrence` in `prompt`, or null once it can no longer be identified. */
 export function readStoredAssistantCitationComment(
   prompt: string,
   occurrence: AssistantCitationOccurrence,
@@ -71,6 +80,7 @@ export function readStoredAssistantCitationComment(
   return match ? (match.citation.comment ?? "") : null;
 }
 
+/** `prompt` with `occurrence`'s comment replaced, or null if it is gone or the comment too long. */
 export function writeStoredAssistantCitationComment(
   prompt: string,
   occurrence: AssistantCitationOccurrence,

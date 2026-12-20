@@ -6,6 +6,8 @@ import {
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
 
+import { useMessages } from "gt-react-native";
+
 import { useAppActive } from "../../lib/appState";
 import {
   nextThreadActivitySnapshot,
@@ -13,6 +15,7 @@ import {
   type ThreadActivityMemory,
 } from "./threadStatusAnnouncement";
 
+/** Tells VoiceOver and TalkBack when the open thread starts working, needs the user, or finishes. */
 export function useThreadStatusAnnouncements({
   threadKey,
   subject,
@@ -24,10 +27,16 @@ export function useThreadStatusAnnouncements({
   working,
   run,
 }: ThreadActivityInput & {
+  /** Null when nothing should be announced, such as a provider subagent's thread. */
   readonly threadKey: string | null;
+  /** The thread's title, said after each status when another thread is on screen beside it. */
   readonly subject: string | null;
+  /** See isDetailBehindShell. */
   readonly detailBehind: boolean;
 }) {
+  const m = useMessages();
+  // A retained route stays mounted under the screen above it; it speaks only while shown,
+  // and starts from a silent baseline when it is shown again.
   const focused = useIsFocused();
   const appActive = useAppActive();
   const activeKey = focused && appActive ? threadKey : null;
@@ -55,7 +64,7 @@ export function useThreadStatusAnnouncements({
       working,
       run: runId === null || runStatus === null ? null : { runId, status: runStatus },
     });
-    const next = nextThreadAnnouncement(previous?.announcement ?? null, activity.snapshot);
+    const next = nextThreadAnnouncement(previous?.announcement ?? null, activity.snapshot, m);
     memoryRef.current = { threadKey: activeKey, activity, announcement: next.memory };
     // Queued, like the web's polite region, so VoiceOver doesn't cut off what it is reading.
     if (next.announcement !== null) {
@@ -65,6 +74,7 @@ export function useThreadStatusAnnouncements({
       );
     }
   }, [
+    m,
     activeKey,
     subject,
     detailBehind,

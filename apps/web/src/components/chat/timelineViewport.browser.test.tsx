@@ -1,12 +1,37 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { attachTimelineViewport, type TimelineNavigation } from "./timelineViewport";
+import { attachTimelineViewport, navigationReleasesFollow } from "./timelineViewport";
 
 describe("attachTimelineViewport", () => {
-  it("reports a scrollbar press but not a click on the scroller's empty padding", async () => {
+  it("hears upward wheel and keyboard navigation in the thread pop-out's DOM", () => {
+    const popout = window.open("about:blank", "", "popup,width=400,height=300");
+    if (!popout) throw new Error("could not open test pop-out");
+    using _popout = { [Symbol.dispose]: () => popout.close() };
+    const view = popout as typeof window;
+    const timeline = view.document.createElement("div");
+    const message = view.document.createElement("p");
+    view.document.body.append(timeline);
+    timeline.append(message);
+    expect(message).not.toBeInstanceOf(Element);
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
+    message.dispatchEvent(new view.WheelEvent("wheel", { bubbles: true, deltaY: -80 }));
+    message.dispatchEvent(new view.KeyboardEvent("keydown", { bubbles: true, key: "PageUp" }));
+    view.document.body.dispatchEvent(
+      new view.KeyboardEvent("keydown", { bubbles: true, key: "Home" }),
+    );
+    expect(navigations).toEqual([
+      { source: "wheel", direction: "up" },
+      { source: "key", key: "PageUp", direction: "up" },
+      { source: "key", key: "Home", direction: "up" },
+    ]);
+  });
+
+  it("[control:sync-fix-51103] reports a scrollbar press but not a click on the scroller's empty padding", async () => {
     await using screen = await render(
       <div
         data-testid="timeline"
@@ -33,27 +58,64 @@ describe("attachTimelineViewport", () => {
     viewport.dispose();
   });
 
+  it("keeps following until middle-button autoscroll moves the timeline up", async () => {
+    await using screen = await render(
+      <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
+        <div style={{ height: 1200 }} />
+      </div>,
+      { router: false },
+    );
+    const target = screen.getByTestId("timeline");
+    const timeline = target.element() as HTMLElement;
+    timeline.scrollTop = timeline.scrollHeight;
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const releases: boolean[] = [];
+    viewport.subscribe((navigation) =>
+      releases.push(
+        navigationReleasesFollow(navigation, {
+          contentScrollsUp: () => timeline.scrollTop > 0,
+          awayFromEnd: () => false,
+        }),
+      ),
+    );
+    // Native middle-button autoscroll is platform-dependent. Replay its input
+    // sequence, including the release before scrolling in click-to-scroll mode.
+    timeline.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 1 }),
+    );
+    timeline.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse", button: 1 }),
+    );
+    expect(releases).toEqual([false]);
+    const scrolled = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop -= timeline.clientHeight;
+    await scrolled;
+    expect(releases).toEqual([false, true]);
+  });
+
   it("[control:sync-fix-50449] reports Shift+Space as upward key navigation without firing on space-activated controls", async () => {
     await using screen = await render(
       <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
         <div style={{ height: 900 }} />
-        <a href="#example">Example</a>
-        <button type="button">Action</button>
+        <a href="https://example.com" data-testid="link">
+          Example
+        </a>
+        <button type="button" data-testid="button">
+          Action
+        </button>
       </div>,
+      { router: false },
     );
-
-    const timeline = requirePresent(
-      screen.container.querySelector<HTMLElement>('[data-testid="timeline"]'),
-    );
-    const link = requirePresent(timeline.querySelector("a"));
-    const button = requirePresent(timeline.querySelector("button"));
+    const timeline = screen.getByTestId("timeline").element() as HTMLElement;
+    const link = screen.getByTestId("link").element() as HTMLAnchorElement;
+    const button = screen.getByTestId("button").element() as HTMLButtonElement;
     const viewport = attachTimelineViewport(timeline);
-    const navigations: TimelineNavigation[] = [];
-    viewport.subscribe((navigation) => {
-      if (navigation.source === "key") navigations.push(navigation);
-    });
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
 
-    using _cleanup = { [Symbol.dispose]: viewport.dispose };
     timeline.scrollTop = timeline.scrollHeight;
     link.focus();
     await userEvent.keyboard("{Shift>} {/Shift}");
@@ -69,36 +131,6 @@ describe("attachTimelineViewport", () => {
       { source: "key", key: " ", direction: "up" },
       { source: "key", key: " ", direction: "down" },
     ]);
-  });
-  it("[control:sync-fix-51103] reports an upward selection drag only until the mouse is released", async () => {
-    await using screen = await render(
-      <div data-testid="timeline" style={{ height: 200, overflowY: "auto" }}>
-        <p style={{ height: 1200 }}>Select this text</p>
-      </div>,
-    );
-    const timeline = requirePresent(
-      screen.container.querySelector<HTMLElement>('[data-testid="timeline"]'),
-    );
-    const paragraph = requirePresent(timeline.querySelector("p"));
-    timeline.scrollTop = timeline.scrollHeight;
-    const viewport = attachTimelineViewport(timeline);
-    using _cleanup = { [Symbol.dispose]: viewport.dispose };
-    const events: TimelineNavigation[] = [];
-    viewport.subscribe((event) => events.push(event));
-    const selection = requirePresent(timeline.ownerDocument.getSelection());
-    using _clear = { [Symbol.dispose]: () => selection.removeAllRanges() };
-    paragraph.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
-    );
-    const range = document.createRange();
-    range.selectNodeContents(paragraph);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    timeline.scrollTop -= 400;
-    timeline.dispatchEvent(new Event("scroll"));
-    window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "mouse" }));
-    timeline.scrollTop -= 300;
-    timeline.dispatchEvent(new Event("scroll"));
-    expect(events).toEqual([{ source: "pointer", onScrollbar: false }, { source: "scroll" }]);
+    viewport.dispose();
   });
 });

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AuthOrchestrationReadScope, EnvironmentId, ThreadId } from "@cocode/contracts";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -63,6 +64,8 @@ export function LocalPreviewScreen(props: {
   readonly onMaximize?: (url: string) => void;
 }) {
   const { environmentId, onMaximize, streamedFrom } = props;
+  const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
@@ -71,7 +74,8 @@ export function LocalPreviewScreen(props: {
   const canReadStreamedTab = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const initialUrl = forDevice(props.url);
   const environmentLabel =
-    useEnvironments().presentationById.get(environmentId)?.entry.target.label ?? "the environment";
+    useEnvironments().presentationById.get(environmentId)?.entry.target.label ??
+    gt({ context: "stands in for an environment name in a sentence" })`the environment`;
   const { themeVariables } = useAppearancePreferences();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const webView = useRef<TunnelWebViewRef>(null);
@@ -104,7 +108,7 @@ export function LocalPreviewScreen(props: {
     const normalized = normalizedOrNull(value);
     const next = normalized === null ? null : forDevice(normalized);
     if (next === null) {
-      Dialog.alert("Could not open this address", "Enter an http or https URL.");
+      Dialog.alert(m(msg("Could not open this address")), m(msg("Enter an http or https URL.")));
       return;
     }
     setFailed(false);
@@ -207,8 +211,8 @@ export function LocalPreviewScreen(props: {
                 <View className="w-full max-w-md">
                   <EmptyState
                     variant="plain"
-                    title={`${environmentLabel} doesn't share its localhost`}
-                    detail="The preview tunnel is off there, so its local servers only open in the streamed browser."
+                    title={gt`${{ environment: environmentLabel }} doesn't share its localhost`}
+                    detail={gt`The preview tunnel is off there, so its local servers only open in the streamed browser.`}
                   />
                 </View>
               </View>
@@ -220,8 +224,8 @@ export function LocalPreviewScreen(props: {
                 <View className="w-full max-w-md">
                   <EmptyState
                     variant="plain"
-                    title="This device can't open localhost pages"
-                    detail={`${unsupported} You can still use the streamed browser for this tab.`}
+                    title={gt`This device can't open localhost pages`}
+                    detail={gt`${{ reason: unsupported }} You can still use the streamed browser for this tab.`}
                   />
                 </View>
               </View>
@@ -236,19 +240,19 @@ export function LocalPreviewScreen(props: {
                     variant="plain"
                     title={
                       outdated
-                        ? `Update CoCode on ${environmentLabel}`
+                        ? gt`Update CoCode on ${{ environment: environmentLabel }}`
                         : disconnected
-                          ? `Not connected to ${environmentLabel}`
-                          : `Can't reach ${hostOf(current)}`
+                          ? gt`Not connected to ${{ environment: environmentLabel }}`
+                          : gt`Can't reach ${{ host: hostOf(current) }}`
                     }
                     detail={
                       outdated
-                        ? `${environmentLabel} runs a version of CoCode that can't open its localhost pages on this device. Update it there, then try again.`
+                        ? gt`${{ environment: environmentLabel }} runs a version of CoCode that can't open its localhost pages on this device. Update it there, then try again.`
                         : disconnected
-                          ? `Pages on ${environmentLabel}’s localhost load through its connection. Try again once it reconnects.`
-                          : `Nothing is listening on port ${portOf(current)} on ${environmentLabel}. Start the server there, then try again.`
+                          ? gt`Pages on ${{ environment: environmentLabel }}’s localhost load through its connection. Try again once it reconnects.`
+                          : gt`Nothing is listening on port ${{ port: portOf(current) }} on ${{ environment: environmentLabel }}. Start the server there, then try again.`
                     }
-                    actionLabel="Try again"
+                    actionLabel={gt`Try again`}
                     onAction={retry}
                   />
                   {debug ? (
@@ -272,15 +276,15 @@ export function LocalPreviewScreen(props: {
                     icon="exclamationmark.triangle"
                     message={
                       unroutable.reason === "insecure"
-                        ? "This page needs a secure connection, which this device can't give it. Open it in the streamed browser."
-                        : `This page also loads ${hostOf(unroutable.url)}, which this device can't reach. Open it in the streamed browser.`
+                        ? gt`This page needs a secure connection, which this device can't give it. Open it in the streamed browser.`
+                        : gt`This page also loads ${{ host: hostOf(unroutable.url) }}, which this device can't reach. Open it in the streamed browser.`
                     }
                     onDismiss={() => setUnroutable(null)}
                   />
                 </View>
                 {canLaunchStreamed ? (
                   <Button
-                    label="Open in streamed browser"
+                    label={gt`Open in streamed browser`}
                     tone="contrast"
                     size="compact"
                     disabled={openingStreamed}

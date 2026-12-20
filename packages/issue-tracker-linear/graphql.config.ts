@@ -4,7 +4,6 @@ import { defineConfig } from "@effect/graphql-generator/Config";
 // (https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql).
 export default defineConfig({
   schema: "./schema/linear.graphql",
-  shared: "./schema/generated/linear.graphql.ts",
   documents: ["src/**/*.graphql"],
   scalars: {
     // Kept as Linear sends it: the tracker passes these on as ISO strings.

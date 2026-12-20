@@ -6,6 +6,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarSearch } from "../../components/ui/AppBar.types";
 import { useSearchToolbarInset, useUnadjustedBottomInset } from "../../components/ui/useBarInset";
 
+/** A searchable picker over a pull request list or a pull request. */
 export function PullRequestSearchSheet(props: {
   readonly title: string;
   readonly placeholder: string;
@@ -25,6 +26,7 @@ export function PullRequestSearchSheet(props: {
     placeholder: props.placeholder,
     clearAccessibilityLabel: props.clearAccessibilityLabel,
   };
+  // The compact search toolbar floats over the end of the list.
   const searchToolbarInset = useSearchToolbarInset(search);
   const bottomInset = useUnadjustedBottomInset();
   return (
@@ -37,6 +39,7 @@ export function PullRequestSearchSheet(props: {
         search={search}
       />
       {props.children({
+        // Android's bottom inset also covers the floating workspace tabs while Settings is open.
         paddingBottom: bottomInset + searchToolbarInset + 16,
       })}
     </View>

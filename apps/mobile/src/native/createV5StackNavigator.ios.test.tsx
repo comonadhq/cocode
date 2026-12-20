@@ -42,28 +42,9 @@ function fire(
   key: string,
   event: "onWillAppear" | "onDidAppear" | "onWillDisappear" | "onDidDisappear",
 ) {
-  const handler = screens.get(key)?.[event] as ((event: unknown) => void) | undefined;
+  const handler = screens.get(key)?.[event] as (() => void) | undefined;
   if (!handler) throw new Error(`No ${event} for ${key}`);
-  act(() =>
-    handler({
-      nativeEvent: {},
-      type: event,
-      dispatchConfig: { registrationName: event },
-      bubbles: false,
-      cancelable: false,
-      currentTarget: 0,
-      defaultPrevented: false,
-      eventPhase: 0,
-      isTrusted: false,
-      target: 0,
-      timeStamp: 0,
-      preventDefault: () => {},
-      isDefaultPrevented: () => false,
-      stopPropagation: () => {},
-      isPropagationStopped: () => false,
-      persist: () => {},
-    }),
-  );
+  act(() => handler());
 }
 
 function renderThreadStack(tabActive?: boolean) {
@@ -78,41 +59,12 @@ function renderThreadStack(tabActive?: boolean) {
     routes: [home, thread],
     preloadedRoutes: [],
   };
-  const unsupported = () => {
-    throw new Error("This navigation operation is outside the dismissal fixture.");
-  };
-  const navigation = {
-    getState: () => state,
-    emit: vi.fn(),
-    dispatch: vi.fn(),
-    navigate: unsupported,
-    navigateDeprecated: unsupported,
-    preload: unsupported,
-    reset: unsupported,
-    goBack: unsupported,
-    getId: () => state.key,
-    getParent: unsupported,
-    isFocused: () => true,
-    canGoBack: () => true,
-    setParams: unsupported,
-    replaceParams: unsupported,
-  } satisfies V5StackViewProps["navigation"];
-  const screenNavigation = {
-    ...navigation,
-    addListener: unsupported,
-    removeListener: unsupported,
-    setOptions: unsupported,
-    replace: unsupported,
-    push: unsupported,
-    pop: unsupported,
-    popToTop: unsupported,
-    popTo: unsupported,
-  };
+  const navigation = { getState: () => state, emit: vi.fn(), dispatch: vi.fn() };
   const descriptor = (route: typeof home) => ({
     route,
-    navigation: screenNavigation,
+    navigation,
     options: {},
-    render: () => <></>,
+    render: () => null,
   });
   const onRootVisibilityChange = vi.fn();
   const onNativePopChange = vi.fn();

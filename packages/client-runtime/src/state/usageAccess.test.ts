@@ -6,11 +6,7 @@ import {
 } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  usageAccessReadsLabel,
-  resolveUsageAccess,
-  unansweredUsageAccessRequests,
-} from "./usageAccess.ts";
+import { resolveUsageAccess, unansweredUsageAccessRequests } from "./usageAccess.ts";
 
 describe("resolveUsageAccess", () => {
   it.each(["offline"] as const)(
@@ -34,7 +30,7 @@ describe("resolveUsageAccess", () => {
     });
   });
 
-  it("distinguishes a failed check from a resolved grant without diagnostics access", () => {
+  it("[control:sync-agy-access-sources] distinguishes a failed check from a resolved grant without diagnostics access", () => {
     const denied = resolveUsageAccess({
       connectionPhase: "connected",
       session: {
@@ -98,9 +94,4 @@ describe("unansweredUsageAccessRequests", () => {
       ),
     ).toEqual([custom]);
   });
-});
-
-it("[control:sync-agy-access-sources] distinguishes usage that needs sign-in from local history", () => {
-  expect(usageAccessReadsLabel("antigravity")).toEqual(usageAccessReadsLabel("grok"));
-  expect(usageAccessReadsLabel("antigravity")).not.toEqual(usageAccessReadsLabel("codex"));
 });

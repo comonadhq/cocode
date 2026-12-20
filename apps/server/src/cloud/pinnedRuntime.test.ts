@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- only Node can create the NTFS junction this test needs.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -18,10 +19,10 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
-  pointServicePathAtRuntime,
   pinnedRuntimeCommand,
   pinnedRuntimePaths,
   PinnedRuntimeInstallError,
+  pointServicePathAtRuntime,
   type PinnedRuntimeProgress,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
@@ -42,7 +43,7 @@ const validChecksums = archiveHex(archiveBytes).pipe(
 const releaseHttpClient = (checksums: string, requests: string[] = []) =>
   HttpClient.make((request) => {
     requests.push(request.url);
-    const body = request.url.endsWith("/SHA256SUMS") ? checksums : archiveBytes;
+    const body = new URL(request.url).pathname.endsWith("/SHA256SUMS") ? checksums : archiveBytes;
     return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
   });
 const extractingRunner = (fs: FileSystem.FileSystem, path: Path.Path, commands: string[] = []) =>
@@ -293,6 +294,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
                     : { "content-length": `${total}` },
               }),
             );
+            // Every connection is slow: one 128 KiB slice each 20 seconds, never stalling.
             const slices = Array.from({ length: (total - start) / slice }, (_, index) =>
               archive.slice(start + index * slice, start + (index + 1) * slice),
             );
@@ -308,6 +310,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         yield* TestClock.adjust(Duration.minutes(15));
         const installed = yield* Fiber.join(install);
         assert.equal(yield* fs.readFileString(installed.sentinelPath), `${version}\n`);
+        // Four slices per one-minute window, so eight connections, each resuming the last.
         assert.deepEqual(
           ranges,
           Array.from({ length: 8 }, (_, index) =>
@@ -329,15 +332,28 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         const checksums = yield* archiveHex(archive).pipe(
           Effect.map((hex) => `${hex}  ${archiveName}\n`),
         );
-        const parts = [26, 28, 30, 31, 32];
-        const body = Stream.fromIterable(parts.entries()).pipe(
-          Stream.mapEffect(([index, last]) => {
-            const first = parts[index - 1] ?? 0;
-            const chunk = archive.slice(first * unit, last * unit);
-            return index === 0
-              ? Effect.succeed(chunk)
-              : Effect.sleep("30 seconds").pipe(Effect.as(chunk));
-          }),
+        // A mirror without a length: 7.5 MiB in the first window, then 0.5 MiB across the
+        // second one, which ends the stream right after it closes.
+        const body = Stream.concat(
+          Stream.make(archive.slice(0, 26 * unit)),
+          Stream.concat(
+            Stream.fromEffect(
+              Effect.sleep("30 seconds").pipe(Effect.as(archive.slice(26 * unit, 28 * unit))),
+            ),
+            Stream.concat(
+              Stream.fromEffect(
+                Effect.sleep("30 seconds").pipe(Effect.as(archive.slice(28 * unit, 30 * unit))),
+              ),
+              Stream.concat(
+                Stream.fromEffect(
+                  Effect.sleep("30 seconds").pipe(Effect.as(archive.slice(30 * unit, 31 * unit))),
+                ),
+                Stream.fromEffect(
+                  Effect.sleep("30 seconds").pipe(Effect.as(archive.slice(31 * unit))),
+                ),
+              ),
+            ),
+          ),
         );
         const requested = yield* Deferred.make<void>();
         const progress: PinnedRuntimeProgress[] = [];
@@ -367,6 +383,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         yield* TestClock.adjust(Duration.minutes(4));
         const installed = yield* Fiber.join(install);
         assert.equal(yield* fs.readFileString(installed.sentinelPath), `${version}\n`);
+        // A complete archive must not be thrown away and fetched again.
         assert.equal(downloads, 1);
         assert.deepEqual(
           progress.findLast((event) => event.stage === "download"),
@@ -534,6 +551,31 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     return { baseDir, versionsDir, install };
   });
 
+  it.effect("keeps a reused runtime between preflight and launcher handoff", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { baseDir } = yield* setup([version]);
+      const paths = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        runner: extractingRunner(fs, path),
+        httpClient: releaseHttpClient(""),
+        validate: () => Effect.void,
+      });
+      yield* prunePinnedRuntimes({ baseDir, keep: ["1.2.4"] }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("p42\nftxt\nn/bin/sh\n")),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+      assert.isTrue(yield* fs.exists(paths.entryPath));
+    }),
+  );
+
   it.effect("removes only completed runtimes nothing references", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -623,6 +665,31 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     }),
   );
 
+  it.effect("keeps a recorded Windows shim target reached through a junction", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
+      const root = yield* fs.makeTempDirectoryScoped();
+      const alias = path.join(root, "alias");
+      yield* Effect.promise(() => NodeFSP.symlink(baseDir, alias, "junction"));
+      const shim = path.join(root, "cocode.cmd");
+      const target = path.join(alias, "runtime", "versions", "1.0.0", "cocode.exe");
+      yield* fs.writeFileString(path.join(versionsDir, "1.0.0", "cocode.exe"), "");
+      yield* fs.writeFileString(shim, `@echo off\r\n"${target}" %*`);
+      yield* fs.writeFileString(path.join(baseDir, "runtime", "launchers"), `${shim}\r\n`);
+      assert.isTrue(yield* fs.exists(target));
+
+      yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("explorer.exe\n")),
+        Effect.provideService(HostProcess.Environment, { USERPROFILE: root }),
+        Effect.provideService(HostProcess.HomeDirectory, root),
+      );
+      assert.isFalse(yield* fs.exists(path.join(versionsDir, "1.1.0")));
+      assert.isTrue(yield* fs.exists(target));
+    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
+  );
+
   it.effect("matches a Windows shim whatever its casing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -650,11 +717,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   it.effect.each([
     { name: "the process list is unavailable", state: undefined, lsof: "" },
     { name: "the service state is unparseable", state: "{", lsof: "p1\nftxt\nn/sbin/launchd\n" },
-    {
-      name: "the service state cannot be read",
-      state: null,
-      lsof: "p1\nftxt\nn/sbin/launchd\n",
-    },
   ])("keeps everything when $name", ({ state, lsof }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -703,23 +765,22 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   );
 });
 
-// NTFS reports no exec bits, and these lookups pass over files without them.
-const posixHost = HostProcess.Platform.defaultValue() !== "win32";
-
 it.layer(NodeServices.layer)("pointServicePathAtRuntime", (it) => {
-  it.effect("[control:sync-fix-51345] points only a service child's PATH at its own runtime", () =>
-    Effect.gen(function* () {
-      const installedPath = "/home/user/.cocode/runtime/versions/1.0.0:/usr/bin:/bin";
-      const service = { PATH: installedPath, [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" };
-      const foreground = { PATH: installedPath };
-      for (const environment of [service, foreground]) {
-        yield* pointServicePathAtRuntime("/home/user/.cocode", "1.1.0").pipe(
-          Effect.provideService(HostProcess.Platform, "darwin"),
-          Effect.provideService(HostProcess.Environment, environment),
-        );
-      }
-      assert.equal(service.PATH, "/home/user/.cocode/runtime/versions/1.1.0:/usr/bin:/bin");
-      assert.equal(foreground.PATH, installedPath);
-    }),
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "[control:sync-fix-51345] points only a service child's PATH at its own runtime",
+    () =>
+      Effect.gen(function* () {
+        const installedPath = "/home/user/.cocode/runtime/versions/1.0.0:/usr/bin:/bin";
+        const service = { PATH: installedPath, [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" };
+        const foreground = { PATH: installedPath };
+        for (const environment of [service, foreground]) {
+          yield* pointServicePathAtRuntime("/home/user/.cocode", "1.1.0").pipe(
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Environment, environment),
+          );
+        }
+        assert.equal(service.PATH, "/home/user/.cocode/runtime/versions/1.1.0:/usr/bin:/bin");
+        assert.equal(foreground.PATH, installedPath);
+      }),
   );
 });

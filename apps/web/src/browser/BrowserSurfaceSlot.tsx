@@ -2,12 +2,16 @@ import { T } from "gt-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { acquireBrowserSurface, useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { useReturnToMainWindow } from "../threadPopoutActions";
 
+import {
+  acquireBrowserSurface,
+  browserSurfaceElementId,
+  useBrowserSurfaceStore,
+} from "./browserSurfaceStore";
 import { observeResize } from "../lib/observeResize";
 
 interface BrowserSurfaceSlotProps {
@@ -22,6 +26,11 @@ interface BrowserSurfaceSlotProps {
   readonly children?: ReactNode;
 }
 
+/**
+ * Where a desktop-hosted browser page shows. The page is a webview in the main window, and
+ * Electron destroys a webview that moves to another document, so a thread pop-out offers the
+ * way back to it instead. Only that explicit action moves the thread.
+ */
 export function BrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
   return useOwnerWindow() === window ? (
     <MainWindowBrowserSurfaceSlot {...props} />
@@ -118,6 +127,7 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     const stopObserving = observeResize(observed, update);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    // A sheet slides in with a transform, which moves the slot without resizing anything.
     sheet?.addEventListener("transitionend", update);
     return () => {
       stopObserving();
@@ -143,7 +153,14 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
 
   return (
     <>
-      <div ref={attachSurface} className={className} data-browser-surface-slot={tabId} />
+      <div
+        ref={attachSurface}
+        className={className}
+        data-browser-surface-slot={tabId}
+        // A modal sheet aria-hides the webview's fixed layer, so the slot adopts it in the
+        // accessibility tree; the webview cannot move into the sheet without losing its guest.
+        aria-owns={lifted !== null && visible ? browserSurfaceElementId(tabId) : undefined}
+      />
       {lifted === null
         ? children
         : liftedRect && visible

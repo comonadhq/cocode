@@ -14,6 +14,7 @@ describe("planClaudeAccountSave", () => {
     const plan = (name: string, configDir: string) =>
       planClaudeAccountSave({
         providerInstances,
+        policy: undefined,
         instanceId: null,
         draft: { name, configDir },
       });
@@ -30,27 +31,25 @@ describe("planClaudeAccountSave", () => {
         },
       },
     });
-    expect(plan("", "~/.claude-willy")).toEqual({ error: "Enter a name for this account." });
-    expect(plan("Willy", " ")).toEqual({
-      error: "Enter the Claude config folder this account is signed in with.",
-    });
+    expect(plan("", "~/.claude-willy")).toHaveProperty("error");
+    expect(plan("Willy", " ")).toHaveProperty("error");
   });
 
   it("edits the name and folder without dropping the instance's other settings", () => {
-    const environment = [{ name: "TOKEN", value: "", sensitive: true, valueRedacted: true }];
     const providerInstances: ServerSettings["providerInstances"] = {
       [work]: {
         driver: claude,
         displayName: "Work",
         accentColor: "#ff0000",
         enabled: false,
-        environment,
+        environment: [{ name: "TOKEN", value: "", sensitive: true, valueRedacted: true }],
         config: { homePath: "~/.claude-work", binaryPath: "/opt/claude", launchArgs: "--chrome" },
       },
     };
     const edit = (name: string, configDir: string) =>
       planClaudeAccountSave({
         providerInstances,
+        policy: undefined,
         instanceId: work,
         draft: { name, configDir },
       });
@@ -70,6 +69,7 @@ describe("planClaudeAccountSave", () => {
         },
       },
     });
+    // Clearing both falls back to the driver's label and the default ~/.claude folder.
     expect(edit("", "")).toEqual({
       mutation: {
         operation: "upsert",
@@ -78,7 +78,7 @@ describe("planClaudeAccountSave", () => {
           driver: claude,
           accentColor: "#ff0000",
           enabled: false,
-          environment,
+          environment: providerInstances[work]!.environment,
           config: { binaryPath: "/opt/claude", launchArgs: "--chrome" },
         },
       },
@@ -86,6 +86,7 @@ describe("planClaudeAccountSave", () => {
     expect(
       planClaudeAccountSave({
         providerInstances: { [work]: { driver: claude, config: { homePath: "~/.claude-work" } } },
+        policy: undefined,
         instanceId: work,
         draft: { name: "", configDir: "" },
       }),

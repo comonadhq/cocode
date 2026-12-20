@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   THEME_WALLPAPER_MAX_BYTES,
 } from "@cocode/contracts";
+import { T, useGT } from "gt-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
 import { randomUUID } from "../../lib/utils";
@@ -40,6 +41,7 @@ export function ThemeWallpaperField({
   readonly onChange: (draft: ThemeWallpaperDraft) => void;
   readonly onReadingChange: (reading: boolean) => void;
 }) {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
   const authorized = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
@@ -86,7 +88,7 @@ export function ThemeWallpaperField({
     onReadingChange(true);
     const buffer =
       file.size > THEME_WALLPAPER_MAX_BYTES
-        ? Promise.reject(new Error("Choose an image of 4 MB or less."))
+        ? Promise.reject(new Error(gt`Choose an image of 4 MB or less.`))
         : file.arrayBuffer();
     await buffer
       .then(async (raw) => {
@@ -103,7 +105,7 @@ export function ThemeWallpaperField({
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not read this image.");
+          setError(cause instanceof Error ? cause.message : gt`Could not read this image.`);
         }
       })
       .finally(() => {
@@ -116,10 +118,12 @@ export function ThemeWallpaperField({
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">Chat wallpaper</legend>
+      <legend className="text-sm font-medium">
+        <T>Chat wallpaper</T>
+      </legend>
       {target === null ? (
         <p className="text-xs text-muted-foreground">
-          Connect to an environment with settings access to upload an image.
+          <T>Connect to an environment with settings access to upload an image.</T>
         </p>
       ) : (
         <>
@@ -135,7 +139,7 @@ export function ThemeWallpaperField({
                 }
               }}
             >
-              <SelectTrigger aria-label="Wallpaper environment" size="sm">
+              <SelectTrigger aria-label={gt`Wallpaper environment`} size="sm">
                 <SelectValue>
                   {writable.find((option) => option.environmentId === target)?.label}
                 </SelectValue>
@@ -151,7 +155,7 @@ export function ThemeWallpaperField({
           ) : null}
           <Input
             accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-            aria-label="Wallpaper image"
+            aria-label={gt`Wallpaper image`}
             disabled={disabled || reading}
             nativeInput
             onChange={(event) => void selectFile(event)}
@@ -163,7 +167,7 @@ export function ThemeWallpaperField({
       )}
       {reading ? (
         <p className="text-xs text-muted-foreground" role="status">
-          Checking image…
+          <T>Checking image…</T>
         </p>
       ) : null}
       {error ? (
@@ -174,7 +178,7 @@ export function ThemeWallpaperField({
       {draft.kind === "upload" ? (
         <div className="space-y-1">
           <img
-            alt="Wallpaper preview"
+            alt={gt`Wallpaper preview`}
             className="h-20 w-full rounded-md object-cover"
             ref={previewRef}
           />
@@ -182,7 +186,9 @@ export function ThemeWallpaperField({
         </div>
       ) : null}
       {saved !== null && draft.kind === "keep" ? (
-        <p className="text-xs text-muted-foreground">This theme has a saved wallpaper.</p>
+        <p className="text-xs text-muted-foreground">
+          <T>This theme has a saved wallpaper.</T>
+        </p>
       ) : null}
       {draft.kind !== "keep" || saved !== null ? (
         <Button
@@ -195,10 +201,10 @@ export function ThemeWallpaperField({
           variant="outline"
         >
           {draft.kind === "clear"
-            ? "Keep wallpaper"
+            ? gt`Keep wallpaper`
             : draft.kind === "upload"
-              ? "Discard image"
-              : "Remove wallpaper"}
+              ? gt`Discard image`
+              : gt`Remove wallpaper`}
         </Button>
       ) : null}
     </fieldset>

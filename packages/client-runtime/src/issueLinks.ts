@@ -1,10 +1,8 @@
 import {
   IssueTrackerKind,
-  type IssueLinkedPullRequest,
   issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
-  type PullRequestRef,
   type RepositoryIdentity,
 } from "@cocode/contracts";
 import {
@@ -17,23 +15,6 @@ import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
-
-export function linkedIssuePullRequestRef(
-  issue: Pick<IssueRef, "projectId" | "tracker" | "host">,
-  link: Pick<IssueLinkedPullRequest, "url" | "repository" | "number">,
-): PullRequestRef | null {
-  const definition = sourceControlClients.find(issue.tracker);
-  if (definition === undefined) return null;
-  const parsed = sourceControlClients.parseChangeRequestUrl(link.url);
-  const target = parsed?.definition.kind === definition.kind ? parsed.link : null;
-  const host = target?.authority ?? target?.host ?? issue.host;
-  return {
-    projectId: issue.projectId,
-    ...(host === undefined ? {} : { host }),
-    repository: target?.repository ?? link.repository,
-    number: target?.number ?? link.number,
-  };
-}
 
 const issueBindingsByRepository = new WeakMap<
   RepositoryIdentity,
@@ -59,6 +40,25 @@ function linkAuthority(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A host whose hostname does not name it, such as GitHub Enterprise Server, is vouched for by a project on it. */
+function parseIssueLink(
+  url: string,
+  authority: string | null,
+  projects: ReadonlyArray<LinkProject>,
+) {
+  const parsed = sourceControlClients.parseIssueUrl(url);
+  if (parsed !== null || authority === null) return parsed;
+  const hostname = new URL(url).hostname.toLowerCase();
+  for (const project of projects) {
+    const bindings = projectIssueBindings(project);
+    if (!bindings.some((binding) => binding.host === hostname || binding.host === authority))
+      continue;
+    const known = sourceControlClients.parseIssueUrl(url, project.repositoryIdentity?.provider);
+    if (known !== null) return known;
+  }
+  return null;
 }
 
 function parseStandaloneIssueLink(url: string) {
@@ -151,19 +151,9 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
   /** The environment's standalone trackers and bindings; without them only git-host links resolve. */
   readonly trackers?: IssueTrackerConnectionList | undefined;
 }): { readonly project: Project; readonly ref: IssueRef } | null {
+  // A link names its server's port; a binding does only when its remote or web URL did.
   const authority = linkAuthority(input.url);
-  if (authority === null) return null;
-  const bindings = input.projects.flatMap((project) =>
-    projectIssueBindings(project).map((binding) => ({ project, binding })),
-  );
-  let parsed = sourceControlClients.parseIssueUrl(input.url);
-  if (parsed === null) {
-    for (const { binding } of bindings) {
-      if (binding.host !== authority) continue;
-      parsed = sourceControlClients.parseIssueUrl(input.url, binding.tracker);
-      if (parsed !== null) break;
-    }
-  }
+  const parsed = parseIssueLink(input.url, authority, input.projects);
   if (parsed === null)
     return resolveStandaloneIssueLink(
       input.url,
@@ -172,11 +162,14 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
       input.preferredProjectId,
     );
   const { definition, link } = parsed;
-  // A link names its server's port; a binding does only when its remote or web URL did.
-  const onHost = bindings.filter(
-    ({ binding }) =>
-      binding.tracker === definition.kind &&
-      (binding.host === link.host || binding.host === authority),
+  const onHost = input.projects.flatMap((project) =>
+    projectIssueBindings(project)
+      .filter(
+        (binding) =>
+          binding.tracker === definition.kind &&
+          (binding.host === link.host || binding.host === authority),
+      )
+      .map((binding) => ({ project, binding })),
   );
   const onAuthority = onHost.filter((candidate) => candidate.binding.host === authority);
   const bound = onAuthority.length > 0 ? onAuthority : onHost;

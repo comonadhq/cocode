@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import {
   DEFAULT_SERVER_SETTINGS,
   INCOGNITO_BROWSER_PROFILE_ID,
@@ -6,15 +6,7 @@ import {
   resolveBrowserProfiles,
 } from "@cocode/contracts";
 
-const settings = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-
-vi.mock("~/hooks/useSettings", () => ({
-  getClientSettings: () => settings.current,
-  useClientSettings: () => undefined,
-  ensureClientSettingsHydrated: vi.fn(async () => undefined),
-}));
-
-const { mergeBrowserProfiles, resolveProjectBrowserProfile } = await import("./browserDefaults");
+import { mergeBrowserProfiles, resolveProjectBrowserProfile } from "./browserDefaults";
 
 describe("getBrowserDefaults profile resolution", () => {
   it("merges local and reported profiles without duplicating ids", () => {

@@ -73,6 +73,7 @@ export function deriveThreadCheckpointSummaries(
   let assistantMessageIdsByRun: Map<RunId, MessageId | null | undefined> | undefined;
   let nextMessageIndex = -1;
   return projection.checkpoints.flatMap((checkpoint) => {
+    // A revert keeps the checkpoints of the turns it discarded, marked stale.
     if (
       checkpoint.appRunOrdinal === null ||
       checkpoint.runId === null ||
@@ -89,6 +90,8 @@ export function deriveThreadCheckpointSummaries(
       }
       nextMessageIndex = messages.length - 1;
     }
+    // Resume the reverse scan only as far as this checkpoint needs. Recent
+    // checkpoints must not force a traversal of unrelated older history.
     while (nextMessageIndex >= 0 && assistantMessageIdsByRun.get(checkpoint.runId) === undefined) {
       const message = messages[nextMessageIndex--]!;
       const { runId, role } = message;

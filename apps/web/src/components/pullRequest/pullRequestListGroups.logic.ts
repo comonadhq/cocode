@@ -3,11 +3,14 @@ import type {
   PullRequestListFilters,
   PullRequestListResult,
 } from "@cocode/contracts";
+import {
+  comparePullRequestsByRecency,
+  type EnvironmentPullRequestEntry,
+} from "@cocode/client-runtime/pull-request-list-merge";
 
 import type { PullRequestTabStatusSeed } from "~/components/RightPanelTabs";
 import { pullRequestSurfaceId } from "~/rightPanelStore";
 import {
-  comparePullRequestsByRecency,
   filterPullRequestsByInvolvement,
   groupPullRequestsByInvolvement,
   matchesPullRequestFilters,
@@ -16,7 +19,6 @@ import {
   pullRequestEntryKey,
   pullRequestEntryViewer,
   rankPullRequestMatches,
-  type EnvironmentPullRequestEntry,
   type PullRequestPartitionsSnapshot,
 } from "./pullRequestList.logic";
 
@@ -41,6 +43,7 @@ export function pullRequestGroups({
   partitionsWanted,
 }: {
   known: ReadonlyArray<EnvironmentPullRequestEntry>;
+  /** The text-free rows already loaded, or undefined when the typed filters cannot vet them. */
   baseline: ReadonlyArray<EnvironmentPullRequestEntry> | undefined;
   providers: PullRequestListResult["providers"];
   viewers: PullRequestListResult["viewers"];

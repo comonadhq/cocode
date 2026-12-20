@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- CRX3 signature verification requires Node's SPKI crypto primitives.
+// oxlint-disable effecttsgo/node-builtin-import -- CRX3 signature verification requires Node's SPKI crypto primitives.
 import { BrowserExtensionError } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "node:crypto";

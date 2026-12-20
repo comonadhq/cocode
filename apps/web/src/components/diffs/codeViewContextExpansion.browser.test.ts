@@ -24,6 +24,8 @@ function parsePartialDiff() {
   return parsePatchFiles(PATCH, { cacheKeyPrefix: "notes" })[0]!.files[0]!;
 }
 
+// A diff refresh re-parses an unchanged patch into a new object with the same cacheKey.
+// Upstream keeps rendering the old object and then discards the file contents loaded for it.
 it("expands hidden context after the host re-supplies an unchanged partial diff", async () => {
   await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
   const root = document.createElement("div");

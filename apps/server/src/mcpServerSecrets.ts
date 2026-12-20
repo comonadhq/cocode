@@ -3,7 +3,7 @@
  * the wire, as `{value: "", valueRedacted: true}`; sending that back keeps the secret.
  * Servers sit in the environment's `mcpServers` and each project's entry; helpers walk both.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; legacy key derivation stays a plain function.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; legacy key derivation stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import type {
   McpHttpTransport,

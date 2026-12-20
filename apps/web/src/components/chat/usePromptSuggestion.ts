@@ -5,7 +5,7 @@ import type { Thread } from "../../types";
 import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { announcedRun } from "@cocode/client-runtime/state/thread-activity-announcement";
+import { offeredPromptSuggestion } from "@cocode/client-runtime/state/thread-activity-announcement";
 
 // Dismissed suggestions, keyed by environment and run, shared by every mounted composer and kept
 // across remounts. Run ids derive from thread ids, which can repeat across environments.
@@ -17,29 +17,6 @@ const subscribeDismissed = (listener: () => void) => {
 };
 const readDismissed = () => dismissedKeys;
 const dismissKey = (environmentId: EnvironmentId, runId: RunId) => `${environmentId}\u0000${runId}`;
-
-function offeredPromptSuggestion<Suggestion extends { readonly runId: RunId }>(
-  suggestion: Suggestion | null | undefined,
-  latestRun: Thread["latestRun"] | undefined,
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): Suggestion | null {
-  const run = announcedRun(latestRun ?? null, runs);
-  const skippedUnseenRun =
-    latestRun != null &&
-    run?.runId !== latestRun.runId &&
-    !runs.some(
-      (candidate) =>
-        candidate.id === latestRun.runId &&
-        candidate.status === "cancelled" &&
-        candidate.startedAt === null,
-    );
-  return suggestion &&
-    !skippedUnseenRun &&
-    run?.runId === suggestion.runId &&
-    run.status === "completed"
-    ? suggestion
-    : null;
-}
 
 /**
  * The suggestion to insert when Tab or the hint accepts it. The hint unmounts a render after

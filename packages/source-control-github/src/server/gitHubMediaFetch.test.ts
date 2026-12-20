@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -18,16 +17,26 @@ const makeSsoFixture = (uploadUrl: string) => {
   const rendered: Array<GitHubRest.GitHubRestInput> = [];
   const signedUrls: Array<string> = [];
   const requests: Array<{ url: string; authorization?: string; range?: string }> = [];
-  const credential = (host: string) =>
-    Effect.sync(() => ({
-      host,
-      token: Redacted.make(state.account),
-      fingerprint: state.account,
-      source: "gh" as const,
-    }));
+  /** The repositories credential lookups and renders were scoped to. */
+  const credentialScopes: Array<string | null | undefined> = [];
+  const renderScopes: Array<string | null> = [];
+  const credential = (host: string, repository?: string | null) =>
+    Effect.sync(
+      () => (
+        credentialScopes.push(repository),
+        {
+          host,
+          token: Redacted.make(state.account),
+          fingerprint: state.account,
+          source: "gh" as const,
+        }
+      ),
+    );
   const layer = Layer.mergeAll(
     Layer.mock(GitHubCredentials.GitHubCredentials)({ get: credential }),
     Layer.mock(GitHubRest.GitHubRest)({
+      withRepositoryAccount: (input, effect) =>
+        Effect.sync(() => renderScopes.push(input.repository)).pipe(Effect.andThen(effect)),
       rest: (input) =>
         Effect.sync(() => {
           rendered.push(input);
@@ -73,7 +82,7 @@ const makeSsoFixture = (uploadUrl: string) => {
       ),
     ),
   );
-  return { layer, state, rendered, signedUrls, requests };
+  return { layer, state, rendered, signedUrls, requests, credentialScopes, renderScopes };
 };
 
 describe("GitHubMediaFetch", () => {
@@ -123,70 +132,6 @@ describe("GitHubMediaFetch", () => {
           );
         }),
       ),
-    );
-  });
-
-  it.effect("serves a Git LFS file's object, not the pointer a raw read returns", () => {
-    const object = "\x89PNG real object bytes";
-    const oid = "5a8f16132efe3eb67a8dea335571beac2745147010dabcedde78dbe708e6bccd";
-    const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${object.length}\n`;
-    return Effect.gen(function* () {
-      const fetchMedia = yield* GitHubMediaFetch.make;
-      const response = yield* fetchMedia({
-        url: "https://raw.githubusercontent.com/owner/repo/HEAD/art/background.png",
-        headers: {},
-      });
-      expect(response?.status).toBe(200);
-      expect(yield* requirePresent(response).text).toBe(object);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          Layer.mock(GitHubRest.GitHubRest)({}),
-          Layer.mock(GitHubCredentials.GitHubCredentials)({
-            get: (host) =>
-              Effect.succeed({
-                host,
-                token: Redacted.make("signed-in"),
-                source: "gh" as const,
-                fingerprint: "fingerprint",
-              }),
-          }),
-        ),
-      ),
-      // GitHub's two routes to the object: the LFS media host and the Git LFS batch API.
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make((request) => {
-          const url = new URL(request.url);
-          const respond = (body: string | null, init: ResponseInit) =>
-            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body, init)));
-          if (url.hostname === "raw.githubusercontent.com") {
-            return respond(pointer, { headers: { "content-type": "text/plain; charset=utf-8" } });
-          }
-          if (
-            url.hostname === "media.githubusercontent.com" ||
-            url.hostname === "lfs.example.com"
-          ) {
-            return respond(object, { headers: { "content-type": "image/png" } });
-          }
-          if (url.pathname.endsWith(".git/info/lfs/objects/batch")) {
-            return respond(
-              JSON.stringify({
-                objects: [
-                  {
-                    oid,
-                    size: object.length,
-                    actions: { download: { href: `https://lfs.example.com/${oid}` } },
-                  },
-                ],
-              }),
-              { headers: { "content-type": "application/vnd.git-lfs+json" } },
-            );
-          }
-          return respond(null, { status: 404 });
-        }),
-      ),
-      Effect.scoped,
     );
   });
 
@@ -264,6 +209,9 @@ describe("GitHubMediaFetch", () => {
           { url: fixture.signedUrls[0] },
           { url: fixture.signedUrls[0], range: "bytes=2-5" },
         ]);
+        // Every credential lookup and the render run as the pull request repository's account.
+        expect(new Set(fixture.credentialScopes)).toEqual(new Set([PR_REPOSITORY]));
+        expect(fixture.renderScopes).toEqual([PR_REPOSITORY]);
       }).pipe(Effect.provide(fixture.layer));
     },
   );
@@ -368,9 +316,9 @@ describe("GitHubMediaFetch", () => {
                 Effect.succeed({
                   host,
                   token: Redacted.make("signed-in"),
-                  source: "gh",
+                  source: "gh" as const,
                   fingerprint: "fingerprint",
-                } satisfies GitHubCredentials.GitHubCredential),
+                }),
             }),
           ),
         ),

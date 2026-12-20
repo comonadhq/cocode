@@ -380,33 +380,41 @@ it.effect("surfaces what the login command printed when it exits non-zero", () =
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect.each([
-  { data: undefined, message: "Connect to the VPN.", expected: "Connect to the VPN." },
-  {
-    data: { details: "  Sign in again. " },
-    message: "Internal error",
-    expected: "Internal error. Sign in again.",
-  },
-  {
-    data: "Check the connection.",
-    message: "Internal error.",
-    expected: "Internal error. Check the connection.",
-  },
-  {
-    data: { details: "Try again." },
-    message: "No connection. Try again.",
-    expected: "No connection. Try again.",
-  },
-  { data: { details: 1 }, message: "Unavailable", expected: "Unavailable" },
-])(
-  "[control:sync-fix-50575] reports the agent sign-in reason for $data",
-  ({ data, message, expected }) =>
+it.effect("surfaces the agent error message when authenticate fails with AcpRequestError", () =>
+  Effect.gen(function* () {
+    const error = new AcpRequestError({
+      method: "authenticate",
+      code: -32000,
+      errorMessage: "Connect to the VPN, then sign in again.",
+    });
+    const h = yield* makeHarness(
+      browserMethod,
+      false,
+      decodeSettings({ agentId: "test-agent" }),
+      instanceId,
+      error,
+    );
+    yield* h.controller.start("owner", Effect.void, "browser");
+    const failed = yield* h.phase("failed");
+    assert.strictEqual(
+      failed.message,
+      "The ACP agent could not complete sign-in. Connect to the VPN, then sign in again.",
+    );
+    assert.deepEqual(h.changed, []);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "[control:sync-fix-50575] surfaces error.data.details when authenticate fails with a generic message",
+  () =>
     Effect.gen(function* () {
+      const details =
+        "Missing API key for openai auth. Provide an API key via settings (security.auth.apiKey), or set the environment variable 'OPENAI_API_KEY'.";
       const error = new AcpRequestError({
         method: "authenticate",
-        code: -32000,
-        errorMessage: message,
-        data,
+        code: -32603,
+        errorMessage: "Internal error",
+        data: { details },
       });
       const h = yield* makeHarness(
         browserMethod,
@@ -417,7 +425,7 @@ it.effect.each([
       );
       yield* h.controller.start("owner", Effect.void, "browser");
       const failed = yield* h.phase("failed");
-      assert.strictEqual(failed.message, `The ACP agent could not complete sign-in. ${expected}`);
+      assert.include(failed.message, details);
       assert.deepEqual(h.changed, []);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

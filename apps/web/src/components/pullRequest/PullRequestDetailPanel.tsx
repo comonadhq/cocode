@@ -1,15 +1,14 @@
-import { pullRequestMergeQueueLabel } from "@cocode/client-runtime/pull-request-checks";
 import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
   resolvePullRequestReviewAnchor,
   type PullRequestAnchor,
 } from "@cocode/shared/pullRequestAnchor";
-import { projectChangeRequestUrl } from "@cocode/client-runtime/change-request-links";
 import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@cocode/client-runtime/state/pull-requests";
 import { normalizeThreadPullRequestKey } from "@cocode/client-runtime/thread-pull-requests";
 import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
+import { pullRequestReferenceHostTarget } from "@cocode/client-runtime/change-request-links";
 import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
   executeAtomQuery,
@@ -51,6 +50,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+import { msg, T, useGT, useMessages, Var, select, plural, part, type Msg } from "gt-react";
+
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import type { MessageResolver } from "~/i18n/messages";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { type PullRequestDetailTab, useRightPanelStore } from "~/rightPanelStore";
@@ -83,7 +87,7 @@ import { PullRequestStackMenu } from "./PullRequestStackMenu";
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import {
-  capitalizeTerm,
+  pullRequestAuthenticationSettingsProvider,
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
@@ -111,12 +115,11 @@ import {
   pullRequestRefKey,
   usePullRequestDetail,
 } from "./usePullRequestDetail";
-import { pullRequestDiffQueryInput } from "./pullRequestDiffQuery";
 import { PullRequestActionsMenu } from "./PullRequestActionsMenu";
 import {
-  PullRequestApproveAction,
   PullRequestApproveWorkflowsButton,
   PullRequestCheckoutMenu,
+  PullRequestApproveAction,
   PullRequestPrimaryAction,
   PullRequestResolveConflictsButton,
 } from "./PullRequestDetailActions";
@@ -180,6 +183,7 @@ import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
 import {
   PullRequestActorLabel,
   PullRequestMetaLine,
+  PullRequestReviewDecisionGlyph,
   PullRequestReviewOutcomeIcon,
   pullRequestChecksState,
   pullRequestChecksStatePresentation,
@@ -187,64 +191,147 @@ import {
   resolvePullRequestState,
   summarizePullRequestChecks,
 } from "./pullRequestPresentation";
+import { resolveFilterOptions } from "./pullRequestListOptions";
 import { PullRequestGuideTab } from "./PullRequestGuideTab";
 import { guideRunKey, useGuideRunStore } from "./guide/guideRunStore";
 import { useReviewGuideWriter } from "./guide/useReviewGuideWriter";
 
-const actionFailureLabels = (term: string): Record<PullRequestAction, string> => ({
-  merge: `Could not merge this ${term}`,
-  ready: "Could not mark this ready for review",
-  draft: "Could not convert this to a draft",
-  close: `Could not close this ${term}`,
-  reopen: `Could not reopen this ${term}`,
-  "update-branch": "Could not update this branch",
-  "enable-auto-merge": "Could not turn on auto-merge",
-  "disable-auto-merge": "Could not turn off auto-merge",
-  revert: `Could not open a revert ${term}`,
-  "delete-branch": "Could not delete this branch",
-  "approve-workflows": "Could not approve workflows",
+import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeRequestTerm";
+
+const actionFailureLabels = (
+  term: ChangeRequestTermKind,
+  m: MessageResolver,
+): Record<PullRequestAction, string> => ({
+  merge: m(
+    msg`Could not merge this ${select(
+      { term },
+      {
+        mr: "merge request",
+        cr: "change request",
+        other: "pull request",
+      },
+    )}`,
+  ),
+  ready: m(msg("Could not mark this ready for review")),
+  draft: m(msg("Could not convert this to a draft")),
+  close: m(
+    msg`Could not close this ${select(
+      { term },
+      {
+        mr: "merge request",
+        cr: "change request",
+        other: "pull request",
+      },
+    )}`,
+  ),
+  reopen: m(
+    msg`Could not reopen this ${select(
+      { term },
+      {
+        mr: "merge request",
+        cr: "change request",
+        other: "pull request",
+      },
+    )}`,
+  ),
+  "update-branch": m(msg("Could not update this branch")),
+  "enable-auto-merge": m(msg("Could not turn on auto-merge")),
+  "disable-auto-merge": m(msg("Could not turn off auto-merge")),
+  revert: m(
+    msg`Could not open a revert ${select(
+      { term },
+      {
+        mr: "merge request",
+        cr: "change request",
+        other: "pull request",
+      },
+    )}`,
+  ),
+  "delete-branch": m(msg("Could not delete this branch")),
+  "approve-workflows": m(msg("Could not approve workflows")),
 });
 
-const actionFailureHints = (term: string): Record<PullRequestAction, string> => ({
-  merge:
-    "The host refused the merge. Check that you have write access, that the checks it requires have passed, and that the branch is not conflicting.",
-  ready: "The host refused it. Check that you have write access to this repository.",
-  draft: "The host refused it. Check that you have write access to this repository.",
-  close: "The host refused it. Check that you have write access, or that you opened it.",
-  reopen:
-    "The host refused it. Check that you have write access, and that the branch still exists.",
-  "update-branch":
-    "The host refused it. Check that you have write access to the branch (a fork branch also needs its author to allow edits from maintainers), and that it does not conflict with the base.",
-  "enable-auto-merge":
-    "The host refused it. Check that this repository allows auto-merge, that you have write access, and that there is something left for it to wait on.",
-  "disable-auto-merge":
-    "The host refused it. Check that you have write access, and that the merge has not already happened.",
-  revert: `The host refused it. Check that you have write access and that this ${term} was merged on the host.`,
-  "delete-branch":
-    "The host refused it. Check that you have write access to the source repository and that the branch has not moved since this page loaded.",
-  "approve-workflows":
-    "The host refused it. Check that you have Actions write access and that these workflow runs are still awaiting approval.",
+const actionFailureHints = (
+  term: ChangeRequestTermKind,
+  m: MessageResolver,
+): Record<PullRequestAction, string> => ({
+  merge: m(
+    msg(
+      "The host refused the merge. Check that you have write access, that the checks it requires have passed, and that the branch is not conflicting.",
+    ),
+  ),
+  ready: m(msg("The host refused it. Check that you have write access to this repository.")),
+  draft: m(msg("The host refused it. Check that you have write access to this repository.")),
+  close: m(msg("The host refused it. Check that you have write access, or that you opened it.")),
+  reopen: m(
+    msg("The host refused it. Check that you have write access, and that the branch still exists."),
+  ),
+  "update-branch": m(
+    msg(
+      "The host refused it. Check that you have write access to the branch (a fork branch also needs its author to allow edits from maintainers), and that it does not conflict with the base.",
+    ),
+  ),
+  "enable-auto-merge": m(
+    msg(
+      "The host refused it. Check that this repository allows auto-merge, that you have write access, and that there is something left for it to wait on.",
+    ),
+  ),
+  "disable-auto-merge": m(
+    msg(
+      "The host refused it. Check that you have write access, and that the merge has not already happened.",
+    ),
+  ),
+  revert: m(
+    msg`The host refused it. Check that you have write access and that this ${select(
+      { term },
+      {
+        mr: "merge request",
+        cr: "change request",
+        other: "pull request",
+      },
+    )} was merged on the host.`,
+  ),
+  "delete-branch": m(
+    msg(
+      "The host refused it. Check that you have write access to the source repository and that the branch has not moved since this page loaded.",
+    ),
+  ),
+  "approve-workflows": m(
+    msg(
+      "The host refused it. Check that you have Actions write access and that these workflow runs are still awaiting approval.",
+    ),
+  ),
 });
 
-const UPDATE_BRANCH_REBASE_FAILURE_HINT =
-  "The host refused it. A rebase stops at the first commit that does not apply cleanly; updating with a merge commit may still work.";
+const AUTO_MERGE_LABELS: Record<PullRequestMergeMethod, string> = {
+  merge: msg("Auto-merge (merge)"),
+  squash: msg("Auto-merge (squash and merge)"),
+  rebase: msg("Auto-merge (rebase and merge)"),
+  "fast-forward": msg("Auto-merge (fast-forward merge)"),
+};
 
-const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string }> = [
-  { value: "summary", label: "Summary" },
-  { value: "guide", label: "Guide" },
-  { value: "timeline", label: "Timeline" },
-  { value: "code", label: "Code" },
+const UPDATE_BRANCH_REBASE_FAILURE_HINT = msg(
+  "The host refused it. A rebase stops at the first commit that does not apply cleanly; updating with a merge commit may still work.",
+);
+
+const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string | Msg }> = [
+  { value: "summary", label: msg({ context: "pull request tab" })`Summary` },
+  { value: "guide", label: msg({ context: "pull request tab" })`Guide` },
+  { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
+  { value: "code", label: msg({ context: "pull request tab" })`Code` },
+  { value: "artifacts", label: msg({ context: "pull request tab" })`Artifacts` },
 ];
 
 // Defer the diff viewer's worker pool until Code is approached.
 const loadCodeTab = () => import("./PullRequestCodeTab");
 const PullRequestCodeTab = lazy(loadCodeTab);
+const PullRequestArtifactsTab = lazy(() => import("./PullRequestArtifactsTab"));
 
-function reportCheckoutCommandError(error: Error) {
+function reportCheckoutCommandError(error: Error, m: MessageResolver) {
   toastManager.add({
     type: "error",
-    title: "Could not copy checkout command",
-    description: error.message,
+    title: m(msg("Could not copy checkout command")),
+    description: thrownErrorMessage(error, m),
   });
 }
 
@@ -309,12 +396,13 @@ function linkedTab(anchor: PullRequestAnchor | null): PullRequestDetailTab | nul
   }
 }
 
+// Tabs restore their scroll on remount; a header left expanded would condense over the
+// restored position and its scroll compensation would move the view.
 const condensedByScopeKey = new Map<string, Partial<Record<PullRequestDetailTab, boolean>>>();
 
 export function PullRequestDetailPanel({
   environmentId,
   shortcutsEnabled,
-  visible = true,
   getShortcutContext,
   threadRef = null,
   reference: requestedReference,
@@ -335,7 +423,6 @@ export function PullRequestDetailPanel({
 }: {
   environmentId: EnvironmentId;
   shortcutsEnabled: boolean;
-  visible?: boolean;
   getShortcutContext: () => ShortcutMatchContext;
   onSelectPullRequest?: ((reference: PullRequestRef) => void) | undefined;
   threadRef?: ScopedThreadRef | null;
@@ -357,11 +444,16 @@ export function PullRequestDetailPanel({
   composerDraftTarget?: ScopedThreadRef | DraftId;
   onBack?: (() => void) | undefined;
   onGuideShown?: (() => void) | undefined;
+  /** A clicked link into this pull request, waiting to be shown. */
   revealUrl?: string | undefined;
+  /** Reports the link it was given shown or missing, so a newer link stays pending. */
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
   initialTab?: PullRequestDetailTab;
   onTabChange?: ((tab: PullRequestDetailTab) => void) | undefined;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const environmentConfigs = useServerConfigs();
   const projects = useProjects();
   const project = projects.find(
@@ -374,12 +466,8 @@ export function PullRequestDetailPanel({
     resolvePullRequestReference(requestedReference, repositoryIdentity, supportsThreadPullRequests),
   );
   const loadingCheckoutCommand = loadingPullRequestCheckoutCommand(reference, repositoryIdentity);
-  const unavailableHostUrl = projectChangeRequestUrl(
-    repositoryIdentity,
-    reference.repository,
-    reference.number,
-  );
-  const pullRequestKey = pullRequestRefKey(reference);
+  const referenceHost = pullRequestReferenceHostTarget(reference, repositoryIdentity);
+  const unavailableHostUrl = referenceHost.url;
   const matchingListEntry =
     listEntry?.projectId === reference.projectId &&
     listEntry.repository.toLowerCase() === reference.repository.toLowerCase() &&
@@ -407,19 +495,21 @@ export function PullRequestDetailPanel({
   const [threadPickerOpen, setThreadPickerOpen] = useState(false);
   const [openReviewRequest, setOpenReviewRequest] = useState(0);
   const backgroundThread = use(BackgroundThreadContext);
+  // The panel's own window: a thread pop-out's panel must not take the main window's keys.
   const view = useOwnerWindow();
   const revealAnchor = parsePullRequestAnchor(revealUrl);
   const [selectedTab, setTab] = useState<PullRequestDetailTab>(
     () => linkedTab(revealAnchor) ?? initialTab,
   );
-  const [codeIntent, setCodeIntent] = useState<string | null>(null);
   const reviewGuidesEnabled = useEnvironmentSettings(
     environmentId,
     (settings) => settings.reviewGuidesEnabled,
   );
   const guideKey = guideRunKey(environmentId, reference);
+  // Derived after the query hooks so React Compiler caches closures keyed on it.
+  const pullRequestKey = pullRequestRefKey(reference);
   const pageTab = useGuideRunStore((state) =>
-    tabOnPage && state.pageDetailTab?.key === guideKey ? state.pageDetailTab.tab : null,
+    tabOnPage ? (state.pageDetailTabs[guideKey] ?? null) : null,
   );
   const requestedTab = tabOnPage ? (pageTab ?? initialTab) : selectedTab;
   const tabScopeKey = `${environmentId}:${pullRequestKey}`;
@@ -433,8 +523,8 @@ export function PullRequestDetailPanel({
   const loadActivity = shouldLoadPullRequestActivity({
     activeTab: effectiveTabBeforeDetail,
     mountedTabs: tabMountState.key === tabScopeKey ? tabMountState.tabs : null,
-    activityIntent: activityIntentKey === tabScopeKey,
-    backgroundThread: backgroundThread || !visible,
+    activityIntent: activityIntentKey === pullRequestKey,
+    backgroundThread,
     hasTimelineReveal: revealAnchor?.kind === "timeline",
   });
   const {
@@ -447,13 +537,21 @@ export function PullRequestDetailPanel({
     detail,
     observedAt,
   } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
+  const codeTabAvailable = detail === null || detail.capabilities.diff;
+  const hostClient = sourceControlClients.get(detail?.provider);
+  const artifactsUrl = detail?.capabilities.artifacts
+    ? hostClient.changeRequestArtifactsUrl?.(detail.url)
+    : null;
   const isTabAvailable = (value: PullRequestDetailTab) =>
-    (value !== "code" || detail === null || detail.capabilities.diff) &&
-    (value !== "guide" || reviewGuidesEnabled);
+    (value !== "code" || codeTabAvailable) &&
+    (value !== "guide" || reviewGuidesEnabled) &&
+    (value !== "artifacts" || !!artifactsUrl);
   // An unavailable tab falls back without overwriting the saved selection.
-  const tab = isTabAvailable(requestedTab) ? requestedTab : "summary";
+  const tab =
+    detail === null || isTabAvailable(effectiveTabBeforeDetail)
+      ? effectiveTabBeforeDetail
+      : "summary";
   const selectTab = (next: PullRequestDetailTab) => {
-    setCodeIntent(null);
     if (tabOnPage) useGuideRunStore.getState().showPageDetailTab(guideKey, next);
     else setTab(next);
     onTabChange?.(next);
@@ -482,7 +580,8 @@ export function PullRequestDetailPanel({
     void loadCodeTab();
     selectTab("code");
   };
-  const findingsFetchAbortRef = useRef<{ key: string; controller: AbortController } | null>(null);
+  // Cached activity can predate a linked comment, so a miss waits for one host read. `after` is
+  // when that read's invalidation finished; null while it runs.
   const revealHostRead = useRef<{ readonly url: string; readonly after: number | null } | null>(
     null,
   );
@@ -499,6 +598,7 @@ export function PullRequestDetailPanel({
       void loadCodeTab();
     }
     selectTab(next);
+    // These name a tab, not a place in it.
     if (revealAnchor?.kind === "code" || revealAnchor?.kind === "commits") settleReveal(revealUrl);
   });
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a clicked link lives in the panel store and selects its tab even when the panel is already mounted
@@ -515,23 +615,21 @@ export function PullRequestDetailPanel({
   } else if (!tabMountState.tabs.has(tab)) {
     setTabMountState({ key: tabScopeKey, tabs: new Set(tabMountState.tabs).add(tab) });
   }
-  const tabIntentScope = JSON.stringify([environmentId, reference, tab, visible, detail?.headSha]);
-  const canPrefetchCode =
-    visible &&
-    detail?.capabilities.diff === true &&
-    selectedCodeCommitOid === null &&
-    !mountedTabs.has("code");
-  if (codeIntent !== null && (codeIntent !== tabIntentScope || !canPrefetchCode)) {
-    setCodeIntent(null);
-  }
+  // A pointer on the Code tab reads the page it opens on; only intent costs the host a read.
+  const [codeIntentKey, setCodeIntentKey] = useState<string | null>(null);
   useEnvironmentQuery(
-    codeIntent === tabIntentScope && canPrefetchCode
-      ? pullRequestEnvironment.diff({
-          environmentId,
-          input: pullRequestDiffQueryInput(reference, detail?.headSha),
-        })
+    codeIntentKey === pullRequestKey && !mountedTabs.has("code")
+      ? pullRequestEnvironment.diff({ environmentId, input: { ...reference } })
       : null,
   );
+  // Scoped to the pull request key so query updates keep tab handlers stable
+  // while a pending hover timer still targets the pull request that started it.
+  const handleTabIntent = (item: PullRequestDetailTab) => {
+    if (pullRequestTabUsesActivity(item)) setActivityIntentKey(pullRequestKey);
+    if (item !== "code") return;
+    void loadCodeTab();
+    setCodeIntentKey(pullRequestKey);
+  };
   // Each tab restores the condensed state its own scrolling left behind.
   const [condensedByTab, setCondensedByTab] = useState<
     Partial<Record<PullRequestDetailTab, boolean>>
@@ -590,16 +688,34 @@ export function PullRequestDetailPanel({
   const turnRefresh = usePullRequestTurnRefresh(environmentId, reference);
   const handoffSummary = detail ?? sharedSummary;
   const terminology = sourceControlClients.get(
-    handoffSummary?.provider ?? listEntry?.provider ?? repositoryIdentity?.provider,
+    handoffSummary?.provider ?? listEntry?.provider ?? referenceHost.provider,
   ).changeRequest;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { copyToClipboard: copyReference } = useCopyToClipboard<string>({
-    target: `${terminology.singular} reference`,
-    onError: (error, label) =>
+    target: {
+      target: `${terminology.singular} reference`,
+      unavailableMessage: msg`Clipboard API is unavailable while copying ${select(
+        { term: changeRequestTermKind(terminology) },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )} reference.`,
+      failureMessage: msg`Failed to copy ${select(
+        { term: changeRequestTermKind(terminology) },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )} reference to the clipboard.`,
+    },
+    onError: (error, failureTitle) =>
       toastManager.add({
         type: "error",
-        title: `Failed to copy ${label}`,
-        description: error.message,
+        title: failureTitle,
+        description: thrownErrorMessage(error, resolve),
       }),
   });
   const copyFromShortcut = useEffectEvent((event: KeyboardEvent) => {
@@ -617,7 +733,20 @@ export function PullRequestDetailPanel({
     if (command !== "pullRequest.copyNumber") return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) copyReference(`#${reference.number}`, `${terminology.shortLabel} number`);
+    if (!event.repeat)
+      copyReference(
+        `#${reference.number}`,
+        resolve(
+          msg`Failed to copy ${select(
+            { term: changeRequestTermKind(terminology) },
+            {
+              mr: "MR",
+              cr: "change request",
+              other: "PR",
+            },
+          )} number`,
+        ),
+      );
   });
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- window keydown capture listener for the copy-number shortcut
   useEffect(() => {
@@ -636,8 +765,7 @@ export function PullRequestDetailPanel({
     detail === null
       ? null
       : (sourceControlClients.parseChangeRequestUrl(detail.url)?.link.repositoryUrl ?? null);
-  const hostClient = sourceControlClients.get(detail?.provider);
-  const openOnHostText = openOnHostLabel(hostClient);
+  const openOnHostText = openOnHostLabel(hostClient, resolve);
   const markdownContext = pullRequestMarkdownContext(
     detail?.provider ?? null,
     detail?.url ?? null,
@@ -646,7 +774,7 @@ export function PullRequestDetailPanel({
   );
   const authorProfileUrl =
     detail?.author && repositoryUrl !== null
-      ? hostClient.authorProfileUrl(detail.author.login, repositoryUrl)
+      ? hostClient.authorProfileUrl(detail.author, repositoryUrl)
       : null;
   const checkoutCommand = handoffSummary
     ? pullRequestCheckoutCommand(
@@ -686,14 +814,12 @@ export function PullRequestDetailPanel({
     stackError: nativeStackQuery.error,
   });
   const stackOwnsMerge = supportsStackActions && nativeStack !== null;
-  const queue = detail?.mergeQueue;
-  const stackAutoMerge =
-    !queue && supportsStackActions && detail?.capabilities.stackAutoMerge === true;
+  const stackAutoMerge = supportsStackActions && detail?.capabilities.stackAutoMerge === true;
   const mergeBlockedReason = canMergeSinglePullRequest
     ? null
     : nativeStackQuery.error
-      ? "Couldn't check stack membership"
-      : "Checking stack membership…";
+      ? gt`Couldn't check stack membership`
+      : gt`Checking stack membership…`;
   const activityPending = activityQuery.isPending && activity === null;
   const activityError = activity === null ? activityQuery.error : null;
   // Reads only the refresh functions: the query views are new whenever a read starts or settles,
@@ -758,6 +884,7 @@ export function PullRequestDetailPanel({
   const invalidate = useAtomCommand(pullRequestEnvironment.invalidate, { reportFailure: false });
   const [isInvalidating, setIsInvalidating] = useState(false);
   const refreshing = isInvalidating || detailQuery.isPending;
+  /** Resolves whether the host cache was invalidated before the refetch. */
   const refetchFromHost = async () => {
     setIsInvalidating(true);
     // Atom commands settle without throwing, so reset always runs.
@@ -767,8 +894,10 @@ export function PullRequestDetailPanel({
     setIsInvalidating(false);
     return invalidated._tag === "Success";
   };
+  const refreshArtifacts = useRef<(() => void) | null>(null);
   const refreshFromHost = async () => {
     await refetchFromHost();
+    refreshArtifacts.current?.();
   };
   const timelineAnchor =
     revealAnchor?.kind !== "timeline"
@@ -780,12 +909,13 @@ export function PullRequestDetailPanel({
             detail.comments,
             detail.reviewThreads,
           );
+  // Loaded activity without the linked item, keyed by load so a refetch is checked again.
   const revealMissedAt =
     timelineAnchor !== null &&
     detail !== null &&
     loadActivity &&
     !activityQuery.isPending &&
-    !buildPullRequestTimeline(detail).some((event) =>
+    !buildPullRequestTimeline(detail, resolve).some((event) =>
       pullRequestTimelineEventMatches(event, timelineAnchor),
     )
       ? activityQuery.dataUpdatedAt
@@ -799,11 +929,14 @@ export function PullRequestDetailPanel({
       revealHostRead.current = request;
       void refetchFromHost().then((invalidated) => {
         if (revealHostRead.current !== request) return;
+        // Without an invalidation the refetch could only repeat the cached read.
         if (!invalidated) return settleReveal(request.url);
         revealHostRead.current = { url: request.url, after: Date.now() };
       });
       return;
     }
+    // A read that finished before the invalidation cannot show the item is missing. `after` is
+    // stamped once the refetch was requested, so a read in that same millisecond is the new one.
     if (read.after !== null && (revealReadFailed || revealMissedAt >= read.after)) {
       settleReveal(revealUrl);
     }
@@ -817,12 +950,8 @@ export function PullRequestDetailPanel({
   useEffect(
     () => () => {
       revealHostRead.current = null;
-      if (findingsFetchAbortRef.current?.key === tabScopeKey) {
-        findingsFetchAbortRef.current.controller.abort();
-        findingsFetchAbortRef.current = null;
-      }
     },
-    [tabScopeKey],
+    [],
   );
   const refreshFromHostOnRequest = useEffectEvent(() => void refreshFromHost());
   const appliedForcedToken = useRef(forcedRefreshToken);
@@ -882,9 +1011,7 @@ export function PullRequestDetailPanel({
       input: {
         ...reference,
         action,
-        ...(action === "disable-auto-merge" && queue
-          ? { expectedHeadSha: shownHeadSha, expectedMergeQueueEntryId: queue.id }
-          : mergeHeadPin(action, shownHeadSha)),
+        ...mergeHeadPin(action, shownHeadSha),
         ...(method ? { mergeMethod: method } : {}),
         ...(updateMethod ? { updateMethod } : {}),
       },
@@ -895,31 +1022,40 @@ export function PullRequestDetailPanel({
       const failure = squashAtomCommandFailure(result);
       const hint =
         updateMethod === "rebase"
-          ? UPDATE_BRANCH_REBASE_FAILURE_HINT
-          : actionFailureHints(terminology.singular)[action];
+          ? resolve(UPDATE_BRANCH_REBASE_FAILURE_HINT)
+          : actionFailureHints(changeRequestTermKind(terminology), resolve)[action];
       toastManager.add({
         type: "error",
-        title:
-          action === "disable-auto-merge" && queue
-            ? "Could not remove this pull request from the queue"
-            : actionFailureLabels(terminology.singular)[action],
+        title: actionFailureLabels(changeRequestTermKind(terminology), resolve)[action],
         description: readableFailure(failure, hint),
       });
       // A refused merge usually means new commits, so show what the host has now.
-      if (action === "merge" || action === "enable-auto-merge" || action === "disable-auto-merge")
-        refreshDetail();
+      if (action === "merge" || action === "enable-auto-merge") refreshDetail();
       onActed?.(action, "failed");
       return false;
     }
     if (action === "revert") {
-      toastManager.add({ type: "success", title: `Revert ${terminology.singular} opened` });
+      toastManager.add({
+        type: "success",
+        title: resolve(
+          msg`Revert ${select(
+            { term: changeRequestTermKind(terminology) },
+            {
+              mr: "merge request",
+              cr: "change request",
+              other: "pull request",
+            },
+          )} opened`,
+        ),
+      });
     }
     if (action === "delete-branch") {
-      toastManager.add({ type: "success", title: "Branch deleted" });
+      toastManager.add({ type: "success", title: resolve(msg("Branch deleted")) });
     }
     if (pullRequestActionNeedsHostRefresh(action)) {
-      void refreshFromHost();
+      void refetchFromHost();
     } else {
+      // The action command already showed the reply in the detail or re-read it.
       activityQuery.refresh();
       nativeStackQuery.refresh();
     }
@@ -946,7 +1082,7 @@ export function PullRequestDetailPanel({
     });
     if (commentResult._tag === "Failure") {
       setPendingAction(null);
-      toastManager.add({ type: "error", title: "Could not post the comment" });
+      toastManager.add({ type: "error", title: resolve(msg("Could not post the comment")) });
       return { commentPosted: false };
     }
     const actionSucceeded = await finishAction(action);
@@ -963,7 +1099,7 @@ export function PullRequestDetailPanel({
   const attachTarget = composerDraftTarget ?? null;
   const canPrepareWorktree = prepareThread.isAllowed && canOperateThread;
   const canFixFindings = attachTarget !== null || canPrepareWorktree;
-  const handoffLabels = pullRequestHandoffLabels(attachTarget !== null);
+  const handoffLabels = pullRequestHandoffLabels(attachTarget !== null, resolve);
   const guideWriter = useReviewGuideWriter({
     environmentId,
     reference,
@@ -1001,11 +1137,20 @@ export function PullRequestDetailPanel({
       writeHandoffToComposer(attachTarget, task);
       toastManager.add({
         type: "success",
-        title: "Added to the composer",
+        title: resolve(msg("Added to the composer")),
         description:
           task.prompt.length > 0
-            ? "The question is in the composer. Read it over, then send."
-            : `The ${terminology.singular} is in the composer. Type your question, then send.`,
+            ? resolve(msg("The question is in the composer. Read it over, then send."))
+            : resolve(
+                msg`The ${select(
+                  { term: changeRequestTermKind(terminology) },
+                  {
+                    mr: "merge request",
+                    cr: "change request",
+                    other: "pull request",
+                  },
+                )} is in the composer. Type your question, then send.`,
+              ),
       });
       return;
     }
@@ -1032,18 +1177,27 @@ export function PullRequestDetailPanel({
     if (opened === null) {
       toastManager.add({
         type: "error",
-        title: "Could not open a thread",
-        description: "Try again from the project, or open a thread first.",
+        title: resolve(msg("Could not open a thread")),
+        description: resolve(msg("Try again from the project, or open a thread first.")),
       });
       return;
     }
     toastManager.add({
       type: "success",
-      title: "Asked in a thread",
+      title: resolve(msg("Asked in a thread")),
       description:
         task.prompt.length > 0
-          ? "The question is in the composer. Read it over, then send."
-          : `The ${terminology.singular} is in the composer. Type your question, then send.`,
+          ? resolve(msg("The question is in the composer. Read it over, then send."))
+          : resolve(
+              msg`The ${select(
+                { term: changeRequestTermKind(terminology) },
+                {
+                  mr: "merge request",
+                  cr: "change request",
+                  other: "pull request",
+                },
+              )} is in the composer. Type your question, then send.`,
+            ),
     });
   };
 
@@ -1066,8 +1220,8 @@ export function PullRequestDetailPanel({
       writeHandoffToComposer(attachTarget, task);
       toastManager.add({
         type: "success",
-        title: "Added to the composer",
-        description: "The task is in the composer. Read it over, then send.",
+        title: resolve(msg("Added to the composer")),
+        description: resolve(msg("The task is in the composer. Read it over, then send.")),
       });
       return;
     }
@@ -1090,9 +1244,22 @@ export function PullRequestDetailPanel({
       return;
     }
     if (!preclaimed) setHandoff(kind);
+    const cancel = new AbortController();
     const toastId = toastManager.add({
       type: "loading",
-      title: `Preparing the ${terminology.singular} checkout...`,
+      title: resolve(
+        msg`Preparing the ${select(
+          { term: changeRequestTermKind(terminology) },
+          {
+            mr: "merge request",
+            cr: "change request",
+            other: "pull request",
+          },
+        )} checkout...`,
+      ),
+      onClose: () => {
+        cancel.abort();
+      },
     });
     const projectRef = scopeProjectRef(
       actingEnvironmentId,
@@ -1103,35 +1270,57 @@ export function PullRequestDetailPanel({
       (session) => session,
       () => null,
     );
+    if (cancel.signal.aborted) {
+      setHandoff(null);
+      return;
+    }
     if (opened === null) {
       setHandoff(null);
       toastManager.update(toastId, {
         type: "error",
-        title: "Could not open a thread for the checkout",
-        description: "Try again from the project, or open a thread first.",
+        title: resolve(msg("Could not open a thread for the checkout")),
+        description: resolve(msg("Try again from the project, or open a thread first.")),
       });
       return;
     }
+    const checkout = prepareThread.run({
+      reference: handoffSummary.url,
+      mode,
+      threadId: opened.threadId,
+    });
     const prepared = await prepareDraftCheckout(
       opened.draftId,
       projectRef,
-      prepareThread.run({
-        reference: handoffSummary.url,
-        mode,
-        threadId: opened.threadId,
-      }),
+      mode,
+      checkout,
+      cancel.signal,
     );
-    setHandoff(null);
-    if (prepared._tag === "Cancelled") {
-      toastManager.close(toastId);
+    if (cancel.signal.aborted || prepared._tag === "Cancelled") {
+      if (!cancel.signal.aborted) toastManager.close(toastId);
+      // Dismissal frees the draft, but the server checkout runs on and a retry would race it.
+      void checkout.then(
+        () => setHandoff(null),
+        () => setHandoff(null),
+      );
       return;
     }
+    setHandoff(null);
     if (prepared._tag === "Failure") {
       toastManager.update(toastId, {
         type: "error",
-        title: `Could not prepare the ${terminology.singular} checkout`,
+        title: resolve(
+          msg`Could not prepare the ${select(
+            { term: changeRequestTermKind(terminology) },
+            {
+              mr: "merge request",
+              cr: "change request",
+              other: "pull request",
+            },
+          )} checkout`,
+        ),
         description: checkoutFailureDescription(
           isAtomCommandInterrupted(prepared) ? undefined : squashAtomCommandFailure(prepared),
+          resolve,
         ),
       });
       return;
@@ -1142,13 +1331,32 @@ export function PullRequestDetailPanel({
         prepared.value.isOnPullRequestHead
           ? {
               type: "success",
-              title: mode === "local" ? "Checked out here" : "Checked out",
+              title:
+                mode === "local" ? resolve(msg("Checked out here")) : resolve(msg("Checked out")),
               description:
                 mode === "local"
-                  ? `This repository is on the ${terminology.singular}'s branch, with a thread open on it.`
-                  : `The ${terminology.singular} is in its own worktree, with a thread open on it.`,
+                  ? resolve(
+                      msg`This repository is on the ${select(
+                        { term: changeRequestTermKind(terminology) },
+                        {
+                          mr: "merge request",
+                          cr: "change request",
+                          other: "pull request",
+                        },
+                      )}'s branch, with a thread open on it.`,
+                    )
+                  : resolve(
+                      msg`The ${select(
+                        { term: changeRequestTermKind(terminology) },
+                        {
+                          mr: "merge request",
+                          cr: "change request",
+                          other: "pull request",
+                        },
+                      )} is in its own worktree, with a thread open on it.`,
+                    ),
             }
-          : offHeadPullRequestCheckoutToast(terminology),
+          : offHeadPullRequestCheckoutToast(terminology, resolve),
       );
       return;
     }
@@ -1158,10 +1366,10 @@ export function PullRequestDetailPanel({
       prepared.value.isOnPullRequestHead
         ? {
             type: "success",
-            title: "Checkout ready",
-            description: "The task is in the composer. Read it over, then send.",
+            title: resolve(msg("Checkout ready")),
+            description: resolve(msg("The task is in the composer. Read it over, then send.")),
           }
-        : offHeadPullRequestCheckoutToast(terminology),
+        : offHeadPullRequestCheckoutToast(terminology, resolve),
     );
   };
 
@@ -1242,6 +1450,11 @@ export function PullRequestDetailPanel({
     );
   };
 
+  /**
+   * Brings a remark into the composer beside this panel, with the pull request it belongs to,
+   * and nothing else: what to ask about it is the reader's to write. A remark on a line travels
+   * as its whole conversation, the way fixing one does.
+   */
   const addCommentToChat = (subject: PullRequestChatSubject) => {
     if (!detail || attachTarget === null) return;
     const thread =
@@ -1268,9 +1481,10 @@ export function PullRequestDetailPanel({
     const hasReference = (store.getComposerDraft(attachTarget)?.reviewComments ?? []).some(
       (existing) => existing.pullRequest?.url === detail.url,
     );
+    // The active editor may be answering a provider question rather than editing this draft.
     if (!hasReference) store.addReviewComment(attachTarget, reference, { insertAtCaret: false });
     store.addReviewComment(attachTarget, comment, { insertAtCaret: false });
-    toastManager.add({ type: "success", title: "Added to the composer" });
+    toastManager.add({ type: "success", title: resolve(msg("Added to the composer")) });
   };
 
   const startCheckout = (mode: "worktree" | "local") => {
@@ -1296,6 +1510,16 @@ export function PullRequestDetailPanel({
     );
   };
 
+  const findingsFetchAbortRef = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- aborts an in-flight on-demand activity fetch when switching pull requests or unmounting
+  useEffect(() => {
+    return () => {
+      findingsFetchAbortRef.current?.abort();
+      findingsFetchAbortRef.current = null;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- switching pull requests cancels any pending activity fetch for the previous PR
+  }, [tabScopeKey]);
+
   const startFixFindings = () => {
     if (!detail || handoff !== null || findingsFetchAbortRef.current !== null) return;
     const buildTask = (loadedActivity: NonNullable<typeof activity>) =>
@@ -1318,7 +1542,7 @@ export function PullRequestDetailPanel({
       return;
     }
     const controller = new AbortController();
-    findingsFetchAbortRef.current = { key: tabScopeKey, controller };
+    findingsFetchAbortRef.current = controller;
     setHandoff("findings");
     void (async () => {
       const activityAtom = pullRequestEnvironment.activity({ environmentId, input: reference });
@@ -1330,7 +1554,7 @@ export function PullRequestDetailPanel({
         reportFailure: false,
         signal: controller.signal,
       });
-      if (findingsFetchAbortRef.current?.controller === controller) {
+      if (findingsFetchAbortRef.current === controller) {
         findingsFetchAbortRef.current = null;
       }
       if (controller.signal.aborted) {
@@ -1341,8 +1565,17 @@ export function PullRequestDetailPanel({
         setHandoff((current) => (current === "findings" ? null : current));
         toastManager.add({
           type: "error",
-          title: `Could not load ${terminology.singular} activity`,
-          description: formatEnvironmentQueryError(fetched.cause),
+          title: resolve(
+            msg`Could not load ${select(
+              { term: changeRequestTermKind(terminology) },
+              {
+                mr: "merge request",
+                cr: "change request",
+                other: "pull request",
+              },
+            )} activity`,
+          ),
+          description: formatEnvironmentQueryError(fetched.cause, resolve),
         });
         return;
       }
@@ -1378,20 +1611,24 @@ export function PullRequestDetailPanel({
     projectDefaultMergeMethod,
     lastSelectedMergeMethod,
   );
-  const selectedMergeMethodLabel = PULL_REQUEST_MERGE_METHOD_LABELS[selectedMergeMethod];
-  const pendingAutoMergeLabel = `Auto-merge (${selectedMergeMethodLabel.toLowerCase()})`;
+  const selectedMergeMethodLabel = resolve(PULL_REQUEST_MERGE_METHOD_LABELS[selectedMergeMethod]);
+  const pendingAutoMergeLabel = resolve(AUTO_MERGE_LABELS[selectedMergeMethod]);
   const conflicting = isPullRequestConflicting(detail);
   const autoMergeArmed = detail?.state === "open" && detail.autoMergeEnabled === true;
   const armedMergeMethod = detail?.autoMergeMethod;
+  const queue = detail?.mergeQueue;
   const armedAutoMergeLabel = queue
-    ? pullRequestMergeQueueLabel(queue)
+    ? gt`Queued (#${{ position: queue.position }}, ${select({ state: queue.state }, { queued: "waiting", mergeable: "ready to merge", unmergeable: "cannot merge", locked: "locked", other: "awaiting checks" })})`
     : armedMergeMethod
-      ? `Auto-merge (${PULL_REQUEST_MERGE_METHOD_LABELS[armedMergeMethod].toLowerCase()})`
-      : "Auto-merge";
+      ? resolve(AUTO_MERGE_LABELS[armedMergeMethod])
+      : gt`Auto-merge`;
   const workflowApprovalsRequired =
     detail?.state === "open" ? (detail.workflowApprovalsRequired ?? 0) : 0;
   const freshness = detail === null ? null : resolveBaseFreshness(detail);
-  const visibleTabs = TABS.filter((item) => isTabAvailable(item.value));
+  const visibleTabs = resolveFilterOptions(
+    TABS.filter((item) => isTabAvailable(item.value)),
+    resolve,
+  );
   const can = (action: PullRequestAction) =>
     detail?.capabilities.actions.includes(action) === true &&
     detail.viewerPermissions.actions.includes(action);
@@ -1433,6 +1670,7 @@ export function PullRequestDetailPanel({
         can("enable-auto-merge") &&
         allowedMergeMethods.length > 0));
   const showsMergeNow =
+    !queue &&
     canMergeSinglePullRequest &&
     detail?.state === "open" &&
     (primaryAction === "enable-auto-merge" || primaryAction === "auto-merge-armed") &&
@@ -1441,13 +1679,14 @@ export function PullRequestDetailPanel({
     !conflicting &&
     allowedMergeMethods.length > 0;
   const showsMergeMethods =
+    !queue &&
     detail?.state === "open" &&
     can("merge") &&
     !detail.isDraft &&
     !conflicting &&
     allowedMergeMethods.length > 1;
   const statePresentation = detail
-    ? resolvePullRequestState({ state: detail.state, isDraft: detail.isDraft })
+    ? resolvePullRequestState({ state: detail.state, isDraft: detail.isDraft }, resolve)
     : null;
   const showsDeleteBranch = detail !== null && canDeletePullRequestBranch(detail);
   const environmentConnected = environments.some(
@@ -1458,8 +1697,10 @@ export function PullRequestDetailPanel({
     if (detail === null) return;
     const confirmed = await readLocalApi()?.dialogs.confirm(
       [
-        `Delete branch ${detail.headBranch}?`,
-        `This deletes ${detail.headBranch} from ${detail.headRepositoryNameWithOwner ?? detail.repository}. Local branches and worktrees are not changed.`,
+        resolve(msg`Delete branch ${{ branch: detail.headBranch }}?`),
+        resolve(
+          msg`This deletes ${{ branch: detail.headBranch }} from ${{ repository: detail.headRepositoryNameWithOwner ?? detail.repository }}. Local branches and worktrees are not changed.`,
+        ),
       ].join("\n"),
       { variant: "destructive" },
     );
@@ -1469,10 +1710,10 @@ export function PullRequestDetailPanel({
     workflowApprovalsRequired > 0 && !checksStale && can("approve-workflows");
   const checksSummary = checksStale
     ? checksState === null
-      ? "No checks reported"
-      : pullRequestChecksStatePresentation(checksState).label
+      ? gt`No checks reported`
+      : pullRequestChecksStatePresentation(checksState, resolve).label
     : detail
-      ? summarizePullRequestChecks(detail.checks)
+      ? summarizePullRequestChecks(detail.checks, resolve)
       : null;
   const reviewOutcomes =
     detail && activity !== null && !detail.commentsTruncated
@@ -1480,19 +1721,26 @@ export function PullRequestDetailPanel({
       : null;
   const approvalCount =
     reviewOutcomes?.filter((entry) => entry.outcome === "approved" && !entry.stale).length ?? 0;
+  // Without full verdict history, an existing approval would read as missing or a stale one as current.
   const viewerReview =
-    detail &&
-    detailQuery.data !== null &&
-    !detailQuery.error &&
-    !activityQuery.error &&
-    environmentConfigs.get(environmentId)?.environment.capabilities.pullRequestReviewViewer === true
-      ? resolvePullRequestViewerReview(detail, shownHeadSha, reviewOutcomes)
+    detail && reviewOutcomes !== null && !hostClient?.omitsReviewVerdicts
+      ? resolvePullRequestViewerReview({
+          viewer: detail.viewer,
+          author: detail.author,
+          state: detail.state,
+          isDraft: detail.isDraft,
+          canApprove:
+            detail.capabilities.review.verdicts.includes("approve") &&
+            detail.viewerPermissions.verdicts.includes("approve"),
+          outcomes: reviewOutcomes,
+        })
       : null;
+  const approvalAdvisory = detail?.viewerPermissions.approvalAdvisory === true;
 
   const checkoutControl =
     context === "page" ? (
       <PullRequestCheckoutMenu
-        term={terminology.singular}
+        term={changeRequestTermKind(terminology)}
         handoff={handoff}
         checkoutRoot={checkoutRoot}
         canPrepareWorktree={canPrepareWorktree}
@@ -1525,7 +1773,7 @@ export function PullRequestDetailPanel({
         seed={matchingListEntry}
         summary={sharedSummary}
         checkoutCommand={checkoutCommand}
-        onCheckoutError={reportCheckoutCommandError}
+        onCheckoutError={(error) => reportCheckoutCommandError(error, resolve)}
         number={reference.number}
         tabs={visibleTabs}
         activeTab={tab}
@@ -1545,6 +1793,9 @@ export function PullRequestDetailPanel({
       />
     );
   }
+
+  const detailFailure = detailQuery.failure;
+  const settingsProvider = pullRequestAuthenticationSettingsProvider(detailFailure);
 
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background">
@@ -1590,7 +1841,7 @@ export function PullRequestDetailPanel({
               ) : null}
               {!nativeStack && supportsStackActions && nativeStackQuery.error ? (
                 <Button variant="ghost" size="xs" onClick={nativeStackQuery.refresh}>
-                  Retry stack lookup
+                  <T>Retry stack lookup</T>
                 </Button>
               ) : null}
               {nativeStack ? (
@@ -1606,13 +1857,18 @@ export function PullRequestDetailPanel({
                   onSelect={onSelectPullRequest}
                   mergeMethod={selectedMergeMethod}
                   stale={!nativeStackQuery.isFresh}
-                  canMerge={supportsStackActions && can("merge") && allowedMergeMethods.length > 0}
+                  canMerge={
+                    !queue && supportsStackActions && can("merge") && allowedMergeMethods.length > 0
+                  }
                   canRebase={supportsStackActions && detail.viewerPermissions.stackRebase === true}
                   canAutoMerge={
-                    stackAutoMerge && can("enable-auto-merge") && allowedMergeMethods.length > 0
+                    !queue &&
+                    stackAutoMerge &&
+                    can("enable-auto-merge") &&
+                    allowedMergeMethods.length > 0
                   }
                   preferAutoMerge={checksState !== null && checksState !== "passing"}
-                  autoMergeArmed={stackAutoMerge && autoMergeArmed}
+                  autoMergeArmed={!queue && stackAutoMerge && autoMergeArmed}
                   canCancelAutoMerge={stackAutoMerge && can("disable-auto-merge")}
                   onActed={() => {
                     refreshDetail();
@@ -1622,24 +1878,22 @@ export function PullRequestDetailPanel({
               ) : null}
               {viewerReview !== null ? (
                 <PullRequestApproveAction
-                  key={JSON.stringify([
-                    environmentId,
-                    reference,
-                    viewerReview.viewer,
-                    viewerReview.headSha,
-                  ])}
+                  key={pullRequestKey}
                   environmentId={environmentId}
                   reference={reference}
-                  review={viewerReview}
+                  pullRequestKey={pullRequestKey}
+                  headSha={shownHeadSha}
+                  viewerReview={viewerReview}
                   reviewsReadAt={activityQuery.dataUpdatedAt}
-                  term={terminology.singular}
                   emphasized={
+                    !approvalAdvisory &&
                     !stackOwnsMerge &&
                     primaryAction !== "merge" &&
                     primaryAction !== "enable-auto-merge"
                   }
+                  approvalAdvisory={approvalAdvisory}
                   onFinishReview={() => setOpenReviewRequest((count) => count + 1)}
-                  onSettled={refreshDetail}
+                  onApproved={refreshDetail}
                 />
               ) : null}
               <PullRequestPrimaryAction
@@ -1711,7 +1965,14 @@ export function PullRequestDetailPanel({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={`Collapse ${terminology.singular} panel`}
+              aria-label={gt`Collapse ${select(
+                { term: changeRequestTermKind(terminology) },
+                {
+                  mr: "merge request",
+                  cr: "change request",
+                  other: "pull request",
+                },
+              )} panel`}
               onClick={onClose}
             >
               <PanelRightIcon className="size-3.5" />
@@ -1761,10 +2022,14 @@ export function PullRequestDetailPanel({
                       stacked={isStackedPullRequest}
                       pending={actionPending}
                       onUpdate={(method) => void perform("update-branch", undefined, method)}
+                      hidden={!condensed}
                       iconClassName="size-3"
                     />
                     <ArrowLeftIcon
-                      aria-label="receives changes from"
+                      aria-label={gt({
+                        context:
+                          "screen reader label for an arrow between the base branch, read before it, and the head branch, read after it",
+                      })`receives changes from`}
                       className="size-3 shrink-0 opacity-60"
                     />
                     <SharedTooltipTrigger
@@ -1779,18 +2044,23 @@ export function PullRequestDetailPanel({
                   <span className="ml-auto inline-flex shrink-0 items-baseline justify-end gap-2 text-2xs">
                     <span
                       className="inline-flex items-baseline gap-1 tabular-nums"
-                      aria-label={`${detail.changedFiles.toLocaleString()} changed ${
-                        detail.changedFiles === 1 ? "file" : "files"
-                      }`}
+                      aria-label={gt`${plural(
+                        { count: detail.changedFiles },
+                        {
+                          one: part`${{ formatted: formatCount(detail.changedFiles) }} changed file`,
+                          other: part`${{ formatted: formatCount(detail.changedFiles) }} changed files`,
+                        },
+                      )}`}
                     >
                       <FileDiffIcon aria-hidden className="size-3 self-center" />
-                      {detail.changedFiles.toLocaleString()}
+                      {formatCount(detail.changedFiles)}
                     </span>
                     <PullRequestChangeBreakdownStat
                       environmentId={environmentId}
                       reference={reference}
                       additions={detail.additions}
                       deletions={detail.deletions}
+                      formatCount={formatCount}
                       className="shrink-0 font-mono text-2xs"
                       eager
                     />
@@ -1840,7 +2110,12 @@ export function PullRequestDetailPanel({
                 }
                 updated={
                   <span>
-                    updated <RelativeTime timestamp={detail.updatedAt} />
+                    <T context="followed by a relative time such as 5m ago or just now">
+                      updated{" "}
+                      <Var>
+                        <RelativeTime timestamp={detail.updatedAt} />
+                      </Var>
+                    </T>
                   </span>
                 }
                 checkout={
@@ -1848,12 +2123,30 @@ export function PullRequestDetailPanel({
                     <PullRequestCopyableCode
                       key={checkoutCommand}
                       value={checkoutCommand}
-                      target={`${terminology.singular} checkout command`}
-                      copyLabel="Copy checkout command"
-                      copiedLabel="Checkout command copied"
+                      target={{
+                        target: `${terminology.singular} checkout command`,
+                        unavailableMessage: msg`Clipboard API is unavailable while copying ${select(
+                          { term: changeRequestTermKind(terminology) },
+                          {
+                            mr: "merge request",
+                            cr: "change request",
+                            other: "pull request",
+                          },
+                        )} checkout command.`,
+                        failureMessage: msg`Failed to copy ${select(
+                          { term: changeRequestTermKind(terminology) },
+                          {
+                            mr: "merge request",
+                            cr: "change request",
+                            other: "pull request",
+                          },
+                        )} checkout command to the clipboard.`,
+                      }}
+                      copyLabel={gt`Copy checkout command`}
+                      copiedLabel={gt`Checkout command copied`}
                       className="ml-auto font-mono"
                       tooltipSide="bottom"
-                      onError={reportCheckoutCommandError}
+                      onError={(error) => reportCheckoutCommandError(error, resolve)}
                     />
                   ) : null
                 }
@@ -1864,24 +2157,45 @@ export function PullRequestDetailPanel({
                     stacked={isStackedPullRequest}
                     pending={actionPending}
                     onUpdate={(method) => void perform("update-branch", undefined, method)}
+                    hidden={condensed}
                   />
                 }
                 head={
                   <PullRequestCopyableCode
                     key={detail.headBranch}
                     value={detail.headBranch}
-                    target="branch name"
-                    copyLabel={`Copy ${terminology.singular} branch`}
-                    copiedLabel="Branch name copied"
+                    target={{
+                      target: "branch name",
+                      unavailableMessage: msg(
+                        "Clipboard API is unavailable while copying branch name.",
+                      ),
+                      failureMessage: msg("Failed to copy branch name to the clipboard."),
+                    }}
+                    copyLabel={gt`Copy ${select(
+                      { term: changeRequestTermKind(terminology) },
+                      {
+                        mr: "merge request",
+                        cr: "change request",
+                        other: "pull request",
+                      },
+                    )} branch`}
+                    copiedLabel={gt`Branch name copied`}
                   />
                 }
-                files={`${detail.changedFiles.toLocaleString()} ${detail.changedFiles === 1 ? "file" : "files"}`}
+                files={gt`${plural(
+                  { count: detail.changedFiles },
+                  {
+                    one: part`${{ formatted: formatCount(detail.changedFiles) }} file`,
+                    other: part`${{ formatted: formatCount(detail.changedFiles) }} files`,
+                  },
+                )}`}
                 diffStat={
                   <PullRequestChangeBreakdownStat
                     environmentId={environmentId}
                     reference={reference}
                     additions={detail.additions}
                     deletions={detail.deletions}
+                    formatCount={formatCount}
                     className="shrink-0 font-mono text-xs"
                     eager
                   />
@@ -1896,7 +2210,7 @@ export function PullRequestDetailPanel({
             <Alert variant="warning">
               <TriangleAlertIcon />
               <AlertDescription>
-                {`New commits were pushed. A merge or review still applies to ${shownHeadSha.slice(0, 7)}.`}
+                {gt`New commits were pushed. A merge or review still applies to ${{ sha: shownHeadSha.slice(0, 7) }}.`}
               </AlertDescription>
               <AlertAction>
                 <Button
@@ -1910,7 +2224,7 @@ export function PullRequestDetailPanel({
                     );
                   }}
                 >
-                  Load new commits
+                  {gt`Load new commits`}
                 </Button>
               </AlertAction>
             </Alert>
@@ -1920,19 +2234,8 @@ export function PullRequestDetailPanel({
           <PullRequestDetailTabBar
             tabs={visibleTabs}
             value={tab}
-            intentScope={tabIntentScope}
             onValueChange={selectTab}
-            onTabIntent={(item) => {
-              setActivityIntentKey(
-                item !== null && pullRequestTabUsesActivity(item) ? tabScopeKey : null,
-              );
-              if (item === "code" && canPrefetchCode) {
-                void loadCodeTab();
-                setCodeIntent(tabIntentScope);
-              } else {
-                setCodeIntent(null);
-              }
-            }}
+            onTabIntent={handleTabIntent}
           >
             {tab === "summary" ? (
               showsApproveWorkflows ? (
@@ -1944,7 +2247,11 @@ export function PullRequestDetailPanel({
               ) : (
                 <PullRequestChecksStatusLine
                   className="text-muted-foreground"
-                  aria-label={checksSummary ? `Checks: ${checksSummary}` : "Checks"}
+                  aria-label={
+                    checksSummary
+                      ? gt`Checks: ${{ summary: checksSummary }}`
+                      : gt({ context: "CI checks section" })`Checks`
+                  }
                   icon={
                     checksState !== null ? (
                       <PullRequestChecksPopover
@@ -1972,27 +2279,31 @@ export function PullRequestDetailPanel({
                     className="inline-flex items-center gap-1"
                     aria-label={
                       activityError
-                        ? "Comments unavailable"
-                        : `${detail.commentCount.toLocaleString()} ${
-                            detail.commentCount === 1 ? "comment" : "comments"
-                          }`
+                        ? gt`Comments unavailable`
+                        : gt`${plural(
+                            { count: detail.commentCount },
+                            {
+                              one: part`${{ formatted: formatCount(detail.commentCount) }} comment`,
+                              other: part`${{ formatted: formatCount(detail.commentCount) }} comments`,
+                            },
+                          )}`
                     }
                   >
                     <MessageSquareIcon aria-hidden className="size-3" />
-                    {activityError
-                      ? "-"
-                      : activityPending
-                        ? "…"
-                        : detail.commentCount.toLocaleString()}
+                    {activityError ? "-" : activityPending ? "…" : formatCount(detail.commentCount)}
                   </span>
                   <span
                     className="inline-flex items-center gap-1"
                     aria-label={
                       activityError
-                        ? "Commits unavailable"
-                        : `${detail.commits.length.toLocaleString()} ${
-                            detail.commits.length === 1 ? "commit" : "commits"
-                          }`
+                        ? gt`Commits unavailable`
+                        : gt`${plural(
+                            { count: detail.commits.length },
+                            {
+                              one: part`${{ formatted: formatCount(detail.commits.length) }} commit`,
+                              other: part`${{ formatted: formatCount(detail.commits.length) }} commits`,
+                            },
+                          )}`
                     }
                   >
                     <GitCommitHorizontalIcon aria-hidden className="size-3" />
@@ -2000,9 +2311,11 @@ export function PullRequestDetailPanel({
                       ? "-"
                       : activityPending
                         ? "…"
-                        : detail.commits.length.toLocaleString()}
+                        : formatCount(detail.commits.length)}
                   </span>
-                  {approvalCount > 0 ? (
+                  {detail.reviewDecision ? (
+                    <PullRequestReviewDecisionGlyph decision={detail.reviewDecision} labeled />
+                  ) : approvalCount > 0 ? (
                     <span
                       className={cn(
                         "inline-flex items-center gap-1",
@@ -2010,9 +2323,15 @@ export function PullRequestDetailPanel({
                       )}
                     >
                       <PullRequestReviewOutcomeIcon outcome="approved" className="size-3" />
-                      {approvalCount.toLocaleString()}
+                      <span aria-hidden>{formatCount(approvalCount)}</span>
                       <span className="sr-only">
-                        {approvalCount === 1 ? "approval" : "approvals"}
+                        {gt`${plural(
+                          { count: approvalCount },
+                          {
+                            one: part`${{ formatted: formatCount(approvalCount) }} approval`,
+                            other: part`${{ formatted: formatCount(approvalCount) }} approvals`,
+                          },
+                        )}`}
                       </span>
                     </span>
                   ) : null}
@@ -2022,15 +2341,15 @@ export function PullRequestDetailPanel({
                   variant="ghost-muted"
                   aria-label={
                     timelineOrder === "newest"
-                      ? "Show oldest activity first"
-                      : "Show newest activity first"
+                      ? gt`Show oldest activity first`
+                      : gt`Show newest activity first`
                   }
                   onClick={() =>
                     setTimelineOrder((value) => (value === "newest" ? "oldest" : "newest"))
                   }
                 >
                   <ArrowDownUpIcon aria-hidden className="size-3" />
-                  {timelineOrder === "newest" ? "Newest first" : "Oldest first"}
+                  {timelineOrder === "newest" ? gt`Newest first` : gt`Oldest first`}
                 </Button>
               </div>
             ) : null}
@@ -2040,12 +2359,11 @@ export function PullRequestDetailPanel({
 
       <SourceControlAppAccessNotice
         environmentId={environmentId}
-        provider={handoffSummary?.provider ?? listEntry?.provider ?? repositoryIdentity?.provider}
+        provider={detail?.provider ?? referenceHost.provider}
         host={reference.host}
         repository={reference.repository}
         className="border-b border-border/60"
       />
-
       <div
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
         onScrollCapture={(event) => {
@@ -2070,12 +2388,27 @@ export function PullRequestDetailPanel({
       >
         {detailQuery.error && !detail ? (
           <PullRequestsUnavailableState
-            {...(isPullRequestNotFound(detailQuery.failure)
+            {...(isPullRequestNotFound(detailFailure)
               ? {
-                  title: `${capitalizeTerm(terminology.singular)} #${reference.number} not found`,
-                  error: `It may be an issue rather than a ${terminology.singular}, or this account can't see it.`,
+                  title: gt`${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "Merge request",
+                      cr: "Change request",
+                      other: "Pull request",
+                    },
+                  )} #${{ number: reference.number }} not found`,
+                  error: gt`It may be an issue rather than a ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}, or this account can't see it.`,
                 }
               : { error: detailQuery.error })}
+            {...(settingsProvider === undefined ? {} : { settingsEnvironmentId: environmentId })}
             refreshing={detailQuery.isPending}
             onRetry={refreshDetail}
             {...(unavailableHostUrl
@@ -2084,7 +2417,8 @@ export function PullRequestDetailPanel({
                     url: unavailableHostUrl,
                     threadRef,
                     openLabel: openOnHostLabel(
-                      sourceControlClients.get(repositoryIdentity?.provider),
+                      sourceControlClients.get(referenceHost.provider),
+                      resolve,
                     ),
                   },
                 }
@@ -2092,6 +2426,22 @@ export function PullRequestDetailPanel({
           />
         ) : detail ? (
           <PullRequestMarkdownContext value={markdownContext}>
+            {mountedTabs.has("artifacts") && artifactsUrl && !backgroundThread ? (
+              <Suspense
+                fallback={tab === "artifacts" && <DiffPanelLoadingState label={gt`Loading…`} />}
+              >
+                <PullRequestArtifactsTab
+                  key={`${tabScopeKey}:${shownHeadSha}`}
+                  active={tab === "artifacts"}
+                  refreshRef={refreshArtifacts}
+                  environmentId={environmentId}
+                  reference={reference}
+                  headSha={shownHeadSha}
+                  cwd={detail.workspaceRoot}
+                  host={{ url: artifactsUrl, openLabel: openOnHostText, threadRef }}
+                />
+              </Suspense>
+            ) : null}
             {mountedTabs.has("summary") ? (
               <div className={cn("absolute inset-0", tab !== "summary" && "invisible")}>
                 <PullRequestSummaryTab
@@ -2158,7 +2508,7 @@ export function PullRequestDetailPanel({
                 ) : activityError ? (
                   <PullRequestActivityUnavailableState
                     error={activityError}
-                    term={terminology.singular}
+                    term={changeRequestTermKind(terminology)}
                     onRetry={activityQuery.refresh}
                   />
                 ) : (
@@ -2184,7 +2534,16 @@ export function PullRequestDetailPanel({
                   fallback={
                     // Loading placeholders hold panel focus until the tab's scroller replaces them.
                     <div tabIndex={-1} data-workspace-focus-default className="h-full outline-none">
-                      <DiffPanelLoadingState label={`Loading ${terminology.singular} diff...`} />
+                      <DiffPanelLoadingState
+                        label={gt`Loading ${select(
+                          { term: changeRequestTermKind(terminology) },
+                          {
+                            mr: "merge request",
+                            cr: "change request",
+                            other: "pull request",
+                          },
+                        )} diff...`}
+                      />
                     </div>
                   }
                 >

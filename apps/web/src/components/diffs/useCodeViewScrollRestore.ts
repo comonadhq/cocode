@@ -1,6 +1,7 @@
 import type { CodeViewScrollTarget } from "@pierre/diffs";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
+// StyledDiffCodeView's diffHeaderHeight.
 const STICKY_HEADER_HEIGHT = 32;
 
 interface Viewer {
@@ -25,11 +26,15 @@ interface TopLine {
 
 interface SavedPosition {
   readonly scrollTop: number;
+  // Rows the viewer has not drawn since a remount, such as review threads, have estimated
+  // heights, so the same scrollTop can land lines away; the line at the top does not.
   readonly line: TopLine | null;
 }
 
+// Session-only, like the panel's folds.
 const positionByScopeKey = new Map<string, SavedPosition>();
 
+// The first line under the sticky file header, by one hit test in the file's shadow root.
 function topLine(viewer: Viewer): TopLine | null {
   const container = viewer.getContainerElement();
   if (!container) return null;
@@ -40,6 +45,7 @@ function topLine(viewer: Viewer): TopLine | null {
     let row = element?.shadowRoot
       ?.elementFromPoint(bounds.left + bounds.width / 2, y)
       ?.closest("[data-line]");
+    // A row cut by the header is not the first one the user could read.
     const next = row?.nextElementSibling;
     if (row && row.getBoundingClientRect().top < y - 1 && next?.hasAttribute("data-line")) {
       row = next;
@@ -53,6 +59,11 @@ function topLine(viewer: Viewer): TopLine | null {
   return null;
 }
 
+/**
+ * Puts a remounted code view back where its scope was last scrolled. `attach` is the viewer's
+ * ref and `flush` its post-render handler; the position waits until the content can reach it,
+ * loading more files while any remain, and clamps once nothing is left to load.
+ */
 export function createCodeViewScrollRestore() {
   let scopeKey: string | null = null;
   let settled = true;
@@ -60,23 +71,33 @@ export function createCodeViewScrollRestore() {
   let viewer: Viewer | undefined;
   let handle: ScrollRestoreHandle | null = null;
   let pending: SavedPosition | null = null;
+  // The user scrolled first: the saved position still loads its files but no longer moves them.
+  let userScrolled = false;
   const flush = () => {
     if (pending === null || !viewer || !handle || viewer.getHeight() === 0) return;
-    const { line, scrollTop } = pending;
-    if (line !== null && viewer.getTopForItem(line.id) !== undefined) {
+    const { line } = pending;
+    if (!userScrolled && line !== null && viewer.getTopForItem(line.id) !== undefined) {
       pending = null;
       handle.scrollTo({ type: "line", ...line, align: "start" });
       return;
     }
     const maxScrollTop = viewer.getScrollHeight() - viewer.getHeight();
-    if ((maxScrollTop < scrollTop || line !== null) && !settled) {
+    if ((maxScrollTop < pending.scrollTop || line !== null) && !settled) {
       loadMore?.();
       return;
     }
-    // Pierre lands an unclamped position target one sticky header (32px) above it.
-    const position = Math.min(scrollTop + STICKY_HEADER_HEIGHT, maxScrollTop);
+    // Pierre lowers an in-range position target by the sticky header, so the last header's
+    // height is unreachable; an item target offset back to the saved position is not lowered.
+    if (userScrolled || pending.scrollTop <= 0) {
+      pending = null;
+      return;
+    }
+    const anchor = viewer.getRenderedItems()[0];
+    const anchorTop = anchor && viewer.getTopForItem(anchor.id);
+    if (!anchor || anchorTop === undefined) return;
+    const offset = anchorTop - pending.scrollTop;
     pending = null;
-    if (position > 0) handle.scrollTo({ type: "position", position });
+    handle.scrollTo({ type: "item", id: anchor.id, align: "start", offset });
   };
   return {
     update(nextScopeKey: string | null, nextSettled: boolean, nextLoadMore: (() => void) | null) {
@@ -85,29 +106,36 @@ export function createCodeViewScrollRestore() {
       loadMore = nextLoadMore;
     },
     attach(next: ScrollRestoreHandle | null) {
-      if (next === null && viewer && scopeKey !== null) {
-        const saved = positionByScopeKey.get(scopeKey);
-        if (saved && viewer.getScrollTop() === saved.scrollTop) {
-          const line = topLine(viewer);
-          if (line !== null) positionByScopeKey.set(scopeKey, { ...saved, line });
-        }
-      }
       handle = next;
       const instance = next?.getInstance();
       if (instance && instance !== viewer) {
         viewer = instance;
         pending = scopeKey === null ? null : (positionByScopeKey.get(scopeKey) ?? null);
+        userScrolled = false;
       }
       flush();
     },
     onScroll(scrollTop: number, source: object) {
-      if (source !== viewer || scopeKey === null || (pending !== null && scrollTop === 0)) return;
-      pending = null;
+      if (source !== viewer || scopeKey === null) return;
+      // A remounted viewer reports the top before anyone scrolls; only later events are the user's.
+      if (pending !== null && !userScrolled && scrollTop === 0) return;
+      if (pending !== null) userScrolled = true;
       if (scrollTop === 0) positionByScopeKey.delete(scopeKey);
       else positionByScopeKey.set(scopeKey, { scrollTop, line: null });
     },
+    /** Before the viewer unmounts, while the rows the user left are still laid out. */
+    leave() {
+      const saved = scopeKey === null ? undefined : positionByScopeKey.get(scopeKey);
+      // Development mounts run this cleanup once mid-restore, at another offset.
+      if (scopeKey === null || !saved || !viewer || viewer.getScrollTop() !== saved.scrollTop)
+        return;
+      const line = topLine(viewer);
+      if (line !== null) positionByScopeKey.set(scopeKey, { ...saved, line });
+    },
+    /** Something else positions the viewer, such as a file reveal or collapsing every file. */
     discard() {
       pending = null;
+      userScrolled = false;
       if (scopeKey !== null) positionByScopeKey.delete(scopeKey);
     },
     flush,
@@ -121,11 +149,10 @@ export function useCodeViewScrollRestore(
 ) {
   const [restore] = useState(createCodeViewScrollRestore);
   restore.update(scopeKey, settled, loadMore);
-  useFlushPendingPosition(restore);
-  return restore;
-}
-
-export function useFlushPendingPosition(restore: { flush(): void }) {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a loaded batch can leave the viewer's rendered items alone, so no ref or post-render call re-checks the pending position
   useEffect(() => restore.flush());
+  // A layout cleanup runs before the DOM is removed and before the child viewer tears down.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reads the line on screen as the viewer unmounts
+  useLayoutEffect(() => () => restore.leave(), [restore]);
+  return restore;
 }

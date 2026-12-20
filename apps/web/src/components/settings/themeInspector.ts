@@ -348,11 +348,14 @@ function themeInspectorCandidates(): ReadonlyArray<Element> {
   );
 }
 
+// One leading dark:, light:, focus-visible: or data-* variant, optionally not-.
 const THEME_VARIANT_PREFIX =
   /^(not-)?(dark|light|focus-visible|data-(?:([\w-]+)|\[([\w-]+)(?:=([\w-]+))?\])):/;
+// Ring and outline colors paint nothing without a non-zero width utility beside them.
 const THEME_PAINT_WIDTH_UTILITY = /^(ring|outline)(?:-[1-9]\d*|-\[\d[^\]]*\])?$/;
+// Palette, keyword and arbitrary colors; widths, sides and clips (ring-2, border-l, bg-clip-*) are not.
 const THEME_NON_ROLE_COLOR =
-  /^(?:transparent|current|inherit|black|white|[a-z]+-\d{2,3}|\[[^\d\]][^\]]*\]|\([^)]*\))(?:\/.*)?$/;
+  /^(?:transparent|current|inherit|black|white|[a-z]+-\d{2,3}|\[(?!(?:calc|clamp|min|max|url)\()[^\d\]][^\]]*\]|\(--.*\))(?:\/.*)?$/;
 
 function isColorUtility(className: string, prefix: string): boolean {
   if (!className.startsWith(prefix)) return false;
@@ -380,6 +383,7 @@ function activeVariantUtilities(element: Element): ReadonlyArray<string> {
       active &&=
         (negated !== undefined) !== isActive(variant, bareAttribute ?? attribute ?? "", value);
     }
+    // Any variant left (hover:, in-data-*:, [&...]:) is one the inspector cannot evaluate.
     return active && utility !== className && !utility.includes(":") ? [utility] : [];
   });
 }
@@ -394,12 +398,16 @@ function themeRoleFromUtilities(element: Element): ThemeColorRole | "unknown" | 
     for (const prefix of THEME_UTILITY_PREFIXES[kind]) {
       const utility = prefix.slice(0, -1);
       if ((utility === "ring" || utility === "outline") && !paintedWidths.has(utility)) continue;
+      // Variant colors beat base ones; within a tier CSS order decides, so a disagreement must probe.
       const variantColors = variants.filter((className) => isColorUtility(className, prefix));
       const roles = new Set<ThemeColorRole | undefined>();
       for (const className of variantColors.length > 0 ? variantColors : base) {
         if (!isColorUtility(className, prefix)) continue;
-        const role = THEME_UTILITY_ROLES[className.slice(prefix.length).split("/", 1)[0] ?? ""];
-        roles.add(role);
+        const value = className.slice(prefix.length);
+        // CSS variables may resolve to a theme token, so probe computed styles instead.
+        const end = value.startsWith("[") ? value.indexOf("]") : 0;
+        if (value.startsWith("(") || value.slice(0, end).includes("var(--")) return "unknown";
+        roles.add(THEME_UTILITY_ROLES[value.split("/", 1)[0] ?? ""]);
       }
       if (roles.size > 1) return "unknown";
       const [onlyRole] = roles;

@@ -9,6 +9,7 @@ import {
   NativeWorkspaceTabActivityContext,
 } from "../../native/v5-workspace-context";
 
+// The Thread in the detail column is the focused route on iPad split view.
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ isFocused: () => false }),
 }));
@@ -58,6 +59,7 @@ function setup() {
         ),
       );
     },
+    /** A phone has no primary column: Home is the root page of its tab's slot. */
     showHomeInTabSlot(active: boolean) {
       act(() =>
         root.render(
@@ -84,6 +86,7 @@ it("keeps the sidebar thread list live after switching tabs beside a focused Thr
   act(() => home.registry.set(shellsAtom, 1));
   expect(home.latest).toBe(1);
 
+  // Chats → PRs → Chats: Chats' column will-appear, then the PRs column's did-disappear.
   act(() => {
     recordHomeTransitionEnd(true, false);
     recordHomeTransitionStart(false);
@@ -94,6 +97,8 @@ it("keeps the sidebar thread list live after switching tabs beside a focused Thr
   expect(home.latest, "new thread shells reach the sidebar list").toBe(2);
 });
 
+// Each phone tab slot shows its own copy of the Home route. PRs keeps Home focused; Settings
+// is a route of its own.
 it.each([
   { tab: "PRs", homeFocusedUnderTab: true },
   { tab: "Settings", homeFocusedUnderTab: false },
@@ -106,6 +111,7 @@ it.each([
     act(() => home.registry.set(shellsAtom, 1));
     expect(home.latest).toBe(1);
 
+    // To the other tab: its slot will-appear, then the Chats slot's did-disappear.
     act(() => {
       recordHomeTransitionStart(false);
       recordHomeTransitionEnd(true, homeFocusedUnderTab);
@@ -114,6 +120,7 @@ it.each([
     act(() => home.registry.set(shellsAtom, 2));
     expect(home.latest, "the list under another tab holds its rows").toBe(1);
 
+    // Back to Chats: its slot will-appear, then the other slot's did-disappear comes last.
     act(() => {
       recordHomeFocus();
       recordHomeTransitionStart(false);
@@ -123,6 +130,7 @@ it.each([
     act(() => home.registry.set(shellsAtom, 3));
     expect(home.latest, "a server rename reaches the list").toBe(3);
 
+    // A pushed Thread takes the focus and still stops the list.
     act(() => recordHomeTransitionEnd(true, false));
     act(() => home.registry.set(shellsAtom, 4));
     expect(home.latest, "the list under a Thread holds its rows").toBe(3);

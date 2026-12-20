@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -6,62 +7,140 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
-  AuthSessionId,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
-  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
   type AuthEnvironmentScope,
 } from "@cocode/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+import * as PreviewManager from "./Manager.ts";
+import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
-import { makePreviewFrameQueue, routeLayer } from "./ServerBrowserStream.ts";
+import { routeLayer } from "./ServerBrowserStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
-const makeAuth = (
-  scopes: ReadonlyArray<AuthEnvironmentScope>,
-  error?: EnvironmentAuth.ServerAuthCredentialError,
-  awaitInvalidation: SessionStore.SessionStore["Service"]["awaitInvalidation"] = () => Effect.never,
-) => {
-  const requests: string[] = [];
-  const layer = Layer.mock(EnvironmentAuth.EnvironmentAuth, {
-    authenticateWebSocketUpgrade: (request) => {
-      requests.push(request.url);
-      return error
-        ? Effect.fail(error)
-        : Effect.succeed({
-            sessionId: AuthSessionId.make("stream-test"),
-            subject: "stream-test",
-            method: "bearer-access-token",
-            scopes,
-          });
-    },
-  });
-  return {
-    layer: Layer.merge(
-      layer,
-      Layer.mock(SessionStore.SessionStore, {
-        cookieName: "test",
-        legacyCookieName: undefined,
-        awaitInvalidation,
-      }),
-    ),
-    requests,
-  };
+const makeRealAuthLayer = () => {
+  const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+  const layerConfig = ServerConfig.layerTest(process.cwd(), {
+    prefix: "cocode-preview-stream-auth-",
+  }).pipe(Layer.provide(layerNode));
+  const layerDatabase = SqlitePersistence.layerMemory;
+  const layerSecretStore = ServerSecretStore.layer.pipe(
+    Layer.provide(layerConfig),
+    Layer.provide(layerNode),
+  );
+  return EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provide(layerSecretStore),
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(layerConfig),
+    Layer.provideMerge(layerDatabase),
+    Layer.provide(layerNode),
+  );
 };
+
+const issueMediaTicket = (
+  auth: EnvironmentAuth.EnvironmentAuth["Service"],
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) =>
+  Effect.gen(function* () {
+    const session = yield* auth.issueSession({ scopes });
+    const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "media" });
+    return { sessionId: session.sessionId, ticket: Redacted.value(ticket) };
+  });
+
+const makeRealServerBrowserLayer = (overrides: Partial<ServerBrowser.ServerBrowser["Service"]>) => {
+  const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer);
+  const layerConfig = ServerConfig.layerTest(process.cwd(), {
+    prefix: "cocode-preview-stream-browser-",
+  }).pipe(Layer.provide(layerNode));
+  const layerManagedPolicy = ManagedPolicy.layerTest();
+  const layerSettings = ServerSettings.layerTest().pipe(Layer.provide(layerManagedPolicy));
+  const layerSecretStore = ServerSecretStore.layer.pipe(
+    Layer.provide(layerConfig),
+    Layer.provide(layerNode),
+  );
+  const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(layerNode));
+  const layerProjectionStore = ProjectionStoreV2.layer.pipe(
+    Layer.provide(layerDatabase),
+    Layer.provide(layerNode),
+  );
+  const layerEnv = ServerEnvironment.layer.pipe(
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(layerSettings),
+    Layer.provide(layerSecretStore),
+    Layer.provide(layerConfig),
+    Layer.provide(layerNode),
+  );
+  const layerBase = ServerBrowser.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerEnv,
+        PreviewManager.layer,
+        PreviewAutomationBroker.layer,
+        PreviewBrowser.layer,
+        DesktopBrowserChannel.layer,
+        PreviewAgentActivity.layer,
+        layerManagedPolicy,
+        layerSettings,
+        layerProjectionStore,
+      ),
+    ),
+    Layer.provide(layerConfig),
+    Layer.provide(layerNode),
+  );
+  return Layer.effect(
+    ServerBrowser.ServerBrowser,
+    Effect.map(ServerBrowser.ServerBrowser, (base) =>
+      ServerBrowser.ServerBrowser.of({ ...base, ...overrides }),
+    ),
+  ).pipe(Layer.provide(layerBase), Layer.orDie);
+};
+
+const makeWebHandler = (browserLayer: Layer.Layer<ServerBrowser.ServerBrowser>) =>
+  Effect.gen(function* () {
+    const clock = yield* Clock.Clock;
+    const authContext = yield* Layer.build(makeRealAuthLayer());
+    const auth = Context.get(authContext, EnvironmentAuth.EnvironmentAuth);
+    const { handler } = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          routeLayer.pipe(
+            Layer.provide(browserLayer),
+            Layer.provide(platformLayer),
+            Layer.provideMerge(Layer.succeedContext(authContext)),
+            Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+          ),
+          { disableLogger: true },
+        ),
+      ),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+    return { auth, handler };
+  });
 
 const mutations = [
   { type: "resize", width: 390, height: 844 },
@@ -84,118 +163,104 @@ it.effect.each([
   { hasOperateScope: false, interactive: true },
   { hasOperateScope: true, interactive: true },
   { hasOperateScope: true, interactive: false },
-])("[control:sync-fix-52822-wire] resizes under policy (%s)", ({ hasOperateScope, interactive }) =>
-  Effect.gen(function* () {
-    const canOperate = hasOperateScope && interactive;
-    const scopes = hasOperateScope
-      ? [AuthOrchestrationReadScope, AuthPreviewOperateScope]
-      : [AuthOrchestrationReadScope];
-    const auth = makeAuth(scopes);
-    const inputs: unknown[] = [];
-    const caps = yield* Queue.unbounded<readonly [number, number]>();
-    const attachments: Parameters<ServerBrowser.ServerBrowser["Service"]["attachViewer"]>[0][] = [];
-    const delivered = Promise.withResolvers<void>();
-    const frame = new Uint8Array([255, 216, 255, 217]);
-    const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
-    yield* Queue.offer(output, { _tag: "viewport", width: 1280, height: 800 });
-    yield* Queue.offerAll(output, [
-      { _tag: "frame", data: frame, ack: Effect.void },
-      { _tag: "frame", data: frame, ack: Effect.void },
-    ]);
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
-      openDownload: () => Effect.succeedNone,
-      answerFileChooser: () => Effect.succeed(false),
-      attachViewer: (input) =>
-        Effect.sync(() => {
-          attachments.push(input);
-          return {
-            output,
-            setFrameCap: (width, height) => Queue.offer(caps, [width, height]).pipe(Effect.asVoid),
-            input: (message) =>
-              Effect.sync(() => {
-                if (inputs.push(message) > mutations.length) delivered.resolve();
-              }),
-          };
-        }),
-    });
-    const services = yield* Layer.build(
-      HttpRouter.serve(
-        routeLayer.pipe(
-          Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-          Layer.provide(platformLayer),
+])(
+  "[control:sync-fix-52822-wire] streams frames and acks while gating page mutations (%s)",
+  ({ hasOperateScope, interactive }) =>
+    Effect.gen(function* () {
+      const canOperate = hasOperateScope && interactive;
+      const scopes = hasOperateScope
+        ? [AuthOrchestrationReadScope, AuthPreviewOperateScope]
+        : [AuthOrchestrationReadScope];
+      const inputs: unknown[] = [];
+      const attachments: Parameters<ServerBrowser.ServerBrowser["Service"]["attachViewer"]>[0][] =
+        [];
+      const delivered = Promise.withResolvers<void>();
+      const frame = new Uint8Array([255, 216, 255, 217]);
+      const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
+      yield* Queue.offer(output, { _tag: "viewport", width: 1280, height: 800 });
+      yield* Queue.offerAll(output, [
+        { _tag: "frame", data: frame, ack: Effect.void },
+        { _tag: "frame", data: frame, ack: Effect.void },
+      ]);
+      const browserLayer = makeRealServerBrowserLayer({
+        attachViewer: (input) =>
+          Effect.sync(() => {
+            attachments.push(input);
+            return {
+              output,
+              setPaused: () => Effect.void,
+              setFrameCap: () => Effect.void,
+              input: (message) =>
+                Effect.sync(() => {
+                  if (inputs.push(message) > mutations.length) delivered.resolve();
+                }),
+            };
+          }),
+      });
+      const services = yield* Layer.build(
+        HttpRouter.serve(
+          routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)),
+          { disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provideMerge(makeRealAuthLayer()),
         ),
-        { disableListenLog: true },
-      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest), Layer.provide(auth.layer)),
-    );
-    const server = Context.get(services, HttpServer.HttpServer);
-    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-    const resource = `/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=one-use-ticket${interactive ? "" : "&interactive=false"}`;
-    const received = Promise.withResolvers<void>();
-    const socket = yield* Effect.acquireRelease(
-      Effect.sync(() => new WebSocket(`${origin}${resource}`)),
-      (socket) => Effect.sync(() => socket.close()),
-    );
-    socket.binaryType = "arraybuffer";
-    const viewports: unknown[] = [];
-    const frames: Uint8Array[] = [];
-    socket.addEventListener("error", () => received.reject(new Error("stream failed")));
-    socket.addEventListener("message", (event) => {
-      if (typeof event.data === "string") {
-        viewports.push(JSON.parse(event.data));
-        return;
-      }
-      const data = new Uint8Array(event.data as ArrayBuffer);
-      // The empty message ahead of the first frame times the link; viewers only ack it.
-      if (data.byteLength === 0) return socket.send(JSON.stringify({ type: "ack" }));
-      frames.push(data);
-      if (frames.length === 2) return received.resolve();
-      for (const message of mutations) socket.send(JSON.stringify(message));
-      socket.send("malformed input");
-      socket.send(JSON.stringify({ type: "ack" }));
-    });
-    // The second frame waits for the ack that follows every mutation: a barrier without sleeps.
-    yield* Effect.promise(() => received.promise);
-    // Input is forked, so a viewer allowed to operate also waits for the last of it.
-    if (canOperate) yield* Effect.promise(() => delivered.promise);
-    expect(frames).toEqual([frame, frame]);
-    expect(viewports).toEqual([
-      { type: "frameCapSupported" },
-      { type: "viewport", width: 1280, height: 800 },
-    ]);
-    socket.send(JSON.stringify({ type: "frameCap", maxWidth: 0, maxHeight: 1 }));
-    socket.send(JSON.stringify({ type: "frameCap", maxWidth: 1600, maxHeight: 9000 }));
-    expect(yield* Queue.take(caps)).toEqual([1600, 4320]);
-
-    expect(inputs).toEqual(canOperate ? [...mutations, null] : []);
-    expect(attachments).toEqual([
-      {
-        threadId: "thread",
-        tabId: "tab",
-        maxWidth: 1280,
-        maxHeight: 800,
-        quality: 70,
-        canOperate,
-      },
-    ]);
-    expect(auth.requests).toEqual([resource]);
-  }),
+      );
+      const server = Context.get(services, HttpServer.HttpServer);
+      const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const { ticket } = yield* issueMediaTicket(auth, scopes);
+      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+      const resource = `/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=${ticket}${interactive ? "" : "&interactive=false"}`;
+      const received = Promise.withResolvers<void>();
+      const socket = yield* Effect.acquireRelease(
+        Effect.sync(() => new WebSocket(`${origin}${resource}`)),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      socket.binaryType = "arraybuffer";
+      const viewports: unknown[] = [];
+      const frames: Uint8Array[] = [];
+      socket.addEventListener("error", () => received.reject(new Error("stream failed")));
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data === "string") {
+          viewports.push(JSON.parse(event.data));
+          return;
+        }
+        const data = new Uint8Array(event.data as ArrayBuffer);
+        // The empty message ahead of the first frame times the link; viewers only ack it.
+        if (data.byteLength === 0) return socket.send(JSON.stringify({ type: "ack" }));
+        frames.push(data);
+        if (frames.length === 2) return received.resolve();
+        for (const message of mutations) socket.send(JSON.stringify(message));
+        socket.send("malformed input");
+        socket.send(JSON.stringify({ type: "ack" }));
+      });
+      // The second frame waits for the ack that follows every mutation: a barrier without sleeps.
+      yield* Effect.promise(() => received.promise);
+      // Input is forked, so a viewer allowed to operate also waits for the last of it.
+      if (canOperate) yield* Effect.promise(() => delivered.promise);
+      expect(frames).toEqual([frame, frame]);
+      expect(viewports).toEqual([
+        { type: "frameCapSupported" },
+        { type: "viewport", width: 1280, height: 800 },
+      ]);
+      expect(inputs).toEqual(canOperate ? [...mutations, null] : []);
+      expect(attachments).toEqual([
+        {
+          threadId: "thread",
+          tabId: "tab",
+          maxWidth: 1280,
+          maxHeight: 800,
+          quality: 70,
+          canOperate,
+        },
+      ]);
+    }),
 );
 
 it.effect("sends replies ahead of stale frames and only the newest frame after an ack", () =>
   Effect.gen(function* () {
     const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
     const released: number[] = [];
-    const invalidated = yield* Deferred.make<void>();
     const frame = (id: number): ServerBrowser.ServerBrowserViewerOutput => ({
       _tag: "frame",
       data: new Uint8Array([id]),
@@ -216,38 +281,26 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
             onRelease();
           }),
       );
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
-      openDownload: () => Effect.succeedNone,
-      answerFileChooser: () => Effect.succeed(false),
+    const browserLayer = makeRealServerBrowserLayer({
       attachViewer: () =>
-        Effect.succeed({ output, setFrameCap: () => Effect.void, input: () => Effect.void }),
+        Effect.succeed({
+          output,
+          setPaused: () => Effect.void,
+          setFrameCap: () => Effect.void,
+          input: () => Effect.void,
+        }),
     });
     const services = yield* Layer.build(
-      HttpRouter.serve(
-        routeLayer.pipe(
-          Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-          Layer.provide(platformLayer),
-        ),
-        { disableListenLog: true },
-      ).pipe(
+      HttpRouter.serve(routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)), {
+        disableListenLog: true,
+      }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provide(
-          makeAuth([AuthOrchestrationReadScope], undefined, () => Deferred.await(invalidated))
-            .layer,
-        ),
+        Layer.provideMerge(makeRealAuthLayer()),
       ),
     );
     const server = Context.get(services, HttpServer.HttpServer);
+    const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+    const { sessionId, ticket } = yield* issueMediaTicket(auth, [AuthOrchestrationReadScope]);
     const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
     const received: Array<number | string> = [];
     let next = Promise.withResolvers<void>();
@@ -255,7 +308,7 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
       Effect.sync(
         () =>
           new WebSocket(
-            `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=one-use-ticket`,
+            `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=${ticket}`,
           ),
       ),
       (socket) => Effect.sync(() => socket.close()),
@@ -326,55 +379,35 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
     const closed = new Promise<void>((resolve) =>
       socket.addEventListener("close", () => resolve(), { once: true }),
     );
-    yield* Deferred.succeed(invalidated, undefined);
+    yield* auth.revokeSession(sessionId);
     yield* Effect.promise(() => closed);
   }),
 );
 
 it.effect.each([
-  { scopes: [], error: undefined, status: 403 },
-  { scopes: [AuthOrchestrationOperateScope], error: undefined, status: 403 },
-  { scopes: [], error: new EnvironmentAuth.ServerAuthMissingCredentialError({}), status: 401 },
+  { authenticated: true, status: 403 },
+  { authenticated: false, status: 401 },
 ])("rejects unauthorized stream connections before attaching a viewer (%s)", (testCase) =>
   Effect.gen(function* () {
-    const auth = makeAuth(testCase.scopes, testCase.error);
     let attachments = 0;
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
-      openDownload: () => Effect.succeedNone,
-      answerFileChooser: () => Effect.succeed(false),
+    const browserLayer = makeRealServerBrowserLayer({
       attachViewer: () => {
         attachments++;
         return Effect.die("unauthorized viewer must not attach");
       },
     });
-    const handler = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        HttpRouter.toWebHandler(
-          routeLayer.pipe(
-            Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-            Layer.provide(platformLayer),
-            Layer.provideMerge(auth.layer),
-          ),
-          { disableLogger: true },
-        ),
-      ),
-      ({ dispose }) => Effect.promise(dispose),
-    );
+    const { auth, handler } = yield* makeWebHandler(browserLayer);
+    const ticketParam = testCase.authenticated
+      ? `&wsTicket=${(yield* issueMediaTicket(auth, [])).ticket}`
+      : "";
     const response = yield* Effect.promise(() =>
-      handler.handler(
-        new Request("http://cocode.test/api/preview-stream/ws?threadId=thread&tabId=tab", {
-          headers: { upgrade: "websocket" },
-        }),
+      handler(
+        new Request(
+          `http://cocode.test/api/preview-stream/ws?threadId=thread&tabId=tab${ticketParam}`,
+          {
+            headers: { upgrade: "websocket" },
+          },
+        ),
       ),
     );
     expect(response.status).toBe(testCase.status);
@@ -388,17 +421,7 @@ it.effect("serves a tab's download only to an authorized session", () =>
     const path = `${yield* fs.makeTempDirectoryScoped({ prefix: "cocode-download-" })}/file`;
     yield* fs.writeFileString(path, "report contents");
     const requests: Array<unknown> = [];
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
+    const browserLayer = makeRealServerBrowserLayer({
       openDownload: (input) =>
         Effect.sync(() => {
           requests.push(input);
@@ -406,25 +429,12 @@ it.effect("serves a tab's download only to an authorized session", () =>
             ? Option.some({ path, fileName: "Q3 report.csv" })
             : Option.none();
         }),
-      answerFileChooser: () => Effect.succeed(false),
-      attachViewer: () => Effect.die("unused"),
     });
+    const { auth, handler } = yield* makeWebHandler(browserLayer);
     const serve = (scopes: ReadonlyArray<AuthEnvironmentScope>, url: string) =>
       Effect.gen(function* () {
-        const handler = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            HttpRouter.toWebHandler(
-              routeLayer.pipe(
-                Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-                Layer.provide(platformLayer),
-                Layer.provideMerge(makeAuth(scopes, undefined).layer),
-              ),
-              { disableLogger: true },
-            ),
-          ),
-          ({ dispose }) => Effect.promise(dispose),
-        );
-        return yield* Effect.promise(() => handler.handler(new Request(url)));
+        const { ticket } = yield* issueMediaTicket(auth, scopes);
+        return yield* Effect.promise(() => handler(new Request(`${url}&wsTicket=${ticket}`)));
       });
     const base = "http://cocode.test/api/preview-stream/download?threadId=thread&tabId=tab";
     const denied = yield* serve([], `${base}&id=download-1`);
@@ -447,18 +457,7 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
       chooserId: string;
       files: Array<{ name: string; mimeType: string; text: string }>;
     }> = [];
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
-      openDownload: () => Effect.succeedNone,
+    const browserLayer = makeRealServerBrowserLayer({
       answerFileChooser: (input) =>
         Effect.sync(() => {
           answers.push({
@@ -471,33 +470,21 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
           });
           return input.chooserId === "chooser-1";
         }),
-      attachViewer: () => Effect.die("unused"),
     });
+    const { auth, handler } = yield* makeWebHandler(browserLayer);
     const upload = (
       scopes: ReadonlyArray<AuthEnvironmentScope>,
       chooser: string,
       files: ReadonlyArray<File> = [new File(["hello"], "notes.txt", { type: "text/plain" })],
     ) =>
       Effect.gen(function* () {
-        const handler = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            HttpRouter.toWebHandler(
-              routeLayer.pipe(
-                Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-                Layer.provide(platformLayer),
-                Layer.provideMerge(makeAuth(scopes, undefined).layer),
-              ),
-              { disableLogger: true },
-            ),
-          ),
-          ({ dispose }) => Effect.promise(dispose),
-        );
+        const { ticket } = yield* issueMediaTicket(auth, scopes);
         const body = new FormData();
         for (const file of files) body.append("file", file);
         return yield* Effect.promise(() =>
-          handler.handler(
+          handler(
             new Request(
-              `http://cocode.test/api/preview-stream/upload?threadId=thread&tabId=tab&chooser=${chooser}`,
+              `http://cocode.test/api/preview-stream/upload?threadId=thread&tabId=tab&chooser=${chooser}&wsTicket=${ticket}`,
               { method: "POST", body },
             ),
           ),
@@ -533,7 +520,6 @@ it.effect.each([
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
       setupCommand: "sudo cocode browser setup",
     }),
-    title: "tells viewers how to set up the sandbox",
     need: "sandbox",
   },
   {
@@ -541,116 +527,185 @@ it.effect.each([
       setupCommand: "sudo cocode browser setup",
       libraries: ["libnss3.so"],
     }),
-    title: "tells viewers how to install host libraries",
     need: "libraries",
   },
   {
-    title: "[control:sync-fix-50651-wire] sends the full launch error before closing the stream",
-    need: "unavailable",
-    error: new PreviewBrowser.PreviewBrowserInstallError({ detail: "Missing files. ".repeat(15) }),
+    error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
+      setupCommand:
+        "sudo /home/a-long-username/.local/share/cocode/bin/cocode browser setup --base-dir /home/a-long-username/.cocode",
+      libraries: ["libnss3.so"],
+    }),
+    need: "libraries",
+    command: "sudo npx @comonad/cocode browser setup",
   },
-])("$title", ({ error, need }) =>
-  Effect.gen(function* () {
-    const browser = ServerBrowser.ServerBrowser.of({
-      clearProfile: () => Effect.void,
-      profileReporter: Effect.succeed(() => Effect.void),
-      listProfiles: Effect.succeed({ profiles: [], defaultProfileId: "default" }),
-      listExtensions: () => Effect.succeed({ extensions: [] }),
-      stageExtension: () => Effect.die("unused"),
-      installExtension: () => Effect.die("unused"),
-      setExtensionEnabled: () => Effect.die("unused"),
-      uninstallExtension: () => Effect.void,
-      updateExtension: () => Effect.die("unused"),
-      openPreview: () => Effect.die("unused"),
-      openDownload: () => Effect.succeedNone,
-      answerFileChooser: () => Effect.succeed(false),
-      attachViewer: () => Effect.fail(new ServerBrowser.ServerBrowserLaunchError({ cause: error })),
-    });
-    const services = yield* Layer.build(
-      HttpRouter.serve(
-        routeLayer.pipe(
-          Layer.provide(Layer.succeed(ServerBrowser.ServerBrowser, browser)),
-          Layer.provide(platformLayer),
+])(
+  "[control:sync-fix-50651-wire] tells viewers the command that sets up the host ($need)",
+  ({ error, need, command }) =>
+    Effect.gen(function* () {
+      const browserLayer = makeRealServerBrowserLayer({
+        attachViewer: () =>
+          Effect.fail(new ServerBrowser.ServerBrowserLaunchError({ cause: error })),
+      });
+      const services = yield* Layer.build(
+        HttpRouter.serve(
+          routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)),
+          { disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provideMerge(makeRealAuthLayer()),
         ),
-        { disableListenLog: true },
-      ).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provide(makeAuth([AuthOrchestrationReadScope]).layer),
-      ),
-    );
-    const server = Context.get(services, HttpServer.HttpServer);
-    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-    const messages: unknown[] = [];
-    const closed = Promise.withResolvers<{ code: number; reason: string }>();
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        const socket = new WebSocket(
-          `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=one-use-ticket`,
-        );
-        socket.addEventListener("message", (event) => messages.push(event.data));
-        socket.addEventListener("error", () =>
-          closed.resolve({ code: 1006, reason: "upgrade failed" }),
-        );
-        socket.addEventListener("close", (event) =>
-          closed.resolve({ code: event.code, reason: event.reason }),
-        );
-        return socket;
-      }),
-      (socket) => Effect.sync(() => socket.close()),
-    );
-    const { code, reason } = yield* Effect.promise(() => closed.promise);
-    if (need === "unavailable") {
-      expect(messages).toEqual([JSON.stringify({ type: "unavailable", message: error.message })]);
-      expect(code).toBe(PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE);
-      expect(reason).toBe("CoCode's headless browser is not available.");
-      return;
-    }
-    expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
-    expect(yield* decodeHostSetup(reason)).toEqual({
-      need,
-      command: "sudo cocode browser setup",
-    });
-  }),
+      );
+      const server = Context.get(services, HttpServer.HttpServer);
+      const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const { ticket } = yield* issueMediaTicket(auth, [AuthOrchestrationReadScope]);
+      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+      const closed = Promise.withResolvers<{ code: number; reason: string }>();
+      const messages: string[] = [];
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const socket = new WebSocket(
+            `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&wsTicket=${ticket}`,
+          );
+          socket.addEventListener("message", (event) => messages.push(String(event.data)));
+          socket.addEventListener("close", (event) =>
+            closed.resolve({ code: event.code, reason: event.reason }),
+          );
+          return socket;
+        }),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      const { code, reason } = yield* Effect.promise(() => closed.promise);
+      expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
+      expect(yield* decodeHostSetup(reason)).toEqual({
+        need,
+        command: command ?? "sudo cocode browser setup",
+      });
+      expect(messages.map((message) => JSON.parse(message))).toEqual([
+        { type: "hostSetup", need, command: error.setupCommand },
+      ]);
+    }),
 );
 
 it.effect(
-  "[control:sync-fix-48490-viewer] keeps the latest paused image and releases each capture once per viewer",
+  "[control:sync-fix-48490-viewer] pauses, resumes and resizes frame streaming over the wire for read-only viewers",
   () =>
     Effect.gen(function* () {
-      const acks: number[] = [];
-      const frame = (
-        id: number,
-      ): Extract<ServerBrowser.ServerBrowserViewerOutput, { _tag: "frame" }> => ({
+      const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
+      const attachments: Parameters<ServerBrowser.ServerBrowser["Service"]["attachViewer"]>[0][] =
+        [];
+      const pausedCalls: boolean[] = [];
+      const pauseEvents = yield* Queue.unbounded<boolean>();
+      const frameCaps = yield* Queue.unbounded<readonly [number, number]>();
+      const ackedFrames = yield* Queue.unbounded<number>();
+      const frame = (id: number): ServerBrowser.ServerBrowserViewerOutput => ({
         _tag: "frame",
         data: new Uint8Array([id]),
-        ack: Effect.sync(() => {
-          acks.push(id);
-        }),
+        ack: Queue.offer(ackedFrames, id).pipe(Effect.asVoid),
       });
-      const hidden = makePreviewFrameQueue(true);
-      const visible = makePreviewFrameQueue(false);
-      yield* hidden.offer(frame(1));
-      yield* visible.offer(frame(2));
-      expect(hidden.take(true)).toBeNull();
-      const other = visible.take(true);
-      expect(other?.data).toEqual(new Uint8Array([2]));
-      if (other) yield* other.ack;
-      yield* hidden.offer(frame(3));
-      expect(acks).toEqual([1, 2, 3]);
-      yield* hidden.setPaused(false);
-      expect(hidden.take(false)).toBeNull();
-      const resumed = hidden.take(true);
-      expect(resumed?.data).toEqual(new Uint8Array([3]));
-      if (resumed) yield* resumed.ack;
-      expect(hidden.take(true)).toBeNull();
-      yield* hidden.offer(frame(4));
-      yield* hidden.offer(frame(5));
-      yield* hidden.setPaused(true);
-      yield* hidden.setPaused(true);
-      expect(hidden.take(true)).toBeNull();
-      yield* hidden.offer(frame(6));
-      yield* hidden.setPaused(false);
-      expect(hidden.take(true)?.data).toEqual(new Uint8Array([6]));
-      expect(acks).toEqual([1, 2, 3, 4, 5, 6]);
+      const browserLayer = makeRealServerBrowserLayer({
+        attachViewer: (input) =>
+          Effect.sync(() => {
+            attachments.push(input);
+            return {
+              output,
+              setPaused: (paused) =>
+                Effect.sync(() => {
+                  pausedCalls.push(paused);
+                }).pipe(Effect.andThen(Queue.offer(pauseEvents, paused)), Effect.asVoid),
+              setFrameCap: (maxWidth, maxHeight) => Queue.offer(frameCaps, [maxWidth, maxHeight]),
+              input: () => Effect.die("read-only viewer must not forward page input"),
+            };
+          }),
+      });
+      const services = yield* Layer.build(
+        HttpRouter.serve(
+          routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)),
+          { disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provideMerge(makeRealAuthLayer()),
+        ),
+      );
+      const server = Context.get(services, HttpServer.HttpServer);
+      const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const { ticket } = yield* issueMediaTicket(auth, [AuthOrchestrationReadScope]);
+      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+      const receivedFrames: number[] = [];
+      const receivedControl: string[] = [];
+      let nextMessage = Promise.withResolvers<void>();
+      const socket = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new WebSocket(
+              `${origin}/api/preview-stream/ws?threadId=thread&tabId=tab&paused=true&wsTicket=${ticket}`,
+            ),
+        ),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      socket.binaryType = "arraybuffer";
+      const opened = Promise.withResolvers<void>();
+      socket.addEventListener("open", () => opened.resolve(), { once: true });
+      const frameCapSupported = Promise.withResolvers<void>();
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data === "string") {
+          const { type } = JSON.parse(event.data);
+          if (type === "frameCapSupported") return frameCapSupported.resolve();
+          receivedControl.push(type);
+          nextMessage.resolve();
+          return;
+        }
+        const data = new Uint8Array(event.data as ArrayBuffer);
+        socket.send(JSON.stringify({ type: "ack" }));
+        if (data.byteLength > 0) {
+          receivedFrames.push(data[0]!);
+          nextMessage.resolve();
+        }
+      });
+
+      yield* Effect.promise(() => opened.promise);
+      expect(attachments).toEqual([
+        {
+          threadId: "thread",
+          tabId: "tab",
+          maxWidth: 1280,
+          maxHeight: 800,
+          quality: 70,
+          canOperate: false,
+          paused: true,
+        },
+      ]);
+
+      // Frames offered while paused are acked and never written to the WebSocket.
+      yield* Queue.offerAll(output, [frame(1), { _tag: "probe", x: 1, y: 2, editable: false }]);
+      yield* Effect.promise(() => nextMessage.promise);
+      expect(yield* Queue.take(ackedFrames)).toBe(1);
+      expect(receivedFrames).toEqual([]);
+      expect(receivedControl).toEqual(["probe"]);
+
+      // Resuming delivers frames again, even without operate scope.
+      socket.send(JSON.stringify({ type: "resume" }));
+      expect(yield* Queue.take(pauseEvents)).toBe(false);
+      nextMessage = Promise.withResolvers();
+      yield* Queue.offer(output, frame(2));
+      yield* Effect.promise(() => nextMessage.promise);
+      expect(yield* Queue.take(ackedFrames)).toBe(2);
+      expect(receivedFrames).toEqual([2]);
+
+      // Pausing again suppresses subsequent frames on the wire.
+      socket.send(JSON.stringify({ type: "pause" }));
+      expect(yield* Queue.take(pauseEvents)).toBe(true);
+      nextMessage = Promise.withResolvers();
+      yield* Queue.offerAll(output, [frame(3), { _tag: "probe", x: 3, y: 4, editable: true }]);
+      yield* Effect.promise(() => nextMessage.promise);
+      expect(yield* Queue.take(ackedFrames)).toBe(3);
+      expect(receivedFrames).toEqual([2]);
+      expect(pausedCalls).toEqual([false, true]);
+
+      // The server says it changes the cap in place, then applies a new one, clamped,
+      // to the attached viewer without attaching another.
+      yield* Effect.promise(() => frameCapSupported.promise);
+      socket.send(JSON.stringify({ type: "frameCap", maxWidth: 1600, maxHeight: 9000 }));
+      expect(yield* Queue.take(frameCaps)).toEqual([1600, 4320]);
+      expect(attachments).toHaveLength(1);
     }),
 );

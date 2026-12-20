@@ -12,6 +12,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
+import { mSource, msg, plural, part, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   createAtomCommandScheduler,
@@ -64,6 +66,24 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
   };
 }
 
+// Tracker packages name their credential and scope in English, so a sentence is translated only
+// when it matches a known tracker's whole sentence; any other tracker keeps the English one.
+function knownTrackerSentence(
+  english: string,
+  candidates: ReadonlyArray<string | Msg>,
+  resolve: M,
+): string {
+  const known = candidates.find((candidate) => mSource(candidate) === english);
+  return known === undefined ? english : resolve(known);
+}
+
+const SERVER_TRACKER_DETAILS = [msg("Issues cannot be browsed for this host yet.")];
+
+/** A tracker's `detail` from the issue list, translated when it is a fixed server line. */
+export function issueTrackerDetailText(detail: string, resolve: M = mSource): string {
+  return knownTrackerSentence(detail, SERVER_TRACKER_DETAILS, resolve);
+}
+
 const isConnectionError = Schema.is(IssueTrackerConnectionError);
 
 /** Why connecting failed, in the tracker's own words rather than the error's "<kind> connection failed:" prefix. */
@@ -94,6 +114,7 @@ function issueTrackerBindingIsFor(
 export function issueTrackerSummary(
   tracker: IssueTrackerConnection,
   bindings: IssueTrackerConnectionList["bindings"],
+  resolve: M = mSource,
 ): string {
   if (!tracker.connected) {
     // Mid-sentence case, keeping an acronym: "personal API key", "API token".
@@ -101,17 +122,38 @@ export function issueTrackerSummary(
       .split(" ")
       .map((word) => (word === word.toUpperCase() ? word : word.toLowerCase()))
       .join(" ");
-    return `Not connected. Add your ${credential} to list its issues.`;
+    return knownTrackerSentence(
+      `Not connected. Add your ${credential} to list its issues.`,
+      [
+        msg("Not connected. Add your personal API key to list its issues."),
+        msg("Not connected. Add your API token to list its issues."),
+      ],
+      resolve,
+    );
   }
-  if (tracker.account === null) return tracker.detail ?? "The saved credential was rejected.";
+  if (tracker.account === null)
+    return tracker.detail ?? resolve(msg("The saved credential was rejected."));
   const linked = Object.values(bindings).filter((binding) =>
     issueTrackerBindingIsFor(binding, tracker),
   ).length;
-  const projects =
-    linked === 0
-      ? `no projects linked yet. Link one to a ${tracker.displayName} ${tracker.scopeNoun} to list its issues.`
-      : `${linked} ${linked === 1 ? "project" : "projects"} linked`;
-  return `Connected as ${tracker.account} · ${projects}`;
+  return linked === 0
+    ? knownTrackerSentence(
+        `Connected as ${tracker.account} · no projects linked yet. Link one to a ${tracker.displayName} ${tracker.scopeNoun} to list its issues.`,
+        [
+          msg`Connected as ${{ account: tracker.account }} · no projects linked yet. Link one to a Linear team to list its issues.`,
+          msg`Connected as ${{ account: tracker.account }} · no projects linked yet. Link one to a Jira project to list its issues.`,
+        ],
+        resolve,
+      )
+    : resolve(
+        msg`${plural(
+          { count: linked },
+          {
+            one: part`Connected as ${{ account: tracker.account }} · ${{ count: linked }} project linked`,
+            other: part`Connected as ${{ account: tracker.account }} · ${{ count: linked }} projects linked`,
+          },
+        )}`,
+      );
 }
 
 type TrackerAccount = Pick<IssueTrackerConnection, "tracker" | "accountId">;

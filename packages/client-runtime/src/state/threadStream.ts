@@ -30,6 +30,9 @@ export interface ThreadStreamState {
   readonly historyCursor: string | null;
 }
 
+export const THREAD_SUBSCRIPTION_RETRY_DELAY = "250 millis";
+export const MAX_TEXT_DELTA_RESYNCS = 2;
+
 export const initialThreadStreamState: ThreadStreamState = {
   projection: null,
   sequence: 0,
@@ -104,6 +107,7 @@ export function applyThreadHistoryPage(
   return prependThreadHistory(state, page, page.hasMoreHistory ? page.nextCursor : null);
 }
 
+/** Adds older timeline rows, subagents, and messages, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
   history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents" | "messages">,

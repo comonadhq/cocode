@@ -6,7 +6,7 @@ import {
 } from "@cocode/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@cocode/contracts";
-import { fileBasename, foldSearchText } from "@cocode/shared/path";
+import { fileBasename, foldLatinDiacritics } from "@cocode/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
@@ -66,15 +66,15 @@ export function filterProjectScopes(
   scopes: ReadonlyArray<HomeProjectScope>,
   searchText: string,
 ): ReadonlyArray<HomeProjectScope> {
-  const query = foldSearchText(searchText.trim());
+  const fold = (text: string) => foldLatinDiacritics(text).toLowerCase();
+  const query = fold(searchText.trim());
   if (!query) return scopes;
   return scopes.filter(
     (scope) =>
-      foldSearchText(scope.title).includes(query) ||
+      fold(scope.title).includes(query) ||
       scope.projects.some(
         (project) =>
-          foldSearchText(project.title).includes(query) ||
-          foldSearchText(project.workspaceRoot).includes(query),
+          fold(project.title).includes(query) || fold(project.workspaceRoot).includes(query),
       ),
   );
 }
@@ -154,6 +154,7 @@ export function resolveEnvironmentProjectMatch(
   );
 }
 
+/** Both projects have a known repository identity, and it is the same one. */
 export function isSameRepository(
   left: EnvironmentProject | null,
   right: EnvironmentProject | null,
@@ -210,6 +211,7 @@ export function resolveDraftProjectSelection(
   return onlyScope ? { kind: "select", project: onlyScope.representative } : { kind: "pick" };
 }
 
+/** The live copy of the thread list's filtered project a new thread starts in: the remembered one if it is a copy. */
 export function newTaskFilteredProject(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
@@ -223,6 +225,20 @@ export function newTaskFilteredProject(
     lastProject,
   );
   return project && { environmentId: project.environmentId, projectId: project.id };
+}
+
+/** The thread list's environment filter as the list reads it: a removed or disabled host's reads as all. */
+export function newTaskListEnvironmentId(
+  environmentId: EnvironmentId | null | undefined,
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly isEnabled: boolean;
+  }>,
+) {
+  return (
+    environments.find((env) => env.environmentId === environmentId && env.isEnabled)
+      ?.environmentId ?? null
+  );
 }
 
 export function newTaskDestination(options: {

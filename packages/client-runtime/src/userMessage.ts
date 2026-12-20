@@ -19,24 +19,54 @@ import {
 import { filePreviewKind } from "@cocode/shared/filePreview";
 import { imageMimeType } from "@cocode/shared/image";
 import { isFileQuoteReviewComment } from "@cocode/shared/reviewCommentFormat";
+import { voiceMessageDuration } from "@cocode/shared/speech";
 import { videoMimeType } from "@cocode/shared/video";
+import { msg } from "gt-i18n";
 
 /** The working row while CoCode's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
-  beforeCacheExpires: "Compacting before the cache expires…",
-  onReturn: "Compacting…",
+  beforeCacheExpires: msg("Compacting before the cache expires…"),
+  onReturn: msg("Compacting…"),
 } satisfies Record<OrchestrationV2IdleCompaction, string>;
 
 /** Leads the finished compaction's token counts, in place of "Context compacted". */
 export const IDLE_COMPACTION_TITLES = {
-  beforeCacheExpires: "Auto-compacted before cache expiry",
-  onReturn: "Context compacted before sending",
+  beforeCacheExpires: msg("Auto-compacted before cache expiry"),
+  onReturn: msg("Context compacted before sending"),
 } satisfies Record<OrchestrationV2IdleCompaction, string>;
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
 const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
 
+/** A recording shown as a player already has a visible attachment. Hide its inline file reference. */
+export function withoutVoiceReferences(
+  text: string,
+  context: OrchestrationMessageContext | undefined,
+  attachments: readonly { readonly id: string }[],
+): string {
+  const ids = context?.records.flatMap((record) =>
+    record.kind === "file" &&
+    "attachmentId" in record &&
+    voiceMessageDuration(record) !== null &&
+    attachments.some((attachment) => attachment.id === record.attachmentId)
+      ? [record.contextId]
+      : [],
+  );
+  if (!ids?.length) return text;
+  let result = "";
+  let cursor = 0;
+  for (const ref of collectComposerContextReferences(text)) {
+    if (!ids.includes(ref.contextId)) continue;
+    result += text.slice(cursor, ref.start);
+    cursor = ref.end;
+    if (text[cursor] === " " && (!result || result.endsWith(" "))) cursor++;
+    if (cursor === text.length && result.endsWith(" ")) result = result.slice(0, -1);
+  }
+  return result + text.slice(cursor);
+}
+
 export function fileQuotePreview(record: ReviewCommentContextRecord) {
+  // A selection within an excerpt can have a zero-based index relative to that excerpt.
   const firstLine = Number(/^L(\d+)/u.exec(record.rangeLabel)?.[1]) || record.startIndex + 1;
   const lines = record.diff.split(/\r?\n/, 2).map((text, offset) => ({
     number: firstLine + offset,

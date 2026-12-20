@@ -1,4 +1,5 @@
 import * as Deferred from "effect/Deferred";
+import { directoryCandidateNames } from "@cocode/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -41,7 +42,10 @@ const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const projects = yield* fileSystem.readDirectory(input.root).pipe(Effect.orElseSucceed(() => []));
+  const projects = yield* fileSystem.readDirectoryEntries(input.root).pipe(
+    Effect.map(directoryCandidateNames),
+    Effect.orElseSucceed(() => []),
+  );
   for (const project of projects) {
     const candidate = path.join(
       input.root,
@@ -106,6 +110,7 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
         const skipped = start > offset;
         let first = 0;
         if (skipped) {
+          // Reset partial UTF-8 bytes, and skip the rest of a code point the cut landed inside.
           decoder = new TextDecoder("utf-8", { fatal: false });
           while (((bytes.value[first] ?? 0) & 0xc0) === 0x80) first += 1;
         }

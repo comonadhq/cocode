@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { makeLinkedThreadsChangeDetector } from "../pullRequest/linkedThreads.ts";
@@ -91,9 +92,9 @@ const resolveProjectForPullRequestDiscovery = Effect.fn(
   options?: { readonly refresh?: boolean },
 ) {
   // Post-turn discovery refreshes 15-minute identity caches because agents may add remotes.
-  const repositoryIdentity = yield* repositoryIdentities.resolve(project.workspaceRoot, {
-    refresh: options?.refresh ?? false,
-  });
+  const repositoryIdentity = yield* repositoryIdentities
+    .resolve(project.workspaceRoot, { refresh: options?.refresh ?? false })
+    .pipe(Effect.orElseSucceed(() => null));
   return {
     project: { ...project, repositoryIdentity },
     repository: sourceControlDefinitions.repositorySelector(repositoryIdentity),
@@ -144,9 +145,19 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  // Subagents refresh after their own runs, so sweeps can skip their payloads.
   const readThreadSnapshot = ({ threadId, backfill }: RefreshRequest) =>
     orchestrator.getPullRequestSnapshot(
-      threadId === null ? { unsettledOnly: !(backfill || pendingBackfill.size > 0) } : { threadId },
+      threadId === null
+        ? {
+            excludeSubagents: true,
+            settled: backfill
+              ? { recent: BACKFILL_THREADS }
+              : pendingBackfill.size > 0
+                ? { threadIds: [...pendingBackfill.keys()] }
+                : "none",
+          }
+        : { threadId },
     );
 
   // The tracked repositories a thread changed each have their own branch, so an open pull
@@ -226,37 +237,25 @@ export const make = Effect.gen(function* () {
   const synchronize = Effect.fn("ThreadPullRequestServiceV2.synchronize")(function* (
     request: RefreshRequest,
   ) {
-    const [threadSnapshot, projectShells] = yield* Effect.all([
-      readThreadSnapshot(request),
-      projectStore.listShells(),
-    ]);
-    // Subagent children refresh after their own runs; sweeping them costs a lookup each per minute.
-    const snapshotThreads =
+    const { threads: snapshotThreads, snapshotSequence } = yield* readThreadSnapshot(request);
+    const requested =
       request.threadId === null
-        ? threadSnapshot.threads.filter(
-            (thread) => thread.lineage.relationshipToParent !== "subagent",
-          )
-        : threadSnapshot.threads;
+        ? undefined
+        : snapshotThreads.find((thread) => thread.id === request.threadId);
+    // A thread without a branch can still link pull requests from its tracked folders.
+    const projectShells =
+      request.threadId === null
+        ? yield* projectStore.listShells()
+        : requested?.archivedAt === null
+          ? yield* projectStore.listShells({ projectIds: [requested.projectId] })
+          : [];
     const projects = new Map(projectShells.map((project) => [project.id, project]));
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     if (request.backfill) {
-      // Nothing records a lookup that found no pull request, so every start repeats this.
-      // Only the most recently updated threads are read; older ones wait for their own events.
-      const candidates = snapshotThreads.filter(
-        (thread) =>
-          thread.archivedAt === null &&
-          thread.branch !== null &&
-          (thread.settledOverride === "settled" || thread.settledAt !== null) &&
-          thread.branchPullRequest == null,
-      );
-      const recent = candidates
-        .toSorted(
-          (left, right) =>
-            DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
-        )
-        .slice(0, BACKFILL_THREADS);
-      for (const thread of recent) {
-        pendingBackfill.set(thread.id, BACKFILL_ATTEMPTS);
+      for (const thread of snapshotThreads) {
+        if (thread.settledOverride === "settled" || thread.settledAt !== null) {
+          pendingBackfill.set(thread.id, BACKFILL_ATTEMPTS);
+        }
       }
     }
     const visibleThreadIds = new Set(
@@ -297,43 +296,35 @@ export const make = Effect.gen(function* () {
     const groups = Map.groupBy(threads, (thread) =>
       JSON.stringify([thread.projectId, lookupCwds.get(thread.id), thread.branch]),
     );
-    const branchLookups = new Map<
-      string,
-      { readonly key: string; readonly activityAtMs: number; readonly scheduled: boolean }
-    >();
-    for (const [key, group] of groups) {
-      const first = group[0];
-      if (first === undefined || first.branch === null || !projects.has(first.projectId)) continue;
-      branchLookups.set(key, {
-        key,
-        activityAtMs: group.reduce(
-          (latest, thread) => Math.max(latest, DateTime.toEpochMillis(thread.updatedAt)),
-          Number.NEGATIVE_INFINITY,
-        ),
-        scheduled:
-          request.threadId === null &&
-          group.every(
-            (thread) => thread.branchPullRequest == null && !pendingBackfill.has(thread.id),
+
+    // A thread's own events and a backfill read at once; only scheduled sweeps wait.
+    const scheduled = new Map(
+      request.threadId !== null
+        ? []
+        : [...groups].filter(
+            ([, group]) =>
+              group[0]!.branch !== null &&
+              group.every(
+                (thread) => thread.branchPullRequest == null && !pendingBackfill.has(thread.id),
+              ),
           ),
-      });
-    }
-    const scheduledBranches = noPullRequestRechecks.select(
+    );
+    const scheduledLookups = noPullRequestRechecks.select(
       nowMs,
-      [...branchLookups.values()].filter((lookup) => lookup.scheduled),
+      Array.from(scheduled, ([key, group]) => ({
+        key,
+        activityAtMs: Math.max(...group.map((thread) => DateTime.toEpochMillis(thread.updatedAt))),
+      })),
     );
 
     yield* Effect.forEach(
       groups,
       ([key, group]) =>
         Effect.gen(function* () {
-          const first = group[0];
-          if (first === undefined) return;
+          const first = group[0]!;
           const project = projects.get(first.projectId);
           if (project === undefined) return finishBackfill(group);
-          const lookup = branchLookups.get(key);
-          if (lookup?.scheduled === true && !scheduledBranches.has(key)) return;
-          const finishLookup =
-            lookup === undefined ? undefined : noPullRequestRechecks.begin(nowMs, lookup);
+          if (scheduled.has(key) && !scheduledLookups.has(key)) return;
           const { project: resolvedProject, repository } =
             yield* resolveProjectForPullRequestDiscovery(project, repositoryIdentities, {
               refresh: request.refresh,
@@ -348,11 +339,10 @@ export const make = Effect.gen(function* () {
                   { cwd, branch: first.branch },
                   { refresh: request.refresh, confirmTerminal: false },
                 );
+          if (first.branch !== null) noPullRequestRechecks.record(key, nowMs, detected !== null);
           if (detected !== null && !pullRequestMatchesProject(detected, resolvedProject)) {
-            finishLookup?.(false);
             return finishBackfill(group);
           }
-          finishLookup?.(detected !== null);
           const detectedReference =
             detected !== null && repository !== null
               ? {
@@ -363,6 +353,8 @@ export const make = Effect.gen(function* () {
                 }
               : null;
 
+          // Only a new association is refused: a thread keeps a PR it already saved, and a PR the
+          // user checked out stays with the threads made for it, however long ago it closed.
           const isHistoricalFor = (thread: (typeof group)[number]) =>
             detected !== null &&
             pullRequestPredatesThread(detected, thread.createdAt) &&
@@ -439,9 +431,9 @@ export const make = Effect.gen(function* () {
               { cwd, branch: first.branch },
               { freshGitState: true },
             );
-            const currentIdentity = yield* repositoryIdentities.resolve(project.workspaceRoot, {
-              refresh: true,
-            });
+            const currentIdentity = yield* repositoryIdentities
+              .resolve(project.workspaceRoot, { refresh: true })
+              .pipe(Effect.orElseSucceed(() => null));
             if (
               current === null ||
               current.number !== detected.number ||
@@ -472,7 +464,7 @@ export const make = Effect.gen(function* () {
                   commandId: CommandId.make(`server:thread-pull-request:${thread.id}:${uuid}`),
                   threadId: thread.id,
                   projectId: project.id,
-                  snapshotSequence: threadSnapshot.snapshotSequence,
+                  snapshotSequence,
                   expected: {
                     workspaceRoot: project.workspaceRoot,
                     branch: thread.branch,
@@ -509,10 +501,7 @@ export const make = Effect.gen(function* () {
       // Batch concurrent branch lookups into one GitHub GraphQL document.
       { concurrency: 32, discard: true },
     );
-    const requested =
-      request.threadId === null
-        ? undefined
-        : snapshotThreads.find((thread) => thread.id === request.threadId);
+
     const requestedProject =
       requested === undefined ? undefined : projects.get(requested.projectId);
     if (requested !== undefined && requestedProject !== undefined) {
@@ -527,9 +516,11 @@ export const make = Effect.gen(function* () {
         ),
       );
     }
-    if (request.threadId === null) noPullRequestRechecks.retain(branchLookups);
+    if (request.threadId === null) noPullRequestRechecks.retain(groups);
   });
 
+  // At most one queued request per thread, so a turn end's events share one lookup.
+  // A request after that lookup starts queues another, so later host changes are still read.
   const queuedThreadRequests = new Map<ThreadId, { threadId: ThreadId; refresh: boolean }>();
 
   const worker = yield* makeDrainableWorker((request: RefreshRequest) =>
@@ -538,6 +529,7 @@ export const make = Effect.gen(function* () {
       return synchronize(request);
     }).pipe(
       Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
+      Effect.provideService(VcsProcess.Background, true),
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>
@@ -561,6 +553,8 @@ export const make = Effect.gen(function* () {
     });
 
   const linkedThreadsChange = makeLinkedThreadsChangeDetector();
+  // A running linked thread can reorder its answers on every event, so reorders refresh readers at
+  // most once per 10s, the cadence clients used to poll at.
   const linkedThreadReorders = yield* Queue.dropping<void>(1);
 
   const notifyLinkedThreads = (event: OrchestrationV2DomainEvent) => {
@@ -618,10 +612,7 @@ export const make = Effect.gen(function* () {
         yield* Effect.gen(function* () {
           // The sweep only catches pull requests opened outside a turn, which
           // nobody sees without a client. Thread events still refresh headless work.
-          if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) {
-            noPullRequestRechecks.retain(new Set());
-            return;
-          }
+          if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) return;
           yield* worker.enqueue({ threadId: null, refresh: false });
           yield* worker.drain;
         }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute"));

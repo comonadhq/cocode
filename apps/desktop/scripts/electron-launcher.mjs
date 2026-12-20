@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `uk.co.comonad.cocode.dev.${devBundleIdSuffix || "local"}`
   : "uk.co.comonad.cocode";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["cocode-dev"] : ["cocode"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 22;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@cocode/contracts";
 
 import { getTerminalLabel } from "@cocode/shared/terminalLabels";
 
 import { menuActionsFromAppBarItems } from "../../components/ui/menuActionItems";
 import {
-  threadTerminalMenu,
+  buildThreadTerminalMenu,
   nextOpenTerminalId,
   previousLiveTerminalId,
   type TerminalMenuSession,
@@ -54,7 +53,7 @@ describe("previousLiveTerminalId", () => {
   });
 });
 
-describe("threadTerminalMenu", () => {
+describe("buildThreadTerminalMenu", () => {
   const scripts: ReadonlyArray<ProjectScript> = [
     {
       id: "setup",
@@ -74,7 +73,7 @@ describe("threadTerminalMenu", () => {
   ];
 
   it("[control:sync-fix-49836] places terminal sessions and Open new terminal before project scripts", () => {
-    const menu = threadTerminalMenu({
+    const menu = buildThreadTerminalMenu({
       canOpenTerminal: true,
       canOperateTerminal: true,
       projectScripts: scripts,
@@ -84,20 +83,20 @@ describe("threadTerminalMenu", () => {
       onRunProjectScript: async () => {},
     });
 
-    const items = requirePresent(menu).items;
-    expect(menuActionsFromAppBarItems(items).map((action) => action.id)).toEqual([
+    expect(menu).not.toBeNull();
+    expect(menu!.items.map((section) => section.id)).toEqual(["terminals", "scripts"]);
+    expect(menuActionsFromAppBarItems(menu!.items).map((action) => action.id)).toEqual([
       `terminal-${DEFAULT_TERMINAL_ID}`,
       "terminal-new",
       "script-setup",
       "script-archive",
     ]);
-    expect(items.map((section) => section.id)).toEqual(["terminals", "scripts"]);
   });
 
   it("[control:sync-fix-49836-empty] places Open new terminal before the empty project scripts placeholder", () => {
-    const menu = threadTerminalMenu({
+    const menu = buildThreadTerminalMenu({
       canOpenTerminal: true,
-      canOperateTerminal: false,
+      canOperateTerminal: true,
       projectScripts: [],
       terminalSessions: [],
       onOpenTerminal: () => {},
@@ -105,12 +104,10 @@ describe("threadTerminalMenu", () => {
       onRunProjectScript: async () => {},
     });
 
-    const items = requirePresent(menu).items;
-    expect(
-      menuActionsFromAppBarItems(items).map((action) => [action.id, action.attributes?.disabled]),
-    ).toEqual([
-      ["terminal-new", true],
-      ["script-none", true],
+    expect(menu).not.toBeNull();
+    expect(menuActionsFromAppBarItems(menu!.items).map((action) => action.id)).toEqual([
+      "terminal-new",
+      "script-none",
     ]);
   });
 });

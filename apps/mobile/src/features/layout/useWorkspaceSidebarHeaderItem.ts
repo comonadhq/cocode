@@ -2,6 +2,7 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { withNativeGlassHeaderItem } from "./native-glass-header-items";
 import { useSidebarToggle } from "./useSidebarToggle";
 
+/** `useSidebarToggle` as a native header item. */
 export function useWorkspaceSidebarHeaderItem() {
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const toggle = useSidebarToggle();

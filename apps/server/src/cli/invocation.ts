@@ -12,8 +12,7 @@ import { resolveCommandPath } from "@cocode/shared/shell";
 import packageJson from "../../package.json" with { type: "json" };
 import {
   findPosixLauncher,
-  pinnedRuntimeVersionsDir,
-  readPosixLauncher,
+  readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
 
@@ -83,23 +82,25 @@ export const resolveServerInstallation = Effect.gen(function* () {
   const entry = yield* fs.realPath(yield* resolveEntryPath);
   const runtime = PINNED_RUNTIME_ENTRY.exec(entry);
   if (runtime) {
-    const realBaseDir = runtime[1] || "/";
     const launchedAs = yield* resolveLauncherPath;
     if (launchedAs === undefined || platform === "win32") return null;
-    const launcher = yield* findPosixLauncher({
-      launchedAs,
-      versionsDir: pinnedRuntimeVersionsDir(path, realBaseDir),
-    });
+    const link = yield* fs.readLink(launchedAs).pipe(Effect.option);
+    const launcher = Option.isSome(link)
+      ? launchedAs
+      : yield* findPosixLauncher({
+          launchedAs,
+          versionsDir: path.join(runtime[1] || "/", "runtime/versions"),
+        });
     if (launcher === undefined) return null;
-    const command = yield* readPosixLauncher(launcher);
-    if (command === undefined) return null;
-    const owned = PINNED_RUNTIME_ENTRY.exec(command.executable);
-    if (!owned || (owned[1] || "/") !== realBaseDir) return null;
-    const original = PINNED_RUNTIME_ENTRY.exec(command.target);
+    const target = Option.isSome(link)
+      ? path.resolve(path.dirname(launcher), link.value)
+      : yield* readPosixLauncherTarget(launcher);
+    const linked = target === undefined ? null : PINNED_RUNTIME_ENTRY.exec(target);
+    if (!linked || (yield* fs.realPath(linked[1] || "/")) !== (runtime[1] || "/")) return null;
     return {
       kind: "cocode-launcher",
       launcher,
-      baseDir: original ? original[1] || "/" : realBaseDir,
+      baseDir: linked[1] || "/",
     } satisfies ServerInstallation;
   }
   const entrySuffix = NPM_GLOBAL_ENTRY_SUFFIXES.find((suffix) => entry.endsWith(suffix));
@@ -192,6 +193,7 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
   if (command !== `cocode ${subcommand}`) return { command: withArgs(command), launcher: false };
   const onPath = yield* resolveCommandPath("cocode");
   if (onPath !== null) {
+    const path = yield* Path.Path;
     const shim = (yield* HostProcess.Environment).COCODE_CLI_PATH?.trim();
     const fs = yield* FileSystem.FileSystem;
     const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => null));
@@ -205,12 +207,16 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
             ),
           )
         : null;
-    if (
-      own === null ||
-      own === (yield* real(onPath)) ||
-      (platform !== "win32" && !shim && own === (yield* readPosixLauncher(onPath))?.executable)
-    ) {
-      const path = yield* Path.Path;
+    const realOnPath = own === null ? null : yield* real(onPath);
+    const launcherTarget =
+      own === null || realOnPath === null || realOnPath === own || platform === "win32"
+        ? undefined
+        : yield* readPosixLauncherTarget(realOnPath);
+    const matchesLauncher =
+      launcherTarget !== undefined &&
+      path.isAbsolute(launcherTarget) &&
+      (yield* real(launcherTarget)) === own;
+    if (own === null || realOnPath === own || matchesLauncher) {
       const searchPath = (yield* HostProcess.Environment).PATH ?? "";
       // With an empty or relative PATH entry, plain `cocode` depends on the directory it runs from.
       const cwdDependent =

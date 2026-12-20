@@ -4,6 +4,7 @@ import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
 import { IdempotencyKey, type DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
+import { part, plural, T, useGT, Var } from "gt-react-native";
 import { useContext, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +30,7 @@ export function useIssueMemorise(props: {
   readonly detail: IssueDetail | null;
 }) {
   const { environmentId, reference, detail } = props;
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const insets = useSafeAreaInsets();
   const canDraft = useAtomValue(issueEnvironment.memoryDrafts.permissionAtom(environmentId));
@@ -109,7 +111,8 @@ export function useIssueMemorise(props: {
         ),
       );
       if (result._tag === "Failure") {
-        const message = issueCommandError(result) ?? "Could not extract memories from this issue.";
+        const message =
+          issueCommandError(result) ?? gt`Could not extract memories from this issue.`;
         setRawState((latest) =>
           IssueMemoryDrafts.receiveDraftError(latest, {
             requestToken: token,
@@ -222,10 +225,14 @@ export function useIssueMemorise(props: {
         if (doneAll && liveAccountId === accountId && liveRelayOrigin === relayOrigin) {
           setSavedNotice(
             syncedNext.savedCount === 0
-              ? "Reconciled pending memory batch"
-              : syncedNext.savedCount === 1
-                ? "Saved 1 memory to shared context"
-                : `Saved ${syncedNext.savedCount} memories to shared context`,
+              ? gt`Reconciled pending memory batch`
+              : gt`${plural(
+                  { count: syncedNext.savedCount },
+                  {
+                    one: part`Saved ${{ count: syncedNext.savedCount }} memory to shared context`,
+                    other: part`Saved ${{ count: syncedNext.savedCount }} memories to shared context`,
+                  },
+                )}`,
           );
         }
         setRawState((latest) => {
@@ -254,7 +261,7 @@ export function useIssueMemorise(props: {
     activeTarget._tag === "project"
       ? (link.sharedProjects.find(
           (project) => project.sharedProjectId === activeTarget.sharedProjectId,
-        )?.name ?? "this shared project")
+        )?.name ?? gt`this shared project`)
       : null;
 
   const sheet = (
@@ -270,7 +277,7 @@ export function useIssueMemorise(props: {
       ) : null}
       {state.phase !== "closed" && detail !== null ? (
         <Sheet
-          title={`Memorise ${detail.displayKey}`}
+          title={gt`Memorise ${{ displayKey: detail.displayKey }}`}
           onClose={close}
           dismissDisabled={state.saving}
         >
@@ -282,19 +289,21 @@ export function useIssueMemorise(props: {
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
           >
             <Text className="text-sm text-foreground-muted">
-              Review extracted memories before saving them to shared context.
+              <T>Review extracted memories before saving them to shared context.</T>
             </Text>
 
             {detail.capabilities.internalComments === true ? (
               <View className="flex-row items-center justify-between gap-3 rounded-2xl bg-grouped-card px-4 py-3">
                 <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-sm font-cocode-medium">Include internal notes</Text>
+                  <Text className="text-sm font-cocode-medium">
+                    <T>Include internal notes</T>
+                  </Text>
                   <Text className="text-xs text-foreground-muted">
-                    Jira Service Management internal notes stay excluded unless turned on.
+                    <T>Jira Service Management internal notes stay excluded unless turned on.</T>
                   </Text>
                 </View>
                 <ThemedSwitch
-                  accessibilityLabel="Include internal notes"
+                  accessibilityLabel={gt`Include internal notes`}
                   value={state.includeInternalNotes}
                   disabled={state.phase === "loading" || editingLocked}
                   onValueChange={(nextValue) => startLoad(nextValue)}
@@ -306,10 +315,10 @@ export function useIssueMemorise(props: {
               <Notice
                 message={
                   state.pendingSingle !== null
-                    ? "A previous memory save did not receive a reply. Editing is locked until you retry and confirm it."
+                    ? gt`A previous memory save did not receive a reply. Editing is locked until you retry and confirm it.`
                     : link.batchControlSupported
-                      ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
-                      : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."
+                      ? gt`An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it.`
+                      : gt`An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again.`
                 }
                 icon="exclamationmark.triangle"
               />
@@ -317,20 +326,24 @@ export function useIssueMemorise(props: {
 
             {state.legacyRelay ? (
               <Notice
-                message="Legacy relay mode: selected memories save one by one. Update CoCode Connect for batch saves."
+                message={gt`Legacy relay mode: selected memories save one by one. Update CoCode Connect for batch saves.`}
                 icon="exclamationmark.triangle"
               />
             ) : null}
 
             {state.relinkPending ? (
               <View className="gap-2 rounded-2xl bg-grouped-card p-4">
-                <Text className="text-sm font-cocode-medium">Project link changed</Text>
+                <Text className="text-sm font-cocode-medium">
+                  <T>Project link changed</T>
+                </Text>
                 <Text className="text-xs text-foreground-muted">
-                  This project&apos;s shared-context link changed while drafts were open. Confirm
-                  the destination before saving.
+                  <T>
+                    This project&apos;s shared-context link changed while drafts were open. Confirm
+                    the destination before saving.
+                  </T>
                 </Text>
                 <Button
-                  label="Confirm target"
+                  label={gt`Confirm target`}
                   tone="secondary"
                   size="compact"
                   disabled={
@@ -347,7 +360,7 @@ export function useIssueMemorise(props: {
               <View className="items-center gap-3 py-8">
                 <AppActivityIndicator colorClassName="accent-icon" />
                 <Text className="text-sm text-foreground-muted">
-                  Extracting memory drafts from issue history…
+                  <T>Extracting memory drafts from issue history…</T>
                 </Text>
               </View>
             ) : null}
@@ -357,13 +370,13 @@ export function useIssueMemorise(props: {
                 <Notice
                   message={
                     state.unavailableReason === "no-text-generation-model"
-                      ? "No text generation model is ready. Configure a provider model in Settings."
-                      : "Could not generate memory drafts right now. Try again."
+                      ? gt`No text generation model is ready. Configure a provider model in Settings.`
+                      : gt`Could not generate memory drafts right now. Try again.`
                   }
                   icon="exclamationmark.triangle"
                 />
                 <Button
-                  label="Try again"
+                  label={gt`Try again`}
                   tone="primary"
                   fullWidth
                   onPress={() => startLoad(state.includeInternalNotes)}
@@ -375,7 +388,7 @@ export function useIssueMemorise(props: {
               <View className="gap-3">
                 <Notice message={state.errorMessage} tone="danger" icon="exclamationmark.circle" />
                 <Button
-                  label="Try again"
+                  label={gt`Try again`}
                   tone="primary"
                   fullWidth
                   onPress={() => startLoad(state.includeInternalNotes)}
@@ -401,7 +414,7 @@ export function useIssueMemorise(props: {
 
                 <View className="gap-2">
                   <Text className="text-xs font-cocode-medium text-foreground-muted">
-                    Save destination
+                    <T>Save destination</T>
                   </Text>
                   <View className="flex-row flex-wrap gap-2">
                     {link.sharedProjects.map((project) => (
@@ -425,7 +438,7 @@ export function useIssueMemorise(props: {
                       />
                     ))}
                     <Chip
-                      label="Personal"
+                      label={gt`Personal`}
                       selected={state.target._tag === "personal"}
                       disabled={editingLocked}
                       onPress={() =>
@@ -442,10 +455,12 @@ export function useIssueMemorise(props: {
                   targetProjectName !== null ? (
                     <View className="flex-row items-center justify-between gap-3 rounded-2xl bg-grouped-card px-4 py-3">
                       <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-                        Also link this project to {targetProjectName}
+                        <T>
+                          Also link this project to <Var>{targetProjectName}</Var>
+                        </T>
                       </Text>
                       <ThemedSwitch
-                        accessibilityLabel={`Also link this project to ${targetProjectName}`}
+                        accessibilityLabel={gt`Also link this project to ${{ targetProjectName }}`}
                         value={state.linkProject}
                         disabled={editingLocked}
                         onValueChange={(nextValue) =>
@@ -461,11 +476,11 @@ export function useIssueMemorise(props: {
                 {state.items.length === 0 ? (
                   <View className="gap-3">
                     <Text className="py-4 text-sm text-foreground-muted">
-                      No durable memories found in this issue.
+                      <T>No durable memories found in this issue.</T>
                     </Text>
                     {pendingReconcile ? (
                       <Button
-                        label={state.saving ? "Retrying…" : "Retry pending save"}
+                        label={state.saving ? gt`Retrying…` : gt`Retry pending save`}
                         tone="primary"
                         fullWidth
                         loading={state.saving}
@@ -482,7 +497,7 @@ export function useIssueMemorise(props: {
                           <Pressable
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: item.selected }}
-                            accessibilityLabel={`Select memory ${index + 1}`}
+                            accessibilityLabel={gt`Select memory ${{ index: index + 1 }}`}
                             disabled={editingLocked}
                             onPress={() =>
                               setRawState((latest) =>
@@ -498,14 +513,18 @@ export function useIssueMemorise(props: {
                                 item.selected ? "accent-primary" : "accent-icon-muted"
                               }
                             />
-                            <Text className="text-xs font-cocode-medium">Memory {index + 1}</Text>
+                            <Text className="text-xs font-cocode-medium">
+                              <T>
+                                Memory <Var>{index + 1}</Var>
+                              </T>
+                            </Text>
                           </Pressable>
                           <Text className="text-2xs text-foreground-muted">
-                            {item.certainty === "clear" ? "Clear" : "Uncertain"}
+                            {item.certainty === "clear" ? <T>Clear</T> : <T>Uncertain</T>}
                           </Text>
                         </View>
                         <TextInput
-                          accessibilityLabel={`Memory ${index + 1} statement`}
+                          accessibilityLabel={gt`Memory ${{ index: index + 1 }} statement`}
                           value={item.statement}
                           editable={!editingLocked}
                           multiline
@@ -525,13 +544,17 @@ export function useIssueMemorise(props: {
                       label={
                         pendingReconcile
                           ? state.saving
-                            ? "Retrying…"
-                            : "Retry pending save"
+                            ? gt`Retrying…`
+                            : gt`Retry pending save`
                           : state.saving
-                            ? "Saving…"
-                            : selectedCount === 1
-                              ? "Save 1 memory"
-                              : `Save ${selectedCount} memories`
+                            ? gt`Saving…`
+                            : gt`${plural(
+                                { count: selectedCount },
+                                {
+                                  one: part`Save ${{ count: selectedCount }} memory`,
+                                  other: part`Save ${{ count: selectedCount }} memories`,
+                                },
+                              )}`
                       }
                       tone="primary"
                       fullWidth

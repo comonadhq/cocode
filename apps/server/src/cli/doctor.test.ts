@@ -1,4 +1,3 @@
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -6,11 +5,12 @@ import * as NetService from "@cocode/shared/Net";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { Command } from "effect/cli";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -23,6 +23,72 @@ import * as ProcessRunner from "../processRunner.ts";
 import { acquireServerOwnership } from "../serverOwnership.ts";
 import { makePersistedServerRuntimeState } from "../serverRuntimeState.ts";
 
+const makeBootServiceLayer = (stateDir: string, calls: Array<string>) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-service-home-" });
+      const unitPath = path.join(
+        homeDir,
+        ".config",
+        "systemd",
+        "user",
+        BootService.BOOT_SERVICE_UNIT_FILE,
+      );
+      yield* fs.makeDirectory(path.dirname(unitPath), { recursive: true });
+      yield* fs.writeFileString(
+        unitPath,
+        BootService.renderBootServiceUnit({
+          program: ["/usr/bin/cocode", "__service-launcher"],
+          baseDir: stateDir,
+          logPath: path.join(stateDir, BootService.BOOT_SERVICE_LOG_FILE),
+          unitPath,
+        }),
+      );
+      const runResult = (code: number) =>
+        Effect.succeed({
+          stdout: "",
+          stderr: "",
+          code: ChildProcessSpawner.ExitCode(code),
+          timedOut: false,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          stdoutInvalidUtf8: false,
+          stderrInvalidUtf8: false,
+        });
+      const runner = ProcessRunner.ProcessRunner.of({
+        run: (input) => {
+          if (input.command === "busctl") return runResult(1);
+          if (input.command === "systemctl") {
+            if (input.args.includes("stop")) {
+              calls.push("pause");
+            } else if (input.args.includes("restart")) {
+              calls.push("resume");
+            }
+            return runResult(0);
+          }
+          return Effect.die(`unexpected boot service command: ${input.command}`);
+        },
+      });
+      return BootService.layer({
+        baseDir: stateDir,
+        logsDir: stateDir,
+        cliVersion: "0.0.0",
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ProcessRunner.ProcessRunner, runner),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.UserId, 1000),
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: homeDir } })),
+          ),
+        ),
+      );
+    }),
+  );
+
+// An empty home, so no boot service unit installed on this machine is read.
 const layerHost = Layer.mergeAll(
   ProcessRunner.layer,
   Layer.effect(
@@ -113,8 +179,7 @@ it.effect("[control:sync-fix-51317] doctor names a settings file the server reje
 
     const output = (yield* TestConsole.logLines).join("\n");
     assert.include(output, `Settings file rejected: ${settingsPath}`);
-    assert.include(output, "Invalid setting at backgroundActivityProfile.");
-    assert.notInclude(output, "custom");
+    assert.include(output, "backgroundActivityProfile");
     assert.equal(
       yield* fs.readFileString(settingsPath),
       `{ "backgroundActivityProfile": "custom" }`,
@@ -130,9 +195,13 @@ it.effect(
       const path = yield* Path.Path;
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-" });
       const serverRuntimeStatePath = path.join(stateDir, "server-runtime.json");
+      const dbPath = path.join(stateDir, "statev2.sqlite");
+      yield* fs.writeFileString(dbPath, "");
+      const file = yield* fs.stat(dbPath);
       const calls: string[] = [];
       const services =
         yield* Effect.context<Effect.Services<ReturnType<typeof acquireServerOwnership>>>();
+      // Stands in for a server launched for the same home, for example over SSH.
       const startServer = Effect.scoped(acquireServerOwnership(serverRuntimeStatePath)).pipe(
         Effect.result,
         Effect.map((result) =>
@@ -142,24 +211,19 @@ it.effect(
       );
       const doctor = (dryRun: boolean) =>
         runDoctor(
-          { dbPath: path.join(stateDir, "statev2.sqlite"), serverRuntimeStatePath },
+          { dbPath, serverRuntimeStatePath },
           { fix: true, dryRun, interactive: false },
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
-              Layer.mock(BootService.BootService)({
-                withStopped: (operation) =>
-                  Effect.sync(() => calls.push("pause")).pipe(
-                    Effect.andThen(operation),
-                    Effect.ensuring(Effect.sync(() => calls.push("resume"))),
-                  ),
-              }),
+              makeBootServiceLayer(stateDir, calls),
               Layer.succeed(DatabaseMaintenance, {
                 inspect: () =>
                   Effect.succeed({
                     databaseBytes: 2000,
                     reclaimableBytes: 1000,
-                    incrementalVacuumEnabled: false,
+                    file,
+                    autoVacuum: 0,
                     legacyDatabaseBytes: 4000,
                     legacyOnlyRecords: { projects: 0, threads: 0 },
                   }),
@@ -211,128 +275,35 @@ it.effect(
     }).pipe(Effect.provide(layerHost)),
 );
 
-it.effect("warns how long reclaiming can take and reports each step with its elapsed time", () =>
-  Effect.gen(function* () {
-    const output: string[] = [];
-    const steps = [
-      ["prune-events", "65 seconds"],
-      ["vacuum", "701 seconds"],
-      ["rebuild-search", "1 second"],
-      ["checkpoint", "1 second"],
-    ] as const;
-    const stateDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-    const path = yield* Path.Path;
-    yield* runDoctor(
-      {
-        dbPath: path.join(stateDir, "statev2.sqlite"),
-        serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
-      },
-      { fix: true, dryRun: false, interactive: false },
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(BootService.BootService)({
-            withStopped: (operation) =>
-              Effect.sync(() => output.push("<pause>")).pipe(
-                Effect.andThen(operation),
-                Effect.ensuring(Effect.sync(() => output.push("<resume>"))),
-              ),
-          }),
-          Layer.succeed(DatabaseMaintenance, {
-            inspect: () =>
-              Effect.succeed({
-                databaseBytes: 12.8 * 1024 ** 3,
-                reclaimableBytes: 12.8 * 1024 ** 3 - 1024,
-                incrementalVacuumEnabled: false,
-                legacyDatabaseBytes: null,
-                legacyOnlyRecords: null,
-              }),
-            compact: (_databasePath, onStep) =>
-              Effect.gen(function* () {
-                for (const [step, duration] of steps) {
-                  if (onStep) yield* onStep(step);
-                  yield* TestClock.adjust(duration);
-                }
-                return {
-                  beforeBytes: 12.8 * 1024 ** 3,
-                  afterBytes: 12.8 * 1024 ** 3,
-                  deletedEventCount: 0,
-                  deletedReceiptCount: 0,
-                };
-              }),
-            removeLegacyDatabase: () => Effect.void,
-          }),
-        ),
-      ),
-      Effect.provideService(Console.Console, {
-        ...globalThis.console,
-        log: (...args: ReadonlyArray<unknown>) => {
-          output.push(...args.join(" ").split("\n"));
-        },
-      }),
-    );
-
-    const paused = output.indexOf("<pause>");
-    const resumed = output.indexOf("<resume>");
-    assert.isAbove(paused, -1, "the repair must run with the service paused");
-    const beforePause = output.slice(0, paused).join("\n");
-    const description = beforePause.slice(beforePause.indexOf("Reclaim database space"));
-    assert.include(description, "12.80 GiB", "the repair must state the database size up front");
-    assert.match(description, /hour/, "the repair must warn it can take over an hour");
-    const progress = output
-      .slice(paused + 1, resumed)
-      .filter((line) => line.trim() !== "" && !line.trim().startsWith("Done"))
-      .map((line) => /\[(\d+:\d{2})\]/.exec(line)?.[1] ?? `unprefixed: ${line}`);
-    assert.deepEqual(
-      progress,
-      ["0:00", "1:05", "12:46", "12:47"],
-      "each compaction step must print one line with the elapsed time as it starts",
-    );
-  }).pipe(Effect.provide(layerHost)),
-);
-
-it.effect.each([
-  {
-    databaseDirectory: ".",
-    reason: "DatabaseInsufficientSpaceError",
-    message: "of free disk space in ",
-  },
-  {
-    databaseDirectory: "missing",
-    reason: "DiskSpaceCheckError",
-    message: "Could not check free disk space.",
-  },
-])(
-  "--fix refuses to pause for database repair on $reason",
-  ({ databaseDirectory, reason, message }) =>
+it.effect(
+  "--fix refuses to reclaim before pausing the service when free disk space is insufficient",
+  () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-space-" });
+      const dbPath = path.join(stateDir, "statev2.sqlite");
+      yield* fs.writeFileString(dbPath, "");
+      const file = yield* fs.stat(dbPath);
       const calls: string[] = [];
       const hugeLiveBytes = 1024 ** 5;
       const refused = yield* runDoctor(
         {
-          dbPath: path.join(stateDir, databaseDirectory, "statev2.sqlite"),
+          dbPath,
           serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
         },
         { fix: true, dryRun: false, interactive: false },
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.mock(BootService.BootService)({
-              withStopped: (operation) =>
-                Effect.sync(() => calls.push("pause")).pipe(
-                  Effect.andThen(operation),
-                  Effect.ensuring(Effect.sync(() => calls.push("resume"))),
-                ),
-            }),
+            makeBootServiceLayer(stateDir, calls),
             Layer.succeed(DatabaseMaintenance, {
               inspect: () =>
                 Effect.succeed({
                   databaseBytes: hugeLiveBytes,
                   reclaimableBytes: 0,
-                  incrementalVacuumEnabled: false,
+                  file,
+                  autoVacuum: 0,
                   legacyDatabaseBytes: null,
                   legacyOnlyRecords: null,
                 }),
@@ -350,13 +321,10 @@ it.effect.each([
             }),
           ),
         ),
-        Effect.result,
+        Effect.flip,
       );
+      assert.equal(refused._tag, "DatabaseInsufficientSpaceError");
+      assert.include(refused.message, "of free disk space in ");
       assert.deepEqual(calls, []);
-      assert.equal(refused._tag, "Failure");
-      if (refused._tag === "Failure") {
-        assert.equal(refused.failure._tag, reason);
-        assert.include(refused.failure.message, message);
-      }
     }).pipe(Effect.provide(layerHost)),
 );

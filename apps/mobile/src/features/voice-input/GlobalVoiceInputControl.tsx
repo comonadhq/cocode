@@ -1,4 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Linking, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
@@ -19,8 +20,10 @@ const ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 
 export function GlobalVoiceInputControl(props: { readonly children: ReactNode }) {
   const voice = useGlobalVoiceInput();
+  const resolveMessage = useMessages();
   const visible =
-    resolveVoiceComposerPresentation(voice.state).statusLabel !== null && !voice.ownerFocused;
+    resolveVoiceComposerPresentation(voice.state, resolveMessage).statusLabel !== null &&
+    !voice.ownerFocused;
   const pill = visible ? <EdgeDictationPill /> : null;
   return (
     <>
@@ -30,16 +33,27 @@ export function GlobalVoiceInputControl(props: { readonly children: ReactNode })
   );
 }
 
+/**
+ * While the draft being dictated into is off screen: its level and Stop, or a spinner while the
+ * transcript is on its way. Tapping the level returns to the draft. An error names the draft and
+ * offers retry and dismiss.
+ */
 function EdgeDictationPill() {
   const voice = useGlobalVoiceInput();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { fabClearance } = useAndroidControlSizing();
-  const presentation = resolveVoiceComposerPresentation(voice.state);
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const presentation = resolveVoiceComposerPresentation(
+    voice.state,
+    resolveMessage,
+    voice.rawAudio,
+  );
   const phase = voice.state.phase;
   const isError = phase === "error";
   const openSettings = isError && voice.state.errorAction === "settings";
-  const label = voice.label ?? "Draft";
+  const label = voice.label ?? gt({ context: "noun, the draft being dictated into" })`Draft`;
 
   const bottom =
     Platform.OS === "android"
@@ -74,7 +88,7 @@ function EdgeDictationPill() {
         }}
       >
         <Pressable
-          accessibilityLabel={isError ? "Dismiss voice input error" : "Cancel dictation"}
+          accessibilityLabel={isError ? gt`Dismiss voice input error` : gt`Cancel dictation`}
           accessibilityRole="button"
           className="size-[30px] items-center justify-center active:opacity-70"
           onPress={voice.cancel}
@@ -98,9 +112,15 @@ function EdgeDictationPill() {
                 {presentation.statusLabel}
               </Text>
             </Pressable>
-            {voice.isAvailable || openSettings ? (
+            {voice.canRetry || openSettings ? (
               <Pressable
-                accessibilityLabel={openSettings ? "Open microphone settings" : "Retry dictation"}
+                accessibilityLabel={
+                  openSettings
+                    ? gt`Open microphone settings`
+                    : voice.rawAudio
+                      ? gt`Retry`
+                      : gt`Retry dictation`
+                }
                 accessibilityRole="button"
                 className="size-[30px] items-center justify-center active:opacity-70"
                 onPress={() => {
@@ -130,7 +150,7 @@ function EdgeDictationPill() {
             </Pressable>
             {phase === "recording" ? (
               <Pressable
-                accessibilityLabel="Stop voice input"
+                accessibilityLabel={gt`Stop voice input`}
                 accessibilityRole="button"
                 className="size-[30px] items-center justify-center active:opacity-70"
                 onPress={voice.stop}

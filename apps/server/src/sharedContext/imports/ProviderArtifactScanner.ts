@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - O_NONBLOCK prevents a replaced FIFO from blocking source reads.
+// oxlint-disable effecttsgo/node-builtin-import -- O_NONBLOCK prevents a replaced FIFO from blocking source reads.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 

@@ -10,6 +10,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import type { RelayHostRequest } from "@cocode/contracts/relay";
 import { MonitorSmartphoneIcon } from "lucide-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -24,7 +25,10 @@ import { ClerkUserProfileRow } from "../clerk/ClerkUserProfilePage";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
+/** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
 export function CoCodeConnectHostRequests() {
+  const gt = useGT();
+  const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const requests = useManagedRelayHostRequests();
   const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
@@ -39,9 +43,9 @@ export function CoCodeConnectHostRequests() {
     const cause = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: decision === "approve" ? "Could not add machine" : "Could not reject machine",
+      title: decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
       description:
-        relayFailureReason(cause) ?? thrownErrorMessage(cause) ?? "Try again in a moment.",
+        relayFailureReason(cause, m) ?? thrownErrorMessage(cause, m) ?? gt`Try again in a moment.`,
     });
   };
 
@@ -50,13 +54,13 @@ export function CoCodeConnectHostRequests() {
   return (
     <section className="border-t py-4" aria-labelledby="cocode-connect-host-requests">
       <h3 id="cocode-connect-host-requests" className="text-sm font-medium text-foreground">
-        Machines waiting to join
+        <T>Machines waiting to join</T>
       </h3>
       {requests.error ? (
         <div className="mt-2 flex items-start justify-between gap-4 text-xs" role="alert">
           <p className="min-w-0 text-destructive-foreground">{requests.error}</p>
           <Button type="button" size="sm" variant="outline" onClick={requests.refresh}>
-            Retry
+            <T>Retry</T>
           </Button>
         </div>
       ) : null}
@@ -75,10 +79,22 @@ export function CoCodeConnectHostRequests() {
                 <div className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
                   <h4 className="truncate text-sm font-medium text-foreground">{hostName}</h4>
                   <p className="mt-1">
-                    Reported: {platform} {arch}, CoCode {version}
+                    <T>
+                      Reported: <Var>{platform}</Var> <Var>{arch}</Var>, CoCode <Var>{version}</Var>
+                    </T>
                   </p>
-                  {observed ? <p>Seen from {observed}</p> : null}
-                  <p>Requested {formatRelativeTimeLabel(request.createdAt, now)}</p>
+                  {observed ? (
+                    <p>
+                      <T>
+                        Seen from <Var>{observed}</Var>
+                      </T>
+                    </p>
+                  ) : null}
+                  <p>
+                    <T>
+                      Requested <Var>{formatRelativeTimeLabel(request.createdAt, now, m)}</Var>
+                    </T>
+                  </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <Button
@@ -87,11 +103,11 @@ export function CoCodeConnectHostRequests() {
                     disabled={busy}
                     onClick={() => void run(request, "reject")}
                   >
-                    Reject
+                    <T>Reject</T>
                   </Button>
                   {request.status === "pending" && code ? (
                     <Button size="sm" disabled={busy} onClick={() => void run(request, "approve")}>
-                      Add machine
+                      <T>Add machine</T>
                     </Button>
                   ) : null}
                 </div>
@@ -100,14 +116,16 @@ export function CoCodeConnectHostRequests() {
                 <p className="mt-2 font-mono text-sm text-foreground">{code}</p>
               ) : (
                 <p className="mt-2 text-xs text-destructive-foreground" role="alert">
-                  This request's key does not match. Reject it.
+                  <T>This request's key does not match. Reject it.</T>
                 </p>
               )}
               {code ? (
                 <p className="text-xs text-muted-foreground" role="status">
-                  {request.status === "pending"
-                    ? "Add it only if the machine shows this code."
-                    : "Waiting for the machine to connect"}
+                  {request.status === "pending" ? (
+                    <T>Add it only if the machine shows this code.</T>
+                  ) : (
+                    <T>Waiting for the machine to connect</T>
+                  )}
                 </p>
               ) : null}
             </ClerkUserProfileRow>

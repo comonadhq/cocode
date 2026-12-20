@@ -1,4 +1,11 @@
+/**
+ * Rows recorded from an isolated `@opencode/cli@2.1.2` data directory: one imported
+ * session with a single assistant reply, a fork of it, and a fork of that fork
+ * moved to another directory. No model request was made after the import, so
+ * every assistant row here describes the same provider request.
+ */
 export const openCodeForkSchema = [
+  // Recorded verbatim, except the project foreign key, whose table the reader never reads.
   `CREATE TABLE \`session_v2\` (
     \`id\` text PRIMARY KEY,
     \`project_id\` text NOT NULL,

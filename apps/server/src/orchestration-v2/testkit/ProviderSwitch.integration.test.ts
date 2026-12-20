@@ -43,15 +43,15 @@ import * as Schema from "effect/Schema";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
+  ClaudeProviderCapabilities,
+} from "../Adapters/ClaudeAdapterSupport.ts";
+import {
   ClaudeAppendSystemPromptFileError,
   ClaudeBackgroundWorkBlocksQueryReplacementError,
-  ClaudeProviderCapabilitiesV2,
-} from "../Adapters/ClaudeAdapterV2.ts";
-import {
-  CodexProviderCapabilitiesV2,
-  canReuseCodexContextUsage,
-} from "../Adapters/CodexAdapterV2.ts";
-import { AcpProviderCapabilitiesV2 } from "@cocode/provider-acp/server/adapter";
+} from "../Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../Adapters/CodexAdapterSupport.ts";
+import { canReuseCodexContextUsage } from "../Adapters/CodexAdapter.ts";
+import { AcpProviderCapabilities } from "@cocode/provider-acp/server/adapter";
 import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import { projectThreadProjectionForWire } from "../WireProjection.ts";
@@ -65,8 +65,8 @@ import {
   CLAUDE_MODEL_SELECTION,
   CODEX_MODEL_SELECTION,
   GROK_MODEL_SELECTION,
-} from "./fixtures/shared.ts";
-import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
+} from "../../../testkit/fixtures/shared.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@cocode/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -117,7 +117,7 @@ function makeTestAdapter(input: {
   readonly failForcedNativeThreadOnce?: Ref.Ref<boolean>;
   readonly initialContextUsage?: OrchestrationV2ProviderThread["contextUsage"];
   readonly getModelContextWindow?: (selection: ModelSelection) => number | undefined;
-  readonly canReuseContextUsage?: ProviderAdapter.ProviderAdapterV2SessionRuntime["canReuseContextUsage"];
+  readonly canReuseContextUsage?: ProviderAdapter.ProviderAdapterSessionRuntime["canReuseContextUsage"];
   readonly tokenUsageByRunOrdinal?: Readonly<
     Record<number, Omit<OrchestrationV2ProviderTurnTokenUsage, "updatedAt">>
   >;
@@ -145,11 +145,11 @@ function makeTestAdapter(input: {
   readonly closedSessions?: Ref.Ref<ReadonlyArray<string>>;
   /** Like ACP: opening resumes the initial native id, and forcing a new thread restarts the runtime. */
   readonly runtimeStarts?: Ref.Ref<ReadonlyArray<string>>;
-  readonly rollbackTargets?: Array<ProviderAdapter.ProviderAdapterV2RollbackTarget>;
+  readonly rollbackTargets?: Array<ProviderAdapter.ProviderAdapterRollbackTarget>;
   readonly rollback?: "truncates" | "replaces_native_thread" | "replaces_provider_thread";
   readonly beforeForcedNativeThread?: Effect.Effect<void>;
-  readonly unloadThread?: ProviderAdapter.ProviderAdapterV2SessionRuntime["unloadThread"];
-}): ProviderAdapter.ProviderAdapterV2["Service"] {
+  readonly unloadThread?: ProviderAdapter.ProviderAdapterSessionRuntime["unloadThread"];
+}): ProviderAdapter.ProviderAdapter["Service"] {
   return {
     instanceId: input.instanceId,
     driver: input.driver,
@@ -165,7 +165,7 @@ function makeTestAdapter(input: {
             requiresSignIn: true,
           });
         if (input.holdOpenSession !== undefined) yield* Deferred.await(input.holdOpenSession);
-        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         if (input.runtimeStarts !== undefined) {
           yield* Ref.update(input.runtimeStarts, (starts) => [
             ...starts,
@@ -192,7 +192,7 @@ function makeTestAdapter(input: {
           lastError: null,
         };
 
-        const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+        const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: input.instanceId,
           driver: input.driver,
           providerSessionId: sessionInput.providerSessionId,
@@ -286,7 +286,7 @@ function makeTestAdapter(input: {
           ...(input.injectedHistory === undefined
             ? {}
             : {
-                injectHistory: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
+                injectHistory: (history: ProviderAdapter.ProviderAdapterHistoricalContext) =>
                   Ref.update(input.injectedHistory!, (current) => [
                     ...current,
                     ...historyResponseItems(history.messages, history.context),
@@ -438,7 +438,7 @@ function makeTestAdapter(input: {
                 input.responseByThreadId?.[turnInput.threadId]?.[turnInput.runOrdinal] ??
                 input.responseByRunOrdinal[turnInput.runOrdinal] ??
                 `${input.driver} response for run ${turnInput.runOrdinal}`;
-              const providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
+              const providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> = [
                 {
                   type: "provider_turn.updated",
                   driver: input.driver,
@@ -672,7 +672,7 @@ describe("orchestration v2 provider switching", () => {
         const refuseStarts = yield* Ref.make(0);
         const failResumeOnce = yield* Ref.make(false);
         const generation = yield* Ref.make(0);
-        const rollbackTargets: Array<ProviderAdapter.ProviderAdapterV2RollbackTarget> = [];
+        const rollbackTargets: Array<ProviderAdapter.ProviderAdapterRollbackTarget> = [];
         const source = scenario.native
           ? CODEX_MODEL_SELECTION
           : {
@@ -684,7 +684,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: source.instanceId,
             driver: scenario.native ? CODEX_DRIVER : GROK_DRIVER,
-            capabilities: scenario.native ? CodexProviderCapabilitiesV2 : AcpProviderCapabilitiesV2,
+            capabilities: scenario.native ? CodexProviderCapabilities : AcpProviderCapabilities,
             modelSelection: source,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -694,9 +694,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: target.instanceId,
             driver: scenario.native ? CLAUDE_DRIVER : GROK_DRIVER,
-            capabilities: scenario.native
-              ? ClaudeProviderCapabilitiesV2
-              : AcpProviderCapabilitiesV2,
+            capabilities: scenario.native ? ClaudeProviderCapabilities : AcpProviderCapabilities,
             modelSelection: target,
             responseByRunOrdinal: { 4: editReply },
             ...(pendingEditDelivery ? { nativeThreadGeneration: generation } : {}),
@@ -1088,7 +1086,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: { 1: "Original partial work" },
           capturedTurns,
@@ -1096,7 +1094,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: scenario.includes("target-estimate")
             ? { 2: "x".repeat(64_000) }
@@ -1632,7 +1630,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
             driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             modelSelection: CODEX_MODEL_SELECTION,
             responseByRunOrdinal: { 1: "Original partial work" },
             capturedTurns,
@@ -1640,7 +1638,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -1744,7 +1742,7 @@ describe("orchestration v2 provider switching", () => {
               (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
             );
             if (failure === "large-missed-request") {
-              assert.include(delta, "omitted 1 items");
+              assert.include(delta, "omitted 1 item");
               const missedRequest = retried.turnItems.find(
                 (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
               )!;
@@ -1807,7 +1805,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: { [claudeOrdinal]: "PELICAN" },
           capturedTurns,
@@ -1816,7 +1814,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -2048,7 +2046,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
             driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             modelSelection: CODEX_MODEL_SELECTION,
             capturedTurns,
             injectedHistory,
@@ -2248,7 +2246,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -2375,7 +2373,7 @@ describe("orchestration v2 provider switching", () => {
 
   const unverifiedReplacementHarness = <A, E, R>(
     name: string,
-    adapters: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>,
+    adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>,
     body: (helpers: {
       readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
       readonly worker: EffectWorker.OrchestrationEffectWorkerV2["Service"];
@@ -2480,7 +2478,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -2533,7 +2531,7 @@ describe("orchestration v2 provider switching", () => {
             makeTestAdapter({
               instanceId: GROK_MODEL_SELECTION.instanceId,
               driver: GROK_DRIVER,
-              capabilities: AcpProviderCapabilitiesV2,
+              capabilities: AcpProviderCapabilities,
               modelSelection: GROK_MODEL_SELECTION,
               responseByRunOrdinal: {},
               capturedTurns,
@@ -2572,7 +2570,7 @@ describe("orchestration v2 provider switching", () => {
       name: acpRollback,
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
-      capabilities: AcpProviderCapabilitiesV2,
+      capabilities: AcpProviderCapabilities,
       modelSelection: GROK_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
@@ -2584,7 +2582,7 @@ describe("orchestration v2 provider switching", () => {
       name: "a native rollback whose next resume fails",
       instanceId: CLAUDE_MODEL_SELECTION.instanceId,
       driver: CLAUDE_DRIVER,
-      capabilities: ClaudeProviderCapabilitiesV2,
+      capabilities: ClaudeProviderCapabilities,
       modelSelection: CLAUDE_MODEL_SELECTION,
       rollback: "truncates",
       failResumeAfterRollback: true,
@@ -2596,7 +2594,7 @@ describe("orchestration v2 provider switching", () => {
       name: "a native rollback that forks a new native thread",
       instanceId: CLAUDE_MODEL_SELECTION.instanceId,
       driver: CLAUDE_DRIVER,
-      capabilities: ClaudeProviderCapabilitiesV2,
+      capabilities: ClaudeProviderCapabilities,
       modelSelection: CLAUDE_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
@@ -2608,7 +2606,7 @@ describe("orchestration v2 provider switching", () => {
       name: "an ACP rollback where no attempt recorded its native session",
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
-      capabilities: AcpProviderCapabilitiesV2,
+      capabilities: AcpProviderCapabilities,
       modelSelection: GROK_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
@@ -2620,7 +2618,7 @@ describe("orchestration v2 provider switching", () => {
       name: "an ACP rollback of a forked thread to its baseline",
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
-      capabilities: AcpProviderCapabilitiesV2,
+      capabilities: AcpProviderCapabilities,
       modelSelection: GROK_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
@@ -2632,7 +2630,7 @@ describe("orchestration v2 provider switching", () => {
       name: "an ACP rollback in a thread restarted with fresh context",
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
-      capabilities: AcpProviderCapabilitiesV2,
+      capabilities: AcpProviderCapabilities,
       modelSelection: GROK_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
@@ -2963,7 +2961,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -3056,10 +3054,7 @@ describe("orchestration v2 provider switching", () => {
             assert.include(delivered, "Request 2");
             assert.include(delivered, "Request 3");
           }
-          assert.deepEqual(
-            turns[1]?.attachments,
-            mode === "unknown" ? newAttachments : [originalImage, secondImage, currentImage],
-          );
+          assert.deepEqual(turns[1]?.attachments, [originalImage, ...newAttachments]);
           assert.deepEqual(turns[2]?.attachments, []);
         }).pipe(
           Effect.provide(
@@ -3113,8 +3108,8 @@ describe("orchestration v2 provider switching", () => {
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
         (
           [
-            [CODEX_MODEL_SELECTION, CODEX_DRIVER, CodexProviderCapabilitiesV2],
-            [CLAUDE_MODEL_SELECTION, CLAUDE_DRIVER, ClaudeProviderCapabilitiesV2],
+            [CODEX_MODEL_SELECTION, CODEX_DRIVER, CodexProviderCapabilities],
+            [CLAUDE_MODEL_SELECTION, CLAUDE_DRIVER, ClaudeProviderCapabilities],
           ] as const
         ).map(([modelSelection, driver, capabilities]) =>
           makeTestAdapter({
@@ -3294,7 +3289,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -3308,7 +3303,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -3411,7 +3406,7 @@ describe("orchestration v2 provider switching", () => {
             makeTestAdapter({
               instanceId: CODEX_MODEL_SELECTION.instanceId,
               driver: CODEX_DRIVER,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               modelSelection: CODEX_MODEL_SELECTION,
               responseByRunOrdinal: { 1: codexResponse },
               capturedTurns,
@@ -3419,7 +3414,7 @@ describe("orchestration v2 provider switching", () => {
             makeTestAdapter({
               instanceId: GROK_MODEL_SELECTION.instanceId,
               driver: GROK_DRIVER,
-              capabilities: AcpProviderCapabilitiesV2,
+              capabilities: AcpProviderCapabilities,
               modelSelection: GROK_MODEL_SELECTION,
               responseByRunOrdinal: { 2: "Implemented.", 3: "Continued." },
               capturedTurns,
@@ -3526,7 +3521,7 @@ describe("orchestration v2 provider switching", () => {
       makeTestAdapter({
         instanceId: CLAUDE_MODEL_SELECTION.instanceId,
         driver: CLAUDE_DRIVER,
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
         modelSelection: CLAUDE_MODEL_SELECTION,
         responseByRunOrdinal: { 1: "Claude finished the current turn" },
         capturedTurns,
@@ -3537,7 +3532,7 @@ describe("orchestration v2 provider switching", () => {
       makeTestAdapter({
         instanceId: CODEX_MODEL_SELECTION.instanceId,
         driver: CODEX_DRIVER,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         modelSelection: CODEX_MODEL_SELECTION,
         responseByRunOrdinal: { 2: "Codex continued" },
         capturedTurns,
@@ -3807,14 +3802,14 @@ describe("orchestration v2 provider switching", () => {
         instanceId: ProviderInstanceId.make("codex-alternate"),
       };
       const alternateCapabilities = {
-        ...CodexProviderCapabilitiesV2,
+        ...CodexProviderCapabilities,
         canConsumeHandoffSummaries: false,
       };
       const adapters = [
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -3864,7 +3859,7 @@ describe("orchestration v2 provider switching", () => {
                   capabilities:
                     instanceId === alternateSelection.instanceId
                       ? alternateCapabilities
-                      : CodexProviderCapabilitiesV2,
+                      : CodexProviderCapabilities,
                 });
           },
         }),
@@ -4009,7 +4004,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: ProviderInstanceId.make("codex"),
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {
             1: "Codex current turn complete",
@@ -4022,7 +4017,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: ProviderInstanceId.make("claudeAgent"),
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: { 4: "Claude turn complete" },
           capturedTurns,
@@ -4274,7 +4269,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: { 1: "First account complete" },
           capturedTurns,
@@ -4285,7 +4280,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: secondSelection.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: secondSelection,
           responseByRunOrdinal: { 2: "Second account complete" },
           capturedTurns,
@@ -4311,7 +4306,7 @@ describe("orchestration v2 provider switching", () => {
                   driver: CLAUDE_DRIVER,
                   continuationKey: "claude:shared-native-account-history",
                   enabled: true,
-                  capabilities: ClaudeProviderCapabilitiesV2,
+                  capabilities: ClaudeProviderCapabilities,
                 }),
             }),
           )
@@ -4594,7 +4589,7 @@ describe("orchestration v2 provider switching", () => {
               makeTestAdapter({
                 instanceId: CLAUDE_MODEL_SELECTION.instanceId,
                 driver: CLAUDE_DRIVER,
-                capabilities: ClaudeProviderCapabilitiesV2,
+                capabilities: ClaudeProviderCapabilities,
                 modelSelection: CLAUDE_MODEL_SELECTION,
                 responseByRunOrdinal: { 1: "Background work started" },
                 capturedTurns,
@@ -4604,7 +4599,7 @@ describe("orchestration v2 provider switching", () => {
               makeTestAdapter({
                 instanceId: secondSelection.instanceId,
                 driver: CLAUDE_DRIVER,
-                capabilities: ClaudeProviderCapabilitiesV2,
+                capabilities: ClaudeProviderCapabilities,
                 modelSelection: secondSelection,
                 responseByRunOrdinal: {},
                 capturedTurns,
@@ -4721,7 +4716,7 @@ describe("orchestration v2 provider switching", () => {
                 makeTestAdapter({
                   instanceId: CODEX_MODEL_SELECTION.instanceId,
                   driver: CODEX_DRIVER,
-                  capabilities: CodexProviderCapabilitiesV2,
+                  capabilities: CodexProviderCapabilities,
                   modelSelection: CODEX_MODEL_SELECTION,
                   responseByRunOrdinal: { 1: "Codex started background work" },
                   capturedTurns,
@@ -4732,7 +4727,7 @@ describe("orchestration v2 provider switching", () => {
                 makeTestAdapter({
                   instanceId: CLAUDE_MODEL_SELECTION.instanceId,
                   driver: CLAUDE_DRIVER,
-                  capabilities: ClaudeProviderCapabilitiesV2,
+                  capabilities: ClaudeProviderCapabilities,
                   modelSelection: CLAUDE_MODEL_SELECTION,
                   responseByRunOrdinal: { 2: "Claude complete" },
                   capturedTurns,
@@ -4740,7 +4735,7 @@ describe("orchestration v2 provider switching", () => {
                 makeTestAdapter({
                   instanceId: GROK_MODEL_SELECTION.instanceId,
                   driver: GROK_DRIVER,
-                  capabilities: AcpProviderCapabilitiesV2,
+                  capabilities: AcpProviderCapabilities,
                   modelSelection: GROK_MODEL_SELECTION,
                   responseByRunOrdinal: {},
                   capturedTurns,
@@ -4777,7 +4772,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -4798,7 +4793,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
             driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             modelSelection: CODEX_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -4988,7 +4983,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -5073,7 +5068,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -5229,7 +5224,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -5322,7 +5317,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -5503,18 +5498,18 @@ describe("orchestration v2 provider switching", () => {
         };
         const targetCapabilities = compatible
           ? {
-              ...CodexProviderCapabilitiesV2,
+              ...CodexProviderCapabilities,
               context: {
-                ...CodexProviderCapabilitiesV2.context,
+                ...CodexProviderCapabilities.context,
                 canConsumeHandoffSummaries: broken,
               },
             }
-          : ClaudeProviderCapabilitiesV2;
+          : ClaudeProviderCapabilities;
         const adapters = [
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
             driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             modelSelection: CODEX_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -5565,7 +5560,7 @@ describe("orchestration v2 provider switching", () => {
                     capabilities:
                       instanceId === selection.instanceId
                         ? targetCapabilities
-                        : CodexProviderCapabilitiesV2,
+                        : CodexProviderCapabilities,
                   }),
               }),
             )
@@ -5726,9 +5721,9 @@ describe("orchestration v2 provider switching", () => {
       const rejectedThreadId = ThreadId.make("thread:queued-handoff-rejection");
       const rejectedMessageId = MessageId.make("message:queued-handoff-rejection:claude");
       const unsupportedClaudeCapabilities = {
-        ...ClaudeProviderCapabilitiesV2,
+        ...ClaudeProviderCapabilities,
         context: {
-          ...ClaudeProviderCapabilitiesV2.context,
+          ...ClaudeProviderCapabilities.context,
           canConsumeHandoffSummaries: false,
         },
       };
@@ -5736,7 +5731,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: { 3: "Later Codex queued turn complete" },
           capturedTurns,
@@ -5999,7 +5994,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
             driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             modelSelection: CODEX_MODEL_SELECTION,
             responseByRunOrdinal: { 1: "The release marker is violet." },
             capturedTurns,
@@ -6007,7 +6002,7 @@ describe("orchestration v2 provider switching", () => {
           makeTestAdapter({
             instanceId: CLAUDE_MODEL_SELECTION.instanceId,
             driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             modelSelection: CLAUDE_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
@@ -6155,7 +6150,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {
             1: "Morning Codex summary.",
@@ -6175,7 +6170,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: {
             2: "Afternoon Claude shipped b63 live draft.",
@@ -6317,7 +6312,7 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CODEX_MODEL_SELECTION.instanceId,
           driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: { 1: "hello", 2: "", 3: "Answer." },
           capturedTurns,

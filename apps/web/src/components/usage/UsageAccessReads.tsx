@@ -23,7 +23,7 @@ export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKi
         </T>
       );
     case "cursor":
-      return <T>Asks Cursor for your account's usage, using the API key you gave CoCode.</T>;
+      return <T>Asks Grok Build for your account's usage, using the API key you gave CoCode.</T>;
     default:
       return <T>Reads its session history.</T>;
   }

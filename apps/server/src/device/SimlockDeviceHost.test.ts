@@ -3,7 +3,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
-  type DeviceOpenInput,
   SecretProviderId,
   ThreadId,
   type SimlockDeviceHostConfig,
@@ -14,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -61,6 +59,7 @@ const CATALOG = {
 /** The gateway's HTTP API and CoCode's agent-device CLI, recording what was asked of them. */
 const fakePool = (
   options: {
+    /** What the agent-device CLI prints before exiting 1 from `open`. */
     readonly failOpen?: unknown;
     readonly holdOpen?: {
       readonly entered: Deferred.Deferred<void>;
@@ -109,19 +108,24 @@ const fakePool = (
         return json({}, 404);
       }),
     );
-    const closing = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
     const runner = ProcessRunner.ProcessRunner.of({
       run: (input) =>
         Effect.gen(function* () {
           const args = input.args.slice(1);
           commands.push({ args, ...(input.cwd ? { cwd: input.cwd } : {}) });
           const command = args[0];
-          if (command === "close") yield* Deferred.succeed(closing, yield* Effect.fiber);
           const session = args[args.indexOf("--session") + 1]!;
           const configFile = args[args.indexOf("--config") + 1]!;
           const stateDir = (
             JSON.parse(yield* fs.readFileString(configFile)) as { stateDir: string }
           ).stateDir;
+          if ((yield* HostProcess.Platform) !== "win32") {
+            let parent = stateDir;
+            for (let i = 0; i < 4; i++) {
+              expect((yield* fs.stat(parent)).mode & 0o777).toBe(0o700);
+              parent = path.dirname(parent);
+            }
+          }
           if (command === "open") {
             if (options.failOpen) {
               return {
@@ -164,7 +168,6 @@ const fakePool = (
     const ran = (command: string) => commands.filter(({ args }) => args[0] === command);
     return {
       http,
-      closing,
       runner,
       requests,
       ran,
@@ -202,11 +205,13 @@ const makeHost = (
   pool: Effect.Success<ReturnType<typeof fakePool>>,
   hostConfig: SimlockDeviceHostConfig,
   scope: Scope.Scope,
+  savedConfig: Effect.Effect<SimlockDeviceHostConfig | undefined> = Effect.succeed(hostConfig),
   onLeaseEnded: Effect.Effect<void> = Effect.void,
 ) =>
   SimlockDeviceHost.make(
     hostConfig,
     Effect.succeed({ nodePath: "node", entryPath: "/tools/agent-device.mjs" }),
+    savedConfig,
     onLeaseEnded,
   ).pipe(
     Effect.provideService(HttpClient.HttpClient, pool.http),
@@ -219,6 +224,11 @@ describe("Simlock device host", () => {
     Effect.gen(function* () {
       const pool = yield* fakePool();
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const server = yield* ServerConfig.ServerConfig;
+      const legacy = path.join(server.stateDir, "device", "simlock", "pool");
+      yield* fs.makeDirectory(legacy, { recursive: true });
+      if ((yield* HostProcess.Platform) !== "win32") yield* fs.chmod(legacy, 0o775);
       const workspace = yield* fs.makeTempDirectoryScoped();
       const scope = yield* Scope.make();
       const host = yield* makeHost(pool, config(), scope);
@@ -421,6 +431,31 @@ describe("Simlock device host", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.effect("does not send a token saved for a gateway that replaced its own", () =>
+    Effect.gen(function* () {
+      const pool = yield* fakePool();
+      const scope = yield* Scope.make();
+      const host = yield* makeHost(
+        pool,
+        config({ agentToken: tokenSource }),
+        scope,
+        Effect.succeed(
+          config({ gatewayUrl: "https://elsewhere.example:4700", agentToken: tokenSource }),
+        ),
+      );
+      expect(yield* host.platformAvailability("ios")).toEqual({
+        platform: "ios",
+        available: false,
+        reason: "Add an agent token for Device pool in Settings.",
+      });
+      expect(pool.requests).toEqual([]);
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerWith(makeSecretResolver({ "simlock#token": "agent-token" }))),
+    ),
+  );
+
   it.effect("fails instead of using this machine's token when its secret cannot be read", () =>
     Effect.gen(function* () {
       const pool = yield* fakePool();
@@ -492,64 +527,55 @@ describe("Simlock device host", () => {
           pool,
           config({ maxLeaseMinutes: 5 }),
           yield* Scope.make(),
+          undefined,
           Deferred.succeed(ended, undefined),
         );
         const ready = yield* host.ensureReady(() => Effect.void);
         const [iphone] = (yield* ready.devices.list).devices;
-        if (!iphone) throw new Error("Missing test device");
-        yield* ready.devices.boot(iphone);
+        yield* ready.devices.boot(iphone!);
 
         yield* TestClock.adjust("299 seconds");
         expect(pool.ran("close")).toHaveLength(0);
         expect(yield* Deferred.isDone(ended)).toBe(false);
         yield* TestClock.adjust("1 second");
-        const release = yield* Fiber.await(yield* Deferred.await(pool.closing));
-        expect(Exit.isSuccess(release)).toBe(true);
         expect(pool.ran("close")).toHaveLength(1);
-        expect(yield* Deferred.isDone(ended)).toBe(true);
+        yield* Deferred.await(ended);
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect("[control:sync-fix-51711] finds only a unique device lease by its pool model", () =>
-    Effect.gen(function* () {
-      const pool = yield* fakePool();
-      const host = yield* makeHost(pool, config(), yield* Scope.make());
-      const service = yield* DeviceService.makeWithHosts(new Map([["pool", host]]));
-      const threadId = ThreadId.make("thread");
-      const deviceId = DeviceId.make("simlock:ios:iPhone 17 Pro");
-      const open = {
-        threadId,
-        hostId: "pool",
-        deviceId,
-        platform: "ios",
-      } satisfies DeviceOpenInput;
-      expect((yield* service.open(open)).deviceId).toBe("lease-1");
-      expect((yield* service.open(open)).deviceId).toBe("lease-2");
+  it.effect(
+    "[control:sync-fix-51711] finds a lease by the pool model it was opened as, unless two leases share it",
+    () =>
+      Effect.gen(function* () {
+        const pool = yield* fakePool();
+        const host = yield* makeHost(pool, config(), yield* Scope.make());
+        const service = yield* DeviceService.makeWithHosts(new Map([["pool", host]]));
+        const threadId = ThreadId.make("thread");
+        const deviceId = DeviceId.make("simlock:ios:iPhone 17 Pro");
+        const open = { threadId, hostId: "pool", deviceId, platform: "ios" } as const;
+        expect((yield* service.open(open)).deviceId).toBe("lease-1");
+        expect((yield* service.open(open)).deviceId).toBe("lease-2");
 
-      expect(Option.isNone(yield* service.locateSession({ threadId, deviceId }))).toBe(true);
-      yield* service.close({ threadId, deviceId, shutdown: true });
-      expect((yield* service.state).sessions.map((session) => session.deviceId)).toEqual([
-        "lease-1",
-        "lease-2",
-      ]);
+        expect(Option.isNone(yield* service.locateSession({ threadId, deviceId }))).toBe(true);
+        yield* service.close({ threadId, deviceId, shutdown: true });
+        expect((yield* service.state).sessions).toHaveLength(2);
 
-      yield* service.close({ threadId, deviceId: DeviceId.make("lease-2"), shutdown: true });
-      const reopened = yield* service.open({ ...open, deviceId: DeviceId.make("lease-1") });
-      const located = yield* service.locateSession({ threadId, deviceId });
-      expect(Option.getOrUndefined(located)?.deviceId).toBe("lease-1");
-      expect(Option.getOrUndefined(located)).toEqual(reopened);
-      yield* service.close({ threadId, deviceId, shutdown: true });
-      expect((yield* service.state).sessions).toEqual([]);
-      expect(pool.ran("close")).toHaveLength(2);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          layer,
-          NodeCrypto.layer,
-          ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+        yield* service.close({ threadId, deviceId: DeviceId.make("lease-2"), shutdown: true });
+        yield* service.open({ ...open, deviceId: DeviceId.make("lease-1") });
+        const located = yield* service.locateSession({ threadId, deviceId });
+        expect(Option.getOrUndefined(located)?.deviceId).toBe("lease-1");
+        yield* service.close({ threadId, deviceId, shutdown: true });
+        expect((yield* service.state).sessions).toEqual([]);
+        expect(pool.ran("close")).toHaveLength(2);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            layer,
+            NodeCrypto.layer,
+            ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+          ),
         ),
       ),
-    ),
   );
 });

@@ -287,6 +287,7 @@ function tiled(
   return tiled(workbook, viewport, panes, split + 1);
 }
 
+/** A viewport's display list, or undefined where the engine refuses it or cuts it short at its cell limit. */
 function untruncated(workbook: WorkbookHandle, viewport: SheetViewport) {
   const list = attempt(() => workbook.displayList(viewport));
 

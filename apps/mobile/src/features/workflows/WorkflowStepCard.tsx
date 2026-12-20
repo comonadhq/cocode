@@ -1,6 +1,7 @@
 import {
   buildWorkflowFeed,
   buildWorkflowTimeline,
+  workflowRunChildren,
   workflowAgentSummary,
   isOwnWorkflowAnswer,
   workflowAnswer,
@@ -14,13 +15,14 @@ import {
   EnvironmentId,
   ThreadId,
   type ScopedThreadRef,
-  type WorkflowStep,
+  type WorkflowRunDetail,
 } from "@cocode/contracts";
 import {
   isAtomCommandInterrupted,
-  squashAtomCommandFailure,
+  atomCommandFailureMessage,
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
+import { getMessages, T, Var, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -35,7 +37,9 @@ import { useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 
 export function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-  Dialog.alert(title, String(squashAtomCommandFailure(result)));
+  void getMessages().then((m) => {
+    Dialog.alert(title, atomCommandFailureMessage(result, m));
+  });
 }
 
 /** Markdown's emphasis marks, which plain text would show as asterisks and backticks. */
@@ -124,6 +128,7 @@ export function BeatCard(props: {
   const answer = beat.kind === "ask" ? workflowAnswer(beat.result) : null;
   const withdrawal = beat.kind === "ask" ? workflowWithdrawal(beat.result) : null;
   const running = beat.status === "running";
+  const gt = useGT();
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -135,38 +140,51 @@ export function BeatCard(props: {
             beat.status === "failed" ? "text-danger-foreground" : "text-foreground-muted",
           )}
         >
-          {running ? "Working" : beat.status === "failed" ? "Failed" : "Done"}
+          {running
+            ? gt({ context: "workflow step status" })`Working`
+            : beat.status === "failed"
+              ? gt({ context: "workflow step status" })`Failed`
+              : gt({ context: "workflow step status" })`Done`}
         </Text>
       </View>
       {answer === null ? null : (
         <Text className="text-sm text-foreground">
           {answer.reason === null
-            ? `Answered ${answer.choice}`
-            : `Answered ${answer.choice}: ${answer.reason}`}
+            ? gt`Answered ${{ choice: answer.choice }}`
+            : gt`Answered ${{ choice: answer.choice }}: ${{ reason: answer.reason }}`}
         </Text>
       )}
       {answer?.answeredAt == null ? null : (
         <Text className="text-xs text-foreground-muted">
           {isOwnWorkflowAnswer(answer, props.sessionId) ? (
-            <>
-              by you, <RelativeTime timestamp={answer.answeredAt} />
-            </>
+            <T>
+              by you,{" "}
+              <Var>
+                <RelativeTime timestamp={answer.answeredAt} />
+              </Var>
+            </T>
           ) : answer.answeredBy === null ? (
-            <>
-              answered <RelativeTime timestamp={answer.answeredAt} />
-            </>
+            <T>
+              answered{" "}
+              <Var>
+                <RelativeTime timestamp={answer.answeredAt} />
+              </Var>
+            </T>
           ) : (
-            <>
-              by {answer.answeredBy}, <RelativeTime timestamp={answer.answeredAt} />
-            </>
+            <T>
+              by <Var>{answer.answeredBy}</Var>,{" "}
+              <Var>
+                <RelativeTime timestamp={answer.answeredAt} />
+              </Var>
+            </T>
           )}
         </Text>
       )}
       {withdrawal === null ? null : (
         <Text className="text-sm text-foreground">
           {withdrawal.reason === null
-            ? `Withdrawn by ${withdrawal.by}.`
-            : `Withdrawn by ${withdrawal.by}: ${withdrawal.reason}`}
+            ? gt`Withdrawn by ${{ by: withdrawal.by }}.`
+            : gt`Withdrawn by ${{ by: withdrawal.by }}: ${{ reason: withdrawal.reason }}`}
         </Text>
       )}
       {child === null ? null : (
@@ -186,12 +204,20 @@ export function BeatCard(props: {
           {thread === null ? null : (
             <Button
               size="compact"
-              label={running ? "Watch live" : "Transcript"}
+              label={
+                running
+                  ? gt`Watch live`
+                  : gt({ context: "button, opens the agent's conversation" })`Transcript`
+              }
               onPress={() => opener?.(thread)}
             />
           )}
           {child === null ? null : (
-            <Button size="compact" label="Open run" onPress={() => props.onOpenRun(child.runId)} />
+            <Button
+              size="compact"
+              label={gt`Open run`}
+              onPress={() => props.onOpenRun(child.runId)}
+            />
           )}
         </View>
       )}
@@ -203,12 +229,15 @@ export function BeatCard(props: {
  * A run's steps in the order they are read. The clock is the run's own: a finished step's times
  * are fixed, and one under way ends at the run's last change, which is exact enough for an order.
  */
-export const workflowRunFeedOf = (node: WorkflowRunNode, steps: ReadonlyArray<WorkflowStep>) =>
+export const workflowRunFeedOf = (
+  node: WorkflowRunNode,
+  detail: Pick<WorkflowRunDetail, "steps" | "children">,
+) =>
   buildWorkflowFeed(
     buildWorkflowTimeline({
       run: node.run,
-      steps,
-      children: node.children.map((child) => child.run),
+      steps: detail.steps,
+      children: workflowRunChildren(node, detail),
       nowMs: Date.parse(node.run.updatedAt),
     }),
   );

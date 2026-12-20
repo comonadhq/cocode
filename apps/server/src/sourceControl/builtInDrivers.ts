@@ -4,7 +4,6 @@ import type {
   SourceControlDriverInstance,
 } from "@cocode/source-control-core/server/driver";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
-import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -16,17 +15,22 @@ import * as Scope from "effect/Scope";
 import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 
+/** Every host's driver, built on first use. Everything that reads a host reads it here. */
 export class SourceControlDrivers extends Context.Service<
   SourceControlDrivers,
   {
+    /** In the shared registry's order, which is the order hosts are listed and probed in. */
     readonly kinds: ReadonlyArray<SourceControlProviderKind>;
+    /** Null for a kind this server has no driver for. */
     readonly get: (
       kind: SourceControlProviderKind,
     ) => Effect.Effect<SourceControlDriverInstance | null>;
+    /** The instances built so far, in `kinds` order. */
     readonly loaded: () => ReadonlyArray<SourceControlDriverInstance>;
   }
 >()("cocode/sourceControl/builtInDrivers/SourceControlDrivers") {}
 
+/** @public */
 export function fromInstances(
   instances: ReadonlyArray<SourceControlDriverInstance>,
 ): SourceControlDrivers["Service"] {
@@ -38,8 +42,9 @@ export function fromInstances(
   };
 }
 
-type DriverImport = () => Promise<{ readonly driver: SourceControlDriver }>;
+type DriverImport = () => Promise<{ readonly driver: Pick<SourceControlDriver, "make"> }>;
 
+// Each driver is a large module graph, and most servers only ever talk to one host.
 const DRIVERS: Readonly<Record<string, DriverImport>> = {
   github: () => import("@cocode/source-control-github/server/driver"),
   "cursor-origin": () => import("@cocode/source-control-cursor-origin/server/driver"),
@@ -51,13 +56,15 @@ const DRIVERS: Readonly<Record<string, DriverImport>> = {
   "azure-devops": () => import("@cocode/source-control-azure-devops/server/driver"),
 };
 
-/** Drivers offered only while their feature flag is on. */
-const FLAGGED_DRIVERS: Readonly<Record<string, "tanstackSource">> = {
-  "tanstack-source": "tanstackSource",
-};
+/** @public */
+export const DriverLoaders = Context.Reference<Readonly<Record<string, DriverImport>>>(
+  "cocode/sourceControl/builtInDrivers/DriverLoaders",
+  { defaultValue: () => DRIVERS },
+);
 
+/** @public */
 export const make = Effect.gen(function* () {
-  const flags = yield* FeatureFlags.FeatureFlags;
+  const driverLoaders = yield* DriverLoaders;
   const serverScope = yield* Effect.scope;
   const loaded = new Map<SourceControlProviderKind, SourceControlDriverInstance>();
 
@@ -66,10 +73,11 @@ export const make = Effect.gen(function* () {
     load: DriverImport,
   ) {
     const { driver } = yield* Effect.promise(load);
+    // A driver's state lives as long as the server, but an abandoned build leaves nothing behind.
     const scope = yield* Scope.fork(serverScope);
     const instance = yield* driver.make.pipe(
       Scope.provide(scope),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
     loaded.set(kind, instance);
     return instance;
@@ -79,20 +87,17 @@ export const make = Effect.gen(function* () {
       build(driver.kind, driver.load),
     {
       capacity: Number.POSITIVE_INFINITY,
+      // A failed import or build is retried by the next request instead of lasting until restart.
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
     },
   );
 
-  const drivers = new Map<
-    SourceControlProviderKind,
-    { readonly kind: SourceControlProviderKind; readonly load: DriverImport }
-  >();
-  for (const { kind } of sourceControlDefinitions.definitions) {
-    const load = DRIVERS[kind];
-    const flag = FLAGGED_DRIVERS[kind];
-    if (load !== undefined && (flag === undefined || flags[flag]))
-      drivers.set(kind, { kind, load });
-  }
+  const drivers = new Map(
+    sourceControlDefinitions.definitions.flatMap(({ kind }) => {
+      const load = driverLoaders[kind];
+      return load === undefined ? [] : [[kind, { kind, load }] as const];
+    }),
+  );
   const kinds = [...drivers.keys()];
 
   return SourceControlDrivers.of({

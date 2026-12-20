@@ -1,6 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+  WS_METHODS,
   type AuthSessionState,
   type IssueComment,
   type IssueCommentsPage,
@@ -8,9 +11,6 @@ import {
   type IssueListResult,
   type IssueMemoryDraftInput,
   type IssueMemoryDraftResult,
-  IssueTrackerKind,
-  ProjectId,
-  WS_METHODS,
 } from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -22,7 +22,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
-
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
@@ -35,16 +34,16 @@ import type { RpcSession } from "../rpc/session.ts";
 import {
   createIssueCommentPager,
   createIssueEnvironmentAtoms,
-  createMergedIssueCandidatesAtoms,
   createMergedIssueListAtoms,
   issueMemoryDraftKey,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
+import * as PullRequestRefreshes from "./pullRequestRefreshes.ts";
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {
-    tracker: IssueTrackerKind.make("github"),
+    tracker: "github" as IssueTrackerKind,
     host: "github.com",
     scope: "acme/app",
     displayKey: `#${overrides.key}`,
@@ -58,14 +57,14 @@ function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListE
     assignees: [],
     labels: [],
     commentCount: 0,
-    projectId: ProjectId.make("project-1"),
+    projectId: "project-1" as ProjectId,
     projectTitle: "App",
     ...overrides,
   };
 }
 
 describe("mergeIssueListPage", () => {
-  it("keeps rows from scopes the page did not continue and orders by update", () => {
+  it("[control:sync-fix-50581-merge] keeps rows from scopes the page did not continue and orders by update", () => {
     const held = [
       entry({ key: "1", updatedAt: "2026-10-03T00:00:00.000Z" }),
       entry({ key: "9", scope: "acme/other", updatedAt: "2026-10-02T00:00:00.000Z" }),
@@ -145,70 +144,6 @@ describe("createIssueCommentPager", () => {
   });
 });
 
-it("[control:issue-retry] [control:sync-fix-50581-merge] retries failed repositories and keeps active reads", () => {
-  const registry = AtomRegistry.make();
-  const target = (scope: string) => ({
-    environmentId: EnvironmentId.make("issues"),
-    input: {
-      projectId: ProjectId.make(scope),
-      tracker: IssueTrackerKind.make("github"),
-      host: "github.com",
-      scope,
-    },
-  });
-  const healthy = "acme/healthy";
-  const failed = "acme/flaky";
-  const targets = [target(healthy), target(failed)];
-  const requests: string[] = [];
-  const candidates = Atom.family((scope: string) =>
-    Atom.make(
-      Effect.suspend(() => {
-        requests.push(scope);
-        if (scope === healthy) {
-          return Effect.succeed({
-            labels: [],
-            assignees: [],
-            truncated: false,
-            assigneeSearch: true,
-          });
-        }
-        return requests.filter((entry) => entry === failed).length === 1
-          ? Effect.fail("Repository unavailable")
-          : Effect.never;
-      }),
-    ),
-  );
-  const merged = createMergedIssueCandidatesAtoms(
-    (scope) =>
-      candidates(
-        "query" in scope.input && typeof scope.input.query === "string"
-          ? scope.input.query
-          : scope.input.scope,
-      ),
-    () => "Repository unavailable",
-  );
-  const view = merged.atom(targets);
-  const unmount = registry.mount(view);
-  using _mount = {
-    [Symbol.dispose]: () => {
-      unmount();
-      registry.dispose();
-    },
-  };
-  expect(registry.get(view)).toMatchObject({ error: "Repository unavailable", isPending: false });
-
-  merged.retry(registry, targets);
-  expect(registry.get(view).isPending).toBe(true);
-  merged.retry(registry, targets);
-
-  expect(requests).toEqual([healthy, failed, failed]);
-  const project = target(healthy);
-  const query = "ada@example.com";
-  registry.get(merged.atom([{ ...project, input: { ...project.input, query } }]));
-  expect(requests).toEqual([healthy, failed, failed, query]);
-  expect(registry.get(view).assigneeSearch).toEqual([target(healthy)]);
-});
-
 describe("createMergedIssueListAtoms", () => {
   const answer: IssueListResult = {
     viewers: {},
@@ -232,10 +167,10 @@ describe("createMergedIssueListAtoms", () => {
       lists.set(key, atom);
       return atom;
     };
-    const listings = createMergedIssueListAtoms(
-      { list, refreshList: (registry, target) => registry.refresh(list(target)) },
-      String,
-    );
+    const listings = createMergedIssueListAtoms({
+      list,
+      refreshList: (registry, target) => registry.refresh(list(target)),
+    });
     const registry = AtomRegistry.make();
     const written = EnvironmentId.make("written");
     const other = EnvironmentId.make("other");
@@ -331,9 +266,11 @@ describe("createIssueEnvironmentAtoms", () => {
             EnvironmentRegistry["Service"],
             "run" | "followStream"
           > as EnvironmentRegistry["Service"]);
+          const environmentLayer = Layer.succeed(EnvironmentRegistry, environment);
           const runtime = Atom.runtime(
             Layer.mergeAll(
-              Layer.succeed(EnvironmentRegistry, environment),
+              environmentLayer,
+              PullRequestRefreshes.layer.pipe(Layer.provide(environmentLayer)),
               Layer.succeed(HttpClient.HttpClient, authHttpClient),
             ),
           );

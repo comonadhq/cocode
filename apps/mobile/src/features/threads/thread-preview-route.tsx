@@ -73,6 +73,11 @@ type ThreadPreviewParams = { readonly environmentId: string; readonly threadId: 
 
 const Preview = createThreadPreviewNavigator<{ Thread: ThreadPreviewParams }>();
 
+/**
+ * A `Thread` route of its own for a thread shown inside another screen. Thread state resolves the
+ * thread from route params, so the preview needs its own params, and its `replace` must not swap
+ * the host thread. Draws no native UI; actions it can't handle go to the host.
+ */
 export function ThreadPreviewRoute(
   props: ThreadPreviewParams & {
     readonly children: (route: RouteProp<{ Thread: ThreadPreviewParams }, "Thread">) => ReactNode;

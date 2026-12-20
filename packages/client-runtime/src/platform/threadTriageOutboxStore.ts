@@ -17,6 +17,8 @@ export const PendingThreadTriage = Schema.Struct({
   queuedAt: Schema.DateTimeUtcFromString,
   /** The thread as the user saw it; if it shows otherwise on reconnect, the change is dropped. */
   seen: Schema.String,
+  /** Persisted before replay sends the entry so undo cannot assume it never reached the server. */
+  attempted: Schema.optionalKey(Schema.Boolean),
 });
 export type PendingThreadTriage = typeof PendingThreadTriage.Type;
 export type PendingThreadTriages = ReadonlyArray<PendingThreadTriage>;
@@ -46,12 +48,13 @@ export interface ThreadTriageOutboxStoreShape {
   readonly clearEnvironment: (
     environmentId: EnvironmentId,
   ) => Effect.Effect<void, ThreadTriageOutboxStorageError>;
+  /** Emits when another writer, such as another tab, changed what is stored. */
   readonly changes: Stream.Stream<void>;
 }
 
 /**
  * `modify` replaces the stored text with `next(stored)`, or keeps it when that is null. Text that
- * no longer decodes reads as empty.
+ * no longer decodes reads as empty. `changes` defaults to none, for a store with one writer.
  */
 export function makeThreadTriageOutboxStore(
   modify: (

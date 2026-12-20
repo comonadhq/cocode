@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useLayoutEffect,
@@ -36,8 +37,9 @@ export function ThreadDetailsCard({
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
-  const detailsArea = workspaceAreaProps("details", 3, "Thread details");
+  const gt = useGT();
   const ownerDocument = useOwnerWindow().document;
+  const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
   const placement = canvas?.detailsCardPlacement ?? null;
@@ -63,8 +65,9 @@ export function ThreadDetailsCard({
   // The mode derives from canvas measurements, the preview frame and the
   // inline flag, which live in three stores, so no single write site sees the
   // card leave popover mode. A flag left set would reopen the popover unasked
-  // when the card returns to popover mode.
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the popover flag in the right panel store when the derived mode turns inline
+  // when the card returns to popover mode, so an open popover moves to inline; a card
+  // opened as a popover before it measured can turn out to fit beside a preview.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- moves the open flag in the right panel store from popover to inline when the derived mode turns inline
   useLayoutEffect(() => {
     if (mode !== "inline" || !popoverOpen) return;
     const panels = useRightPanelStore.getState();

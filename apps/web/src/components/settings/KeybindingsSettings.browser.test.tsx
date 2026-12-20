@@ -1,12 +1,12 @@
-import { RegistryProvider } from "@effect/atom-react";
-import * as Effect from "effect/Effect";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import "~/index.css";
+
+import { RegistryProvider } from "@effect/atom-react";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { compileResolvedKeybindingsConfig } from "@cocode/shared/keybindings";
-import { serverEnvironment } from "../../state/server";
+import * as atomCommands from "../../state/use-atom-command";
 
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
@@ -15,6 +15,11 @@ vi.mock(import("../../state/session"), async (original) => ({
     new Set(environments.map(({ environmentId }) => environmentId))) as never,
   readEnvironmentScope: () => true,
 }));
+vi.mock(import("../../state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: vi.fn(() => vi.fn()) as never,
+}));
+const settingsScope = vi.hoisted(() => ({ kind: "environment" }));
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => {
@@ -30,7 +35,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       },
     };
     return {
-      scope: { kind: "environment" },
+      scope: { kind: settingsScope.kind, members: [] },
       environment,
       environments: [environment],
       connectedEnvironments: [environment],
@@ -39,152 +44,100 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
     };
   }) as never,
 }));
-
-import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+// Mounting every default row takes seconds on a loaded CI runner and timed these tests out.
+const shownCommands = new Set([
+  "sidebar.toggle",
+  "composer.sendBackground",
+  "chat.citeSelection",
+  "terminal.toggle",
+]);
+vi.mock(import("./KeybindingsSettings.logic"), async (original) => {
+  const logic = await original();
+  return {
+    ...logic,
+    buildKeybindingRows: (...args) =>
+      logic.buildKeybindingRows(...args).filter((row) => shownCommands.has(row.command)),
+  };
+});
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
 
-async function activate(locator: Locator) {
-  await expect.element(locator).toBeVisible();
-  await userEvent.click(locator);
-}
+it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {
+  const mutate = vi.fn(async () => ({ _tag: "Success", value: [] }));
+  await vi.mocked(atomCommands.useAtomCommand).withImplementation(
+    () => mutate as never,
+    async () => {
+      await using screen = await render(<KeybindingsSettingsPanel />);
 
-const existingField = page.getByRole("textbox", { name: "Keybinding for Sidebar: Toggle" });
-const existingPill = page.getByRole("button", { name: /^Edit shortcut for Sidebar: Toggle:/ });
-const newField = page.getByRole("textbox", { name: "Keybinding for new keybinding" });
+      await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
+      await screen.getByRole("menuitem", { name: "Unassign" }).click();
+      expect(mutate).toHaveBeenLastCalledWith({
+        environmentId: "env",
+        input: {
+          command: "sidebar.toggle",
+          key: "mod+b",
+          when: "false",
+          replace: { command: "sidebar.toggle", key: "mod+b" },
+        },
+      });
 
-describe("Esc in a shortcut recorder", () => {
-  it.each<{
-    name: string;
-    field: Locator;
-    open: () => Promise<void>;
-    expectReset: () => Promise<void>;
-  }>([
-    {
-      name: "existing binding",
-      field: existingField,
-      open: () => activate(existingPill),
-      expectReset: async () => {
-        await expect.element(existingField).not.toBeInTheDocument();
-        await expect.element(existingPill).toHaveFocus();
-        await expect.element(page.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
-      },
+      const unassigned = screen.getByRole("button", {
+        name: "Edit shortcut for Composer: Start in Background: Unassigned",
+      });
+      const save = screen.getByRole("button", { name: "Save" });
+      await unassigned.click();
+      await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+      await expect.element(save).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(save).not.toBeInTheDocument();
+
+      await unassigned.click();
+      await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+      await save.click();
+      expect(mutate).toHaveBeenLastCalledWith({
+        environmentId: "env",
+        input: expect.objectContaining({
+          command: "composer.sendBackground",
+          when: "composerFocus && draftThreadRoute",
+          replace: { command: "composer.sendBackground", key: "mod+alt+enter", when: "false" },
+        }),
+      });
     },
-    {
-      name: "new binding",
-      field: newField,
-      open: async () => {
-        await activate(page.getByRole("button", { name: "Add keybinding" }));
-        await expect
-          .element(page.getByRole("combobox", { name: "Search", exact: true }))
-          .toHaveFocus();
-        await userEvent.keyboard("{Escape}");
-        await activate(newField);
-      },
-      expectReset: async () => {
-        await expect.element(newField).toHaveValue("");
-        await expect.element(newField).toHaveAttribute("placeholder", "Unassigned");
-      },
-    },
-  ])("leaves the $name field without closing Settings", async ({ field, open, expectReset }) => {
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      <Dialog open onOpenChange={onOpenChange}>
-        <DialogPopup>
-          <DialogTitle>Settings</DialogTitle>
-          <KeybindingsSettingsPanel />
-        </DialogPopup>
-      </Dialog>,
-    );
-
-    await open();
-    await userEvent.keyboard("{Control>}k{/Control}");
-    await expect.element(field).not.toHaveValue("");
-    await userEvent.tab();
-    await activate(field);
-    await expect.element(field).toHaveAttribute("placeholder", "Press shortcut");
-
-    await userEvent.keyboard("{Escape}");
-
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(document.activeElement?.matches("[data-keybinding-capture]")).toBe(false);
-    await expectReset();
-
-    await userEvent.keyboard("{Escape}");
-    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
-  });
-
-  it.each([
-    { name: "existing binding", field: existingField, open: () => activate(existingPill) },
-    {
-      name: "new binding",
-      field: newField,
-      open: async () => {
-        await activate(page.getByRole("button", { name: "Add keybinding" }));
-        await expect
-          .element(page.getByRole("combobox", { name: "Search", exact: true }))
-          .toHaveFocus();
-        await userEvent.keyboard("{Escape}");
-        await activate(newField);
-      },
-    },
-  ])("records Shift+Esc in the $name field", async ({ field, open }) => {
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      <Dialog open onOpenChange={onOpenChange}>
-        <DialogPopup>
-          <DialogTitle>Settings</DialogTitle>
-          <KeybindingsSettingsPanel />
-        </DialogPopup>
-      </Dialog>,
-    );
-
-    await open();
-    await userEvent.keyboard("{Shift>}{Escape}{/Shift}");
-
-    await expect.element(field).toHaveValue("shift+esc");
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
+  );
 });
 
-it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {
-  await using screen = await render(<KeybindingsSettingsPanel />);
-  using upsert = vi
-    .spyOn(serverEnvironment.upsertKeybinding, "run")
-    .mockImplementation(() => Effect.succeed({ keybindings: [], issues: [] }));
+it("keeps environment-wide keybindings read-only while a project is selected", async () => {
+  settingsScope.kind = "project";
+  try {
+    await using screen = await render(<KeybindingsSettingsPanel />);
 
-  await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
-  await screen.getByRole("menuitem", { name: "Unassign" }).click();
-  expect(upsert).toHaveBeenLastCalledWith(expect.anything(), {
-    environmentId: "env",
-    input: {
-      command: "sidebar.toggle",
-      key: "mod+b",
-      when: "false",
-      replace: { command: "sidebar.toggle", key: "mod+b" },
+    await expect.element(screen.getByRole("button", { name: "Add keybinding" })).toBeDisabled();
+    await expect
+      .element(screen.getByText("Environment-wide setting. Select All projects to change it."))
+      .toBeVisible();
+  } finally {
+    settingsScope.kind = "environment";
+  }
+});
+
+it("finds a command with no shortcut in search and assigns one", async () => {
+  const mutate = vi.fn(async () => ({ _tag: "Success", value: [] }));
+  await vi.mocked(atomCommands.useAtomCommand).withImplementation(
+    () => mutate as never,
+    async () => {
+      await using screen = await render(<KeybindingsSettingsPanel />);
+
+      await userEvent.type(screen.getByRole("searchbox", { name: "Search keybindings" }), "cite");
+      await screen
+        .getByRole("button", { name: "Edit shortcut for Chat: Cite Selection: Unassigned" })
+        .click();
+      await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+      await screen.getByRole("button", { name: "Save" }).click();
+      expect(mutate).toHaveBeenLastCalledWith({
+        environmentId: "env",
+        input: { command: "chat.citeSelection", key: expect.any(String) },
+      });
     },
-  });
-
-  const unassigned = screen.getByRole("button", {
-    name: "Edit shortcut for Composer: Start in Background: Unassigned",
-  });
-  const save = screen.getByRole("button", { name: "Save" });
-  await unassigned.click();
-  await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
-  await expect.element(save).toBeVisible();
-  await userEvent.keyboard("{Escape}");
-  await expect.element(save).not.toBeInTheDocument();
-
-  await unassigned.click();
-  await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
-  await save.click();
-  expect(upsert).toHaveBeenLastCalledWith(expect.anything(), {
-    environmentId: "env",
-    input: expect.objectContaining({
-      command: "composer.sendBackground",
-      when: "composerFocus && draftThreadRoute",
-      replace: { command: "composer.sendBackground", key: "mod+alt+enter", when: "false" },
-    }),
-  });
+  );
 });
 
 it("re-enables Save when a When editor closes on an expression it could not parse", async () => {

@@ -73,6 +73,11 @@ export const make = Effect.gen(function* () {
 
 type UsageSnapshot = Pick<ServerProvider, "usageLimits">;
 
+/**
+ * Re-probe after a redemption; true once a `reset` shows fresh limits. A failed
+ * usage read republishes the pre-redemption windows, which are known stale after
+ * a reset, so retry briefly instead of leaving them until the periodic check.
+ */
 export const refreshAfterRedemption = Effect.fn("resetCreditCoordinator.refreshAfterRedemption")(
   function* <R>(input: {
     readonly outcome: ProviderConsumeResetCreditOutcome;

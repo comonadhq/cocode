@@ -1,41 +1,40 @@
-import { resolvePullRequestSearchTarget } from "@cocode/client-runtime/change-request-links";
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { resolveChangeRequestLinkTarget } from "@cocode/client-runtime/change-request-links";
+import { parsePullRequestReference } from "@cocode/client-runtime/pull-request-link-input";
+import { parsePullRequestAnchor } from "@cocode/shared/pullRequestAnchor";
 import { Keyboard } from "react-native";
 
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentProjects } from "../../state/projects";
+import { useProjects } from "../../state/entities";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { withoutScratchProjectScope } from "./pullRequestList";
-import { usePullRequestListControls } from "./usePullRequestListControls";
 
+/** A pull request URL submitted in the list search opens it, as a tap on that link would. */
 export function useOpenPullRequestReference() {
-  const list = usePullRequestListControls();
+  const projects = useProjects();
   const selectDetail = useSelectWorkspaceDetail();
   return (query: string) => {
-    const projects = appAtomRegistry.get(environmentProjects.projectsAtom);
-    const configs = appAtomRegistry.get(environmentServerConfigsAtom);
-    const scope = withoutScratchProjectScope(list.controlsFor(list.environmentId), projects);
-    const environmentId = list.environmentId ?? scope.projectEnvironmentId;
-    const target = resolvePullRequestSearchTarget(query, {
-      projects: projects.filter((project) => !project.isScratch),
-      configLoaded: (id) => configs.has(id),
-      environmentId: environmentId ? EnvironmentId.make(environmentId) : undefined,
-      projectId: scope.projectId ? ProjectId.make(scope.projectId) : undefined,
+    const reference = parsePullRequestReference(query);
+    if (reference === null) return false;
+    const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
+    const target = resolveChangeRequestLinkTarget({
+      url: reference,
+      projects,
+      configLoaded: (environmentId) => serverConfigs.has(environmentId),
+      lendHostProject: true,
     });
     if (target === null) return false;
     Keyboard.dismiss();
     selectDetail({
       name: "PullRequest",
       params: {
-        environmentId: target.environmentId,
-        projectId: target.projectId,
+        environmentId: String(target.project.environmentId),
+        projectId: String(target.project.id),
         repository: target.repository,
-        host: target.host,
         number: target.number,
-        ...(target.revealUrl === undefined
+        ...(target.host === undefined ? {} : { host: target.host }),
+        ...(parsePullRequestAnchor(reference) === null
           ? {}
-          : { navigationUrl: target.revealUrl, navigationId: Date.now() }),
+          : { navigationUrl: reference, navigationId: Date.now() }),
       },
     });
     return true;

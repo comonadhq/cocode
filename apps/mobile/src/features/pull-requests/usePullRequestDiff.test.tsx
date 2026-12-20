@@ -2,21 +2,13 @@ import { RegistryContext } from "@effect/atom-react";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { PullRequestOperationError, type PullRequestDiffResult } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({
-  diff: vi.fn(),
-  diffFiles: vi.fn(),
-  sessionGenerationAtom: vi.fn(),
-}));
-vi.mock("../../state/pull-requests", () => ({ composerPullRequests: mocks }));
-vi.mock("../../connection/catalog", () => ({
-  environmentCatalog: { sessionGenerationAtom: mocks.sessionGenerationAtom },
-}));
+const mocks = vi.hoisted(() => ({ diff: vi.fn() }));
+vi.mock("../../state/pull-requests", () => ({ composerPullRequests: { diff: mocks.diff } }));
 
 import { usePullRequestDiff, usePullRequestDiffEntry } from "./usePullRequestDiff";
 import * as reviewModel from "../review/reviewModel";
@@ -34,63 +26,34 @@ function patch(
   };
 }
 
-const DiffInput = Schema.Struct({
-  cursor: Schema.optional(Schema.String),
-  path: Schema.optional(Schema.String),
-  expectedHeadSha: Schema.optional(Schema.String),
-});
-const selectDiffInput = Schema.decodeUnknownSync(DiffInput);
-const decodeDiffRequest = Schema.decodeSync(Schema.fromJsonString(DiffInput));
-const decodeDiffBatch = Schema.decodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      input: DiffInput,
-      paths: Schema.Array(Schema.String),
-    }),
-  ),
-);
-
-function setup(initialHeadSha?: string) {
+function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const registry = AtomRegistry.make();
   const requests: {
     cursor: string | null;
-    path: string | undefined;
-    expectedHeadSha: string | undefined;
     resolve: (value: PullRequestDiffResult) => void;
     reject: (error: Error) => void;
   }[] = [];
   const session = Atom.make(0);
-  mocks.sessionGenerationAtom.mockReturnValue(session);
-  const queries = Atom.family((key: string) => {
-    const { cursor, path, expectedHeadSha } = decodeDiffRequest(key);
-    return Atom.make((get) => {
+  const queries = Atom.family((cursor: string | null) =>
+    Atom.make((get) => {
       get(session);
       return Effect.tryPromise({
         try: () =>
           new Promise<PullRequestDiffResult>((resolve, reject) => {
-            requests.push({ cursor: cursor ?? null, path, expectedHeadSha, resolve, reject });
+            requests.push({ cursor, resolve, reject });
           }),
         catch: (cause) =>
           new PullRequestOperationError({ operation: "diff", detail: "Connection lost", cause }),
       });
-    }).pipe(Atom.keepAlive);
-  });
-  const batches = Atom.family((key: string) => {
-    const { input, paths } = decodeDiffBatch(key);
-    return Atom.make((get) =>
-      paths.map((path) => get(queries(JSON.stringify({ ...input, path })))),
-    );
-  });
-  mocks.diff.mockImplementation((target: { input: unknown }) =>
-    queries(JSON.stringify(selectDiffInput(target.input))),
+    }).pipe(Atom.keepAlive),
   );
-  mocks.diffFiles.mockImplementation((target: { input: unknown }, paths: ReadonlyArray<string>) =>
-    batches(JSON.stringify({ input: target.input, paths })),
+  mocks.diff.mockImplementation((target: { input: { cursor?: string } }) =>
+    queries(target.input.cursor ?? null),
   );
   const root = createRoot(document.createElement("div"));
   let current: ReturnType<typeof usePullRequestDiff>;
-  function Probe({ headSha }: { readonly headSha: string | undefined }) {
+  function Probe() {
     const result = usePullRequestDiff(
       {
         environmentId: "environment",
@@ -99,7 +62,6 @@ function setup(initialHeadSha?: string) {
         number: 1,
       },
       sourceControlClients.get("github").changeRequest,
-      headSha,
     );
     useLayoutEffect(() => {
       current = result;
@@ -109,7 +71,7 @@ function setup(initialHeadSha?: string) {
   act(() =>
     root.render(
       <RegistryContext.Provider value={registry}>
-        <Probe headSha={initialHeadSha} />
+        <Probe />
       </RegistryContext.Provider>,
     ),
   );
@@ -118,20 +80,11 @@ function setup(initialHeadSha?: string) {
     reconnect() {
       act(() => registry.set(session, registry.get(session) + 1));
     },
-    remount(headSha = initialHeadSha) {
+    remount() {
       act(() =>
         root.render(
           <RegistryContext.Provider value={registry}>
-            <Probe key="new-route" headSha={headSha} />
-          </RegistryContext.Provider>,
-        ),
-      );
-    },
-    setHead(headSha: string) {
-      act(() =>
-        root.render(
-          <RegistryContext.Provider value={registry}>
-            <Probe headSha={headSha} />
+            <Probe key="new-route" />
           </RegistryContext.Provider>,
         ),
       );
@@ -155,34 +108,6 @@ function setup(initialHeadSha?: string) {
     },
   };
 }
-
-it("loads a withheld file on demand and drops its result when the review head changes", async () => {
-  const originalHead = "a".repeat(40);
-  const updatedHead = "b".repeat(40);
-  using screen = setup(originalHead);
-  await screen.succeed(0, {
-    patch: "diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n",
-    truncated: true,
-    nextCursor: null,
-    withheldFilesReadable: true,
-    withheldFilePaths: ["large.ts"],
-  });
-  expect(screen.requests).toHaveLength(1);
-  act(() => screen.current.loadWithheldFile("large.ts"));
-  expect(screen.requests[1]).toMatchObject({ path: "large.ts", expectedHeadSha: originalHead });
-  screen.setHead(updatedHead);
-  await screen.succeed(1, patch("large.ts"));
-  const oldResult = screen.current.parsed;
-  if (oldResult.kind !== "files") throw new Error("Expected files");
-  expect(oldResult.files[0]?.notice).toBe("Diff too large to display. Tap to load it.");
-  act(() => screen.current.loadWithheldFile("large.ts"));
-  expect(screen.requests[2]).toMatchObject({ path: "large.ts", expectedHeadSha: updatedHead });
-  await screen.succeed(2, patch("large.ts"));
-  const newResult = screen.current.parsed;
-  if (newResult.kind !== "files") throw new Error("Expected files");
-  expect(newResult.files[0]?.notice).toBeUndefined();
-  expect(newResult.files[0]?.rows.length).toBeGreaterThan(0);
-});
 
 function setupEntry() {
   vi.useFakeTimers();
@@ -347,50 +272,4 @@ it("keeps diff pages from mixing revisions when the connection returns", async (
 
   expect(screen.current.patch).toContain("+after-reconnect");
   expect(screen.current.patch).not.toContain("+before-reconnect");
-  expect(screen.current.parsed).toMatchObject({ kind: "files", files: [{ path: "first.ts" }] });
-
-  act(() => screen.current.loadMore());
-  expect(screen.requests.map((request) => request.cursor)).toEqual([
-    null,
-    "second",
-    null,
-    "second",
-    "second",
-  ]);
-  await screen.succeed(4, patch("second.ts", null, "reread-after-reconnect"));
-  expect(screen.current.parsed).toMatchObject({
-    kind: "files",
-    files: [{ path: "first.ts" }, { path: "second.ts" }],
-  });
-  expect(screen.current.patch).toContain("+reread-after-reconnect");
-});
-
-it("discards an intermediate diff page after a reconnect with unchanged edge pages", async () => {
-  using screen = setup();
-  const first = patch("first.ts", "second", "same-first");
-  const third = patch("third.ts", null, "same-third");
-  await screen.succeed(0, first);
-  act(() => screen.current.loadMore());
-  await screen.succeed(1, patch("second.ts", "third", "obsolete-middle"));
-  act(() => screen.current.loadMore());
-  await screen.succeed(2, third);
-  expect(screen.current.patch).toContain("+obsolete-middle");
-
-  screen.reconnect();
-  await screen.succeed(3, first);
-  const thirdRefetch = screen.requests.findIndex(
-    (request, index) => index >= 4 && request.cursor === "third",
-  );
-  if (thirdRefetch !== -1) await screen.succeed(thirdRefetch, third);
-
-  expect(screen.current.patch).not.toContain("+obsolete-middle");
-  expect(screen.current.parsed).toMatchObject({ kind: "files", files: [{ path: "first.ts" }] });
-
-  act(() => screen.current.loadMore());
-  const secondRefetch = screen.requests.findIndex(
-    (request, index) => index >= 4 && request.cursor === "second",
-  );
-  expect(secondRefetch).toBeGreaterThanOrEqual(4);
-  await screen.succeed(secondRefetch, patch("second.ts", "third", "current-middle"));
-  expect(screen.current.patch).toContain("+current-middle");
 });

@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
-import * as Electron from "electron";
+import type * as Electron from "electron";
 
 const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
@@ -17,21 +17,24 @@ const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   webContents: { getFocusedWebContents: focusedWebContents },
-  BrowserWindow: class {
-    static fromWebContents = ownerWindow;
-    readonly webContents = { id: 1, session: { fetch: vi.fn() } };
-  },
+  BrowserWindow: { fromWebContents: ownerWindow },
 }));
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
+import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import {
   getLocalEnvironmentBootstraps,
+  pickFolder,
   probeRemoteEditors,
   readMedia,
   syncHtmlFullscreen,
+  toLocalBackendPath,
 } from "./window.ts";
 
 const readyWslConfig: DesktopBackendManager.DesktopBackendStartConfig = {
@@ -151,41 +154,130 @@ describe("getLocalEnvironmentBootstraps", () => {
   );
 });
 
+describe("pickFolder", () => {
+  const pick = (
+    targetEnvironmentId: string,
+    selectedFolder: string,
+    { wslOnly = false, instances = [defaultWslInstance], wslInstalled = true } = {},
+  ) =>
+    pickFolder.handler({ targetEnvironmentId }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "win32",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+          Layer.mock(ElectronDialog.ElectronDialog)({
+            pickFolder: () => Effect.succeedSome(selectedFolder),
+          }),
+          Layer.mock(ElectronWindow.ElectronWindow)({ focusedMainOrFirst: Effect.succeedNone }),
+          DesktopBackendPool.layerTest(instances),
+          DesktopAppSettings.layerTest({
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+            localEnvironmentEnabled: true,
+            wslBackendEnabled: true,
+            wslOnly,
+          }),
+          // Debian became the Windows default after wsl:default started on Ubuntu.
+          DesktopWslEnvironment.layerTest({
+            isAvailable: true,
+            recheckAvailability: () => wslInstalled,
+            distros: [
+              { name: "Ubuntu", isDefault: false, version: 2 },
+              { name: "Debian", isDefault: true, version: 2 },
+            ],
+          }),
+        ),
+      ),
+    );
+
+  it.effect("converts a WSL folder only for the distro the target backend runs", () =>
+    Effect.gen(function* () {
+      const debian = "\\\\wsl$\\Debian\\tmp\\demo";
+      const spaced = "\\\\wsl$\\Debian Dev\\tmp\\demo";
+      assert.strictEqual(yield* pick("wsl:default", debian), debian);
+      assert.strictEqual(yield* pick("wsl:default", spaced), spaced);
+      assert.strictEqual(
+        yield* pick("wsl:default", "\\\\wsl.localhost\\ubuntu\\tmp\\demo"),
+        "/tmp/demo",
+      );
+      // An unpooled target has no known distro, so the renderer routes the folder.
+      assert.strictEqual(yield* pick("wsl:Arch", debian), debian);
+      // WSL-only mode runs the WSL backend as the primary instance.
+      const primaryOnly = {
+        wslOnly: true,
+        instances: [
+          { ...defaultWslInstance, id: DesktopBackendManager.BackendInstanceId("primary") },
+        ],
+      };
+      assert.strictEqual(yield* pick("wsl:Ubuntu", debian, primaryOnly), debian);
+      assert.strictEqual(
+        yield* pick("wsl:Ubuntu", "\\\\wsl$\\Ubuntu\\tmp\\demo", primaryOnly),
+        "/tmp/demo",
+      );
+      // WSL uninstalled while the picker still targets it: no dialog, and no wsl.exe behind it.
+      assert.isNull(yield* pick("wsl:default", debian, { wslInstalled: false }));
+    }),
+  );
+});
+
+describe("toLocalBackendPath", () => {
+  const { runningDistro: _, ...windowsConfig } = readyWslConfig;
+  it.effect("converts paths through wslpath only for backends running in WSL", () =>
+    Effect.gen(function* () {
+      const convert = (backendId: string, path = "C:\\Users\\me\\project") =>
+        toLocalBackendPath.handler({ backendId, path });
+      assert.strictEqual(yield* convert("primary"), "C:\\Users\\me\\project");
+      assert.strictEqual(yield* convert("wsl:default"), "/drives/c/Users/me/project");
+      assert.strictEqual(yield* convert("wsl:missing"), null);
+      assert.strictEqual(
+        yield* convert("wsl:default", "\\\\wsl.localhost\\ubuntu\\home\\me\\repo"),
+        "/home/me/repo",
+      );
+      assert.strictEqual(yield* convert("wsl:default", "\\\\wsl$\\Debian\\home\\me\\repo"), null);
+      assert.strictEqual(
+        yield* convert("primary", "\\\\wsl$\\Debian\\home\\me\\repo"),
+        "\\\\wsl$\\Debian\\home\\me\\repo",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          DesktopBackendPool.layerTest([
+            {
+              ...defaultWslInstance,
+              id: DesktopBackendManager.BackendInstanceId("primary"),
+              currentConfig: Effect.succeedSome(windowsConfig),
+            },
+            defaultWslInstance,
+          ]),
+          DesktopWslEnvironment.layerTest({
+            windowsToWslPath: (distro, windowsPath) =>
+              distro === "Ubuntu" && windowsPath === "C:\\Users\\me\\project"
+                ? Option.some("/drives/c/Users/me/project")
+                : Option.none(),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 describe("readMedia", () => {
   it.effect("[control:sync-fix-53719] reads http(s) media only for the main window", () =>
     Effect.gen(function* () {
-      let cancelled = false;
-      let pulls = 0;
       const mib = new Uint8Array(1024 * 1024);
-      const main = new Electron.BrowserWindow();
-      const fetch = vi
-        .spyOn(main.webContents.session, "fetch")
-        .mockImplementation(async (input) => {
-          const url = String(input);
-          if (url.endsWith("/larger.mp4")) {
-            return new Response(
-              new ReadableStream<Uint8Array>({
-                pull(controller) {
-                  if (++pulls === 1) controller.enqueue(new Uint8Array([1]));
-                  else controller.close();
-                },
-                cancel() {
-                  cancelled = true;
-                },
-              }),
-              { headers: { "content-length": String(1024 * 1024 * 1024) } },
-            );
-          }
-          if (url.endsWith("/decoded.png"))
-            return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-length": "1" } });
-          if (url.endsWith("/missing.png")) return new Response("Not Found", { status: 404 });
-          if (url.endsWith("/small.png")) return new Response(new Uint8Array([1, 2]));
-          let sent = 0;
-          const huge = new ReadableStream<Uint8Array>({
-            pull: (controller) => (sent++ < 257 ? controller.enqueue(mib) : controller.close()),
-          });
-          return new Response(huge);
+      const fetch = vi.fn(async (url: string) => {
+        if (url.endsWith("/missing.png")) return new Response("Not Found", { status: 404 });
+        if (url.endsWith("/small.png")) return new Response(new Uint8Array([1, 2]));
+        let sent = 0;
+        // 257 MiB from one reused chunk: over the cap without allocating it.
+        const huge = new ReadableStream<Uint8Array>({
+          pull: (controller) => (sent++ < 257 ? controller.enqueue(mib) : controller.close()),
         });
+        return new Response(huge);
+      });
+      const main = {
+        webContents: { id: 1, session: { fetch } },
+      } as unknown as Electron.BrowserWindow;
       const read = (url: string, senderId: number) =>
         readMedia
           .handler(url, { sender: { id: senderId } })
@@ -208,24 +300,46 @@ describe("readMedia", () => {
         mimeType: "text/plain;charset=UTF-8",
         data: new Uint8Array(),
       });
-      assert.deepEqual(yield* read("https://example.com/decoded.png", 1), {
-        status: 200,
-        mimeType: "",
-        data: Buffer.from([1, 2, 3]),
-      });
-      assert.deepEqual(yield* read("https://example.com/larger.mp4", 1), {
-        status: 413,
-        mimeType: "",
-        data: new Uint8Array(),
-      });
-      assert.isTrue(cancelled);
-      assert.isAtMost(pulls, 1);
-      assert.isTrue(fetch.mock.calls.at(-1)?.[1]?.signal?.aborted);
       assert.deepEqual(yield* read("https://example.com/huge.mp4", 1), {
         status: 413,
         mimeType: "",
         data: new Uint8Array(),
       });
+    }),
+  );
+  it.effect("rejects a declared oversized Content-Length without reading the body", () =>
+    Effect.gen(function* () {
+      let pulls = 0;
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          pulls++;
+          controller.enqueue(new Uint8Array(1024 * 1024));
+        },
+        cancel: () => {
+          cancelled = true;
+        },
+      });
+      const fetch = vi.fn(
+        async () =>
+          new Response(body, { headers: { "content-length": String(1024 * 1024 * 1024) } }),
+      );
+      const main = {
+        webContents: { id: 1, session: { fetch } },
+      } as unknown as Electron.BrowserWindow;
+
+      const result = yield* readMedia
+        .handler("https://example.com/huge.mp4", { sender: { id: 1 } })
+        .pipe(
+          Effect.provide(
+            Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
+          ),
+        );
+
+      assert.deepEqual(result, { status: 413, mimeType: "", data: new Uint8Array() });
+      assert.isTrue(cancelled);
+      // The stream pulls once to fill its queue before anyone reads.
+      assert.isAtMost(pulls, 1);
     }),
   );
 });

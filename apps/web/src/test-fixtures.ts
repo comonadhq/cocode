@@ -223,6 +223,7 @@ export function makeStreamingTimelineFixture(text = "") {
   return { threadId, runId, historyRunId, visibleTurnItems, time, base };
 }
 
+/** The streaming fixture, ending in streaming thinking or a streaming plan instead of assistant text. */
 export function makeStreamingWorkTimelineFixture(kind: "reasoning" | "proposed_plan") {
   const fixture = makeStreamingTimelineFixture();
   const live = {
@@ -248,6 +249,7 @@ export function makeStreamingWorkTimelineFixture(kind: "reasoning" | "proposed_p
   return { ...fixture, visibleTurnItems, streamingItemId: streamingItem.id };
 }
 
+/** One coalesced provider flush: only the streamed text and `updatedAt` change. */
 export function withStreamedText(
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   itemId: string,

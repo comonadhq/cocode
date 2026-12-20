@@ -9,6 +9,7 @@ const SYSTEM_DEFAULT: MicrophoneEntry = { kind: "default" };
 // Chromium lists the current default and Windows communications device under these ids too.
 const ALIAS_DEVICE_IDS = new Set(["", "default", "communications"]);
 
+/** True for ids that stand for the system default, including the id-less input shown before permission. */
 export function isSystemDefaultDeviceId(deviceId: string): boolean {
   return ALIAS_DEVICE_IDS.has(deviceId);
 }
@@ -17,6 +18,7 @@ export function microphoneEntryKey(entry: MicrophoneEntry): string {
   return entry.kind === "default" ? "default" : `device:${entry.deviceId}`;
 }
 
+/** The saved order with exactly one System default row; an empty order starts from the legacy choice. */
 export function microphoneOrder(
   settings: Pick<ClientSettings, "voiceMicrophones" | "voiceMicrophone">,
 ): ReadonlyArray<MicrophoneEntry> {
@@ -35,6 +37,7 @@ export function microphoneOrder(
   return keys.has("default") ? order : [...order, SYSTEM_DEFAULT];
 }
 
+/** Adds labelled devices seen for the first time directly below System default and refreshes labels. */
 export function rememberMicrophones(
   order: ReadonlyArray<MicrophoneEntry>,
   devices: ReadonlyArray<BrowserMicrophone>,
@@ -65,6 +68,10 @@ export function rememberMicrophones(
   return next ?? order;
 }
 
+/**
+ * The first entry that is connected right now. System default always is. Before microphone
+ * permission the browser hides device ids, so the first entry is used as it was saved.
+ */
 export function preferredMicrophone(
   order: ReadonlyArray<MicrophoneEntry>,
   devices: ReadonlyArray<BrowserMicrophone>,
@@ -78,6 +85,7 @@ export function preferredMicrophone(
   );
 }
 
+/** The `deviceId` to record from, or an empty string for System default. */
 export function preferredMicrophoneId(
   order: ReadonlyArray<MicrophoneEntry>,
   devices: ReadonlyArray<BrowserMicrophone>,
@@ -101,6 +109,7 @@ export function moveMicrophone(
   return next;
 }
 
+/** Moves an entry to the top, adding it when it is not listed yet. */
 export function preferMicrophone(
   order: ReadonlyArray<MicrophoneEntry>,
   entry: MicrophoneEntry,
@@ -110,6 +119,7 @@ export function preferMicrophone(
   return [existing ?? entry, ...order.filter((candidate) => microphoneEntryKey(candidate) !== key)];
 }
 
+/** Removes a named microphone. System default stays. */
 export function forgetMicrophone(
   order: ReadonlyArray<MicrophoneEntry>,
   key: string,

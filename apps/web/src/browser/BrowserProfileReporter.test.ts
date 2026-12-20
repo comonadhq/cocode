@@ -6,9 +6,6 @@ import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const env = vi.hoisted(() => ({ isElectron: false }));
-vi.mock("~/env", () => env);
-
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
@@ -96,7 +93,6 @@ describe("takeDueProfileReports", () => {
 
 describe("startBrowserProfileReporting", () => {
   afterEach(() => {
-    env.isElectron = false;
     vi.restoreAllMocks();
   });
 
@@ -112,13 +108,11 @@ describe("startBrowserProfileReporting", () => {
       .mockResolvedValue(AsyncResult.success(undefined));
     const refresh = vi.spyOn(appAtomRegistry, "refresh").mockImplementation(() => undefined);
 
-    env.isElectron = false;
-    const stopWeb = startBrowserProfileReporting();
+    const stopWeb = startBrowserProfileReporting(false);
     stopWeb();
     expect(runCommand).not.toHaveBeenCalled();
 
-    env.isElectron = true;
-    const stopDesktop = startBrowserProfileReporting();
+    const stopDesktop = startBrowserProfileReporting(true);
     await Promise.resolve();
     expect(runCommand).toHaveBeenCalledOnce();
     expect(runCommand).toHaveBeenCalledWith(

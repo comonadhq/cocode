@@ -1,3 +1,4 @@
+// The harness instruments only decoder entry; scheduling and publication use the real view.
 private final class RowDecodeProbe {
   private let lock = NSLock()
   private var entries = 0
@@ -43,6 +44,7 @@ private extension ReviewDiffContentView {
 }
 
 private extension CoCodeReviewDiffView {
+  // One worker/main round decodes, the next prepares and publishes geometry.
   func afterRowPipeline(_ completion: @escaping () -> Void) {
     Self.afterRowPipeline(on: payloadDecodeQueue, completion)
   }

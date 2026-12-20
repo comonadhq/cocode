@@ -1,6 +1,6 @@
 import {
   isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
+  orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@cocode/contracts";
@@ -48,27 +48,35 @@ function edgeKey(edge: ThreadRelationshipEdge): string {
   return `${edge.sourceThreadId}\u001f${edge.targetThreadId}\u001f${edge.kind}`;
 }
 
-export function selectLatestSubagentsByChildThread(
-  subagents: ReadonlyArray<OrchestrationV2Subagent>,
-) {
-  const selected = new Map<ThreadId, OrchestrationV2Subagent>();
-  const running = (agent: OrchestrationV2Subagent) =>
-    agent.status !== "pending" && isOrchestrationV2WorkActive(agent.status);
-  const timestamp = (agent: OrchestrationV2Subagent) =>
-    DateTime.toEpochMillis(agent.startedAt ?? agent.updatedAt);
-  for (const agent of subagents) {
-    if (agent.childThreadId === null) continue;
-    const current = selected.get(agent.childThreadId);
-    if (
-      current === undefined ||
-      (running(agent) === running(current)
-        ? timestamp(agent) >= timestamp(current)
-        : running(agent))
-    ) {
-      selected.set(agent.childThreadId, agent);
+export function selectLatestSubagentsByChildThread<
+  Subagent extends {
+    readonly childThreadId: ThreadId | null;
+    readonly status: Parameters<typeof isOrchestrationV2WorkActive>[0];
+    readonly startedAt: DateTime.Utc | null;
+    readonly updatedAt: DateTime.Utc;
+  },
+>(subagents: ReadonlyArray<Subagent>): Map<ThreadId, Subagent> {
+  // A queued follow-up is stamped startedAt while still pending; only its status says it waits.
+  const isRunning = (subagent: Subagent) =>
+    subagent.status !== "pending" && isOrchestrationV2WorkActive(subagent.status);
+  const orderMs = (subagent: Subagent) =>
+    DateTime.toEpochMillis(subagent.startedAt ?? subagent.updatedAt);
+  const latestByChildId = new Map<ThreadId, Subagent>();
+  for (const subagent of subagents) {
+    if (subagent.childThreadId === null) continue;
+    const previous = latestByChildId.get(subagent.childThreadId);
+    if (previous === undefined) {
+      latestByChildId.set(subagent.childThreadId, subagent);
+      continue;
+    }
+    const previousRunning = isRunning(previous);
+    const nextRunning = isRunning(subagent);
+    if (previousRunning && !nextRunning) continue;
+    if ((!previousRunning && nextRunning) || orderMs(subagent) >= orderMs(previous)) {
+      latestByChildId.set(subagent.childThreadId, subagent);
     }
   }
-  return selected;
+  return latestByChildId;
 }
 
 export function deriveThreadRelationshipGraph(input: {
@@ -126,9 +134,8 @@ export function deriveThreadRelationshipGraph(input: {
 
   if (input.projection !== null) {
     const ownerThreadId = input.projection.thread.id;
-    for (const [childThreadId, subagent] of selectLatestSubagentsByChildThread(
-      input.projection.subagents,
-    )) {
+    const latestByChildId = selectLatestSubagentsByChildThread(input.projection.subagents);
+    for (const [childThreadId, subagent] of latestByChildId) {
       const child = threadsById.get(childThreadId);
       addEdge({
         sourceThreadId: ownerThreadId,
@@ -138,7 +145,7 @@ export function deriveThreadRelationshipGraph(input: {
           child?.activityRunStatus ??
           (child?.latestRunId != null && !isOrchestrationV2WorkActive(subagent.status)
             ? child.status
-            : subagent.status),
+            : orchestrationV2SubagentDisplayStatus(subagent)),
       });
     }
     for (const transfer of input.projection.contextTransfers) {
@@ -147,7 +154,9 @@ export function deriveThreadRelationshipGraph(input: {
         sourceThreadId: transfer.sourceThreadId,
         targetThreadId: transfer.targetThreadId,
         kind: "transfer",
-        status: transfer.status,
+        // A fork's transfer stays pending until the fork's first turn starts, so the fork is idle, not queued.
+        status:
+          transfer.type === "fork" && transfer.status === "pending" ? "idle" : transfer.status,
       });
     }
   }

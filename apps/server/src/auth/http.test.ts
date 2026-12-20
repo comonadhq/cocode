@@ -88,26 +88,26 @@ const postJson = (path: string, body: unknown, headers?: Readonly<Record<string,
     body: encodeJson(body),
   });
 
-const makeRequestContext = SecureRandom.SecureRandom.pipe(
-  Effect.map((crypto) =>
-    Context.make(SecureRandom.SecureRandom, crypto).pipe(
-      Context.add(
-        ServerSecretStore.ServerSecretStore,
-        ServerSecretStore.ServerSecretStore.of({
-          get: () => Effect.succeedNone,
-          set: () => Effect.void,
-          create: () => Effect.void,
-          getOrCreateRandom: () => Effect.die("Not used by these routes."),
-          remove: () => Effect.void,
-        }),
-      ),
+const makeRequestContext = Effect.gen(function* () {
+  const crypto = yield* SecureRandom.SecureRandom;
+  const secretsContext = yield* Layer.build(
+    ServerSecretStore.layer.pipe(Layer.provide(layerConfig)),
+  ).pipe(Effect.orDie);
+  return Context.make(SecureRandom.SecureRandom, crypto).pipe(
+    Context.add(
+      ServerSecretStore.ServerSecretStore,
+      Context.get(secretsContext, ServerSecretStore.ServerSecretStore),
     ),
-  ),
-);
+  );
+});
 
 it.effect("sets the selected browser session cookies through the HTTP route", () =>
   Effect.gen(function* () {
-    const requestContext = yield* makeRequestContext;
+    const random = yield* SecureRandom.SecureRandom;
+    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, secretStore),
+    );
     return yield* Effect.acquireUseRelease(
       Effect.sync(
         () =>
@@ -201,7 +201,14 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
       ([environmentA, environmentB]) =>
         Effect.promise(() => Promise.all([environmentA.dispose(), environmentB.dispose()])),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  }).pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(layerConfig),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );
 
 const ScopeRequiredBody = Schema.Struct({
@@ -416,13 +423,14 @@ it.live(
   () =>
     Effect.gen(function* () {
       const random = yield* SecureRandom.SecureRandom;
+      const baseSecretStore = yield* ServerSecretStore.ServerSecretStore;
       const written: Array<string> = [];
       const recordingSecretStore = ServerSecretStore.ServerSecretStore.of({
-        get: () => Effect.succeedNone,
-        set: () => Effect.void,
-        create: (name) => Effect.sync(() => void written.push(name)),
-        getOrCreateRandom: () => Effect.die("Not used by these routes."),
-        remove: () => Effect.void,
+        ...baseSecretStore,
+        create: (name, value) =>
+          Effect.sync(() => void written.push(name)).pipe(
+            Effect.andThen(baseSecretStore.create(name, value)),
+          ),
       });
       const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
         Context.add(ServerSecretStore.ServerSecretStore, recordingSecretStore),
@@ -475,7 +483,14 @@ it.live(
           }),
         (environment) => Effect.promise(() => environment.dispose()),
       );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(
+      Effect.provide(
+        ServerSecretStore.layer.pipe(
+          Layer.provide(layerConfig),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
 );
 
 it.live(
@@ -671,7 +686,6 @@ it.live(
               },
             ),
           );
-
         // DPoP caller targeting its own device key is rejected with current_device_revoke_not_allowed.
         const selfRevoke = yield* dpopRevoke(keyA, tokenA, keyA.thumbprint);
         expect(selfRevoke.status).toBe(403);

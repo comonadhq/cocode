@@ -11,6 +11,7 @@ import {
   wasBootstrapThreadNotCreated,
 } from "@cocode/client-runtime/errors";
 import { Atom } from "effect/reactivity";
+import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -60,7 +61,7 @@ import {
 } from "../../lib/composerContextRecords";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@cocode/client-runtime/composer-editor/inline-context-references";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -96,6 +97,7 @@ export async function startFanoutThread(input: {
   readonly start: (threadId: ThreadId) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly openThread: (threadId: ThreadId) => void;
 }): Promise<boolean> {
+  const m = await getMessages();
   const { retryKey, uncertainSubmissions } = input;
   const uncertainThreadId = uncertainSubmissions.get(retryKey);
   const targetThreadId = uncertainThreadId ?? newThreadId();
@@ -103,7 +105,11 @@ export async function startFanoutThread(input: {
   try {
     if (uncertainThreadId) {
       throw new Error(
-        "The previous request may have started. Open its thread to check before sending again.",
+        m(
+          msg(
+            "The previous request may have started. Open its thread to check before sending again.",
+          ),
+        ),
       );
     }
     requestMayHaveStarted = true;
@@ -124,18 +130,22 @@ export async function startFanoutThread(input: {
     const failureToastId = toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: `Could not start ${input.model}`,
-        description: error instanceof Error ? error.message : "Failed to send message.",
+        title: m(msg`Could not start ${{ model: input.model }}`),
+        description: error instanceof Error ? error.message : m(msg("Failed to send message.")),
         ...(retainedThreadId
           ? {
               timeout: 0,
               data: {
                 secondaryActionProps: {
-                  children: "Allow retry",
+                  children: m(msg("Allow retry")),
                   onClick: () => {
                     void readLocalApi()
                       ?.dialogs.confirm(
-                        "The previous request may already be running. Check its thread first. Allow another send that could create a duplicate thread?",
+                        m(
+                          msg(
+                            "The previous request may already be running. Check its thread first. Allow another send that could create a duplicate thread?",
+                          ),
+                        ),
                       )
                       .then(
                         (confirmed) => {
@@ -153,7 +163,7 @@ export async function startFanoutThread(input: {
                 },
               },
               actionProps: {
-                children: "Open thread",
+                children: m(msg("Open thread")),
                 onClick: () => input.openThread(retainedThreadId),
               },
             }
@@ -197,13 +207,14 @@ export async function rewindToMessage(input: {
   | { readonly error: string; readonly prompt?: never }
   | { readonly error: null; readonly prompt: string }
 > {
+  const m = await getMessages();
   const { message, environmentId, draftTarget } = input;
   try {
     if (input.composerHasPendingAttachments) {
-      throw new Error("Wait for attachments to finish preparing before rewinding.");
+      throw new Error(m(msg("Wait for attachments to finish preparing before rewinding.")));
     }
     const connection = readPreparedConnection(environmentId);
-    if (!connection) throw new Error("The environment is not connected.");
+    if (!connection) throw new Error(m(msg("The environment is not connected.")));
     const files = await prepareRevertedMessageAttachments({
       message,
       environmentId,
@@ -216,7 +227,9 @@ export async function rewindToMessage(input: {
       (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + files.length >
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS
     ) {
-      throw new Error("Make room for this message's attachments in the composer before rewinding.");
+      throw new Error(
+        m(msg("Make room for this message's attachments in the composer before rewinding.")),
+      );
     }
     const commandId = CommandId.make(randomUUID());
     const unrestored = await waitForRevertedMessage(
@@ -240,14 +253,18 @@ export async function rewindToMessage(input: {
       },
     );
     if (unrestored.length > 0) {
-      const repositories = unrestored.join(", ");
       toastManager.add({
         type: "warning",
-        title: "Some repositories were not rewound",
-        description:
-          unrestored.length === 1
-            ? `${repositories} had no snapshot from before these turns, so it keeps the changes. Check the uncommitted changes there.`
-            : `${repositories} had no snapshot from before these turns, so they keep the changes. Check the uncommitted changes there.`,
+        title: m(msg("Some repositories were not rewound")),
+        description: m(
+          msg`${plural(
+            { count: unrestored.length },
+            {
+              one: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so it keeps the changes. Check the uncommitted changes there.`,
+              other: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so they keep the changes. Check the uncommitted changes there.`,
+            },
+          )}`,
+        ),
       });
     }
     const images: ComposerImageAttachment[] = [];
@@ -288,6 +305,7 @@ export async function rewindToMessage(input: {
         return chip === undefined ? [] : [[record.contextId, chip] as const];
       }),
     );
+    // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.
     const heldTerminalContexts = store.getComposerDraft(draftTarget)?.terminalContexts ?? [];
     const terminalContexts: TerminalContextDraft[] = [];
     for (const candidate of message.context?.records ?? []) {
@@ -309,6 +327,7 @@ export async function rewindToMessage(input: {
         formatInlineContextReference(terminalContextReference(restored)),
       );
     }
+    // Diff comments go back as drafts; the store replaces by id, so a held id gets a fresh one.
     const heldReviewComments = store.getComposerDraft(draftTarget)?.reviewComments ?? [];
     const reviewComments: ReviewCommentContext[] = [];
     for (const candidate of message.context?.records ?? []) {
@@ -356,7 +375,9 @@ export async function rewindToMessage(input: {
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Failed to revert thread state." };
+    return {
+      error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),
+    };
   }
 }
 
@@ -424,20 +445,27 @@ export interface MultipleModelTarget {
  * The thread each selected model starts for a multiple-model send, in
  * selection order, or why that model cannot take the message.
  */
-export function resolveMultipleModelTargets(input: {
-  readonly selections: ReadonlyArray<ModelSelection>;
-  readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly messageText: string;
-}): Array<MultipleModelTarget | { readonly error: string }> {
+export function resolveMultipleModelTargets(
+  input: {
+    readonly selections: ReadonlyArray<ModelSelection>;
+    readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+    readonly messageText: string;
+  },
+  m: M,
+): Array<MultipleModelTarget | { readonly error: string }> {
   const { messageText } = input;
   return input.selections.map((selection) => {
     const provider = input.providerInstanceEntries.find(
       (entry) => entry.instanceId === selection.instanceId,
     );
     if (!provider?.enabled || !provider.isAvailable || provider.status !== "ready") {
-      return { error: `Provider for ${selection.model} is unavailable.` };
+      return { error: m(msg`Provider for ${{ model: selection.model }} is unavailable.`) };
     }
-    const providerBlockReason = getAntigravitySendBlockReason(provider.snapshot, selection.model);
+    const providerBlockReason = getAntigravitySendBlockReason(
+      provider.snapshot,
+      selection.model,
+      m,
+    );
     if (providerBlockReason) return { error: providerBlockReason };
     const providerState = getComposerProviderState({
       provider: provider.driverKind,
@@ -463,23 +491,34 @@ export function resolveMultipleModelTargets(input: {
   });
 }
 
-export async function prepareTurnAttachments(input: {
+/**
+ * The attachments a turn sends: the server's upload records when it takes uploads, otherwise
+ * images inlined as data URLs. Waits for in-flight uploads; rejects when one cannot go out.
+ */
+export function prepareTurnAttachments(input: {
   readonly environmentId: EnvironmentId;
   readonly attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
   readonly usesAttachmentUploads: boolean;
   readonly draftTarget: ComposerThreadTarget;
 }) {
-  const { attachments, environmentId, usesAttachmentUploads, draftTarget } = input;
-  if (usesAttachmentUploads && attachments.length > 0) {
-    await refreshExpiredAttachmentUploads({ environmentId, images: attachments, draftTarget });
-    const uploaded = getUploadedAttachments({ environmentId, images: attachments });
-    if (uploaded === null) throw new Error("Retry or remove failed uploads before sending.");
-    return uploaded;
-  }
+  const { environmentId, usesAttachmentUploads, draftTarget } = input;
   return Promise.all(
-    attachments.map(async (attachment) => {
+    input.attachments.map(async (attachment) => {
+      const m = await getMessages();
+      if (usesAttachmentUploads) {
+        await refreshExpiredAttachmentUploads({
+          environmentId,
+          images: [attachment],
+          draftTarget,
+        });
+        const uploaded = getUploadedAttachments({ environmentId, images: [attachment] })?.[0];
+        if (!uploaded) {
+          throw new Error(m(msg`Attachment '${{ name: attachment.name }}' failed to upload.`));
+        }
+        return uploaded;
+      }
       if (attachment.type !== "image") {
-        throw new Error("This server does not support file attachments.");
+        throw new Error(m(msg("This server does not support file attachments.")));
       }
       return {
         type: "image" as const,

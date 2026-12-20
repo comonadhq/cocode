@@ -2,8 +2,17 @@ import {
   countThreadSearchOccurrences,
   findThreadSearchOccurrences,
 } from "@cocode/shared/threadSearch";
+import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
-import { useSyncExternalStore, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { MarkdownFindContext } from "~/components/chat/markdownFindContext";
 import { formatThreadFindCount } from "~/components/chat/threadFind";
@@ -15,28 +24,39 @@ import {
 } from "~/components/chat/threadFindHighlights";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { cn } from "~/lib/utils";
 import {
   EMPTY_FIND_SEARCH,
   findCountAt,
   type FindMatch,
-  type FindSearch,
   stepFindMatch,
   withActiveFindMatch,
 } from "./RenderedMarkdownFind.logic";
 
 const ROW_SELECTOR = "[data-markdown-find-row]";
+// Long files are counted in slices this long, so typing stays responsive.
 const SLICE_MS = 8;
+// A revealed match keeps this distance from the scroller's edges.
 const REVEAL_MARGIN_PX = 24;
+// Blink rebuilds every registered range on a DOM or style change, and one letter in a large
+// code fence matches tens of thousands of times. A row with more matches than this shows only
+// the active one; its other matches stay numbers, and are still counted and stepped through.
 const MAX_PAINTED_PER_ROW = 2000;
+// Up to this many matches, the first one in view is found exactly. Above it, by bisection.
 const MAX_SCANNED_FOR_VIEW = 64;
 
+/** One mounted row's matches. No object per match: a dense row has too many. */
 interface RowMatches {
   readonly runs: readonly FindRun[];
+  /** Each match's offset in the text of its run. */
   readonly offsets: Int32Array;
+  /** Each match's length, as whitespace in the query matches any run of it. */
   readonly lengths: Int32Array;
+  /** The index of each run's first match, then the row's match count. */
   readonly runStarts: Int32Array;
+  /** The registered ranges of the row's matches; none when there are too many. */
   readonly painted: readonly Range[];
 }
 
@@ -45,35 +65,33 @@ function matchRange(
   index: number,
 ): Range | null {
   const { runStarts } = matches;
+  // The last run that starts at or before the match.
   let low = 0;
   let high = matches.runs.length - 1;
   while (low < high) {
     const mid = (low + high + 1) >>> 1;
-    if ((runStarts[mid] ?? Infinity) <= index) low = mid;
+    if (runStarts[mid]! <= index) low = mid;
     else high = mid - 1;
   }
   const run = matches.runs[low];
-  const offset = matches.offsets[index];
-  const length = matches.lengths[index];
-  return run && offset !== undefined && length !== undefined
-    ? findRunRange(run, offset, length)
-    : null;
+  return run ? findRunRange(run, matches.offsets[index]!, matches.lengths[index]!) : null;
 }
 
 function indexRowMatches(row: Element, query: string): RowMatches {
-  const runs = collectFindRuns(row, "file");
-  const found = runs.map((run) => findThreadSearchOccurrences(run.text, query));
-  const runStarts = new Int32Array(runs.length);
-  let total = 0;
-  for (const [index, { offsets }] of found.entries()) {
-    runStarts[index] = total;
-    total += offsets.length;
+  const runs = collectFindRuns(row, true);
+  const foundLengths = runs.map((): number[] => []);
+  const found = runs.map((run, index) =>
+    findThreadSearchOccurrences(run.text, query, foundLengths[index]),
+  );
+  const runStarts = new Int32Array(runs.length + 1);
+  for (const [index, offsets] of found.entries()) {
+    runStarts[index + 1] = runStarts[index]! + offsets.length;
   }
-  const offsets = new Int32Array(total);
-  const lengths = new Int32Array(total);
-  for (const [index, matches] of found.entries()) {
-    offsets.set(matches.offsets, runStarts[index]);
-    lengths.set(matches.lengths, runStarts[index]);
+  const offsets = new Int32Array(runStarts[runs.length]!);
+  const lengths = new Int32Array(offsets.length);
+  for (const [index, runOffsets] of found.entries()) {
+    offsets.set(runOffsets, runStarts[index]!);
+    lengths.set(foundLengths[index]!, runStarts[index]!);
   }
   const painted: Range[] = [];
   if (offsets.length <= MAX_PAINTED_PER_ROW) {
@@ -85,8 +103,16 @@ function indexRowMatches(row: Element, query: string): RowMatches {
   return { runs, offsets, lengths, runStarts, painted };
 }
 
+/** The first match whose bottom is below `top`, or the match count when there is none. */
 function firstMatchBelow(matches: RowMatches, top: number): number {
   const count = matches.offsets.length;
+  const isBelow = (index: number) =>
+    (matchRange(matches, index)?.getBoundingClientRect().bottom ?? 0) > top;
+  if (count <= MAX_SCANNED_FOR_VIEW) {
+    for (let index = 0; index < count; index++) if (isBelow(index)) return index;
+    return count;
+  }
+  // A hidden match, such as one in a diagram's searchable source, has an empty box out of order.
   const firstShown = (index: number, end: number): [number, DOMRect | null] => {
     for (; index < end; index++) {
       const rect = matchRange(matches, index)?.getBoundingClientRect();
@@ -94,13 +120,6 @@ function firstMatchBelow(matches: RowMatches, top: number): number {
     }
     return [end, null];
   };
-  if (count <= MAX_SCANNED_FOR_VIEW) {
-    for (let index = 0; index < count; index++) {
-      const rect = matchRange(matches, index)?.getBoundingClientRect();
-      if (rect?.height && rect.bottom > top) return index;
-    }
-    return count;
-  }
   let low = 0;
   let high = count;
   while (low < high) {
@@ -112,22 +131,23 @@ function firstMatchBelow(matches: RowMatches, top: number): number {
   return firstShown(low, count)[0];
 }
 
-function fileFindHighlights(surface: HTMLElement) {
-  const view = surface.ownerDocument.defaultView;
-  if (!view?.CSS.highlights || !view.Highlight) return null;
-  const get = (name: string) => {
-    const existing = view.CSS.highlights.get(name);
+// File searches in the same window share registrations but remove only their own ranges.
+function fileFindHighlights(doc: Document) {
+  const view = doc.defaultView;
+  const highlights = view?.CSS.highlights;
+  if (!highlights || !view?.Highlight) return null;
+  const register = (name: string, priority: number) => {
+    const existing = highlights.get(name);
     if (existing) return existing;
     const highlight = new view.Highlight();
-    view.CSS.highlights.set(name, highlight);
+    highlight.priority = priority;
+    highlights.set(name, highlight);
     return highlight;
   };
-  const all = get("cocode-file-find");
-  const active = get("cocode-file-find-active");
-  active.priority = 1;
-  return { all, active };
+  return { all: register("cocode-file-find", 0), active: register("cocode-file-find-active", 1) };
 }
 
+/** Scrolls every scroller around a match, such as the list and a wide code block, to show it. */
 function scrollRangeIntoView(range: Range, surface: HTMLElement) {
   for (
     let element = range.startContainer.parentElement;
@@ -152,32 +172,57 @@ function scrollRangeIntoView(range: Range, surface: HTMLElement) {
   }
 }
 
-interface FindProps {
+/**
+ * Find for rendered Markdown. Each searchable row is an element with `data-markdown-find-row`
+ * set to its index. Mounted rows are searched in the DOM; `rowText` counts the others.
+ */
+export function RenderedMarkdownFind(props: {
+  /** A new key ends the search: the surface can stay mounted while its file changes. */
   readonly fileKey: string;
+  /** Changes when the text of the rows changes. */
   readonly content: unknown;
   readonly rowCount: number;
+  /** The shown text of a row that may be outside the DOM. Omit when every row stays mounted. */
   readonly rowText?: ((row: number) => string) | undefined;
+  /** Mounts a row that is outside the DOM. The promise ends when the list is at rest again. */
   readonly showRow?: ((row: number) => Promise<void> | void) | undefined;
+  /** More text is still to come. Counts and steps wait for it, so each batch is not indexed. */
   readonly loading?: boolean;
   readonly children: ReactNode;
-}
+}) {
+  const { fileKey, content, rowCount } = props;
+  const view = useOwnerWindow();
+  const gt = useGT();
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [find, setFind] = useState({ fileKey, content, open: false, query: "", focusId: 0 });
+  const [search, setSearch] = useState(EMPTY_FIND_SEARCH);
+  if (find.fileKey !== fileKey) {
+    setFind({ fileKey, content, open: false, query: "", focusId: 0 });
+    setSearch(EMPTY_FIND_SEARCH);
+  } else if (find.content !== content) {
+    // An edit or more streamed text: count again, but keep the reader's place.
+    setFind({ ...find, content });
+    setSearch({ ...search, indexed: null, measured: new Map() });
+  }
+  const { open, query } = find;
+  const loading = props.loading === true;
+  const searching = open && query.length > 0 && !loading;
+  const indexes = props.rowText !== undefined;
+  const findBarRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocus = useRef<Element | null>(null);
+  // Set by the reader's own searches and steps; text that only changes must not scroll.
+  const pendingReveal = useRef(false);
+  const controller = useRef<{ sync: () => void; firstInView: () => FindMatch } | null>(null);
+  // The list's jump to a row outside the DOM, while it is in progress.
+  const jump = useRef<Promise<void> | null>(null);
+  const latest = useEffectEvent(() => ({ active: search.active, showRow: props.showRow }));
+  const readRowText = useEffectEvent((row: number) => props.rowText?.(row) ?? "");
 
-function createFileSearch(
-  { fileKey, content, rowCount, loading, rowText, showRow }: FindProps,
-  surface: HTMLElement | null,
-  query: string,
-  previous: FindMatch | null = null,
-) {
-  let search: FindSearch = { ...EMPTY_FIND_SEARCH, active: previous };
-  let navigate: ((direction: 1 | -1) => void) | undefined;
-
-  const subscribe = (notify: () => void) => {
-    if (!surface || !query || loading) return () => {};
-    const view = surface.ownerDocument.defaultView ?? window;
-    const highlights = fileFindHighlights(surface);
-    let cancelled = false;
-    let pendingReveal = previous === null;
-    let jumping = false;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Paints CSS Highlight ranges for the query over the mounted rows, follows their DOM mutations, and scrolls the list to the active match.
+  useEffect(() => {
+    if (!surface || !searching) return;
+    const highlights = fileFindHighlights(surface.ownerDocument);
     const rows = new Map<HTMLElement, RowMatches>();
     const reported = new Map<number, number>();
     let active: {
@@ -198,7 +243,7 @@ function createFileSearch(
       rows.delete(row);
     };
     const sync = () => {
-      const match = search.active;
+      const { active: match, showRow } = latest();
       const row = match
         ? surface.querySelector<HTMLElement>(`[data-markdown-find-row="${match.row}"]`)
         : null;
@@ -213,30 +258,35 @@ function createFileSearch(
           highlights?.active.add(range);
         }
       }
-      if (!match || !pendingReveal || jumping) return;
+      // The list finishes one jump before the next reveal, so an old jump cannot move the view
+      // after it. When the jump ends, this runs again for the match that is active by then.
+      if (!match || !pendingReveal.current || jump.current) return;
       if (!row) {
         if (requestedRow === match.row) return;
         requestedRow = match.row;
-        jumping = true;
-        void Promise.resolve(showRow?.(match.row)).then(() => {
-          jumping = false;
-          if (!cancelled) sync();
-        });
+        const done = () => {
+          if (jump.current !== request) return;
+          jump.current = null;
+          controller.current?.sync();
+        };
+        const request = Promise.resolve(showRow?.(match.row)).then(done, done);
+        jump.current = request;
         return;
       }
       requestedRow = null;
+      // Opening a fold changes the DOM, and the repaint after it comes back here.
       if (!active || revealFolded(active.range, surface)) return;
-      pendingReveal = false;
+      pendingReveal.current = false;
       scrollRangeIntoView(active.range, surface);
     };
+    // The first match in view, as a browser's find picks; without one, the row after the mounted rows.
     const firstInView = (): FindMatch => {
       const top = surface.getBoundingClientRect().top;
       let last = -1;
       for (const row of [...rows.keys()].sort((a, b) => rowIndex(a) - rowIndex(b))) {
         last = rowIndex(row);
         if (row.getBoundingClientRect().bottom <= top) continue;
-        const matches = rows.get(row);
-        if (!matches) continue;
+        const matches = rows.get(row)!;
         const occurrence = firstMatchBelow(matches, top);
         if (occurrence < matches.offsets.length) return { row: last, occurrence };
       }
@@ -246,42 +296,43 @@ function createFileSearch(
       frame = null;
       const mounted = new Set(surface.querySelectorAll<HTMLElement>(ROW_SELECTOR));
       for (const row of rows.keys()) if (!mounted.has(row)) drop(row);
-      let changed = false;
+      const changed = new Map<number, number>();
       for (const row of mounted) {
         let matches = rows.get(row);
         if (!matches) {
-          matches = indexRowMatches(row, query);
-          rows.set(row, matches);
+          rows.set(row, (matches = indexRowMatches(row, query)));
           for (const range of matches.painted) highlights?.all.add(range);
         }
         const count = matches.offsets.length;
         const index = rowIndex(row);
         if (reported.get(index) === count) continue;
         reported.set(index, count);
-        changed = true;
+        changed.set(index, count);
       }
-
-      if (changed) {
-        search = withActiveFindMatch(
-          { ...search, measured: new Map(reported) },
-          search.active ?? firstInView(),
-          rowCount,
-          !rowText || search.indexed !== null,
+      if (changed.size > 0) {
+        const from = firstInView();
+        setSearch((current) =>
+          withActiveFindMatch(
+            { ...current, measured: new Map([...current.measured, ...changed]) },
+            from,
+            rowCount,
+            !indexes || current.indexed !== null,
+          ),
         );
-        notify();
       }
       sync();
     };
-    const observer = new view.MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       let changed = false;
       for (const record of records) {
         const target =
-          record.target instanceof view.Element ? record.target : record.target.parentElement;
+          record.target instanceof Element ? record.target : record.target.parentElement;
         const row = target?.closest<HTMLElement>(ROW_SELECTOR);
         if (row) drop(row);
+        // Outside a row, only rows that mount or unmount matter.
         if (row || record.type === "childList") changed = true;
       }
-      if (changed && frame === null) frame = view.requestAnimationFrame(repaint);
+      if (changed && frame === null) frame = requestAnimationFrame(repaint);
     });
     observer.observe(surface, {
       subtree: true,
@@ -290,120 +341,131 @@ function createFileSearch(
       attributes: true,
       attributeFilter: ["hidden", "data-wrap"],
     });
-
-    navigate = (direction) => {
-      pendingReveal = true;
-      search = { ...search, active: stepFindMatch(search, direction, rowCount) };
-      sync();
-      notify();
-    };
+    controller.current = { sync, firstInView };
     repaint();
-    if (rowText) {
-      void (async () => {
-        const counts: number[] = [];
-        let sliceEnd = performance.now() + SLICE_MS;
-        for (let row = 0; row < rowCount; row++) {
-          if (performance.now() > sliceEnd) {
-            await new Promise((resolve) => setTimeout(resolve));
-            if (cancelled) return;
-            sliceEnd = performance.now() + SLICE_MS;
-          }
-          counts.push(reported.get(row) ?? countThreadSearchOccurrences(rowText(row), query));
-        }
-        search = withActiveFindMatch(
-          { ...search, indexed: counts },
-          search.active ?? firstInView(),
-          rowCount,
-          true,
-        );
-        sync();
-        notify();
-      })();
-    }
     return () => {
-      cancelled = true;
-      navigate = undefined;
       observer.disconnect();
-      if (frame !== null) view.cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
       for (const row of rows.keys()) drop(row);
+      controller.current = null;
     };
-  };
-  return {
-    fileKey,
+  }, [
+    surface,
+    searching,
+    query,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- New text can leave a mounted row's DOM as it was, so its count is read again.
     content,
     rowCount,
-    loading,
-    surface,
+    indexes,
+  ]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Counts matches in rows outside the DOM in time slices; a new query or new text cancels the count.
+  useEffect(() => {
+    if (!searching || !indexes) return;
+    let cancelled = false;
+    void (async () => {
+      const counts: number[] = [];
+      let sliceEnd = performance.now() + SLICE_MS;
+      for (let row = 0; row < rowCount; row++) {
+        if (performance.now() > sliceEnd) {
+          await new Promise((resolve) => setTimeout(resolve));
+          if (cancelled) return;
+          sliceEnd = performance.now() + SLICE_MS;
+        }
+        counts.push(countThreadSearchOccurrences(readRowText(row), query));
+      }
+      const from = controller.current?.firstInView() ?? { row: 0, occurrence: 0 };
+      setSearch((current) =>
+        withActiveFindMatch({ ...current, indexed: counts }, from, rowCount, true),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    searching,
     query,
-    subscribe,
-    snapshot: () => search,
-    step: (direction: 1 | -1) => navigate?.(direction),
-  };
-}
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- rowText reads the latest rows, and new text needs a new count.
+    content,
+    rowCount,
+    indexes,
+  ]);
 
-const closedSearch = {
-  subscribe: () => () => {},
-  snapshot: () => EMPTY_FIND_SEARCH,
-};
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Moves the active CSS Highlight and the scroll position to the selected match.
+  useEffect(() => {
+    controller.current?.sync();
+  }, [
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The controller reads the active match itself; these say when it changed or was stepped to again.
+    search.active,
+    search.revealId,
+  ]);
 
-export function RenderedMarkdownFind(props: FindProps) {
-  const { fileKey, content, loading, rowCount } = props;
-  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
-  const [session, setSession] = useState<ReturnType<typeof createFileSearch> | null>(null);
-  const { subscribe, snapshot } = session ?? closedSearch;
-  const search = useSyncExternalStore(subscribe, snapshot);
-  if (session) {
-    if (fileKey !== session.fileKey) setSession(null);
-    else if (
-      content !== session.content ||
-      loading !== session.loading ||
-      rowCount !== session.rowCount ||
-      surface !== session.surface
-    ) {
-      setSession(createFileSearch(props, surface, session.query, search.active));
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Focuses and selects the Find input when it mounts and each time the shortcut fires again.
+  useLayoutEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.select();
+  }, [
+    open,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Each find shortcut bumps the id, so an open bar takes focus and selects its query again.
+    find.focusId,
+  ]);
+
+  const openFind = () => {
+    // A jump of a list that is gone, such as the last file's, never ends.
+    jump.current = null;
+    // The bar unmounts on close, so focus in it (a step button) is never the place to return to.
+    const focused = view.document.activeElement;
+    if (!findBarRef.current?.contains(focused)) {
+      previousFocus.current = focused;
     }
-  }
-  const query = session?.query ?? "";
-  const searching = query.length > 0 && !loading;
-  const findBarRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const previousFocus = useRef<Element | null>(null);
-
+    setFind((current) => ({ ...current, open: true, focusId: current.focusId + 1 }));
+  };
   const closeFind = () => {
-    setSession(null);
+    pendingReveal.current = false;
+    setFind((current) => ({ ...current, open: false, query: "" }));
+    setSearch(EMPTY_FIND_SEARCH);
     const previous = previousFocus.current;
-    const view = surface?.ownerDocument.defaultView;
     previousFocus.current = null;
     const target =
-      previous instanceof (view?.HTMLElement ?? HTMLElement) && previous.isConnected
+      previous instanceof HTMLElement && previous.isConnected
         ? previous
         : surface?.querySelector<HTMLElement>("[tabindex]");
     target?.focus({ preventScroll: true });
   };
+  const step = (direction: 1 | -1) => {
+    pendingReveal.current = true;
+    setSearch((current) => ({
+      ...current,
+      active: stepFindMatch(current, direction, rowCount),
+      revealId: current.revealId + 1,
+    }));
+  };
 
-  const registerFind = (panel: HTMLDivElement | null) => {
-    if (!panel) return;
-    const document = panel.ownerDocument;
+  const openFromShortcut = useEffectEvent(openFind);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Registers the find shortcut for this surface while it is mounted.
+  useEffect(() => {
+    if (!surface) return;
     return registerCommands(
       {
         "preview.find": (event) => {
-          if (panel.getClientRects().length === 0) return false;
+          // Hidden panel tabs stay mounted. Only a find key pays for this layout read.
+          if (surface.getClientRects().length === 0) return false;
           event.preventDefault();
           event.stopPropagation();
-          if (!findBarRef.current?.contains(document.activeElement))
-            previousFocus.current = document.activeElement;
-          setSession((current) => current ?? createFileSearch(props, surface, ""));
-          inputRef.current?.focus({ preventScroll: true });
-          inputRef.current?.select();
+          openFromShortcut();
         },
       },
       {
+        view,
+        // Ahead of the chat, which takes the find shortcut while focus is in a dialog.
         capture: true,
-        ...(document.defaultView ? { view: document.defaultView } : {}),
         context: () => ({ previewFocus: true }),
+        // Focus anywhere in the panel or dialog that shows this preview, such as the header
+        // after a mode change. The file tree beside the preview has its own search.
         when: () => {
-          const focused = document.activeElement;
-          const host = panel.closest('[role="dialog"], [data-preview-panel-mode]');
+          const focused = view.document.activeElement;
+          const host = surface.closest('[role="dialog"], [data-preview-panel-mode]');
           return (
             host?.contains(focused) === true &&
             focused?.closest("[data-file-browser-panel]") == null
@@ -411,21 +473,19 @@ export function RenderedMarkdownFind(props: FindProps) {
         },
       },
     );
-  };
+  }, [surface, view]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!session || event.key !== "Escape" || event.defaultPrevented) return;
+    if (!open || event.key !== "Escape" || event.defaultPrevented) return;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (
-      !(event.target instanceof (event.currentTarget.ownerDocument.defaultView?.Node ?? Node)) ||
-      !event.currentTarget.contains(event.target)
-    )
-      return;
+    // React bubbles keys from portaled children (the image dialog) through this surface.
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     closeFind();
   };
 
-  const counting = loading || (props.rowText !== undefined && search.indexed === null);
+  const counting = loading || (indexes && search.indexed === null);
   let total = 0;
   let activeIndex = 0;
   if (searching) {
@@ -436,16 +496,13 @@ export function RenderedMarkdownFind(props: FindProps) {
     }
     activeIndex += search.active?.occurrence ?? 0;
   }
-  const cannotStep = !query || counting || total === 0;
-  const label = "Find in file";
+  const cannotStep = counting || total === 0;
+  const label = gt`Find in file`;
 
   return (
-    <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
-      onKeyDown={handleKeyDown}
-      ref={registerFind}
-    >
-      {session ? (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={handleKeyDown}>
+      {open ? (
+        // In the layout, not over it: a narrow panel's bar would cover matches in the first lines.
         <div ref={findBarRef} className="flex shrink-0 justify-end px-3 pt-2">
           <InputGroup
             variant="popover"
@@ -456,7 +513,6 @@ export function RenderedMarkdownFind(props: FindProps) {
           >
             <InputGroupInput
               ref={inputRef}
-              autoFocus
               size="sm"
               type="text"
               role="searchbox"
@@ -467,7 +523,10 @@ export function RenderedMarkdownFind(props: FindProps) {
               autoComplete="off"
               value={query}
               onChange={(event) => {
-                setSession(createFileSearch(props, surface, event.target.value));
+                const next = event.target.value;
+                pendingReveal.current = true;
+                setFind((current) => ({ ...current, query: next }));
+                setSearch(EMPTY_FIND_SEARCH);
               }}
               onKeyDown={(event) => {
                 if (
@@ -479,7 +538,7 @@ export function RenderedMarkdownFind(props: FindProps) {
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                if (!cannotStep) session.step(event.shiftKey ? -1 : 1);
+                if (!cannotStep) step(event.shiftKey ? -1 : 1);
               }}
             />
             <InputGroupAddon align="inline-end" inset="pill">
@@ -491,28 +550,33 @@ export function RenderedMarkdownFind(props: FindProps) {
                     cannotStep && !counting ? "text-destructive" : "text-muted-foreground",
                   )}
                 >
-                  {counting ? "Searching…" : formatThreadFindCount(activeIndex, total)}
+                  {counting ? gt`Searching…` : formatThreadFindCount(activeIndex, total)}
                 </span>
               ) : null}
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="Previous match"
+                aria-label={gt`Previous match`}
                 disabled={cannotStep}
-                onClick={() => session.step(-1)}
+                onClick={() => step(-1)}
               >
                 <ChevronUpIcon />
               </Button>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="Next match"
+                aria-label={gt`Next match`}
                 disabled={cannotStep}
-                onClick={() => session.step(1)}
+                onClick={() => step(1)}
               >
                 <ChevronDownIcon />
               </Button>
-              <Button size="icon-xs" variant="ghost" aria-label="Close find" onClick={closeFind}>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Close find`}
+                onClick={closeFind}
+              >
                 <XIcon />
               </Button>
             </InputGroupAddon>
@@ -522,6 +586,7 @@ export function RenderedMarkdownFind(props: FindProps) {
       <div
         ref={setSurface}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
+        // Turns on the file find highlight styles under this surface only; see index.css.
         data-file-find-highlights={searching ? "" : undefined}
       >
         <MarkdownFindContext value={searching}>{props.children}</MarkdownFindContext>

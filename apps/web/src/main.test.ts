@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("./appInit", () => ({ startAppServices: () => ({ load: async () => {} }) }));
 vi.mock("./AppRoot", () => ({ AppRoot: () => null }));
+vi.mock("./i18n/runtime", () => ({ whenLocaleReady: async () => {} }));
 vi.mock("react-dom/client", () => ({ default: { createRoot: () => ({ render: () => {} }) } }));
 
 // Boots the entry in a fresh page that shares the tab's sessionStorage, as a reload does.
@@ -14,7 +15,7 @@ async function bootThenFailLazyChunk(sessionStorage: Map<string, string>) {
       setItem: (key: string, value: string) => sessionStorage.set(key, value),
       removeItem: (key: string) => sessionStorage.delete(key),
     },
-    location: Object.assign(new URL("http://localhost"), { reload }),
+    location: { hostname: "localhost", pathname: "/", reload },
   });
   vi.stubGlobal("window", page);
   vi.stubGlobal("document", { getElementById: () => ({}) });

@@ -1,23 +1,27 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  continueIssuePage,
+  applyIssueContinuations,
   groupIssues,
   holdIssuePages,
   issueCursorsForHost,
+  issueMoreFailureForHost,
   issueFilterScopes,
   issueTrackerKey,
   createIssuePageRereader,
   type HeldIssuePage,
 } from "@cocode/client-runtime/issue-list";
+import { issueTrackerDetailText } from "@cocode/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@cocode/client-runtime/state/issues";
-import {
+import { leftOutEnvironmentIds } from "@cocode/client-runtime/state/workspace";
+import type {
   EnvironmentId,
-  type IssueInvolvement,
-  type IssueListCursors,
-  type IssueListInput,
-  type IssueListSort,
-  type IssueListState,
-  type IssueTrackerSummary,
+  IssueInvolvement,
+  IssueListCursors,
+  IssueListInput,
+  IssueListSort,
+  IssueListState,
+  IssueTrackerKind,
+  IssueTrackerSummary,
   ProjectId,
 } from "@cocode/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -33,11 +37,25 @@ import {
   UserCheckIcon,
   UsersIcon,
 } from "lucide-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Atom } from "effect/reactivity";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
+import {
+  issuePanelReference,
+  useIssueIntentPrefetch,
+} from "~/components/issue/useIssueIntentPrefetch";
 import {
   issueListPreferences,
   writeIssueListPreferences,
@@ -53,6 +71,8 @@ import {
   PullRequestSearchInput,
   type PullRequestFilterOption,
 } from "~/components/pullRequest/PullRequestListFilters";
+import { type MessageResolver, type Unresolved } from "~/i18n/messages";
+import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
@@ -65,6 +85,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { Button } from "~/components/ui/button";
+import { Separator } from "~/components/ui/separator";
 import {
   Empty,
   EmptyContent,
@@ -79,17 +100,19 @@ import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
-import { copyThreadReference } from "~/lib/copyThreadReference";
+import { copyActiveReference } from "~/lib/copyThreadReference";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import {
   ISSUES_PANEL_REF,
-  issueSurfaceReference,
   selectActiveRightPanelSurface,
   selectSelectedRightPanelSurface,
   selectThreadRightPanelState,
   useRightPanelStore,
+  type PullRequestSurface,
   type RightPanelSurface,
 } from "~/rightPanelStore";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -97,8 +120,10 @@ import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";
+import { environmentSummaries } from "~/state/presentation";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
 
 export interface IssuesSearch extends IssueListPreferences {
   readonly selectedEnvironmentId?: EnvironmentId | undefined;
@@ -111,22 +136,26 @@ export interface IssuesSearch extends IssueListPreferences {
 }
 
 const STATE_TABS = [
-  { value: "open", label: "Open", Icon: IssueGlyph.issue },
-  { value: "closed", label: "Closed", Icon: CircleCheckIcon },
-  { value: "all", label: "All", Icon: LayersIcon },
-] as const satisfies ReadonlyArray<PullRequestFilterOption<IssueListState>>;
+  { value: "open", label: msg({ context: "issue state" })`Open`, Icon: IssueGlyph.issue },
+  { value: "closed", label: msg({ context: "issue state" })`Closed`, Icon: CircleCheckIcon },
+  { value: "all", label: msg({ context: "issue filter" })`All`, Icon: LayersIcon },
+] as const satisfies ReadonlyArray<Unresolved<PullRequestFilterOption<IssueListState>>>;
 
 const INVOLVEMENT_TABS = [
-  { value: "all", label: "Everyone", Icon: UsersIcon },
-  { value: "assigned", label: "Assigned to me", Icon: UserCheckIcon },
-  { value: "authored", label: "Opened by me", Icon: PenLineIcon },
-  { value: "mentioned", label: "Mentioning me", Icon: AtSignIcon },
-] as const satisfies ReadonlyArray<PullRequestFilterOption<IssueInvolvement>>;
+  { value: "all", label: msg({ context: "issue filter" })`Everyone`, Icon: UsersIcon },
+  { value: "assigned", label: msg("Assigned to me"), Icon: UserCheckIcon },
+  { value: "authored", label: msg("Opened by me"), Icon: PenLineIcon },
+  { value: "mentioned", label: msg("Mentioning me"), Icon: AtSignIcon },
+] as const satisfies ReadonlyArray<Unresolved<PullRequestFilterOption<IssueInvolvement>>>;
 
 const SORT_OPTIONS = [
-  { value: "updated", label: "Recently updated", Icon: ClockIcon },
-  { value: "created", label: "Newest", Icon: CalendarArrowDownIcon },
-] as const satisfies ReadonlyArray<PullRequestFilterOption<IssueListSort>>;
+  { value: "updated", label: msg("Recently updated"), Icon: ClockIcon },
+  {
+    value: "created",
+    label: msg({ context: "sort order" })`Newest`,
+    Icon: CalendarArrowDownIcon,
+  },
+] as const satisfies ReadonlyArray<Unresolved<PullRequestFilterOption<IssueListSort>>>;
 
 const PAGE_SIZE = 50;
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -145,7 +174,11 @@ function getShortcutContext() {
   };
 }
 
-function hostOptionsFor(trackers: ReadonlyArray<IssueTrackerSummary>, chosen: string | undefined) {
+function hostOptionsFor(
+  trackers: ReadonlyArray<IssueTrackerSummary>,
+  chosen: string | undefined,
+  resolve: MessageResolver,
+) {
   const hosts = new Map<string, IssueTrackerSummary>();
   const ordered = [...trackers].sort((a, b) =>
     issueTrackerKey(a).localeCompare(issueTrackerKey(b)),
@@ -156,7 +189,7 @@ function hostOptionsFor(trackers: ReadonlyArray<IssueTrackerSummary>, chosen: st
       hosts.set(tracker.host, tracker);
   }
   return [
-    { value: "", label: "All", Icon: Plug2Icon },
+    { value: "", label: resolve(msg({ context: "issue filter" })`All`), Icon: Plug2Icon },
     // A remembered host no project is on any more stays listed, so the filter can be taken off.
     ...(chosen !== undefined && !hosts.has(chosen)
       ? [{ value: chosen, label: chosen, Icon: Plug2Icon }]
@@ -168,12 +201,21 @@ function hostOptionsFor(trackers: ReadonlyArray<IssueTrackerSummary>, chosen: st
           ? tracker.host
           : `${issueTrackerPresentation(tracker.tracker).providerName} (${tracker.host})`,
       Icon: issueTrackerPresentation(tracker.tracker).Icon,
-      ...(tracker.configured ? {} : { unavailable: tracker.detail ?? "Unavailable" }),
+      ...(tracker.configured
+        ? {}
+        : {
+            unavailable:
+              tracker.detail === null
+                ? resolve(msg("Unavailable"))
+                : issueTrackerDetailText(tracker.detail, resolve),
+          }),
     })),
   ];
 }
 
 export function IssuesPage() {
+  const gt = useGT();
+  const resolve = useMessages();
   const navigate = useNavigate({ from: "/issues" });
   const search = useSearch({ from: "/_chat/issues" });
   const { environments } = useEnvironments();
@@ -207,7 +249,7 @@ export function IssuesPage() {
   const everyProjectHidden =
     filterProjects.length > 0 &&
     filterProjects.every((project) => hiddenProjects.has(pullRequestProjectKey(project)));
-  const targets = everyProjectHidden
+  const eligibleTargets = everyProjectHidden
     ? []
     : issueListTargets(
         capableEnvironments.map((e) => e.environmentId),
@@ -215,6 +257,12 @@ export function IssuesPage() {
         search.hideProjects,
         listInput,
       );
+  const connections = useAtomValue(environmentSummaries.environmentsAtom);
+  const targetIds = new Set(eligibleTargets.map((target) => target.environmentId));
+  const leftOut = leftOutEnvironmentIds(
+    connections.filter((connection) => targetIds.has(connection.environmentId)),
+  );
+  const targets = eligibleTargets.filter((target) => !leftOut.has(target.environmentId));
   const list = useIssueList(targets);
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
@@ -224,17 +272,34 @@ export function IssuesPage() {
     { key: JSON.stringify(targets) },
   );
 
-  const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
-  const held = holdIssuePages(list.answers, pages, JSON.stringify(targets));
+  const [pagesAtom] = useState(() =>
+    Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()),
+  );
+  const [pages, setPages] = useAtom(pagesAtom);
+  // A peer joining or leaving does not change the pages loaded for this machine.
+  const keys = new Map(
+    targets.map(({ environmentId, input }) => [environmentId, JSON.stringify(input)] as const),
+  );
+  const held = holdIssuePages(list.answers, pages, keys);
+  const activeList = useRef<{ keys: typeof keys; readAnswers: typeof list.readAnswers } | null>(
+    null,
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Read the mounted targets and their latest answers when a continuation settles.
+  useLayoutEffect(() => {
+    activeList.current = { keys, readAnswers: list.readAnswers };
+    return () => {
+      activeList.current = null;
+    };
+  });
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
   const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
     const input = targets.find((target) => target.environmentId === environmentId)?.input;
-    if (!input) return { failure: "The next page failed." };
+    if (!input) return { failure: resolve(msg("The next page failed.")) };
     const result = await loadPage({ environmentId, input: { ...input, cursors } });
     if (result._tag !== "Failure") return result.value;
     const failure = squashAtomCommandFailure(result);
     return {
-      failure: failure instanceof Error ? failure.message : "The next page failed.",
+      failure: failure instanceof Error ? failure.message : resolve(msg("The next page failed.")),
     };
   };
   const [rereadPages] = useState(createIssuePageRereader);
@@ -254,11 +319,18 @@ export function IssuesPage() {
     setLoadingMore(`${environmentId} ${host}`);
     const result = await readPage(environmentId, cursors);
     setLoadingMore(null);
+    const active = activeList.current;
+    if (active?.keys.get(environmentId) !== page.list) return;
     setPages((current) =>
-      new Map(current).set(environmentId, continueIssuePage(page, result, cursors)),
+      applyIssueContinuations(current, active.readAnswers(), active.keys, [
+        { environmentId, page, result, cursors },
+      ]),
     );
   };
 
+  // Rows grouped per tracker account, so a tracker that cannot be read says so where its rows
+  // would be, and each tracker's rows carry on from their own cursors.
+  // The server names every tracker so the menu can switch hosts, but reads only the chosen one.
   const chosenHost = search.host?.toLowerCase();
   // A server older than `excludeProjectIds` still answers for hidden projects.
   const shown =
@@ -307,6 +379,7 @@ export function IssuesPage() {
   const hostOptions = hostOptionsFor(
     [...held.values()].flatMap((page) => page.answer.trackers),
     search.host,
+    resolve,
   );
 
   const updateSearch = (patch: { [Key in keyof IssuesSearch]?: IssuesSearch[Key] | undefined }) => {
@@ -364,9 +437,9 @@ export function IssuesPage() {
   );
   const renderedSurface = presence.value?.activeSurface ?? null;
   const panelEnvironmentId =
-    renderedSurface?.environmentId === undefined
-      ? (capableEnvironments[0]?.environmentId ?? null)
-      : EnvironmentId.make(renderedSurface.environmentId);
+    (renderedSurface?.environmentId as EnvironmentId | undefined) ??
+    capableEnvironments[0]?.environmentId ??
+    null;
 
   const panelListEntry =
     renderedSurface?.kind === "issue"
@@ -379,7 +452,7 @@ export function IssuesPage() {
                 issueEntryKey({
                   ...renderedSurface,
                   host: renderedSurface.host ?? row.host,
-                  projectId: ProjectId.make(renderedSurface.projectId),
+                  projectId: renderedSurface.projectId as ProjectId,
                 }),
           ) ?? null)
       : null;
@@ -388,11 +461,8 @@ export function IssuesPage() {
     updateSearch(
       surface?.kind === "issue"
         ? {
-            selectedEnvironmentId:
-              surface.environmentId === undefined
-                ? undefined
-                : EnvironmentId.make(surface.environmentId),
-            selectedProjectId: ProjectId.make(surface.projectId),
+            selectedEnvironmentId: surface.environmentId as EnvironmentId | undefined,
+            selectedProjectId: surface.projectId as ProjectId,
             selectedHost: surface.host,
             tracker: surface.tracker,
             scope: surface.scope,
@@ -401,6 +471,15 @@ export function IssuesPage() {
         : clearedSelection,
     );
 
+  const prefetchEntry = useIssueIntentPrefetch((target) =>
+    groups.some((group) =>
+      group.rows.some(
+        (row) =>
+          row.environmentId === target.environmentId &&
+          issueEntryKey(row) === issueEntryKey(target),
+      ),
+    ),
+  );
   const selectEntry = (entry: Omit<IssueRowTarget, "host"> & { readonly host?: string }) => {
     if (rightPanelRef === null) return;
     useRightPanelStore.getState().openIssue(rightPanelRef, entry);
@@ -414,16 +493,21 @@ export function IssuesPage() {
     });
   };
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens the URL-linked issue in the right panel store
+  // A link into the page names an issue before any row was pressed.
+  const urlNamedIssueRef = useRef(false);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
   useEffect(() => {
-    if (
-      rightPanelRef === null ||
-      !search.tracker ||
-      !search.scope ||
-      !search.key ||
-      !search.selectedProjectId
-    )
+    const wasNamed = urlNamedIssueRef.current;
+    urlNamedIssueRef.current = false;
+    if (rightPanelRef === null) return;
+    if (!search.tracker || !search.scope || !search.key || !search.selectedProjectId) {
+      // Back past the first selection: hide the issue, keeping its tab and any open pull request.
+      const store = useRightPanelStore.getState();
+      const active = selectActiveRightPanelSurface(store.byThreadKey, rightPanelRef);
+      if (wasNamed && active?.kind === "issue") store.close(rightPanelRef);
       return;
+    }
+    urlNamedIssueRef.current = true;
     useRightPanelStore.getState().openIssue(rightPanelRef, {
       ...(search.selectedEnvironmentId === undefined
         ? {}
@@ -468,10 +552,8 @@ export function IssuesPage() {
 
   const readActiveCopyTarget = useActiveCopyReferenceReader({
     panelRef: rightPanelRef,
-    activeSurface: rightPanelState.isOpen ? panelSurface : null,
     fallbackEnvironmentId: panelEnvironmentId,
-    fallbackIssueUrl:
-      renderedSurface?.id === panelSurface?.id ? (panelListEntry?.url ?? null) : null,
+    fallbackIssueUrl: panelListEntry?.url ?? null,
     thread: null,
   });
 
@@ -486,11 +568,13 @@ export function IssuesPage() {
       if (target === null) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) void copyThreadReference(target, { notifySuccess: true });
+      if (!event.repeat) void copyActiveReference(target, { notifySuccess: true });
       return;
     }
     if (command === "rightPanel.close" && !rightPanelState.isOpen) return;
     if (command !== "rightPanel.toggle" && command !== "rightPanel.close") return;
+    if (isRightPanelShortcutBlockedByContextMenu(command)) return;
+    if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -499,24 +583,29 @@ export function IssuesPage() {
     } else toggleRightPanel();
   });
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the document shortcut belongs to the mounted Issues route
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to the document right panel shortcut
   useEffect(() => {
     document.addEventListener("keydown", onRightPanelKeyDown);
     return () => document.removeEventListener("keydown", onRightPanelKeyDown);
   }, []);
+
+  // Every writable scope the workspace has, for the composer.
 
   const showTracker = groups.length > 1;
   const noneAnswered = list.answers.length === 0;
 
   const listBody: ReactNode = !issuesSupported ? (
     <PullRequestsUnavailableState
-      title="Issues unavailable"
-      error="Update this environment's CoCode server to browse issues."
+      icon={<IssueGlyph.issue />}
+      title={gt`Issues unavailable`}
+      error={gt`Update this environment's CoCode server to browse issues.`}
     />
   ) : noneAnswered && list.isPending ? (
-    <PullRequestListGhost />
+    <PullRequestListGhost ariaLabel={gt`Loading issues`} />
   ) : noneAnswered && list.error ? (
     <PullRequestsUnavailableState
+      icon={<IssueGlyph.issue />}
+      title={gt`Could not load issues`}
       error={list.error}
       onRetry={list.retry}
       refreshing={list.isPending}
@@ -527,11 +616,13 @@ export function IssuesPage() {
         <IssueGlyph.issue />
       </EmptyMedia>
       <EmptyHeader>
-        <EmptyTitle>Every project is hidden</EmptyTitle>
+        <EmptyTitle>
+          <T>Every project is hidden</T>
+        </EmptyTitle>
       </EmptyHeader>
       <EmptyContent>
         <Button variant="outline" onClick={() => updateSearch({ hideProjects: undefined })}>
-          Show all projects
+          <T>Show all projects</T>
         </Button>
       </EmptyContent>
     </Empty>
@@ -541,17 +632,25 @@ export function IssuesPage() {
         <IssueGlyph.issue />
       </EmptyMedia>
       <EmptyHeader>
-        <EmptyTitle>No trackers to read</EmptyTitle>
-        <EmptyDescription>Add a project whose remote is on a supported tracker.</EmptyDescription>
+        <EmptyTitle>
+          <T>No trackers to read</T>
+        </EmptyTitle>
+        <EmptyDescription>
+          <T>Add a project whose remote is on a supported tracker.</T>
+        </EmptyDescription>
       </EmptyHeader>
     </Empty>
   ) : (
     <div className="flex flex-col gap-6">
       {list.error ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
-          <span>{list.error} Showing the issues that loaded.</span>
+          <span>
+            <T>
+              <Var>{list.error}</Var> Showing the issues that loaded.
+            </T>
+          </span>
           <Button size="xs" variant="outline" onClick={list.retry}>
-            Retry
+            <T>Retry</T>
           </Button>
         </div>
       ) : null}
@@ -567,13 +666,21 @@ export function IssuesPage() {
                 {presentation.providerName.toLowerCase() !== group.tracker.host
                   ? `· ${group.tracker.host} `
                   : null}
-                · {group.tracker.projectCount}{" "}
-                {group.tracker.projectCount === 1 ? "project" : "projects"}
+                ·{" "}
+                {gt`${plural(
+                  { count: group.tracker.projectCount },
+                  {
+                    one: part`${{ count: group.tracker.projectCount }} project`,
+                    other: part`${{ count: group.tracker.projectCount }} projects`,
+                  },
+                )}`}
               </span>
             </h2>
             {!group.tracker.configured ? (
               <p className="px-3 text-sm text-muted-foreground">
-                {group.tracker.detail ?? "This tracker cannot be read right now."}
+                {group.tracker.detail === null
+                  ? gt`This tracker cannot be read right now.`
+                  : issueTrackerDetailText(group.tracker.detail, resolve)}
               </p>
             ) : null}
             {group.errors.map((error) => (
@@ -586,35 +693,34 @@ export function IssuesPage() {
             ))}
             {group.tracker.configured && group.rows.length === 0 && group.errors.length === 0 ? (
               <p className="px-3 text-sm text-muted-foreground">
-                {debouncedQuery ? "Nothing matches that." : "No issues under these filters."}
+                {debouncedQuery ? (
+                  <T>Nothing matches that.</T>
+                ) : (
+                  <T>No issues under these filters.</T>
+                )}
               </p>
             ) : null}
-            {group.rows.map((row) => {
-              const key = issueEntryKey(row);
-              const selected =
-                renderedSurface?.kind === "issue" &&
-                renderedSurface.environmentId === row.environmentId &&
-                issueEntryKey({
-                  ...renderedSurface,
-                  host: renderedSurface.host ?? "",
-                  projectId: ProjectId.make(renderedSurface.projectId),
-                }) === key;
+            {group.rows.map((row, index) => {
               return (
-                <IssueRow
-                  key={`${row.environmentId}:${key}`}
-                  entry={row}
-                  selected={selected}
-                  showScope={showScope}
-                  showTracker={showTracker}
-                  {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
-                    ? { environmentLabel: environmentLabels.get(row.environmentId) }
-                    : {})}
-                  onSelect={selectEntry}
-                />
+                <Fragment key={`${row.environmentId}:${issueEntryKey(row)}`}>
+                  {index > 0 ? <Separator /> : null}
+                  <IssueRow
+                    entry={row}
+                    selected={row === panelListEntry}
+                    showScope={showScope}
+                    showTracker={showTracker}
+                    {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
+                      ? { environmentLabel: environmentLabels.get(row.environmentId) }
+                      : {})}
+                    onSelect={selectEntry}
+                    onIntent={prefetchEntry}
+                  />
+                </Fragment>
               );
             })}
             {group.more.map((environmentId) => {
-              const moreFailure = held.get(environmentId)?.moreFailure ?? null;
+              const page = held.get(environmentId);
+              const moreFailure = page ? issueMoreFailureForHost(page, group.tracker.host) : null;
               return (
                 <Fragment key={environmentId}>
                   {moreFailure === null ? null : (
@@ -627,11 +733,13 @@ export function IssuesPage() {
                     disabled={loadingMore !== null}
                     onClick={() => void loadMore(environmentId, group.tracker.host)}
                   >
-                    {loadingMore === `${environmentId} ${group.tracker.host}`
-                      ? "Loading…"
-                      : moreFailure === null
-                        ? "Load more"
-                        : "Retry"}
+                    {loadingMore === `${environmentId} ${group.tracker.host}` ? (
+                      <T>Loading…</T>
+                    ) : moreFailure === null ? (
+                      <T>Load more</T>
+                    ) : (
+                      <T>Retry</T>
+                    )}
                   </Button>
                 </Fragment>
               );
@@ -643,7 +751,10 @@ export function IssuesPage() {
   );
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset
+      {...workspaceAreaProps("issues", 1)}
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
           <WorkspacePageHeader
@@ -651,9 +762,11 @@ export function IssuesPage() {
             reserveNativeControls={!rightPanelState.isOpen}
             className="relative bg-background"
           >
-            <WorkspaceBreadcrumb ariaLabel="Issues breadcrumb">
+            <WorkspaceBreadcrumb ariaLabel={gt`Issues breadcrumb`}>
               <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">Issues</h1>
+                <h1 className="truncate">
+                  <T context="page title, list of issues">Issues</T>
+                </h1>
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
             <div className="min-w-0 flex-1" />
@@ -674,7 +787,7 @@ export function IssuesPage() {
                 rightPanelAvailable={panelSurface !== null}
                 rightPanelOpen={rightPanelState.isOpen}
                 rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
-                rightPanelUnavailableLabel="Select an issue first"
+                rightPanelUnavailableLabel={gt`Select an issue first`}
                 onToggleTerminal={() => undefined}
                 onToggleRightPanel={toggleRightPanel}
               />
@@ -687,8 +800,8 @@ export function IssuesPage() {
                 <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
                   <PullRequestSearchInput
                     value={search.q ?? ""}
-                    label="Search issues"
-                    placeholder="Search issues"
+                    label={gt`Search issues`}
+                    placeholder={gt`Search issues`}
                     busy={
                       (search.q ?? "") !== debouncedQuery ||
                       (debouncedQuery.length > 0 && list.isPending)
@@ -698,22 +811,22 @@ export function IssuesPage() {
                   />
                 </div>
                 <PullRequestCompactFilterMenu
-                  label="Sort issues"
+                  label={gt`Sort issues`}
                   triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
-                  triggerLabel="Sort"
+                  triggerLabel={gt({ context: "verb, button that sorts a list" })`Sort`}
                   outlined
                   value={search.order ?? "updated"}
-                  options={SORT_OPTIONS}
+                  options={resolveFilterOptions(SORT_OPTIONS, resolve)}
                   onChange={(order) =>
                     updateSearch({ order: order === "created" ? "created" : undefined })
                   }
                 />
                 <IssueFiltersMenu
                   state={search.status}
-                  stateOptions={STATE_TABS}
+                  stateOptions={resolveFilterOptions(STATE_TABS, resolve)}
                   onState={(status) => updateSearch({ status })}
                   involvement={search.who}
-                  involvementOptions={INVOLVEMENT_TABS}
+                  involvementOptions={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
                   onInvolvement={(who) => updateSearch({ who })}
                   scopes={filterScopes}
                   labels={search.label ?? []}
@@ -743,7 +856,7 @@ export function IssuesPage() {
                 />
                 {hostOptions.length > 1 ? (
                   <FilterMenu
-                    label="Filter by tracker"
+                    label={gt`Filter by tracker`}
                     value={search.host ?? ""}
                     options={hostOptions}
                     onChange={(host) => updateSearch({ host: host || undefined })}
@@ -752,7 +865,7 @@ export function IssuesPage() {
                 <Button
                   size="icon"
                   variant="outline"
-                  aria-label="Refresh issues"
+                  aria-label={gt`Refresh issues`}
                   onClick={list.refresh}
                   disabled={list.isPending}
                 >
@@ -832,7 +945,14 @@ export function IssuesPage() {
                   key={`${panelEnvironmentId}:${renderedSurface.id}`}
                   environmentId={panelEnvironmentId}
                   listEntry={panelListEntry}
-                  reference={issueSurfaceReference(renderedSurface)}
+                  reference={issuePanelReference({
+                    projectId: renderedSurface.projectId as ProjectId,
+                    tracker: renderedSurface.tracker as IssueTrackerKind,
+                    host: renderedSurface.host,
+                    scope: renderedSurface.scope,
+                    key: renderedSurface.key,
+                  })}
+                  url={renderedSurface.url}
                   onSelectPullRequest={(reference) => {
                     useRightPanelStore.getState().openPullRequest(rightPanelRef, {
                       projectId: reference.projectId,
@@ -855,13 +975,14 @@ export function IssuesPage() {
                   key={renderedSurface.id}
                   getShortcutContext={getShortcutContext}
                   shortcutsEnabled={panelSurface?.id === renderedSurface.id}
-                  visible={panelSurface?.id === renderedSurface.id}
                   environmentId={panelEnvironmentId}
                   reference={{
-                    projectId: ProjectId.make(renderedSurface.projectId),
-                    repository: renderedSurface.repository,
-                    number: renderedSurface.number,
-                    ...(renderedSurface.host ? { host: renderedSurface.host } : {}),
+                    projectId: (renderedSurface as PullRequestSurface).projectId as ProjectId,
+                    repository: (renderedSurface as PullRequestSurface).repository,
+                    number: (renderedSurface as PullRequestSurface).number,
+                    ...((renderedSurface as PullRequestSurface).host
+                      ? { host: (renderedSurface as PullRequestSurface).host }
+                      : {}),
                   }}
                 />
               )}
@@ -893,13 +1014,7 @@ function FilterMenu<Value extends string>({
         <span className="truncate">{current.label}</span>
       </MenuTrigger>
       <MenuPopup align="start">
-        <MenuRadioGroup
-          value={value}
-          onValueChange={(next) => {
-            const selected = options.find((option) => option.value === next);
-            if (selected) onChange(selected.value);
-          }}
-        >
+        <MenuRadioGroup value={value} onValueChange={(next) => onChange(next as Value)}>
           {options.map((option) => (
             <MenuRadioItem
               key={option.value}

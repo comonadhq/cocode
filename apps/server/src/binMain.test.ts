@@ -1,10 +1,7 @@
+import * as NodeNet from "node:net";
 import { expect, it, vi } from "vite-plus/test";
 import packageJson from "../package.json" with { type: "json" };
 import { runCliCommand } from "./binMain.ts";
-
-vi.mock("./outboundHttp.ts", () => {
-  throw new Error("A version probe must not configure outbound sockets");
-});
 
 it.each([
   { flag: "--version", term: "dumb", color: false },
@@ -13,14 +10,22 @@ it.each([
   "[control:sync-cost-49989-2154cb] prints $flag without loading the socket guards",
   async ({ flag, term, color }) => {
     const args = process.argv;
+    const previousTimeout = NodeNet.getDefaultAutoSelectFamilyAttemptTimeout();
+    const originalSetTos = (NodeNet.Socket.prototype as { setTypeOfService?: unknown })
+      .setTypeOfService;
     using write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     try {
+      NodeNet.setDefaultAutoSelectFamilyAttemptTimeout(250);
       process.argv = [process.execPath, "cocode", flag];
       vi.stubEnv("TERM", term);
       vi.stubEnv("NO_COLOR", undefined);
       vi.stubEnv("FORCE_COLOR", "1");
       await runCliCommand();
       const { version } = packageJson;
+      expect(NodeNet.getDefaultAutoSelectFamilyAttemptTimeout()).toBe(250);
+      expect((NodeNet.Socket.prototype as { setTypeOfService?: unknown }).setTypeOfService).toBe(
+        originalSetTos,
+      );
       expect(write.mock.calls).toEqual([
         [
           color
@@ -29,6 +34,7 @@ it.each([
         ],
       ]);
     } finally {
+      NodeNet.setDefaultAutoSelectFamilyAttemptTimeout(previousTimeout);
       process.argv = args;
       vi.unstubAllEnvs();
     }

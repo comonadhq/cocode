@@ -34,6 +34,13 @@ export function createSourceControlEnvironmentAtoms<R, E>(
       label: "environment-data:source-control:repository",
       tag: WS_METHODS.sourceControlLookupRepository,
     }),
+    // Creation resolves its host when it runs, so a reopened dialog must not show an older one.
+    publishHost: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:source-control:publish-host",
+      tag: WS_METHODS.sourceControlPublishHost,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     // Clone-backed project creation. The RPC returns once the project exists
     // and the clone runs in the background; `projectClones` carries progress.
     startProjectClone: createEnvironmentRpcCommand(runtime, {
@@ -65,6 +72,19 @@ export function createSourceControlEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    // Unscheduled: a pending sign-in waits on the user for minutes and must not hold up clones.
+    startSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:source-control:sign-in-start",
+      tag: WS_METHODS.sourceControlSignInStart,
+    }),
+    waitForSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:source-control:sign-in-wait",
+      tag: WS_METHODS.sourceControlSignInWait,
+    }),
+    cancelSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:source-control:sign-in-cancel",
+      tag: WS_METHODS.sourceControlSignInCancel,
+    }),
     projectClones: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:source-control:project-clones",
       tag: WS_METHODS.subscribeProjectClones,
@@ -79,19 +99,6 @@ export function createSourceControlEnvironmentAtoms<R, E>(
           environmentId: target.environmentId,
           cwd: target.input.cwd,
         }),
-    }),
-    // Unscheduled: a pending sign-in waits on the user for minutes and must not hold up clones.
-    startSignIn: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:source-control:sign-in-start",
-      tag: WS_METHODS.sourceControlSignInStart,
-    }),
-    waitForSignIn: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:source-control:sign-in-wait",
-      tag: WS_METHODS.sourceControlSignInWait,
-    }),
-    cancelSignIn: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:source-control:sign-in-cancel",
-      tag: WS_METHODS.sourceControlSignInCancel,
     }),
   };
 }

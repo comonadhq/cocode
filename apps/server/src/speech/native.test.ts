@@ -43,13 +43,11 @@ it("returns transcription from an isolated process and disposes it", async () =>
   }
 });
 
-it.each(["CPU", "Metal"])(
-  "[control:sync-fix-52097] limits CPU work for both recording modes on %s",
-  async (backend) => {
-    const model = await loadNativeSpeechModel(
-      "unused.gguf",
-      new AbortController().signal,
-      `data:text/javascript,${encodeURIComponent(`
+it("[control:sync-fix-52097] decodes on half the cores instead of the library's thread per core", async () => {
+  const model = await loadNativeSpeechModel(
+    "unused.gguf",
+    new AbortController().signal,
+    `data:text/javascript,${encodeURIComponent(`
       const createSession = ({ nThreads } = {}) => ({
         dispose() {},
         run: async () => ({ text: String(nThreads) }),
@@ -59,24 +57,23 @@ it.each(["CPU", "Metal"])(
         }),
       });
       export const TranscribeModel = { load: async () => ({
-        backend: ${JSON.stringify(backend)}, capabilities: { supportsStreaming: true }, supports: () => false, createSession, transcribe: (pcm, options) => createSession().run(pcm, options),
+        capabilities: { supportsStreaming: true }, supports: () => false, createSession,
       }) };
     `)}`,
-    );
-    const cores = NodeOS.availableParallelism();
-    const threads = backend === "CPU" ? String(Math.min(cores, 2)) : "undefined";
-    try {
-      expect(await model.transcribe(new Float32Array(512), { timestamps: "none" }, false)).toEqual({
-        text: threads,
-      });
-      await model.begin({ timestamps: "none" }, false);
-      await model.feed(new Float32Array(512));
-      expect(await model.finish()).toBe(threads);
-    } finally {
-      await model.dispose();
-    }
-  },
-);
+  );
+  const cores = NodeOS.availableParallelism();
+  const threads = String(Math.min(cores, Math.max(2, Math.floor(cores / 2))));
+  try {
+    expect(await model.transcribe(new Float32Array(512), { timestamps: "none" }, false)).toEqual({
+      text: threads,
+    });
+    await model.begin({ timestamps: "none" }, false);
+    await model.feed(new Float32Array(512));
+    expect(await model.finish()).toBe(threads);
+  } finally {
+    await model.dispose();
+  }
+});
 
 it("terminates hung native inference when the service shuts down", async () => {
   const controller = new AbortController();

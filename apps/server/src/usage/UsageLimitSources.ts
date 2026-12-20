@@ -12,14 +12,14 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@cocode/contracts";
 import { resolveServerBackgroundActivitySettings } from "@cocode/shared/backgroundActivitySettings";
-import { hubRoutes } from "@cocode/shared/usageLimits";
+import { hubRoutes, windowLimitsModel } from "@cocode/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -32,7 +32,6 @@ import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResol
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
-import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
@@ -84,35 +83,36 @@ function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
   }
 }
 
+/**
+ * A refused read of one account keeps its last good reading, as provider probes keep their bars
+ * (see ServerProviderUsageLimits); a reading with none to keep stays listed as unreadable.
+ */
 function keepLastGoodReadings(
   previous: ReadonlyArray<UsageLimitSourceSnapshot>,
   next: ReadonlyArray<UsageLimitSourceSnapshot>,
 ): ReadonlyArray<UsageLimitSourceSnapshot> {
-  const previousById = new Map(previous.map((source) => [source.id, source]));
   return next.map((source) => {
-    const before = previousById.get(source.id);
-    if (source.endpoint === undefined || before?.endpoint !== source.endpoint) return source;
-    const accountsById = new Map(before.accounts.map((account) => [account.id, account]));
+    // Auth file names can be reused, so only the same hub and login may lend a reading.
+    const before = previous.find(
+      (candidate) => candidate.id === source.id && candidate.endpoint === source.endpoint,
+    );
+    if (!before) return source;
     return {
       ...source,
       accounts: source.accounts.map((account) => {
-        if (
-          account.usageLimits.unavailable?.reason !== "probeFailed" ||
-          (account.email === undefined && account.workspaceId === undefined)
-        ) {
-          return account;
-        }
-        const last = accountsById.get(account.id);
-        if (
-          !last ||
-          last.driver !== account.driver ||
-          last.usageLimits.credentialFingerprint !== undefined ||
-          last.usageLimits.unavailable !== undefined ||
-          last.email !== account.email ||
-          last.workspaceId !== account.workspaceId
-        ) {
-          return account;
-        }
+        if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
+        // Without a listed login, a reused auth file name cannot be told apart from the old one.
+        if (account.email === undefined && account.workspaceId === undefined) return account;
+        const last = before.accounts.find(
+          (candidate) =>
+            candidate.id === account.id &&
+            candidate.driver === account.driver &&
+            // Fingerprinted Antigravity readings omit the listed identity, so they are never lent.
+            candidate.usageLimits.credentialFingerprint === undefined &&
+            candidate.email === account.email &&
+            candidate.workspaceId === account.workspaceId,
+        );
+        if (!last || last.usageLimits.unavailable) return account;
         // Only the reading is lent; an unread model list stays unknown.
         return { ...last, models: account.models };
       }),
@@ -120,7 +120,36 @@ function keepLastGoodReadings(
   });
 }
 
-export function watchedUsageLimitSettings(
+function samePlainValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    for (let index = 0; index < left.length; index += 1) {
+      if (!samePlainValue(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const before = left as Record<string, unknown>;
+  const after = right as Record<string, unknown>;
+  for (const key of Object.keys(before)) {
+    if (!samePlainValue(before[key], Object.hasOwn(after, key) ? after[key] : undefined)) {
+      return false;
+    }
+  }
+  for (const key of Object.keys(after)) {
+    if (!Object.hasOwn(before, key) && after[key] !== undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function watchedUsageLimitSettings(
   settings: Pick<ServerSettings, "usageLimitSources" | "secretProviders">,
 ) {
   const hasEnabledSecretSource = Object.values(settings.usageLimitSources).some(
@@ -137,6 +166,9 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
     ? "No management key configured."
     : "Could not read the management key from its secret provider.";
 }
+
+// Each hub read makes management calls for every account, so minute-long health checks read it less often.
+const HUB_AUTOMATIC_READ_INTERVAL_MS = 5 * 60_000;
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -234,33 +266,50 @@ export const make = Effect.gen(function* () {
     next: ReadonlyArray<UsageLimitSourceSnapshot>,
   ) {
     const changed = yield* Ref.modify(stateRef, (previous) =>
-      Equal.equals(previous, next) ? [false, previous] : [true, next],
+      samePlainValue(previous, next) ? [false, previous] : [true, next],
     );
     if (changed) yield* PubSub.publish(changes, next);
   });
 
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
-  const refresh = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.orElseSucceed((): ServerSettings | null => null),
-    );
-    const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-      ([, config]) => config.enabled,
-    );
-    const snapshots = yield* Effect.forEach(
-      entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
-      { concurrency: "unbounded" },
-    );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  const refreshSources = Effect.fn("UsageLimitSources.refresh")(
+    function* (automatic: boolean) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.orElseSucceed((): ServerSettings | null => null),
+      );
+      const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
+        ([, config]) => config.enabled,
+      );
+      const previous = yield* Ref.get(stateRef);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const snapshots = yield* Effect.forEach(
+        entries,
+        ([id, config]) => {
+          const last =
+            automatic && config.kind === "cliproxy"
+              ? previous.find((source) => source.id === id)
+              : undefined;
+          return last && now - Date.parse(last.checkedAt) < HUB_AUTOMATIC_READ_INTERVAL_MS
+            ? Effect.succeed(last)
+            : readSource(id as UsageLimitSourceId, config);
+        },
+        { concurrency: "unbounded" },
+      );
+      yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+  const refresh = refreshSources(false);
+  const automaticRefresh = refreshSources(true);
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
   ) {
     const settings = yield* settingsService.getSettings.pipe(
+      // oxlint-disable-next-line cocode/require-error-cause -- RPC wire error with no cause field; clients show only this detail
       Effect.mapError(() => new UsageLimitSourceError({ detail: "Could not read hub settings." })),
     );
     const config = settings.usageLimitSources[input.sourceId];
@@ -278,23 +327,44 @@ export const make = Effect.gen(function* () {
       input.accountId,
       input.creditId,
     );
+    // A redemption changes the reading, so a refused re-read must not bring back the one before it.
     const snapshot = yield* readSource(input.sourceId, config);
     const previous = yield* Ref.get(stateRef);
     yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
     return result;
   }, refreshLock.withPermits(1));
 
-  const changesStream = yield* settingsService.subscribeChanges;
-  const initial = yield* settingsService.getSettings.pipe(
-    Effect.map(watchedUsageLimitSettings),
-    Effect.option,
+  const emptyWatchedSettings = {
+    usageLimitSources: {} as ServerSettings["usageLimitSources"],
+  };
+  const intervalOf = (settings: ServerSettings) =>
+    Duration.toMillis(
+      resolveServerBackgroundActivitySettings(settings).providerHealthRefreshInterval,
+    );
+  const intervalChanges = yield* Queue.sliding<void>(1);
+  const lastInterval = yield* Ref.make<number | undefined>(undefined);
+  const settingsChanges = (yield* settingsService.subscribeChanges).pipe(
+    Stream.tap((settings) =>
+      Ref.getAndSet(lastInterval, intervalOf(settings)).pipe(
+        Effect.flatMap((previous) =>
+          previous === intervalOf(settings)
+            ? Effect.void
+            : Queue.offer(intervalChanges, undefined).pipe(Effect.asVoid),
+        ),
+      ),
+    ),
   );
   yield* Stream.concat(
-    Stream.fromIterable(initial),
-    changesStream.pipe(Stream.map(watchedUsageLimitSettings)),
+    Stream.fromEffect(
+      settingsService.getSettings.pipe(
+        Effect.map(watchedUsageLimitSettings),
+        Effect.orElseSucceed(() => emptyWatchedSettings),
+      ),
+    ),
+    settingsChanges.pipe(Stream.map(watchedUsageLimitSettings)),
   ).pipe(
-    Stream.changesWith((previous, next) => Equal.equals(previous, next)),
-    Stream.drop(initial._tag === "Some" ? 1 : 0),
+    Stream.changesWith((previous, next) => samePlainValue(previous, next)),
+    Stream.drop(1),
     Stream.runForEach(() => refresh),
     Effect.forkScoped,
   );
@@ -307,14 +377,21 @@ export const make = Effect.gen(function* () {
   );
   yield* Effect.forever(
     interval.pipe(
-      Effect.flatMap((wait) => Effect.sleep(Duration.isPositive(wait) ? wait : "60 seconds")),
-      Effect.andThen(interval),
+      Effect.tap((wait) => Ref.set(lastInterval, Duration.toMillis(wait))),
+      Effect.flatMap((wait) =>
+        // oxlint-disable-next-line effecttsgo/race-first-with-sleep-to-timeout -- races the interval against a settings-change signal, not a timeout
+        Effect.raceFirst(
+          Effect.sleep(Duration.isPositive(wait) ? wait : "60 seconds").pipe(Effect.as(true)),
+          Queue.take(intervalChanges).pipe(Effect.as(false)),
+        ),
+      ),
+      Effect.flatMap((elapsed) => (elapsed ? interval : Effect.succeed(Duration.zero))),
       Effect.flatMap((current) =>
         Duration.isPositive(current)
           ? backgroundPolicy.shouldRunScopeWork({ type: "provider-status" })
           : Effect.succeed(false),
       ),
-      Effect.flatMap((shouldRun) => (shouldRun ? refresh : Effect.void)),
+      Effect.flatMap((shouldRun) => (shouldRun ? automaticRefresh : Effect.void)),
       Effect.ignoreCause({ log: true }),
     ),
   ).pipe(Effect.forkScoped);
@@ -331,7 +408,7 @@ export const make = Effect.gen(function* () {
           const subscription = yield* PubSub.subscribe(changes);
           const snapshot = yield* Ref.get(stateRef);
           return Stream.concat(Stream.make(snapshot), Stream.fromSubscription(subscription)).pipe(
-            Stream.changes,
+            Stream.changesWith((previous, next) => samePlainValue(previous, next)),
           );
         }),
       );
@@ -384,10 +461,12 @@ export const layerResetFallback = Layer.effect(
     const sources = yield* UsageLimitSources;
     return {
       resetAt: Effect.fn("UsageLimitResetFallback.resetAt")(function* (driver, endpoint, model) {
+        // Only the hub at the instance's endpoint serves its turns.
         const atEndpoint = Effect.map(sources.current, (current) =>
           current.filter((source) => source.origin === endpoint),
         );
         if ((yield* atEndpoint).length === 0) return null;
+        // The pool usually ran out after the last poll, so the cached accounts still show room.
         yield* sources.refresh.pipe(Effect.timeout("5 seconds"), Effect.ignore);
         return hubPoolResetAt(
           yield* atEndpoint,

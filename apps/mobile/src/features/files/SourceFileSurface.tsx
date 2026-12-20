@@ -1,4 +1,5 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { T, useGT } from "gt-react-native";
 import { settlePromise } from "@cocode/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -14,6 +15,7 @@ import {
 } from "react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
+import { WebView } from "react-native-webview";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { LoadingStrip } from "../../components/ui/LoadingStrip";
@@ -37,7 +39,11 @@ import {
 } from "./nativeSourceFileAdapter";
 import { SourceText } from "@cocode/mobile-source-text";
 
-import { boundedSelectableSourceTokens, prepareSourceFileDocument } from "./source-file-document";
+import {
+  boundedSelectableSourceTokens,
+  prepareSourceFileDocument,
+  selectableSourceHtml,
+} from "./source-file-document";
 import { sourceHighlightAtom } from "./sourceHighlightingState";
 
 interface SourceFileSurfaceProps {
@@ -67,6 +73,7 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly onPress?: () => void;
   readonly onLongPress?: () => void;
 }) {
+  const gt = useGT();
   const selectable = props.onPress === undefined && props.onLongPress === undefined;
   const row = (
     <View
@@ -139,8 +146,8 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityActions={[
-        ...(onPress ? [{ name: "activate", label: "Select line" }] : []),
-        ...(onLongPress ? [{ name: "longpress", label: "Select line range" }] : []),
+        ...(onPress ? [{ name: "activate", label: gt`Select line` }] : []),
+        ...(onLongPress ? [{ name: "longpress", label: gt`Select line range` }] : []),
       ]}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "activate") onPress?.();
@@ -186,7 +193,7 @@ function SourceHighlightStatusView(props: { readonly status: SourceHighlightStat
     return (
       <View className="border-b border-border bg-card px-4 py-2">
         <Text className="text-2xs font-cocode-medium uppercase text-foreground-muted">
-          Plain text
+          <T>Plain text</T>
         </Text>
       </View>
     );
@@ -272,7 +279,8 @@ function NativeSourceFileSurface(
 function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const usesAutomaticInsets = Platform.OS === "ios" && !props.embedded;
   const insets = useSafeAreaInsets();
-  const foreground = useUniwindTheme()["--color-foreground"];
+  const appTheme = useUniwindTheme();
+  const foreground = appTheme["--color-foreground"];
   const { codeSurface, codeWordBreak, monoFontFamily } = useAppearanceCodeSurface();
   const { normalizedContents, lines, status, targetIndex, tokens } = useSourceFileModel(props);
   const selectableTokens = props.selectable ? boundedSelectableSourceTokens(tokens) : null;
@@ -282,10 +290,15 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     <RefreshControl refreshing={isPullRefreshing} onRefresh={() => void handlePullToRefresh()} />
   ) : undefined;
 
+  const usesLineList = !props.selectable;
+  // Android lays out a full selectable TextView on the UI thread, which can stall large files.
+  const usesWebSelection = props.selectable === true && Platform.OS === "android";
+  const usesTextSelection = props.selectable === true && !usesWebSelection;
+
   // Layout effect so a pending jump is cancelled in the commit that swaps the file.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- scrolls the list to the target line and cancels a pending jump when the file changes
   useLayoutEffect(() => {
-    if (targetIndex === null) {
+    if (targetIndex === null || !usesLineList) {
       return;
     }
     const frame = requestAnimationFrame(() => {
@@ -297,7 +310,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     });
     return () => cancelAnimationFrame(frame);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Opening another file at the same line index, or leaving selection mode, scrolls the remounted list to it.
-  }, [props.path, targetIndex]);
+  }, [props.path, targetIndex, usesLineList]);
 
   const { onPressLine, selectedRowIds } = props;
   const selectedRowIdSet = new Set(selectedRowIds ?? []);
@@ -319,10 +332,9 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   };
 
   // One native text view permits document-wide selection; virtualized rows cannot.
-  const selectableBlock = props.selectable ? (
+  const selectableBlock = usesTextSelection ? (
     <SourceText
       selectable
-      selectionColorClassName={Platform.OS === "android" ? "accent-focus/32" : undefined}
       style={{
         color: foreground,
         fontFamily: monoFontFamily,
@@ -370,9 +382,37 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     </SourceText>
   ) : null;
 
+  const webSelection = usesWebSelection ? (
+    <WebView
+      source={{
+        html: selectableSourceHtml(normalizedContents, {
+          foreground,
+          selection: appTheme["--color-focus"],
+          fontSize: codeSurface.fontSize,
+          rowHeight: codeSurface.rowHeight,
+          wordBreak: codeWordBreak,
+        }),
+      }}
+      originWhitelist={["*"]}
+      // Android pastes copied HTML as styled text with collapsed whitespace, so copy plain text.
+      // Wrapped text reflows once the WebView reaches its final width, so scroll again then.
+      injectedJavaScript={`addEventListener("copy",(event)=>{event.clipboardData.setData("text/plain",getSelection().toString());event.preventDefault();});${
+        targetIndex === null
+          ? ""
+          : `const line=document.getElementById("L${targetIndex + 1}");const reveal=()=>line?.scrollIntoView({block:"center"});reveal();addEventListener("resize",reveal,{once:true});`
+      }true;`}
+      domStorageEnabled={false}
+      cacheEnabled={false}
+      setSupportMultipleWindows={false}
+      onShouldStartLoadWithRequest={(request) => request.url === "about:blank"}
+      style={{ flex: 1, backgroundColor: "transparent" }}
+    />
+  ) : null;
+
   const list = (
     <LegendList
       ref={listRef}
+      // An embedded viewer sits inside another screen's scroll surface.
       renderScrollComponent={props.embedded ? undefined : NativeScrollView}
       contentInsetAdjustmentBehavior={usesAutomaticInsets ? "automatic" : "never"}
       automaticallyAdjustsScrollIndicatorInsets={usesAutomaticInsets}
@@ -395,7 +435,6 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     />
   );
 
-  const usesLineList = !props.selectable;
   const padded = (
     <ScrollView
       refreshControl={refreshControl}
@@ -414,7 +453,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
 
   return (
     <View className="relative flex-1 bg-sheet">
-      <SourceHighlightStatusView status={status} />
+      {usesWebSelection ? null : <SourceHighlightStatusView status={status} />}
       {usesLineList ? (
         codeWordBreak ? (
           list
@@ -423,6 +462,8 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
             {list}
           </ScrollView>
         )
+      ) : usesWebSelection ? (
+        webSelection
       ) : codeWordBreak ? (
         padded
       ) : (

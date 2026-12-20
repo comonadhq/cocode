@@ -25,6 +25,7 @@ const isTerminal = (state: ProviderInstallState) =>
 
 const claudeCli = `#!/bin/sh\nprintf '%s\\n' '2.1.400 (Claude Code)'\n`;
 
+/** A temp HOME and a fake vendor script; the service runs `sh <script>` in place of the vendor's. */
 const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function* (script: string) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-vendor-install-" });
@@ -33,6 +34,7 @@ const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function
   const service = yield* VendorCliInstallation.make({
     scriptCommand: () => ({ command: "/bin/sh", args: [scriptPath] }),
   }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+  // Only the tools the fixtures use, so a real CLI on this machine never answers the verify.
   const tools = `${home}/tools`;
   yield* fs.makeDirectory(tools);
   for (const tool of ["cat", "chmod", "mkdir", "sleep", "touch"]) {
@@ -51,6 +53,7 @@ const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function
   return { fs, home, service, env, finished };
 });
 
+// Every case runs a POSIX shell script.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInstallation", () => {
   it.live("runs the vendor script and finds the CLI it put in ~/.local/bin", () =>
     Effect.gen(function* () {
@@ -106,6 +109,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       const started = yield* service.start({ driver: "codex", env });
       const done = yield* finished("codex", started.operationId);
       assert.strictEqual(done.phase, "failed");
+      // Every subscriber sees this message, so it names the CLI and the exit code only.
       assert.strictEqual(done.message, "The Codex installer failed (exit code 3).");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
@@ -116,11 +120,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       const { fs, home, service, env, finished } = yield* makeHarness(
         `sleep 600 &\necho $! > "$COCODE_TEST_HOME/ready"\nwait\n`,
       );
+      // A FIFO, so the test reads the pid once the script wrote it, without polling.
       yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${home}/ready`]));
       const started = yield* service.start({ driver: "antigravity", env });
       const pid = Number((yield* fs.readFileString(`${home}/ready`)).trim());
-      assert.isNotNull(started.operationId);
-      const cancelled = yield* service.cancel("antigravity", started.operationId);
+      const cancelled = yield* service.cancel("antigravity", started.operationId!);
       assert.strictEqual(cancelled.phase, "cancelled");
       assert.strictEqual((yield* finished("antigravity", started.operationId)).phase, "cancelled");
       assert.throws(() => process.kill(pid, 0));
@@ -195,12 +199,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
         yield* SubscriptionRef.update(fallbackState, change);
         yield* Fiber.join(idle);
       });
+      // A later managed remove supersedes the result, so Settings stops offering Remove.
       yield* supersededBy(started.operationId, (state) => ({
         ...state,
         operationId: null,
         phase: "idle" as const,
         canRemove: false,
       }));
+      // The same holds for a script install next to an older managed runtime, whose remove and
+      // update checks leave its operation id unchanged.
       yield* SubscriptionRef.update(fallbackState, (state) => ({
         ...state,
         canRemove: true,
@@ -239,19 +246,20 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       yield* fs.readFileString(`${home}/ready`);
       const joined = yield* service.start({ driver: "claudeAgent", env });
       assert.strictEqual(joined.operationId, first.operationId);
+      // Without the vendor folder on PATH, the CLI the script installs stays out of reach.
       const other = { HOME: home, PATH: `${home}/empty` };
       const refused = yield* Effect.flip(service.start({ driver: "claudeAgent", env: other }));
       assert.strictEqual(
         refused.message,
         "Another Claude Code install is running on this computer. Try again when it finishes.",
       );
-      assert.isNotNull(first.operationId);
-      yield* Effect.flip(service.cancel("codex", first.operationId));
+      yield* Effect.flip(service.cancel("codex", first.operationId!));
       const firstDone = yield* finished("claudeAgent", first.operationId).pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* fs.writeFileString(`${home}/gate`, "go\n");
       assert.strictEqual((yield* Fiber.join(firstDone)).phase, "succeeded");
+      // Afterwards it verifies on its own PATH; the first install's success never covers it.
       const later = yield* service.start({ driver: "claudeAgent", env: other });
       assert.strictEqual((yield* finished("claudeAgent", later.operationId)).phase, "failed");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),

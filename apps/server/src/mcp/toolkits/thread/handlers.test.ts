@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { cutQueuedText, normalizeAnswerKeys } from "./handlers.ts";
+import { MessageId, type OrchestrationV2ThreadProjection, RunId } from "@cocode/contracts";
+
+import { cutQueuedText, normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 
 it("[control:sync-fix-52782] keeps clusters at queue text limits", () => {
   const prefix = "a".repeat(999);
@@ -9,6 +11,23 @@ it("[control:sync-fix-52782] keeps clusters at queue text limits", () => {
   const exact = prefix + "🙂";
   expect(cutQueuedText(exact, 1000)).toEqual({ text: exact, truncated: false });
   expect(cutQueuedText(exact + "!", 1000)).toEqual({ text: exact, truncated: true });
+});
+
+it("queueEntry cuts queued text at a whole grapheme", () => {
+  const runId = RunId.make("run-1");
+  const entry = (text: string) =>
+    queueEntry(
+      {
+        runs: [{ id: runId, status: "queued", userMessageId: MessageId.make("message-1") }],
+        messages: [{ id: MessageId.make("message-1"), text }],
+      } as unknown as Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+      runId,
+      1000,
+    );
+
+  expect(entry(`${"a".repeat(999)}🇺🇸`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry(`${"a".repeat(999)}ကါ`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry("a".repeat(1000))).toMatchObject({ text: "a".repeat(1000), truncated: false });
 });
 
 it("[control:sync-fix-53671-keys] normalizeAnswerKeys unwraps a quoted key only when it uniquely matches a question id", () => {

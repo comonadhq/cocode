@@ -1,41 +1,54 @@
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- the lookup worker process is an external runtime boundary.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeDns from "node:dns";
 import type * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
 import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import type * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
 import type * as Undici from "undici";
 
-import { spawnNative } from "../process/launchedChild.ts";
 import { loadUndici, makeHttp1Dispatcher } from "../outboundHttp.ts";
-import { decodeReply, type PeerNameLookupRequest } from "./peerNameLookupWorker.ts";
+import type { PeerNameLookupReply, PeerNameLookupRequest } from "./peerNameLookupWorker.ts";
 
+/** A lookup that took longer than this marks its name as slow. */
 const SLOW_AFTER_MS = 1_000;
+/** How long a name stays marked slow without being looked up again. */
 const SLOW_MEMORY_MS = 10 * 60_000;
+/** The longest a peer request waits to connect; a queued lookup nobody asked for since is dropped. */
 const ABANDONED_AFTER_MS = 10_000;
 
 export interface PeerNameResolver {
+  /** Resolves `host` with the system resolver; rejects with its error. Never cancelled. */
   readonly lookup: (
     host: string,
     options: NodeDns.LookupAllOptions,
   ) => Promise<ReadonlyArray<NodeDns.LookupAddress>>;
+  /** How many lookups it runs at once. */
   readonly concurrent: number;
 }
 
+/** Replaces the worker process. Tests set it to hold a lookup the way a slow resolver does. */
 export const Resolver = Context.Reference<PeerNameResolver | undefined>(
   "cocode/peer/PeerNameLookup/Resolver",
   { defaultValue: () => undefined },
 );
 
-const WORKER_THREADS = 256;
+// libuv runs name lookups on half of its threads. On Windows, libuv eagerly creates every
+// threadpool thread with an 8 MiB committed stack on the first lookup (~2 GiB for 256
+// threads), so keep the Windows pool smaller while preserving headroom for slow peers.
+const DEFAULT_WORKER_THREADS = 256;
 const WINDOWS_WORKER_THREADS = 32;
-export const WORKER_CONCURRENT = WORKER_THREADS / 2;
+/** How long an idle lookup worker stays alive after its last lookup settles. */
+const DEFAULT_WORKER_IDLE_TIMEOUT_MS = 60_000;
+
+const workerThreadsForPlatform = (platform: NodeJS.Platform): number =>
+  platform === "win32" ? WINDOWS_WORKER_THREADS : DEFAULT_WORKER_THREADS;
+
+export const WORKER_CONCURRENT = DEFAULT_WORKER_THREADS / 2;
 
 interface RunningWorker {
-  readonly process: ReturnType<typeof spawnNative>;
+  readonly process: NodeChildProcess.ChildProcess;
   readonly asked: Map<
     number,
     {
@@ -45,6 +58,11 @@ interface RunningWorker {
   >;
 }
 
+/**
+ * Resolves peer names in an isolated worker process so stalled system lookups cannot block
+ * other outbound requests. Starts on first lookup, exits after an idle period, and restarts
+ * when needed or if it ends.
+ */
 export const makeWorkerResolver = (host: {
   readonly executable: string;
   readonly isExecutable: boolean;
@@ -53,46 +71,61 @@ export const makeWorkerResolver = (host: {
   readonly idleTimeoutMs?: number;
   readonly onWorkerExit?: (pid: number | undefined) => void;
 }) => {
-  const workerThreads = host.platform === "win32" ? WINDOWS_WORKER_THREADS : WORKER_THREADS;
+  const workerThreads = workerThreadsForPlatform(host.platform);
+  const concurrent = workerThreads / 2;
+  const idleTimeoutMs = host.idleTimeoutMs ?? DEFAULT_WORKER_IDLE_TIMEOUT_MS;
+  // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
   const entry = NodeURL.fileURLToPath(
     new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
   );
   let worker: RunningWorker | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  // Without a worker, names resolve in this process, as they did before there was one.
   let cannotStart = false;
   let nextId = 0;
-  let idle: Fiber.Fiber<void> | undefined;
-  const cancelIdleShutdown = () => {
-    idle?.interruptUnsafe();
-    idle = undefined;
+
+  const clearIdleTimer = () => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
   };
+
+  // The worker ends once its input closes and it holds no lookups, which is the case here.
   const stopIdleWorker = () => {
-    idle = undefined;
-    if (worker === undefined || worker.asked.size !== 0) return;
-    const current = worker;
+    idleTimer = undefined;
+    const idle = worker;
+    if (idle === undefined || idle.asked.size > 0) return;
     worker = undefined;
-    current.process.stdin?.end();
+    idle.process.stdin?.end();
   };
+
+  const scheduleIdleShutdown = () => {
+    clearIdleTimer();
+    idleTimer = setTimeout(stopIdleWorker, idleTimeoutMs);
+    idleTimer.unref();
+  };
+
   const start = (): RunningWorker => {
-    const options = {
-      stdio: ["pipe", "pipe", "ignore"] as const,
-      windowsHide: true,
-      env: {
-        ...host.environment,
-        ELECTRON_RUN_AS_NODE: "1",
-        UV_THREADPOOL_SIZE: String(workerThreads),
-      },
-    };
-    const started = spawnNative(
+    const started = NodeChildProcess.spawn(
       host.executable,
       [...(host.isExecutable ? [] : [entry]), "__peer-name-lookup"],
-      options,
+      {
+        stdio: ["pipe", "pipe", "ignore"],
+        windowsHide: true,
+        env: {
+          ...host.environment,
+          ELECTRON_RUN_AS_NODE: "1",
+          UV_THREADPOOL_SIZE: String(workerThreads),
+        },
+      },
     );
     const asked: RunningWorker["asked"] = new Map();
     const running: RunningWorker = { process: started, asked };
     const ended = () => {
       if (worker === running) {
-        cancelIdleShutdown();
         worker = undefined;
+        clearIdleTimer();
       }
       const error = Object.assign(new Error("The peer name lookup worker ended."), {
         code: "EAI_AGAIN",
@@ -101,67 +134,47 @@ export const makeWorkerResolver = (host: {
       asked.clear();
     };
     started.on("error", () => {
-      if (worker === running && started.pid === undefined) cannotStart = true;
+      cannotStart = started.pid === undefined;
       ended();
     });
     started.on("exit", () => {
       ended();
       host.onWorkerExit?.(started.pid);
     });
-    const failed = () => {
-      started.kill();
-      ended();
-    };
-    started.stdin?.on("error", failed);
-    started.stdout?.on("error", failed);
+    // A write to a worker that just ended fails here; `exit` already settled its lookups.
+    started.stdin?.on("error", () => {});
     if (started.stdout !== null) {
       NodeReadline.createInterface({ input: started.stdout }).on("line", (line) => {
-        const decoded = decodeReply(line);
-        if (Option.isNone(decoded)) {
-          failed();
-          return;
-        }
-        const reply = decoded.value;
+        const reply = JSON.parse(line) as PeerNameLookupReply;
         const waiting = asked.get(reply.id);
         asked.delete(reply.id);
-        if (worker === running && asked.size === 0) {
-          cancelIdleShutdown();
-          idle = Effect.runFork(
-            Effect.sleep(host.idleTimeoutMs ?? 60_000).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  if (worker === running) stopIdleWorker();
-                }),
-              ),
-            ),
-          );
-        }
         if ("addresses" in reply) waiting?.resolve(reply.addresses);
         else waiting?.reject(Object.assign(new Error(reply.message), { code: reply.code }));
+        if (worker === running && asked.size === 0) scheduleIdleShutdown();
       });
     }
     return running;
   };
 
-  const lookup: PeerNameResolver["lookup"] = (name, options) => {
-    if (cannotStart) return NodeDns.promises.lookup(name, options);
-    return new Promise((resolve, reject) => {
-      cancelIdleShutdown();
-      const current = (worker ??= start());
-      const request: PeerNameLookupRequest = { id: nextId++, host: name, options };
-      current.asked.set(request.id, { resolve, reject });
-      current.process.stdin?.write(`${JSON.stringify(request)}\n`);
-    });
-  };
+  const lookup: PeerNameResolver["lookup"] = (name, options) =>
+    cannotStart
+      ? NodeDns.promises.lookup(name, options)
+      : new Promise((resolve, reject) => {
+          clearIdleTimer();
+          const current = (worker ??= start());
+          const request: PeerNameLookupRequest = { id: nextId++, host: name, options };
+          current.asked.set(request.id, { resolve, reject });
+          current.process.stdin?.write(`${JSON.stringify(request)}\n`);
+        });
 
   const close = () => {
-    cancelIdleShutdown();
+    clearIdleTimer();
     const current = worker;
     worker = undefined;
     current?.process.kill();
   };
 
-  return { lookup, concurrent: workerThreads / 2, close, pid: () => worker?.process.pid };
+  return { lookup, concurrent, close, pid: () => worker?.process.pid };
 };
 
 type Waiter = (
@@ -175,6 +188,11 @@ interface Pending {
   startedAt: number | undefined;
 }
 
+/**
+ * The name lookup of connections to peers. A lookup cannot be cancelled when its request gives
+ * up, so each name has one at a time and the rest queue, never refused. Names whose last
+ * lookup was slow go last and share a quarter of the slots.
+ */
 export const make = (resolver: PeerNameResolver, now: () => number) => {
   const limit = Math.max(1, resolver.concurrent);
   const slowLimit = Math.max(1, Math.floor(limit / 4));
@@ -231,7 +249,9 @@ export const make = (resolver: PeerNameResolver, now: () => number) => {
     }
   };
 
+  /** What a socket calls for a host name; it is never called for an address. */
   const lookup: NodeNet.LookupFunction = (hostname, options, callback) => {
+    // Every connection of one client asks with the same family and hints.
     const entry = pending.get(hostname) ?? {
       waiters: [],
       options: { ...options, all: true },
@@ -255,23 +275,21 @@ export const make = (resolver: PeerNameResolver, now: () => number) => {
   return { lookup };
 };
 
+/**
+ * A fetch for requests to peers whose connections resolve names with `lookup`. A request that
+ * goes through a proxy leaves its name to the proxy, as with the global fetch. It is undici's
+ * own fetch: Node's built-in one rejects a dispatcher from another undici version.
+ */
 export const makeFetch = (
   lookup: NodeNet.LookupFunction,
   proxy?: Undici.EnvHttpProxyAgent.Options,
 ) => {
   const undici = loadUndici();
   const dispatcher = makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy);
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    return undici.fetch(request.url, {
-      dispatcher,
-      method: request.method,
-      headers: [...request.headers],
-      signal: request.signal,
-      body: request.body,
-      duplex: "half",
-      redirect: request.redirect,
-    });
-  };
+  const fetch = ((input, init) =>
+    undici.fetch(
+      input as Undici.RequestInfo,
+      { ...init, dispatcher } as Undici.RequestInit,
+    )) as typeof globalThis.fetch;
   return { fetch, close: () => dispatcher.destroy() };
 };

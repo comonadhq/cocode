@@ -28,6 +28,7 @@ import {
   samePullRequestReadExceptStamps,
 } from "./pullRequestDetail.logic";
 
+// Query atoms key on JSON order, so the panel and the row prefetch must build the ref here.
 export function pullRequestPanelReference(target: {
   readonly projectId: ProjectId;
   readonly repository: string;
@@ -133,8 +134,11 @@ export function usePullRequestDetail(
   } else if (detailQuery.data !== null && detailQuery.data !== cachedDetail) {
     setCachedDetail(detailQuery.data);
   }
-  const observedSummary = useSharedPullRequestSummary(environmentId, reference);
+  const observedSummary = useSharedPullRequestSummary(environmentId, reference, {
+    restoreDetail: true,
+  });
   const pendingEdits = useAtomValue(pullRequestPendingEditsFor(environmentId, reference));
+  // Retain loaded activity for the same PR when reads defer (e.g. backgrounded thread) so open editors stay mounted.
   const [retainedActivity, setRetainedActivity] = useState<{
     readonly key: string;
     readonly data: PullRequestActivity | null;
@@ -162,6 +166,8 @@ export function usePullRequestDetail(
     reference,
     pendingEdits,
   );
+  // `reviewDecision` stays the detail's: list and summary reads infer one from latest reviews,
+  // which counts approvals GitHub ignores, while detail reads carry only GitHub's own verdict.
   const coreDetail =
     resolvedCoreDetail === null || sharedSummary === null || sharedSummary === resolvedCoreDetail
       ? resolvedCoreDetail

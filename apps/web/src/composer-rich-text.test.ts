@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseInlineMarkdown } from "./composer-rich-text";
+import { parseInlineMarkdown } from "@cocode/client-runtime/composer-editor/rich-text";
 
 describe("composer rich text markdown", () => {
   it("preserves unmatched markers, escaped markers, and identifiers", () => {
@@ -29,6 +29,21 @@ describe("composer rich text markdown", () => {
     "[control:sync-fix-53566] keeps a delimiter run between a letter and punctuation literal in %j",
     (text) => {
       expect(parseInlineMarkdown(text)).toEqual([{ text, marks: [] }]);
+    },
+  );
+
+  it.each([
+    ["use 2*x and ", "*this*", " one", "this", "italic"],
+    ["a**b and ", "**bold**", " here", "bold", "bold"],
+    ["x~~y and ", "~~gone~~", " ok", "gone", "strike"],
+  ] as const)(
+    "pairs a closer with the nearest opener after %j",
+    (before, styled, after, text, mark) => {
+      expect(parseInlineMarkdown(before + styled + after)).toEqual([
+        { text: before, marks: [] },
+        { text, marks: [mark] },
+        { text: after, marks: [] },
+      ]);
     },
   );
 
@@ -61,8 +76,22 @@ describe("composer rich text markdown", () => {
       { text: "code", marks: ["bold", "code"] },
       { text: " c", marks: ["bold"] },
     ]);
+    expect(parseInlineMarkdown("***a** b*")).toEqual([
+      { text: "a", marks: ["italic", "bold"] },
+      { text: " b", marks: ["italic"] },
+    ]);
+    expect(parseInlineMarkdown("___a__ b_")).toEqual([
+      { text: "a", marks: ["italic", "bold"] },
+      { text: " b", marks: ["italic"] },
+    ]);
+    expect(parseInlineMarkdown("***a** b")).toEqual([
+      { text: "*", marks: [] },
+      { text: "a", marks: ["bold"] },
+      { text: " b", marks: [] },
+    ]);
   });
 
+  // regression: #25180 underscores in URLs and paths were read as emphasis
   it("keeps underscores inside URLs, paths, and filenames literal", () => {
     for (const text of [
       "Read https://example.com/_handle_/status/1 and open src/__test__.tsx",

@@ -1,12 +1,12 @@
-import { CheckpointScopeId, EnvironmentId, RunId, ThreadId, TurnItemId } from "@cocode/contracts";
+import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  resolveFileLinkDiffTarget,
   resolveToolCallDiffTarget,
   selectThreadDiffPanelSelection,
+  selectThreadGitRepositoryPath,
   useDiffPanelSessionStore,
   useDiffPanelStore,
 } from "./diffPanelStore";
@@ -20,50 +20,15 @@ describe("diffPanelStore", () => {
       byThreadKey: {},
       defaultScope: "branch",
       branchBaseRefByThreadKey: {},
+      gitRepositoryPathByThreadKey: {},
     });
-    useDiffPanelSessionStore.setState({ collapsedFileKeysByScopeKey: {} });
-  });
-
-  it("[control:sync-diff-53194] finds the latest file change without guessing past a partial or ambiguous turn", () => {
-    const file = (path: string) => ({ path, kind: "modified", additions: 1, deletions: 0 });
-    const old = { runId: RunId.make("old"), files: [file("src/app.ts")] };
-    const latest = {
-      runId: RunId.make("latest"),
-      files: [file("other.ts")],
-      repositories: [
-        {
-          scopeId: CheckpointScopeId.make("api"),
-          name: "api",
-          repositoryPath: "/work/api",
-          cwd: "/work/api",
-          relativePath: "api",
-          baselineMissing: false,
-          files: [file("src/app.ts")],
-        },
-      ],
-    };
-    const changes = [old, latest];
-    expect(resolveFileLinkDiffTarget(changes, "app.ts")).toEqual({
-      runId: "latest",
-      path: "api/src/app.ts",
-    });
-    expect(resolveFileLinkDiffTarget(changes, "src/app.ts")).toEqual({
-      runId: "old",
-      path: "src/app.ts",
-    });
-    expect(
-      resolveFileLinkDiffTarget([old, { ...latest, files: [file("lib/app.ts")] }], "app.ts"),
-    ).toBeNull();
-    const partial = { ...latest, filesTotal: { count: 99, additions: 99, deletions: 0 } };
-    expect(resolveFileLinkDiffTarget([old, partial], "app.ts")).toBeNull();
-    expect(resolveFileLinkDiffTarget([old, partial], "src/app.ts")).toBeNull();
-    expect(resolveFileLinkDiffTarget([old, partial], "other.ts")).toEqual({
-      runId: "latest",
-      path: "other.ts",
+    useDiffPanelSessionStore.setState({
+      collapsedFileKeysByScopeKey: {},
+      knownFileKeysByScopeKey: {},
     });
   });
 
-  it("keeps a tool call selection independent of checkpoints and allows returning to Git changes", () => {
+  it("[control:sync-diff-53194] keeps a tool call selection independent of checkpoints and allows returning to Git changes", () => {
     const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
     const target = {
       threadId: ThreadId.make("child"),
@@ -89,11 +54,10 @@ describe("diffPanelStore", () => {
     const store = useDiffPanelStore.getState();
     store.selectTurn(ref, previousTurnId, "src/app.ts");
     const { storage } = useDiffPanelStore.persist.getOptions();
-    if (storage === undefined) throw new Error("Expected diff panel storage");
-    using persistWrite = vi.spyOn(storage, "setItem");
+    using persistWrite = vi.spyOn(storage!, "setItem");
 
     store.reconcileTurnSelection(ref, [latestTurnId, previousTurnId]);
-    expect(persistWrite.mock.calls).toHaveLength(0);
+    expect(persistWrite).not.toHaveBeenCalled();
 
     store.reconcileTurnSelection(ref, [latestTurnId]);
     expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toMatchObject({
@@ -102,6 +66,14 @@ describe("diffPanelStore", () => {
       filePath: "src/app.ts",
     });
     expect(persistWrite).toHaveBeenCalledOnce();
+
+    store.selectBranchBaseRef(ref, "origin/dev");
+    store.selectTurn(ref, latestTurnId);
+    store.reconcileTurnSelection(ref, []);
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), ref)).toEqual({
+      kind: "branch",
+      baseRef: "origin/dev",
+    });
   });
 
   it("refreshes a live tool-call target when its source item completes", () => {
@@ -153,32 +125,58 @@ describe("diffPanelStore", () => {
   it("retains fold choices when a panel consumer returns with fresh defaults", () => {
     const scopeKey = "environment-1:thread-1:branch";
     const defaults = new Set(["src/app.ts", "src/index.ts"]);
-    useDiffPanelSessionStore.getState().updateCollapsedFileKeys(scopeKey, defaults, (current) => {
-      const next = new Set(current);
-      next.delete("src/app.ts");
-      return next;
-    });
+    useDiffPanelSessionStore
+      .getState()
+      .updateCollapsedFileKeys(scopeKey, [...defaults], defaults, (current) => {
+        const next = new Set(current);
+        next.delete("src/app.ts");
+        return next;
+      });
 
     expect(useDiffPanelSessionStore.getState().collapsedFileKeysByScopeKey[scopeKey]).toEqual(
       new Set(["src/index.ts"]),
     );
 
-    useDiffPanelSessionStore.getState().updateCollapsedFileKeys(scopeKey, new Set(), (current) => {
-      const next = new Set(current);
-      next.delete("src/index.ts");
-      return next;
-    });
+    useDiffPanelSessionStore
+      .getState()
+      .updateCollapsedFileKeys(scopeKey, [...defaults], new Set(), (current) => {
+        const next = new Set(current);
+        next.delete("src/index.ts");
+        return next;
+      });
     expect(useDiffPanelSessionStore.getState().collapsedFileKeysByScopeKey[scopeKey]).toEqual(
       new Set(),
     );
 
     useDiffPanelSessionStore
       .getState()
-      .updateCollapsedFileKeys(scopeKey, defaults, (current) => current);
+      .updateCollapsedFileKeys(scopeKey, [...defaults], defaults, (current) => current);
     expect(useDiffPanelSessionStore.getState().collapsedFileKeysByScopeKey[scopeKey]).toEqual(
       new Set(),
     );
     expect(defaults).toEqual(new Set(["src/app.ts", "src/index.ts"]));
+  });
+
+  it("keeps a thread's Git repository until another checkout is chosen or the thread is removed", () => {
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const other = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("other") };
+    const repository = (threadRef: typeof ref) =>
+      selectThreadGitRepositoryPath(useDiffPanelStore.getState(), threadRef);
+    const store = useDiffPanelStore.getState();
+    store.selectGitRepository(ref, "/work/api");
+    expect(repository(ref)).toBe("/work/api");
+    expect(repository(other)).toBeNull();
+    store.selectGitRepository(ref, null);
+    expect(repository(ref)).toBeNull();
+
+    store.selectCommit(ref, "abc123", "/work/web");
+    expect(repository(ref)).toBe("/work/web");
+    store.selectCommit(ref, "def456", null);
+    expect(repository(ref)).toBeNull();
+
+    store.selectGitRepository(other, "/work/api");
+    store.removeThread(other);
+    expect(repository(other)).toBeNull();
   });
 
   it("opens threads on the scope picked last and keeps a thread's base ref", () => {

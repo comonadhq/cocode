@@ -1,5 +1,15 @@
-import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import {
+  useEffectEvent,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { toastManager } from "~/components/ui/toast";
+
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Spinner } from "~/components/ui/spinner";
 import { parseDelimitedPreview } from "@cocode/shared/delimitedPreview";
@@ -17,10 +27,6 @@ import VirtualTablePreview from "./VirtualTablePreview";
 
 const FIRST_SCREEN_BYTES = 16 * 1024;
 const PREFIX_WAIT_MS = 1_000;
-
-function countLabel(count: number, noun: string, format: Intl.NumberFormat) {
-  return `${format.format(count)} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 function firstScreen(text: string, delimiter: "," | "\t" | null, complete: boolean) {
   if (!text || text.includes("\0")) return [];
@@ -88,7 +94,11 @@ export default function LargeTextViewer(props: {
   /** A preview's own wrap toggle; omitted follows the word wrap setting. */
   readonly wordWrap?: boolean;
 }) {
-  const countFormat = new Intl.NumberFormat(useFormattingLocale());
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const countFormat = new Intl.NumberFormat(locale);
+  const messages = useMessages();
+  const readMessages = useEffectEvent(() => messages);
   const [initial] = useState(() => {
     const cached = props.src === undefined ? undefined : recentFirstScreens.get(props.src);
     return cached ? firstScreenState(cached.text, props.delimiter, cached.complete) : null;
@@ -143,7 +153,7 @@ export default function LargeTextViewer(props: {
           copyPending.current?.resolve(result.text);
           copyPending.current = null;
         } else if (result.type === "error") {
-          copyPending.current?.reject(new Error(previewFailureText(result)));
+          copyPending.current?.reject(new Error(previewFailureText(result, readMessages())));
           copyPending.current = null;
           if (result.operation !== "copy") setError(result);
         } else if (result.type === "meta") {
@@ -186,12 +196,14 @@ export default function LargeTextViewer(props: {
       });
       engine.addEventListener("error", () => {
         if (controller.signal.aborted) return;
-        copyPending.current?.reject(new Error("The text viewer stopped."));
+        copyPending.current?.reject(new Error(readMessages()(msg("The text viewer stopped."))));
         copyPending.current = null;
         setError({
           type: "error",
           operation: "open",
-          message: "Could not load the text viewer. Close the file and try again.",
+          message: readMessages()(
+            msg("Could not load the text viewer. Close the file and try again."),
+          ),
         });
       });
       engine.postMessage(
@@ -230,7 +242,7 @@ export default function LargeTextViewer(props: {
       scheduleWorker();
     } else if (props.src) {
       const src = props.src;
-      // The worker can index while a stalled prefix request releases its connection.
+      // A stalled prefix must neither hold back the worker nor keep its connection busy.
       const prefix = new AbortController();
       controller.signal.addEventListener("abort", () => prefix.abort(), { once: true });
       prefixTimer = setTimeout(() => {
@@ -253,7 +265,6 @@ export default function LargeTextViewer(props: {
           }
           const total = Number(response.headers.get("content-range")?.split("/")[1]);
           const text = await response.text();
-          if (prefix.signal.aborted) return;
           rememberFirstScreen(src, text, total <= FIRST_SCREEN_BYTES);
           paintFirstScreen(text, total <= FIRST_SCREEN_BYTES);
         })
@@ -265,7 +276,7 @@ export default function LargeTextViewer(props: {
     return () => {
       controller.abort();
       clearTimeout(prefixTimer);
-      copyPending.current?.reject(new Error("Preview closed."));
+      copyPending.current?.reject(new Error(readMessages()(msg("Preview closed."))));
       copyPending.current = null;
       worker.current?.terminate();
       worker.current = null;
@@ -277,11 +288,11 @@ export default function LargeTextViewer(props: {
   const readContents = (waitForIndex: boolean) =>
     new Promise<string>((resolve, reject) => {
       if (!worker.current && !waitForIndex) {
-        reject(new Error("The file is unavailable."));
+        reject(new Error(messages(msg("The file is unavailable."))));
         return;
       }
       if (copyPending.current) {
-        reject(new Error("Another copy is in progress."));
+        reject(new Error(messages(msg("Another copy is in progress."))));
         return;
       }
       const waitingForIndex = waitForIndex && !workerReady.current;
@@ -298,7 +309,7 @@ export default function LargeTextViewer(props: {
       return;
     }
     if (session.writing || copyPending.current) {
-      toastManager.add({ type: "info", title: "Another copy is in progress." });
+      toastManager.add({ type: "info", title: messages(msg("Another copy is in progress.")) });
       return;
     }
 
@@ -320,14 +331,14 @@ export default function LargeTextViewer(props: {
       const staged = await text;
       if (clipboardSession.current === session) {
         session.staged = staged;
-        toastManager.add({ type: "info", title: "File ready to copy. Press Copy again." });
+        toastManager.add({ type: "info", title: gt`File ready to copy. Press Copy again.` });
       }
     } catch (cause) {
       if (clipboardSession.current === session) {
         toastManager.add({
           type: "error",
-          title: "Could not copy file",
-          description: cause instanceof Error ? cause.message : "Try again.",
+          title: gt`Could not copy file`,
+          description: thrownErrorMessage(cause, messages) ?? gt`Try again.`,
         });
       }
     }
@@ -336,7 +347,7 @@ export default function LargeTextViewer(props: {
   if (error)
     return (
       <FileSurfaceFailure
-        message={previewFailureText(error)}
+        message={previewFailureText(error, messages)}
         onRetry={error.code === "document-too-large" ? undefined : props.onRetry}
         downloadSize={{ src: props.src, sizeBytes: error.sizeBytes }}
         onLoadAnyway={
@@ -348,6 +359,8 @@ export default function LargeTextViewer(props: {
     );
   if (!meta || (meta.count > 0 && !pages.has(0))) return <FileSurfaceLoading />;
   const header = props.delimiter ? pages.get(0)?.[0] : undefined;
+  const rowCount = Math.max(0, meta.count - 1);
+  const columnCount = meta.count ? meta.columns : 0;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
@@ -358,10 +371,28 @@ export default function LargeTextViewer(props: {
         {!meta.complete
           ? null
           : props.delimiter
-            ? `${countLabel(Math.max(0, meta.count - 1), "row", countFormat)} · ${countLabel(meta.count ? meta.columns : 0, "column", countFormat)}`
-            : countLabel(meta.count, "line", countFormat)}
+            ? `${gt`${plural(
+                { count: rowCount },
+                {
+                  one: part`${{ formatted: countFormat.format(rowCount) }} row`,
+                  other: part`${{ formatted: countFormat.format(rowCount) }} rows`,
+                },
+              )}`} · ${gt`${plural(
+                { count: columnCount },
+                {
+                  one: part`${{ formatted: countFormat.format(columnCount) }} column`,
+                  other: part`${{ formatted: countFormat.format(columnCount) }} columns`,
+                },
+              )}`}`
+            : gt`${plural(
+                { count: meta.count },
+                {
+                  one: part`${{ formatted: countFormat.format(meta.count) }} line`,
+                  other: part`${{ formatted: countFormat.format(meta.count) }} lines`,
+                },
+              )}`}
         {meta.complete && meta.sizeBytes !== undefined
-          ? ` · ${meta.sizeBytes === 0 ? "0 bytes" : formatAttachmentSize(meta.sizeBytes)}`
+          ? ` · ${meta.sizeBytes === 0 ? gt`0 bytes` : formatAttachmentSize(meta.sizeBytes, messages, locale)}`
           : null}
       </div>
       {!meta.complete ? (
@@ -371,7 +402,7 @@ export default function LargeTextViewer(props: {
       ) : null}
       {meta.columnsTruncated ? (
         <FileSurfaceNotice>
-          Showing the first 1,024 columns. Source and Save retain every column.
+          <T>Showing the first 1,024 columns. Source and Save retain every column.</T>
         </FileSurfaceNotice>
       ) : null}
       {meta.count > 0 ? (
@@ -395,7 +426,7 @@ export default function LargeTextViewer(props: {
         />
       ) : (
         <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
-          This file is empty.
+          <T>This file is empty.</T>
         </div>
       )}
     </div>

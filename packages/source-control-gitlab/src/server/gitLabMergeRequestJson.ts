@@ -239,11 +239,13 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   readonly reviewers: ReadonlyArray<PullRequestActor>;
   readonly checks: ReadonlyArray<ProviderCheck>;
   readonly viewerCanMerge: boolean;
+  /** Read only for a closed or merged merge request; absent on an open one. */
   readonly viewerCanDeleteBranch?: boolean;
   /** Set by the detail read, which asks GraphQL; REST carries no label permission. */
   readonly viewerCanEditLabels?: boolean;
   /** Every reviewer id, even one without a username to show, since writes replace the set. */
   readonly reviewerIds: ReadonlyArray<number>;
+  /** The candidate list leads with these, since one page of project users need not reach them. */
   readonly reviewerUsers: ReadonlyArray<PullRequestActor & { readonly id: number }>;
   readonly autoMergeEnabled?: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
@@ -258,7 +260,7 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   readonly viewerCanEditMaintainerEdits?: boolean;
 }
 
-function toActor(raw: Schema.Schema.Type<typeof RawUserSchema> | null | undefined) {
+function toActor(raw: typeof RawUserSchema.Type | null | undefined) {
   const login = trimmed(raw?.username);
   return login === null
     ? null
@@ -266,7 +268,7 @@ function toActor(raw: Schema.Schema.Type<typeof RawUserSchema> | null | undefine
 }
 
 function toState(
-  raw: Pick<Schema.Schema.Type<typeof RawMergeRequestSchema>, "state" | "merged_at">,
+  raw: Pick<typeof RawMergeRequestSchema.Type, "state" | "merged_at">,
 ): PullRequestState {
   if (trimmed(raw.merged_at) !== null) return "merged";
   switch (raw.state?.trim().toLowerCase()) {
@@ -280,7 +282,7 @@ function toState(
 }
 
 function toMergeability(
-  raw: Pick<Schema.Schema.Type<typeof RawMergeRequestSchema>, "has_conflicts" | "merge_status">,
+  raw: Pick<typeof RawMergeRequestSchema.Type, "has_conflicts" | "merge_status">,
 ): PullRequestMergeability {
   if (raw.has_conflicts === true) return "conflicting";
   switch (raw.merge_status?.trim().toLowerCase()) {
@@ -331,6 +333,8 @@ function toPipelineStatus(value: string | null | undefined): PullRequestCheckSta
   }
 }
 
+// GitLab passes a pipeline "with warnings" when an allowed-to-fail job failed or was cancelled,
+// so both read like `manual`.
 function withAllowedFailure(
   status: PullRequestCheckStatus,
   allowFailure: boolean | null | undefined,
@@ -340,9 +344,7 @@ function withAllowedFailure(
     : status;
 }
 
-function toChecks(
-  raw: Schema.Schema.Type<typeof RawMergeRequestSchema>,
-): ReadonlyArray<PullRequestCheck> {
+function toChecks(raw: typeof RawMergeRequestSchema.Type): ReadonlyArray<PullRequestCheck> {
   const pipeline = raw.head_pipeline;
   if (!pipeline) return [];
   return [
@@ -458,6 +460,11 @@ const RawPipelineStagesSchema = Schema.Struct({
 
 const decodePipelineStages = decodeJsonResult(RawPipelineStagesSchema);
 
+/**
+ * The head pipeline as one check per job, named after its stage. A stage whose jobs GitLab did
+ * not list whole stays one check with GitLab's stage status. Null where there are no stages to
+ * show, or GitLab returned only some of them, so the caller keeps the single pipeline check.
+ */
 export function decodePipelineStageChecksJson(
   raw: string,
   origin: string,
@@ -467,6 +474,7 @@ export function decodePipelineStageChecksJson(
     return Result.fail(decoded.failure);
   }
   const pipeline = decoded.success.data?.project?.mergeRequest?.headPipeline;
+  // Any stage left out could be the failed one, so a partial list is no list.
   if (
     (decoded.success.errors?.length ?? 0) > 0 ||
     pipeline?.stages?.pageInfo?.hasNextPage === true ||
@@ -474,6 +482,8 @@ export function decodePipelineStageChecksJson(
   ) {
     return Result.succeed(null);
   }
+  // GitLab job pages are relative (`/group/project/-/jobs/1`). External commit statuses
+  // put the other system's URL on detailedStatus.detailsPath as an absolute http(s) link.
   const link = (path: string | null) => {
     if (path === null) return null;
     if (path.startsWith("https://") || path.startsWith("http://")) return path;
@@ -500,6 +510,7 @@ export function decodePipelineStageChecksJson(
     }
     for (const job of jobs) {
       if (job === null || job.retried === true) continue;
+      // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
       const downstream = job.downstreamPipeline;
       const status = toPipelineStatus(downstream ? downstream.status : job.status);
       // Stage jobs also include external commit statuses and bridges with job-shaped URLs.
@@ -523,9 +534,7 @@ export function decodePipelineStageChecksJson(
   return Result.succeed(checks.length === 0 ? null : checks);
 }
 
-function toListItem(
-  raw: Schema.Schema.Type<typeof RawMergeRequestSchema>,
-): GitLabMergeRequestListItem {
+function toListItem(raw: typeof RawMergeRequestSchema.Type): GitLabMergeRequestListItem {
   const detailedMergeStatus = raw.detailed_merge_status?.trim().toLowerCase();
   return {
     number: raw.iid,
@@ -555,7 +564,7 @@ function toListItem(
   };
 }
 
-function toDetail(raw: Schema.Schema.Type<typeof RawMergeRequestSchema>): GitLabMergeRequestDetail {
+function toDetail(raw: typeof RawMergeRequestSchema.Type): GitLabMergeRequestDetail {
   const listItem = toListItem(raw);
   const headSha = trimmed(raw.sha);
   const refs = raw.diff_refs;
@@ -740,6 +749,7 @@ const RawReferenceSchema = Schema.Struct({
 });
 const decodeReferenceEntry = Schema.decodeUnknownExit(RawReferenceSchema);
 
+/** A list of issues (`#`) or merge requests (`!`), as composers reference them. */
 export function decodeReferenceCandidatesJson(
   raw: string,
   kind: PullRequestReferenceCandidate["kind"],
@@ -840,11 +850,12 @@ export interface GitLabDiscussions {
   readonly threads: ReadonlyArray<PullRequestConversationThread>;
   /** GitLab moves a thread onto each new diff that still has its line; this is the last one. */
   readonly diffRefsByThreadId: ReadonlyMap<string, GitLabDiffRefs>;
+  /** First notes of unresolved discussions on the MR itself rather than a diff line. */
   readonly overviewFindingIds: ReadonlyArray<string>;
   readonly rawCount: number;
 }
 
-function toDiffRefs(raw: Schema.Schema.Type<typeof RawDiffRefs>): GitLabDiffRefs {
+function toDiffRefs(raw: typeof RawDiffRefs.Type): GitLabDiffRefs {
   return { baseSha: raw.base_sha, headSha: raw.head_sha, startSha: raw.start_sha };
 }
 
@@ -892,11 +903,11 @@ export function decodeDiscussionsJson(
     let line: number | null | undefined;
     if (position.position_type === "text") {
       side = position.new_line === null || position.new_line === undefined ? "left" : "right";
-      path = trimmed(side === "left" ? position.old_path : position.new_path);
+      path = (side === "left" ? position.old_path : position.new_path) || null;
       line = side === "left" ? position.old_line : position.new_line;
     } else if (position.position_type === "file" || position.position_type === "image") {
       side = "right";
-      path = trimmed(position.new_path) ?? trimmed(position.old_path);
+      path = position.new_path || position.old_path || null;
       line = null;
     } else {
       continue;
@@ -984,7 +995,7 @@ export function decodeNotesJson(
       body,
       createdAt: value.created_at,
       url: null,
-      path: trimmed(value.position?.new_path) ?? trimmed(value.position?.old_path),
+      path: value.position?.new_path || value.position?.old_path || null,
       reviewState: null,
     });
   }
@@ -1037,7 +1048,7 @@ export function decodeCommitDiffRefsJson(
   );
 }
 
-function diffHeaderPaths(raw: Schema.Schema.Type<typeof RawDiffSchema>): {
+function diffHeaderPaths(raw: typeof RawDiffSchema.Type): {
   readonly from: string;
   readonly to: string;
 } {
@@ -1051,6 +1062,7 @@ export interface GitLabMergeRequestPatch {
   readonly patch: string;
   readonly truncated: boolean;
   readonly rawCount: number;
+  /** Files GitLab sent without their diff because they are too large or collapsed. */
   readonly withheldPaths: ReadonlyArray<string>;
 }
 
@@ -1101,6 +1113,13 @@ function mergeRequestPatch(entries: ReadonlyArray<unknown>): GitLabMergeRequestP
       `diff --git ${quoteGitPatchPath(`a/${value.old_path}`)} ${quoteGitPatchPath(`b/${value.new_path}`)}`,
       ...(value.new_file === true ? [`new file mode ${value.b_mode ?? "100644"}`] : []),
       ...(value.deleted_file === true ? [`deleted file mode ${value.a_mode ?? "100644"}`] : []),
+      ...(value.new_file !== true &&
+      value.deleted_file !== true &&
+      value.a_mode &&
+      value.b_mode &&
+      value.a_mode !== value.b_mode
+        ? [`old mode ${value.a_mode}`, `new mode ${value.b_mode}`]
+        : []),
       ...(value.renamed_file === true
         ? [
             // GitLab has no similarity score; Pierre needs this header to keep the rename.
@@ -1235,8 +1254,8 @@ const RawAwardEmojiPageSchema = Schema.Struct({
 
 const decodeAwardEmojiPage = decodeJsonResult(RawAwardEmojiPageSchema);
 
-export function toAwardReactions(
-  nodes: NonNullable<Schema.Schema.Type<typeof RawAwardEmojiNodesSchema>>["nodes"],
+function toReactions(
+  nodes: typeof RawAwardEmojiNodesSchema.Type,
   viewer: string | null,
 ): ReadonlyArray<PullRequestReaction> {
   const normalizedViewer = viewer?.toLowerCase() ?? null;
@@ -1244,7 +1263,7 @@ export function toAwardReactions(
     PullRequestReactionContent,
     { count: number; actors: string[]; viewer: boolean }
   >();
-  for (const node of nodes ?? []) {
+  for (const node of nodes?.nodes ?? []) {
     const content = CONTENT_BY_GITLAB_AWARD[trimmed(node?.name)?.toLowerCase() ?? ""];
     if (content === undefined) continue;
     const username = trimmed(node?.user?.username);
@@ -1315,14 +1334,14 @@ export function decodeAwardEmojiJson(
     if (author !== null && node?.author?.bot === true) botLogins.add(author);
     const id = noteIdOf(node?.id);
     if (id === null) continue;
-    const reactions = toAwardReactions(node?.awardEmoji?.nodes, viewer);
+    const reactions = toReactions(node?.awardEmoji, viewer);
     if (reactions.length > 0) reactionsByNoteId.set(id, reactions);
     const editedAt = textEditedAt(node);
     if (editedAt !== null) editedAtByNoteId.set(id, editedAt);
   }
   const pageInfo = mergeRequest?.notes?.pageInfo;
   return Result.succeed({
-    reactions: toAwardReactions(mergeRequest?.awardEmoji?.nodes, viewer),
+    reactions: toReactions(mergeRequest?.awardEmoji, viewer),
     reactionsByNoteId,
     editedAtByNoteId,
     botLogins,
@@ -1340,36 +1359,45 @@ const RawAwardSchema = Schema.Struct({
 
 const decodeAward = Schema.decodeUnknownExit(RawAwardSchema);
 
-export type GitLabAward = typeof RawAwardSchema.Type;
+type GitLabAward = typeof RawAwardSchema.Type;
 
+/** A page of REST `award_emoji`; a row that cannot be read is skipped. */
 export function decodeAwardListJson(
   raw: string,
-): Result.Result<
-  { readonly awards: ReadonlyArray<GitLabAward>; readonly rawCount: number },
-  DecodeFailure
-> {
-  return Result.map(decodeUnknownList(raw), (entries) => ({
-    awards: entries.flatMap((entry) => {
+): Result.Result<ReadonlyArray<GitLabAward>, DecodeFailure> {
+  return Result.map(decodeUnknownList(raw), (rows) =>
+    rows.flatMap((entry) => {
       const award = decodeAward(entry);
       return Exit.isSuccess(award) ? [award.value] : [];
     }),
-    rawCount: entries.length,
-  }));
+  );
+}
+
+export function awardReactions(
+  awards: ReadonlyArray<GitLabAward>,
+  viewer: string | null,
+): ReadonlyArray<PullRequestReaction> {
+  return toReactions({ nodes: awards }, viewer);
 }
 
 export function decodeOwnAwardIdJson(
   raw: string,
   input: { readonly content: PullRequestReactionContent; readonly viewer: string },
 ): Result.Result<{ readonly id: number | null; readonly empty: boolean }, DecodeFailure> {
-  return Result.map(decodeAwardListJson(raw), ({ awards, rawCount }) => {
-    const name = gitLabAwardName(input.content);
-    const own = awards.find(
-      (award) =>
-        trimmed(award.name)?.toLowerCase() === name &&
-        trimmed(award.user?.username) === input.viewer,
-    );
-    return { id: own?.id ?? null, empty: rawCount === 0 };
-  });
+  const decoded = decodeUnknownList(raw);
+  if (!Result.isSuccess(decoded)) {
+    return Result.fail(decoded.failure);
+  }
+  const name = gitLabAwardName(input.content);
+  for (const entry of decoded.success) {
+    const award = decodeAward(entry);
+    if (Exit.isFailure(award)) continue;
+    const value = award.value;
+    if (trimmed(value.name)?.toLowerCase() !== name) continue;
+    if (trimmed(value.user?.username) !== input.viewer) continue;
+    return Result.succeed({ id: value.id, empty: false });
+  }
+  return Result.succeed({ id: null, empty: decoded.success.length === 0 });
 }
 
 export const REPOSITORY_BLOBS_GRAPHQL_QUERY = `query($fullPath: ID!, $ref: String!, $paths: [String!]!) {
@@ -1567,6 +1595,7 @@ export interface GitLabMergeMessages {
   readonly squashOnMerge: boolean;
 }
 
+/** The messages GitLab would write from the project's merge and squash templates. */
 export function decodeMergeMessagesJson(
   raw: string,
 ): Result.Result<GitLabMergeMessages, DecodeFailure> {
@@ -1581,6 +1610,7 @@ export function decodeMergeMessagesJson(
   });
 }
 
+/** What a listed merge request needs beyond REST: its approval, reviewer and pipeline state. */
 const LIST_STATE_GRAPHQL_FIELDS = `iid approved approvedBy(first: 1) { nodes { username } }
   reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } }
   headPipeline { status }`;
@@ -1655,6 +1685,7 @@ const RawListStatesSchema = Schema.Struct({
 const decodeListStates = decodeJsonResult(RawListStatesSchema);
 
 export interface GitLabMergeRequestListState {
+  /** Absent when the approval state can't be judged. */
   readonly reviewDecision?: PullRequestReviewDecision | null;
   readonly checksState: PullRequestChecksState | null;
 }
@@ -1728,6 +1759,7 @@ export function decodeListStatesJson(
   return Result.succeed(states);
 }
 
+/** The fields a listed merge request needs, so one GraphQL read stands in for REST and states. */
 export const LIST_ITEM_GRAPHQL_FIELDS = `${LIST_STATE_GRAPHQL_FIELDS}
   title webUrl state draft createdAt updatedAt mergedAt sourceBranch targetBranch
   conflicts mergeStatusEnum author { username name avatarUrl } labels(first: 100) { nodes { title color description } }`;
@@ -1797,6 +1829,7 @@ const decodeGraphqlListNode = Schema.decodeUnknownExit(RawGraphqlListNodeSchema)
 export interface GitLabMergeRequestGraphqlPage {
   readonly items: ReadonlyArray<GitLabMergeRequestListItem>;
   readonly states: ReadonlyMap<number, GitLabMergeRequestListState>;
+  /** Count before decoding, so a page of rows that fail to decode still moves on. */
   readonly rawCount: number;
   readonly hasNextPage: boolean;
   readonly endCursor: string | null;

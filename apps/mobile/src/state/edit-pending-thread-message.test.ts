@@ -2,21 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 
-const state = vi.hoisted(() => {
-  const dispatching: Record<string, string> = {};
-  return {
-    dispatching,
-    held: {} as Record<string, true>,
-    draft: {
-      text: "Existing draft",
-      attachments: [] as { id: string }[],
-      freshContext: undefined as boolean | undefined,
-    },
-    confirm: vi.fn(async () => true),
-    remove: vi.fn(async () => true),
-    flush: vi.fn(async () => {}),
-  };
-});
+const state = vi.hoisted(() => ({
+  dispatching: {} as Record<string, true>,
+  held: {} as Record<string, true>,
+  draft: {
+    text: "Existing draft",
+    attachments: [] as { id: string }[],
+    freshContext: undefined as boolean | undefined,
+  },
+  confirm: vi.fn(async () => true),
+  remove: vi.fn(async () => true),
+  flush: vi.fn(async () => {}),
+}));
 vi.mock("./atom-registry", () => ({
   appAtomRegistry: {
     get: (atom: string) => (atom === "dispatching" ? state.dispatching : state.held),
@@ -102,7 +99,7 @@ describe("editing a pending message", () => {
     expect(state.held).toEqual({});
   });
   it("does not reclaim a message already being dispatched", async () => {
-    state.dispatching = { [message.messageId]: "env:thread" };
+    state.dispatching = { [message.messageId]: true };
     expect(await editPendingThreadMessage(message)).toBe(false);
     expect(state.confirm).not.toHaveBeenCalled();
     expect(state.draft.text).toBe("Existing draft");

@@ -13,6 +13,8 @@ import type * as GitVcsDriver from "./GitVcsDriver.ts";
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
 const STDERR_TAIL_CHARS = 2000;
+const CREATION_LOCK_REASON =
+  /^cocode-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // Git's own removal and the checks that mirror it share one bound.
 export const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
 
@@ -52,12 +54,15 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
   );
 });
 
-const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (
-  worktreePath: string,
-  adminDir: string,
-) {
+/**
+ * Removing a worktree with `node_modules` in the server process would stall its other file I/O
+ * for minutes. A child process removes the folder instead, or leaves it as it was and returns
+ * why (see `removeWorktreeContents`).
+ */
+const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktreePath: string) {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
   const entry = yield* path
     .fromFileUrl(
       new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
@@ -70,14 +75,9 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (
         ...((yield* HostProcess.IsExecutable) ? [] : [entry]),
         "__remove-worktree-contents",
         worktreePath,
-        adminDir,
       ],
       {
-        env: {
-          ...(yield* HostProcess.Environment),
-          ELECTRON_RUN_AS_NODE: "1",
-          ELECTRON_NO_ASAR: "1",
-        },
+        env: { ...(yield* HostProcess.Environment), ELECTRON_RUN_AS_NODE: "1" },
         stdin: "ignore",
         stdout: "ignore",
         stderr: "pipe",
@@ -93,6 +93,12 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (
     : stderr.trim().slice(-STDERR_TAIL_CHARS) || `exited with code ${exitCode}`;
 }, Effect.scoped);
 
+/**
+ * Git drops a worktree's metadata even when it fails to delete the folder partway, leaving a
+ * folder no repository lists; Git for Windows before 2.54 also follows NTFS junctions. So mirror
+ * Git's removal checks, remove the folder whole or not at all, without following junctions, and
+ * only then let Git remove the metadata.
+ */
 export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorktree")(function* <
   A,
   E,
@@ -102,6 +108,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   readonly cwd: string;
   readonly worktreePath: string;
   readonly force: boolean;
+  readonly allowUntracked?: boolean;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
   readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
 }) {
@@ -112,9 +119,6 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     .realPath(input.worktreePath)
     .pipe(Effect.orElseSucceed(() => input.worktreePath));
   const gitFile = path.join(worktreePath, ".git");
-  // Git refuses to remove a worktree with untracked files unless forced, but
-  // its check honors `status.showUntrackedFiles=no` and would delete them.
-  const statusConfig = ["-c", "status.showUntrackedFiles=normal"];
   // Git's own refusals, worded the way it prints them.
   const refuse = (message: string, cause?: unknown) =>
     new GitCommandError({
@@ -155,7 +159,9 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   if (!linked) {
     return yield* input.run(
       [
-        ...statusConfig,
+        // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
+        "-c",
+        "status.showUntrackedFiles=normal",
         "worktree",
         "remove",
         ...(input.force ? ["--force"] : []),
@@ -205,10 +211,19 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       Effect.mapError(() => notAWorktree),
     )).replace(/\n$/, ""),
   );
+  // `safe.bareRepository=explicit` refuses to discover a bare repository from its own folder,
+  // so the common directory comes from the worktree, and `cwd` only has to be or discover it.
   const commonDir = path.resolve(
-    input.cwd,
-    (yield* gitOutput(input.cwd, ["rev-parse", "--git-common-dir"])).replace(/\n$/, ""),
+    worktreePath,
+    (yield* gitOutput(worktreePath, ["rev-parse", "--git-common-dir"])).replace(/\n$/, ""),
   );
+  if (!(yield* samePath(input.cwd, commonDir))) {
+    const cwdCommonDir = path.resolve(
+      input.cwd,
+      (yield* gitOutput(input.cwd, ["rev-parse", "--git-common-dir"])).replace(/\n$/, ""),
+    );
+    if (!(yield* samePath(cwdCommonDir, commonDir))) return yield* notAWorktree;
+  }
   const pointsBack = yield* fileSystem.readFileString(path.join(adminDir, "gitdir")).pipe(
     // Folders, not `.git` files: a hard-linked copy of the checkout shares its `.git` file.
     Effect.flatMap((gitdir) => {
@@ -238,6 +253,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       Option.map((text) => text.trim()),
       Option.getOrElse(() => ""),
     );
+    // Storage cleanup reports only the first line. The reason alone cannot prove the lock is stale.
+    if (CREATION_LOCK_REASON.test(reason)) {
+      return yield* refuse(
+        `cannot remove a locked working tree (${reason}). If CoCode worktree creation was interrupted, confirm this is still your lock and that Git and all hooks have stopped. Save any local work, run 'git worktree unlock -- .' from the worktree root, then retry cleanup.`,
+      );
+    }
     return yield* refuse(
       reason === ""
         ? "cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first"
@@ -262,10 +283,10 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       operation: input.operation,
       cwd: worktreePath,
       args: [
-        ...statusConfig,
         "status",
         "--porcelain",
-        "--untracked-files=normal",
+        // Leave untracked files for the removal worker so a refusal or rollback keeps them.
+        input.allowUntracked ? "--untracked-files=no" : "--untracked-files=normal",
         "--ignore-submodules=none",
       ],
       maxOutputBytes: STATUS_CHECK_MAX_BYTES,
@@ -280,8 +301,9 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   }
 
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
-  const folderFailure = yield* removeFolder(worktreePath, adminDir).pipe(
+  const folderFailure = yield* removeFolder(worktreePath).pipe(
     Effect.mapError(failedToDelete),
+    // Synchronous spawn throws (such as E2BIG) arrive as defects.
     Effect.catchDefect((cause) => Effect.fail(failedToDelete(cause))),
   );
   if (folderFailure !== undefined) return yield* failedToDelete(folderFailure);

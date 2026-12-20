@@ -1,3 +1,5 @@
+import { mSource, useGT, useMessages, select } from "gt-react-native";
+
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -5,6 +7,7 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentId,
   type GitRunStackedActionResult,
+  type ProjectScript,
   ThreadId,
   type ThreadPullRequestLink,
   type VcsStatusResult,
@@ -15,51 +18,29 @@ import {
   resolveQuickAction,
 } from "@cocode/client-runtime/state/vcs";
 import {
-  linkedPullRequestMenuIcon,
   linkedPullRequestMenuTitle,
   selectInlineLinkedPullRequests,
   threadPullRequestKeyOf,
 } from "@cocode/client-runtime/thread-pull-requests";
-import { useQuietThreadShell } from "../../state/entities";
-import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { useNavigation } from "@react-navigation/native";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
+import type { MessageResolver } from "../../i18n/messages";
+import { useThreadShell } from "../../state/entities";
+import { useReconciledThreadPullRequests } from "../../state/pull-request-observations";
 import { useEnvironmentScope } from "../../state/session";
+import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import type { ThreadTerminalMenuInput } from "../terminal/terminalMenu";
-export { threadTerminalMenu } from "../terminal/terminalMenu";
-import { compactMenuBranchLabel, linkedPullRequestMenuSubtitle } from "./ThreadGitControls.logic";
+import { buildThreadTerminalMenu, type TerminalMenuSession } from "../terminal/terminalMenu";
+import {
+  compactMenuBranchLabel,
+  compactMenuStatus,
+  linkedPullRequestMenuIcon,
+  linkedPullRequestMenuSubtitle,
+} from "./ThreadGitControls.logic";
 
-function compactMenuStatus(gitStatus: VcsStatusResult | null): string {
-  if (!gitStatus) {
-    return "Checking status";
-  }
-  if (!gitStatus.isRepo) {
-    return "Not a repo";
-  }
-
-  const parts: string[] = [];
-  if (gitStatus.hasWorkingTreeChanges) {
-    parts.push(`${gitStatus.workingTree.files.length} changed`);
-  } else if (gitStatus.aheadCount === 0 && gitStatus.behindCount === 0) {
-    parts.push("Clean");
-  }
-  if (gitStatus.aheadCount > 0) {
-    parts.push(`${gitStatus.aheadCount} ahead`);
-  }
-  if (gitStatus.behindCount > 0) {
-    parts.push(`${gitStatus.behindCount} behind`);
-  }
-  if (gitStatus.pr?.state === "open") {
-    const { shortLabel } = sourceControlClients.get(
-      gitStatus.sourceControlProvider?.kind,
-    ).changeRequest;
-    parts.push(`${shortLabel} #${gitStatus.pr.number}`);
-  }
-
-  return parts.join(" · ");
-}
+const NO_LINKED_PULL_REQUESTS: ReadonlyArray<ThreadPullRequestLink> = [];
 
 type QuickActionIcon =
   | "arrow.down.circle"
@@ -83,13 +64,21 @@ export type ThreadGitMenuProps = {
   readonly onRunAction: (input: GitActionRequestInput) => Promise<GitRunStackedActionResult | null>;
 };
 
-export type ThreadGitControlsProps = ThreadGitMenuProps &
-  ThreadTerminalMenuInput & {
-    readonly canOpenFiles: boolean;
-  };
+export type ThreadGitControlsProps = ThreadGitMenuProps & {
+  readonly canOpenTerminal: boolean;
+  readonly canOperateTerminal: boolean;
+  readonly canOpenFiles: boolean;
+  readonly projectScripts: ReadonlyArray<ProjectScript>;
+  readonly terminalSessions: ReadonlyArray<TerminalMenuSession>;
+  readonly onOpenTerminal: (terminalId?: string | null) => void;
+  readonly onOpenNewTerminal: () => void;
+  readonly onRunProjectScript: (script: ProjectScript) => Promise<void>;
+};
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
   const navigation = useNavigation();
+  const gt = useGT();
+  const messages = useMessages();
   const environmentId = props.environmentId;
   const resolvedEnvironmentId = environmentId ? EnvironmentId.make(String(environmentId)) : null;
   const canWriteSourceControl = useEnvironmentScope(
@@ -97,17 +86,24 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     AuthSourceControlWriteScope,
   );
   const threadId = props.threadId;
-  const thread = useQuietThreadShell(
-    props.hasThread !== false && resolvedEnvironmentId !== null && threadId
+  const threadRef =
+    props.hasThread !== false && resolvedEnvironmentId !== null && String(threadId).length > 0
       ? { environmentId: resolvedEnvironmentId, threadId: ThreadId.make(String(threadId)) }
-      : null,
-  );
+      : null;
+  const thread = useThreadShell(threadRef);
   const runtime = useRemoteEnvironmentRuntime(resolvedEnvironmentId);
-  const linkedPullRequests = runtime?.serverConfig ? (thread?.pullRequests ?? []) : [];
-  const openPullRequest = useOpenPullRequest(thread ? { context: thread } : undefined);
+  const supportsPullRequestLinks = (runtime?.serverConfig ?? null) !== null;
+  const reconciledPullRequests = useReconciledThreadPullRequests(
+    thread?.environmentId ?? null,
+    thread?.pullRequests ?? NO_LINKED_PULL_REQUESTS,
+  );
+  const linkedPullRequests = supportsPullRequestLinks
+    ? reconciledPullRequests
+    : NO_LINKED_PULL_REQUESTS;
+  const openPullRequest = useOpenPullRequest({ context: thread ?? undefined });
   const { gitStatus, gitOperationLabel, onPull, onRunAction } = props;
 
-  const currentBranchLabel = gitStatus?.refName ?? props.currentBranch ?? "Detached HEAD";
+  const currentBranchLabel = gitStatus?.refName ?? props.currentBranch ?? gt`Detached HEAD`;
   const busy = gitOperationLabel !== null;
   const isRepo = gitStatus?.isRepo ?? true;
   const hasPrimaryRemote = gitStatus?.hasPrimaryRemote ?? false;
@@ -116,24 +112,24 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
   const quickAction = (() => {
     if (!isRepo) {
       return {
-        label: "Git unavailable",
+        label: gt`Git unavailable`,
         disabled: true,
         kind: "show_hint" as const,
-        hint: "This workspace is not a git repository.",
+        hint: gt`This workspace is not a git repository.`,
       };
     }
-    const action = resolveQuickAction(gitStatus, busy, isDefaultRef, hasPrimaryRemote);
+    const action = resolveQuickAction(gitStatus, busy, isDefaultRef, hasPrimaryRemote, messages);
     return !canWriteSourceControl && (action.kind === "run_pull" || action.kind === "run_action")
       ? {
           ...action,
           disabled: true,
-          hint: "This connection cannot change source control.",
+          hint: gt`This connection cannot change source control.`,
         }
       : action;
   })();
 
   const quickActionHint = quickAction.disabled
-    ? (quickAction.hint ?? "This action is unavailable.")
+    ? (quickAction.hint ?? gt`This action is unavailable.`)
     : null;
 
   const quickActionIcon: QuickActionIcon = (() => {
@@ -147,26 +143,67 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     return "arrow.up.right.circle";
   })();
 
-  const openExistingPr = async () => {
-    const { shortLabel, singular } = sourceControlClients.get(
-      gitStatus?.sourceControlProvider?.kind,
-    ).changeRequest;
-    const prUrl = gitStatus?.pr?.state === "open" ? gitStatus.pr.url : null;
-    if (!prUrl) {
-      Dialog.alert(`No open ${shortLabel}`, `This branch does not have an open ${singular}.`);
-      return;
-    }
-    if (!(await openPullRequest(prUrl))) {
-      Dialog.alert(`Unable to open ${shortLabel}`, `The ${singular} could not be opened.`);
+  const openPullRequestUrl = async (
+    url: string,
+    term: ReturnType<typeof changeRequestTermKind>,
+  ) => {
+    if (!(await openPullRequest(url))) {
+      Dialog.alert(
+        gt`${select(
+          { term },
+          {
+            mr: "Unable to open MR",
+            cr: "Unable to open change request",
+            other: "Unable to open PR",
+          },
+        )}`,
+        gt`${select(
+          { term },
+          {
+            mr: "The merge request could not be opened.",
+            cr: "The change request could not be opened.",
+            other: "The pull request could not be opened.",
+          },
+        )}`,
+      );
     }
   };
 
+  const openExistingPr = async () => {
+    const term = changeRequestTermKind(
+      sourceControlClients.get(gitStatus?.sourceControlProvider?.kind).changeRequest,
+    );
+    const prUrl = gitStatus?.pr?.state === "open" ? gitStatus.pr.url : null;
+    if (!prUrl) {
+      Dialog.alert(
+        gt`${select(
+          { term },
+          {
+            mr: "No open MR",
+            cr: "No open change request",
+            other: "No open PR",
+          },
+        )}`,
+        gt`${select(
+          { term },
+          {
+            mr: "This branch does not have an open merge request.",
+            cr: "This branch does not have an open change request.",
+            other: "This branch does not have an open pull request.",
+          },
+        )}`,
+      );
+      return;
+    }
+    await openPullRequestUrl(prUrl, term);
+  };
+
   const openLinkedPullRequest = async (link: ThreadPullRequestLink) => {
-    if (await openPullRequest(link.url)) return;
-    const { shortLabel, singular } = (
-      sourceControlClients.findByChangeRequestUrl(link.url) ?? sourceControlClients.get(undefined)
-    ).changeRequest;
-    Dialog.alert(`Unable to open ${shortLabel}`, `The ${singular} could not be opened.`);
+    const term = changeRequestTermKind(
+      (sourceControlClients.findByChangeRequestUrl(link.url) ?? sourceControlClients.get(undefined))
+        .changeRequest,
+    );
+    await openPullRequestUrl(link.url, term);
   };
 
   const openAllLinkedPullRequests = () => {
@@ -194,8 +231,8 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     ) {
       if (props.hasThread === false) {
         Dialog.alert(
-          "Choose a feature branch",
-          "Switch branches before publishing changes from this draft.",
+          gt`Choose a feature branch`,
+          gt`Switch branches before publishing changes from this draft.`,
         );
         return;
       }
@@ -258,8 +295,18 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
   };
 }
 
+export function threadTerminalMenu(
+  props: ThreadGitControlsProps,
+  resolve: MessageResolver = mSource,
+): AppBarMenu | null {
+  return buildThreadTerminalMenu(props, resolve);
+}
+
+/** The thread's git menu, shared by the thread bar and Review. */
 export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMenu | null {
   const model = useThreadGitControlModel(props);
+  const gt = useGT();
+  const messages = useMessages();
   // A plain folder that tracks repositories has no branch of its own; its turns still have diffs.
   const repositoriesOnly = !model.isRepo && props.tracksRepositories === true;
   const linkedPrPlan = selectInlineLinkedPullRequests(
@@ -267,31 +314,45 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
     props.gitStatus?.pr?.state === "open" ? props.gitStatus.pr.url : null,
     model.quickAction.kind,
   );
-  const linkedPrItems: AppBarMenuItem[] = linkedPrPlan.inline.map(({ link }) => ({
-    id: `git-linked-pr-${threadPullRequestKeyOf(link)}`,
-    title: linkedPullRequestMenuTitle(link),
-    icon: linkedPullRequestMenuIcon(link),
-    subtitle: linkedPullRequestMenuSubtitle(link),
-    onPress: () => {
-      void model.openLinkedPullRequest(link);
-    },
-  }));
-  const first = linkedPrPlan.inline[0];
-  if (linkedPrPlan.hasOverflow && first) {
-    const { plural } = (
-      sourceControlClients.findByChangeRequestUrl(first.link.url) ??
-      sourceControlClients.get(undefined)
-    ).changeRequest;
-    linkedPrItems.push({
-      id: "git-linked-prs-all",
-      title: `Linked ${plural}`,
-      icon: PullRequestGlyph.stack,
-      subtitle: `${linkedPrPlan.openCount} open · ${linkedPrPlan.totalCount} linked`,
-      onPress: model.openAllLinkedPullRequests,
-    });
-  }
+  const linkedPrTerm = changeRequestTermKind(
+    linkedPrPlan.inline[0]
+      ? (
+          sourceControlClients.findByChangeRequestUrl(linkedPrPlan.inline[0].link.url) ??
+          sourceControlClients.get(undefined)
+        ).changeRequest
+      : sourceControlClients.get(props.gitStatus?.sourceControlProvider?.kind).changeRequest,
+  );
+  const linkedPrItems: AppBarMenuItem[] = [
+    ...linkedPrPlan.inline.map((line) => ({
+      id: `git-linked-pr-${threadPullRequestKeyOf(line.link)}`,
+      title: linkedPullRequestMenuTitle(line.link),
+      icon: linkedPullRequestMenuIcon(line.link),
+      subtitle: linkedPullRequestMenuSubtitle(line.link, messages),
+      onPress: () => {
+        void model.openLinkedPullRequest(line.link);
+      },
+    })),
+    ...(linkedPrPlan.hasOverflow
+      ? [
+          {
+            id: "git-linked-prs-all",
+            title: gt`${select(
+              { term: linkedPrTerm },
+              {
+                mr: "Linked merge requests",
+                cr: "Linked change requests",
+                other: "Linked pull requests",
+              },
+            )}`,
+            icon: PullRequestGlyph.stack,
+            subtitle: gt`${{ open: linkedPrPlan.openCount }} open · ${{ linked: linkedPrPlan.totalCount }} linked`,
+            onPress: model.openAllLinkedPullRequests,
+          },
+        ]
+      : []),
+  ];
   return {
-    title: "Git controls",
+    title: gt`Git controls`,
     icon: "point.topleft.down.curvedto.point.bottomright.up",
     separateBackground: false,
     items: [
@@ -305,7 +366,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                 title: compactMenuBranchLabel(props.currentBranch),
                 icon: "point.topleft.down.curvedto.point.bottomright.up",
                 disabled: true,
-                subtitle: "Repository worktrees",
+                subtitle: gt`Repository worktrees`,
                 onPress: () => {},
               },
             ]
@@ -315,12 +376,18 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               title: compactMenuBranchLabel(model.currentBranchLabel),
               icon: "point.topleft.down.curvedto.point.bottomright.up",
               disabled: true,
-              subtitle: compactMenuStatus(props.gitStatus),
+              subtitle: compactMenuStatus(props.gitStatus, messages),
               onPress: () => {},
             },
           ]),
       ...(linkedPrItems.length > 0
-        ? [{ id: "git-linked-prs", inline: true, items: linkedPrItems }]
+        ? [
+            {
+              id: "git-linked-prs",
+              inline: true,
+              items: linkedPrItems,
+            },
+          ]
         : []),
       ...(!repositoriesOnly && !linkedPrPlan.quickActionDuplicatesLinkedPr
         ? [
@@ -338,41 +405,41 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
         : []),
       {
         id: "git-review",
-        title: "Review changes",
+        title: gt`Review changes`,
         icon: "text.bubble",
         disabled: !(model.isRepo || repositoriesOnly) || props.hasThread === false,
         subtitle:
           props.hasThread === false
-            ? "Available after the first message"
+            ? gt`Available after the first message`
             : repositoriesOnly
-              ? "Turn diffs"
-              : "Turn diffs and worktree changes",
+              ? gt`Turn diffs`
+              : gt`Turn diffs and worktree changes`,
         onPress: model.openReview,
       },
       ...(props.onMergeBack
         ? [
             {
               id: "git-merge-back",
-              title: "Merge back to source",
+              title: gt`Merge back to source`,
               icon: PullRequestGlyph.merged,
-              subtitle: "Bring this thread's latest turn into its source",
+              subtitle: gt`Bring this thread's latest turn into its source`,
               onPress: props.onMergeBack,
             },
           ]
         : []),
       {
         id: "git-more",
-        title: "More",
+        title: gt({ context: "menu item that opens more git actions" })`More`,
         icon: "ellipsis",
         disabled: props.hasThread === false,
         subtitle:
           props.hasThread === false
-            ? "Available after the first message"
+            ? gt`Available after the first message`
             : repositoriesOnly
-              ? "Repositories"
+              ? gt`Repositories`
               : props.tracksRepositories === true
-                ? "Commit, branches, repositories"
-                : "Commit, files, branches",
+                ? gt`Commit, branches, repositories`
+                : gt`Commit, files, branches`,
         onPress: model.openGitInspector,
       },
     ],

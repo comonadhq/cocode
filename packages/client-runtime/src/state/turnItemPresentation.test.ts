@@ -59,10 +59,11 @@ const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
   status: OrchestrationV2Run["status"],
   workspacePreparation?: typeof worktree,
-): Pick<OrchestrationV2Run, "id" | "status" | "workspacePreparation"> {
+): Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "workspacePreparation"> {
   return {
     id: RunId.make("run-1"),
     status,
+    startedAt: null,
     ...(workspacePreparation === undefined ? {} : { workspacePreparation }),
   };
 }

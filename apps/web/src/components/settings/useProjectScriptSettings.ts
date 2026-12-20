@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@cocode/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import {
@@ -17,6 +18,7 @@ import { resolveProjectScripts } from "@cocode/shared/projectScripts";
 import { clearProjectSettingsOverrides } from "@cocode/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { type M, useMessages, msg } from "gt-react";
 import { useRef, useState } from "react";
 
 import {
@@ -35,13 +37,16 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { NewProjectScriptInput } from "../projectScriptEditor";
 import { toastManager } from "../ui/toast";
 
-function reportScriptFailure(result: AtomCommandResult<unknown, unknown>) {
+function reportScriptFailure(result: AtomCommandResult<unknown, unknown>, m: M) {
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: "Failed to save project actions",
-      description: error instanceof Error ? error.message : "An error occurred.",
+      title: m(msg("Failed to save project actions")),
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : m(msg("An error occurred.")),
     });
   }
   return mapAtomCommandResult(result, () => undefined);
@@ -55,6 +60,7 @@ export function useProjectScriptSettings(
     project?: { id: ProjectId; scripts: readonly ProjectScript[] };
   }[],
 ) {
+  const m = useMessages();
   const projects = useProjects();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -75,8 +81,12 @@ export function useProjectScriptSettings(
     onSettingsSaved?: () => void,
   ): Promise<AtomCommandResult<void, unknown>> {
     if (savingRef.current || targets.length === 0) {
-      const message = "No available machine, or another action change is saving.";
-      toastManager.add({ type: "error", title: "Actions not saved", description: message });
+      const message = m(msg("No available machine, or another action change is saving."));
+      toastManager.add({
+        type: "error",
+        title: m(msg("Actions not saved")),
+        description: message,
+      });
       return AsyncResult.failure(Cause.fail(new Error(message)));
     }
     if (
@@ -89,10 +99,11 @@ export function useProjectScriptSettings(
           Cause.fail(
             new EnvironmentAuthorizationError({
               requiredScope: AuthSettingsWriteScope,
-              message: "This connection cannot change environment settings.",
+              message: m(msg("This connection cannot change environment settings.")),
             }),
           ),
         ),
+        m,
       );
     }
     savingRef.current = true;
@@ -137,7 +148,7 @@ export function useProjectScriptSettings(
             : { defaultProjectScripts: nextScripts ?? [] },
         },
       });
-      if (result._tag === "Failure") return reportScriptFailure(result);
+      if (result._tag === "Failure") return reportScriptFailure(result, m);
       settings = result.value;
       savedSettings.set(environmentId, settings);
       onSettingsSaved?.();
@@ -180,7 +191,7 @@ export function useProjectScriptSettings(
           : previous && !retainedElsewhere
             ? await removeKeybinding({ environmentId, input: previous })
             : null;
-        if (bindingResult?._tag === "Failure") return reportScriptFailure(bindingResult);
+        if (bindingResult?._tag === "Failure") return reportScriptFailure(bindingResult, m);
       }
     }
     return AsyncResult.success(undefined);
@@ -207,6 +218,23 @@ export function useProjectScriptSettings(
     const id = scriptId ?? nextProjectScriptId(input.name, existingIds);
     const next = buildProjectScript(id, input);
     const creating = scriptId === null || retryingCreation;
+    // Another window may have deleted the action since the editor opened.
+    const missing =
+      !creating &&
+      targets.some(
+        ({ settings, project }) =>
+          !(
+            project ? resolveProjectScripts(settings, project) : settings.defaultProjectScripts
+          ).some((script) => script.id === id),
+      );
+    if (missing) {
+      return Promise.resolve(
+        reportScriptFailure(
+          AsyncResult.failure(Cause.fail(new Error(m(msg("Script not found."))))),
+          m,
+        ),
+      );
+    }
     return persist(
       (current) => {
         const updated = current.map((script) =>

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-sync-v0.1.17-contract.md"],
+  "tests": [
+    ".astack/integration-migrations.test.ts",
+    ".astack/integration-selection.test.ts",
+    "apps/mobile/plugins/withHomeWidgetsAndIntents.test.ts",
+    "apps/mobile/src/features/intents/intentCatalog.test.ts",
+    "apps/mobile/src/widgets/homeWidgets.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/sharedContext/SharedContext.test.ts",
+    "packages/client-runtime/stories/CommandPermissions.story.ts"
+  ],
+  "links": [
+    {
+      "criterion": "V17-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-deferred-r4",
+        "int-selection-shipped",
+        "int-selection-branding",
+        "int-selection-forbidden-vendors",
+        "int7-selection-excluded"
+      ]
+    },
+    {
+      "criterion": "V17-MIGRATIONS",
+      "controls": [
+        "v17-sync-migration-ids",
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids",
+        "post-140-sqlite-upgrade",
+        "int-queued-index-repair",
+        "s3-prune-migration-bounds"
+      ]
+    },
+    {
+      "criterion": "V17-EXPO-WIDGETS",
+      "controls": ["v17-expo-widgets-plugin", "v17-expo-widgets-state", "v17-expo-intents-catalog"]
+    },
+    {
+      "criterion": "V17-FORK-CONTRACTS",
+      "controls": [
+        "b01-preview-open-guard",
+        "b02-issue-draft-boundary-perm",
+        "sync-fix-51141-mcp-permissions",
+        "sc-brief-service-delivery",
+        "sc-refresh-service-receipt",
+        "sc-revalidate-deferred",
+        "sc-offline-stale-cache",
+        "sc-switch-delivery-gates",
+        "sc-controls-queue-retention-state",
+        "sc-scanreplay-service-selection",
+        "sc-useronly-agent-proposes",
+        "sc-audience-callers",
+        "sc-exposed-retrieval",
+        "sc-workscope-service-selection",
+        "sco-s1-fresh-view-race",
+        "sco-s2-capture-sync-server",
+        "sco-s2-localdelete-server",
+        "sco-s3-hydrate-answer",
+        "sco-s3-hydrate-authority-service",
+        "sco-s3-topic-authority-service",
+        "sco-s3-delivery-reset-race"
+      ]
+    }
+  ]
+}

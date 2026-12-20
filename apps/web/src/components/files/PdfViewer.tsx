@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import {
   useEffect,
   useEffectEvent,
@@ -9,16 +10,16 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { PasswordResponses, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
+import { useMessages, msg, useGT, plural, part } from "gt-react";
+
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { cn } from "~/lib/utils";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import {
   FileSurfaceAction,
@@ -27,9 +28,9 @@ import {
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import { readBoundedDocument } from "./readBoundedDocument";
-import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
 import { previewErrorText } from "./previewFailureMessages";
-import { openPdf, type SharedPdfWorker } from "./pdfDocument";
+import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
+import { openPdf } from "./pdfDocument";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -52,6 +53,7 @@ const MAX_FIND_TEXT = 4 * 1024 * 1024;
 
 const MAX_POSITIONS = 50;
 type PdfPosition = PdfViewState & { width: number; ratios: readonly number[] };
+// Thread switches unmount the preview; retain only the most recent documents.
 const positions = new Map<string, PdfPosition>();
 
 type PdfLink = { box: readonly [number, number, number, number] } & (
@@ -86,6 +88,9 @@ function PdfPage(props: {
   onPageLink: (index: number) => void;
   onOpenLink: ((url: string, event: MouseEvent) => void) | undefined;
 }) {
+  const m = useMessages();
+  const readMessages = useEffectEvent(() => m);
+  const gt = useGT();
   const [links, setLinks] = useState<readonly PdfLink[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -168,7 +173,10 @@ function PdfPage(props: {
       await Promise.all([shown, layer.render(), linkedOrNone]);
     })().catch((cause: unknown) => {
       if (!cancelled)
-        onError(cause instanceof Error ? cause.message : "This PDF page could not render.");
+        onError(
+          thrownErrorMessage(cause, readMessages()) ??
+            readMessages()(msg("This PDF page could not render.")),
+        );
     });
     return () => {
       cancelled = true;
@@ -183,6 +191,11 @@ function PdfPage(props: {
   useEffect(() => {
     const node = text.current;
     if (!node) return;
+    if (!props.query.trim()) {
+      for (const hit of node.querySelectorAll(".pdf-find-match"))
+        hit.classList.remove("pdf-find-match");
+      return;
+    }
     const mark = () => {
       const elements = Array.from(node.querySelectorAll('span[role="presentation"], br'));
       const hits = pdfFindMatchRuns(
@@ -198,7 +211,11 @@ function PdfPage(props: {
   }, [props.query]);
   return (
     <>
-      <canvas ref={canvas} aria-label={`Page ${index + 1}`} className="block h-full w-full" />
+      <canvas
+        ref={canvas}
+        aria-label={gt`Page ${{ number: String(index + 1) }}`}
+        className="block h-full w-full"
+      />
       <div ref={text} data-pdf-text-layer />
       {links.length ? (
         <div className="pointer-events-none absolute inset-0">
@@ -230,12 +247,16 @@ function PdfPage(props: {
               <a
                 key={key}
                 href={`#page=${link.page + 1}`}
-                aria-label={`Page ${link.page + 1}`}
+                aria-label={gt`Page ${{ number: String(link.page + 1) }}`}
                 className="pointer-events-auto absolute"
                 style={style}
                 onClick={(event) => {
                   event.preventDefault();
                   props.onPageLink(link.page);
+                }}
+                onAuxClick={(event) => {
+                  // Middle-clicking an <a> skips onClick and would open #page=N in a new app tab.
+                  if (event.button === 1) event.preventDefault();
                 }}
               />
             );
@@ -253,10 +274,12 @@ export default function PdfViewer(props: {
   positionKey?: string;
   initialView?: PdfViewState;
   onViewChange?: (view: PdfViewState) => void;
-  sharedWorker?: RefObject<SharedPdfWorker | null>;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
 }) {
+  const m = useMessages();
+  const readMessages = useEffectEvent(() => m);
+  const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const [savedPosition] = useState(() =>
     props.positionKey === undefined ? undefined : positions.get(props.positionKey),
@@ -268,10 +291,19 @@ export default function PdfViewer(props: {
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
   const [loadAnyway, setLoadAnyway] = useState(false);
-  const allowLargeFile = props.isLocalFile === true || loadAnyway;
+  const allowLargeFile = props.isLocalFile || loadAnyway;
   const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
   const submitPassword = useRef<((password: string) => void) | null>(null);
   const [revision, setRevision] = useState(0);
+  // Signed URL renewals do not reload the document, but a retry follows them until its fetch succeeds.
+  const [src, setSrc] = useState(props.src);
+  const [retrying, setRetrying] = useState(false);
+  if (retrying && src !== props.src) {
+    setSrc(props.src);
+    setError(null);
+    setDownloadTooLarge(null);
+    setPdf(null);
+  }
   const [ratios, setRatios] = useState<readonly number[]>([]);
   const [zoom, setZoom] = useState(initialView.zoom);
   const [pageWidth, setPageWidth] = useState(612);
@@ -285,11 +317,13 @@ export default function PdfViewer(props: {
   const [match, setMatch] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const find = useRef<HTMLInputElement>(null);
+  const findText = useRef<{ pdf: PDFDocumentProxy; pages: string[] } | null>(null);
   const zoomAnchor = useRef<{
     page: number;
     offset: number;
     width: number;
     zoom: number | null;
+    // A pinch keeps the page point under the pointer; x and y are on the page at `width`.
     point: { clientX: number; clientY: number; time: number; x: number; y: number } | undefined;
   } | null>(null);
   const lastPinch = useRef<{
@@ -322,22 +356,19 @@ export default function PdfViewer(props: {
     let task: ReturnType<typeof openPdf> | undefined;
     const startTimeout = () =>
       setTimeout(() => {
-        setError("This PDF took too long to load. Try again.");
+        setError(readMessages()(msg("This PDF took too long to load. Try again.")));
         controller.abort();
         void task?.destroy();
-        props.sharedWorker?.current?.worker.destroy();
       }, 30_000);
     let timeout = allowLargeFile ? undefined : startTimeout();
-    void readBoundedDocument(
-      props.src,
-      controller.signal,
-      allowLargeFile ? Infinity : 50 * 1024 * 1024,
-      { cache: revision > 0 ? "reload" : "default" },
-    )
+    void readBoundedDocument(src, controller.signal, allowLargeFile ? Infinity : 50 * 1024 * 1024, {
+      cache: revision > 0 ? "reload" : "default",
+    })
       .then(async (bytes) => {
         controller.signal.throwIfAborted();
+        setRetrying(false);
         if (timeout === undefined) timeout = startTimeout();
-        task = openPdf(bytes, props.sharedWorker);
+        task = openPdf(bytes);
         task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
           if (controller.signal.aborted) return;
           clearTimeout(timeout);
@@ -350,7 +381,11 @@ export default function PdfViewer(props: {
         };
         const document = await task.promise;
         if (document.numPages > MAX_PAGES)
-          throw new Error("Preview limited to 2,000 pages. Save this PDF to read it in full.");
+          throw new Error(
+            readMessages()(
+              msg("Preview limited to 2,000 pages. Save this PDF to read it in full."),
+            ),
+          );
         const first = (await document.getPage(1)).getViewport({ scale: 1 });
         const sizes = await Promise.all(
           Array.from({ length: Math.min(initialPage + 1, document.numPages) }, async (_, index) => {
@@ -373,7 +408,9 @@ export default function PdfViewer(props: {
       .catch((cause: unknown) => {
         if (!disposed && !controller.signal.aborted) {
           setDownloadTooLarge(previewDownloadFailure(cause));
-          setError(previewErrorText(cause, "Unable to open PDF."));
+          setError(
+            previewErrorText(cause, readMessages()(msg("Unable to open PDF.")), readMessages()),
+          );
         }
       })
       .finally(() => clearTimeout(timeout));
@@ -384,12 +421,13 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [props.src, props.sharedWorker, revision, initialPage, savedPosition, allowLargeFile]);
+  }, [src, revision, initialPage, savedPosition, allowLargeFile]);
   const retry = () => {
     closeFind();
     setError(null);
     setDownloadTooLarge(null);
     setPdf(null);
+    setRetrying(true);
     setRevision((value) => value + 1);
   };
   const showLoadAnyway = downloadTooLarge !== null && !allowLargeFile;
@@ -397,6 +435,14 @@ export default function PdfViewer(props: {
     setLoadAnyway(true);
     retry();
   };
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    if (!node) return;
+    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
+    update();
+    return observeResize(node, update);
+  }, []);
   const { scale, width } = pdfPageWidth(viewport.width, pageWidth, zoom);
   const offsets = pdfPageOffsets(ratios, width);
   // A new page width moves every page, so the place in view has a new offset before the DOM scrolls.
@@ -448,11 +494,19 @@ export default function PdfViewer(props: {
   const showPage = (index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   };
+  const stepPage = (delta: -1 | 1) => {
+    if (!pdf) return;
+    const next = current + delta;
+    const atLimit = delta < 0 ? next <= 0 : next + 1 >= pdf.numPages;
+    if (atLimit) scroll.current?.focus({ preventScroll: true });
+    showPage(next);
+  };
   const pageLeft = (pageWidthPx: number) => Math.max(16, (viewport.width - pageWidthPx) / 2);
   const changeZoom = (value: number | null, client?: { x: number; y: number; time: number }) => {
     const node = scroll.current;
     const rect = client && node?.getBoundingClientRect();
     const top = (node?.scrollTop ?? 0) + (rect ? client.y - rect.top : 0);
+    // Scrolling can clamp at an edge, so a pinch that goes on at the same spot keeps its first page point.
     const last = lastPinch.current;
     const same =
       client &&
@@ -463,7 +517,7 @@ export default function PdfViewer(props: {
     const page = same ? last.page : rect ? currentPdfPage(offsets, ratios.length, top) : current;
     zoomAnchor.current = {
       page,
-      offset: top - ((offsets[page] ?? 16) - 16),
+      offset: top - (offsets[page]! - 16),
       width,
       zoom: value,
       point: rect && {
@@ -472,8 +526,8 @@ export default function PdfViewer(props: {
         time: client.time,
         x: same
           ? (last.x * width) / last.width
-          : (node?.scrollLeft ?? 0) + client.x - rect.left - pageLeft(width),
-        y: same ? (last.y * width) / last.width : top - (offsets[page] ?? 16),
+          : node!.scrollLeft + client.x - rect.left - pageLeft(width),
+        y: same ? (last.y * width) / last.width : top - offsets[page]!,
       },
     };
     setZoom(value);
@@ -481,8 +535,11 @@ export default function PdfViewer(props: {
   const zoomBy = (factor: number, clientX: number, clientY: number, time: number) => {
     const node = scroll.current;
     if (!pdf || !node) return;
+    // Several pinch events can arrive before React commits the previous zoom.
     const pending = zoomAnchor.current;
     const from = pending?.zoom ?? scale;
+    // Fit width can sit outside the manual range; a pinch farther out would clamp to the limit and leave Fit.
+    if (factor === 1 || (factor < 1 ? from <= PDF_MIN_ZOOM : from >= PDF_MAX_ZOOM)) return;
     const next = Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, from * factor));
     if (next === from) return;
     if (pending) {
@@ -492,17 +549,19 @@ export default function PdfViewer(props: {
     }
     changeZoom(next, { x: clientX, y: clientY, time });
   };
-  const onWheel = useStableCallback((event: WheelEvent) => {
+  const wheelZoom = useEffectEvent((event: WheelEvent) => {
     if (!event.ctrlKey || !pdf) return;
     event.preventDefault();
     const delta = Math.max(-25, Math.min(25, event.deltaY));
     zoomBy(Math.exp(-delta / 100), event.clientX, event.clientY, event.timeStamp);
   });
+  // Safari reports a trackpad pinch as gesture events with a cumulative scale instead of a ctrl wheel.
   const gestureScale = useRef(1);
-  const onGesture = useStableCallback((event: Event) => {
+  const gestureZoom = useEffectEvent((event: Event) => {
     if (!pdf) return;
     event.preventDefault();
-    const next = "scale" in event ? event.scale : undefined;
+    const gesture = event as Event & { scale?: number; clientX?: number; clientY?: number };
+    const next = gesture.scale;
     if (typeof next !== "number" || !Number.isFinite(next) || next <= 0) return;
     if (event.type === "gesturestart") {
       gestureScale.current = next;
@@ -510,27 +569,29 @@ export default function PdfViewer(props: {
     }
     const factor = next / gestureScale.current;
     gestureScale.current = next;
-    const x = "clientX" in event && typeof event.clientX === "number" ? event.clientX : 0;
-    const y = "clientY" in event && typeof event.clientY === "number" ? event.clientY : 0;
-    zoomBy(factor, x, y, event.timeStamp);
+    zoomBy(factor, gesture.clientX ?? 0, gesture.clientY ?? 0, event.timeStamp);
   });
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
-  useLayoutEffect(() => {
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- React wheel listeners are passive and React has no gesture events, so only native listeners can stop a pinch from zooming the page.
+  useEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
-    update();
-    const stop = observeResize(node, update);
+    const onWheel = (event: WheelEvent) => wheelZoom(event);
+    const onGesture = (event: Event) => gestureZoom(event);
     node.addEventListener("wheel", onWheel, { passive: false });
     node.addEventListener("gesturestart", onGesture, { passive: false });
     node.addEventListener("gesturechange", onGesture, { passive: false });
     return () => {
-      stop();
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("gesturestart", onGesture);
       node.removeEventListener("gesturechange", onGesture);
     };
-  }, [scroll, onWheel, onGesture]);
+  }, []);
+  const stepZoom = (direction: -1 | 1) => {
+    const next = stepPdfZoom(scale, direction);
+    const atLimit = direction < 0 ? next <= PDF_MIN_ZOOM : next >= PDF_MAX_ZOOM;
+    if (atLimit) scroll.current?.focus({ preventScroll: true });
+    changeZoom(next);
+  };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Restore the DOM scroll anchor after a zoom or resize has committed the new page width.
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
@@ -541,15 +602,18 @@ export default function PdfViewer(props: {
       const point = anchor.point;
       const ratio = width / anchor.width;
       lastPinch.current = point ? { ...point, page: anchor.page, width: anchor.width } : null;
+      // The region can move while zooming (the toolbar label changes), so measure it again.
       const rect = node.getBoundingClientRect();
       node.scrollTo(
         point
           ? {
-              top: (offsets[anchor.page] ?? 16) + point.y * ratio - (point.clientY - rect.top),
+              top: offsets[anchor.page]! + point.y * ratio - (point.clientY - rect.top),
               left: pageLeft(width) + point.x * ratio - (point.clientX - rect.left),
             }
-          : { top: (offsets[anchor.page] ?? 16) - 16 + anchor.offset * ratio },
+          : { top: offsets[anchor.page]! - 16 + anchor.offset * ratio },
       );
+      // A parent re-render from onViewChange can land before the scroll event; without this it reads
+      // the old width as a resize and moves back to the old top.
       setScrolled({ top: node.scrollTop, width, pdf });
     } else if (resized) node.scrollTo({ top: scrollTop });
     saveView(node, anchor !== null);
@@ -562,6 +626,7 @@ export default function PdfViewer(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Debounce pdf.js text extraction and cancel obsolete searches when the query or document changes.
   useEffect(() => {
     if (!pdf || !query.trim()) {
+      findText.current = null;
       // oxlint-disable-next-line react/set-state-in-effect -- A blank query cancels the previous search.
       setFinding(false);
       return;
@@ -573,6 +638,8 @@ export default function PdfViewer(props: {
       setMatches([]);
       setMatch(0);
       void (async () => {
+        if (findText.current?.pdf !== pdf) findText.current = { pdf, pages: [] };
+        const { pages } = findText.current;
         const found: number[] = [];
         const sizes: number[] = [];
         let size = 0;
@@ -580,17 +647,21 @@ export default function PdfViewer(props: {
           const page = await pdf.getPage(index + 1);
           const pageSize = page.getViewport({ scale: 1 });
           sizes.push(pageSize.height / pageSize.width);
-          const content = await page.getTextContent();
           if (cancelled) return;
-          const text = pdfPageText(content.items);
+          const text = pages[index] ?? pdfPageText((await page.getTextContent()).items);
+          if (cancelled) return;
           size += text.length;
           if (size > MAX_FIND_TEXT)
             throw new Error(
-              "This PDF has too much text to search. Save it to search in another app.",
+              readMessages()(
+                msg("This PDF has too much text to search. Save it to search in another app."),
+              ),
             );
+          pages[index] = text;
           if (!pdfFindIncludes(text, query)) continue;
           found.push(index);
           if (found.length > 1) continue;
+          // Pages up to the first hit are measured, so its jump lands before the scan finishes.
           setRatios((old) => [...sizes, ...old.slice(sizes.length)]);
           setMatches([index]);
         }
@@ -600,7 +671,10 @@ export default function PdfViewer(props: {
       })()
         .catch((cause: unknown) => {
           if (!cancelled)
-            setFindError(cause instanceof Error ? cause.message : "Could not search this PDF.");
+            setFindError(
+              thrownErrorMessage(cause, readMessages()) ??
+                readMessages()(msg("Could not search this PDF.")),
+            );
         })
         .finally(() => {
           if (!cancelled) setFinding(false);
@@ -611,9 +685,9 @@ export default function PdfViewer(props: {
       clearTimeout(timer);
     };
   }, [pdf, query]);
-  const nextMatch = () => {
+  const moveMatch = (direction: -1 | 1) => {
     if (!matches.length) return;
-    const next = (match + 1) % matches.length;
+    const next = (match + direction + matches.length) % matches.length;
     setMatch(next);
     showPage(matches[next]!);
   };
@@ -652,47 +726,52 @@ export default function PdfViewer(props: {
       {ready ? (
         <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-y-1 border-b border-border/60 px-1 py-1 text-xs">
           <span className="mr-auto px-1 whitespace-nowrap tabular-nums" aria-live="polite">
-            {`${current + 1} / ${pdf.numPages} page${pdf.numPages === 1 ? "" : "s"}`}
+            {gt`${plural(
+              { count: pdf.numPages },
+              {
+                one: part`${{ current: String(current + 1) }} / ${{ count: pdf.numPages }} page`,
+                other: part`${{ current: String(current + 1) }} / ${{ count: pdf.numPages }} pages`,
+              },
+            )}`}
           </span>
           <FileSurfaceAction
-            label="Previous page"
+            label={gt`Previous page`}
             disabled={current === 0}
-            onPress={() => showPage(current - 1)}
+            onPress={() => stepPage(-1)}
           >
             <ChevronUpIcon className="size-3.5" />
           </FileSurfaceAction>
           <FileSurfaceAction
-            label="Next page"
+            label={gt`Next page`}
             disabled={current + 1 >= pdf.numPages}
-            onPress={() => showPage(current + 1)}
+            onPress={() => stepPage(1)}
           >
             <ChevronDownIcon className="size-3.5" />
           </FileSurfaceAction>
           <FileSurfaceAction
-            label="Zoom out"
+            label={gt`Zoom out`}
             disabled={scale <= PDF_MIN_ZOOM}
-            onPress={() => changeZoom(stepPdfZoom(scale, -1))}
+            onPress={() => stepZoom(-1)}
           >
             <MinusIcon className="size-3.5" />
           </FileSurfaceAction>
-          <div className="shrink-0">
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              aria-label="Fit width"
-              onClick={() => {
-                changeZoom(null);
-                scroll.current?.scrollTo({ left: 0 });
-              }}
-            >
-              {zoom === null ? "Fit width" : `${Math.round(scale * 100)}%`}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="shrink-0"
+            aria-label={gt`Fit width`}
+            onClick={() => {
+              changeZoom(null);
+              scroll.current?.scrollTo({ left: 0 });
+            }}
+          >
+            {zoom === null ? gt`Fit width` : `${Math.round(scale * 100)}%`}
+          </Button>
           <FileSurfaceAction
-            label="Zoom in"
+            label={gt`Zoom in`}
             disabled={scale >= PDF_MAX_ZOOM}
-            onPress={() => changeZoom(stepPdfZoom(scale, 1))}
+            onPress={() => stepZoom(1)}
           >
             <PlusIcon className="size-3.5" />
           </FileSurfaceAction>
@@ -702,14 +781,14 @@ export default function PdfViewer(props: {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {ready && findOpen ? (
           <div className="absolute top-2 right-3 z-10 w-[min(18rem,calc(100%-1.5rem))]">
-            <InputGroup variant="popover" size="lg" role="search" aria-label="Find in PDF">
+            <InputGroup variant="popover" size="lg" role="search" aria-label={gt`Find in PDF`}>
               <InputGroupInput
                 ref={find}
                 size="sm"
                 type="text"
                 role="searchbox"
-                aria-label="Find in PDF"
-                placeholder="Find in PDF"
+                aria-label={gt`Find in PDF`}
+                placeholder={gt`Find in PDF`}
                 spellCheck={false}
                 autoComplete="off"
                 value={query}
@@ -727,27 +806,34 @@ export default function PdfViewer(props: {
                     return;
                   event.preventDefault();
                   event.stopPropagation();
-                  nextMatch();
+                  moveMatch(event.shiftKey ? -1 : 1);
                 }}
               />
               <InputGroupAddon align="inline-end" inset="pill">
                 {query && !findError ? (
                   <span role="status" className="pr-1 text-xs tabular-nums text-muted-foreground">
-                    {finding ? "Searching…" : `${matches.length ? match + 1 : 0}/${matches.length}`}
+                    {finding
+                      ? gt`Searching…`
+                      : `${matches.length ? match + 1 : 0}/${matches.length}`}
                   </span>
                 ) : null}
                 {query ? (
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="Next matching page"
+                    aria-label={gt`Next matching page`}
                     disabled={!matches.length}
-                    onClick={nextMatch}
+                    onClick={() => moveMatch(1)}
                   >
                     <ChevronDownIcon />
                   </Button>
                 ) : null}
-                <Button size="icon-xs" variant="ghost" aria-label="Close find" onClick={closeFind}>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt`Close find`}
+                  onClick={closeFind}
+                >
                   <XIcon />
                 </Button>
               </InputGroupAddon>
@@ -781,7 +867,7 @@ export default function PdfViewer(props: {
               message={error}
               actions={showLoadAnyway ? undefined : props.actions}
               onRetry={downloadTooLarge ? undefined : retry}
-              downloadSize={{ src: props.src, sizeBytes: downloadTooLarge?.sizeBytes }}
+              downloadSize={{ src, sizeBytes: downloadTooLarge?.sizeBytes }}
               onLoadAnyway={showLoadAnyway ? loadLargePdf : undefined}
             />
           ) : incorrectPassword !== null ? (
@@ -809,7 +895,7 @@ export default function PdfViewer(props: {
                   style={
                     {
                       top: offsets[index],
-                      left: pageLeft(width),
+                      left: Math.max(16, (viewport.width - width) / 2),
                       width,
                       height: width * ratio,
                       "--total-scale-factor": 1,

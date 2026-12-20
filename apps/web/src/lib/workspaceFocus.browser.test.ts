@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { fakeTimers } from "../../test/render";
 import { createWorkspaceFocusController } from "./workspaceFocus";
 
 function setup() {
@@ -31,6 +32,7 @@ function setup() {
   };
 }
 
+/** Mirrors MessagesTimeline's scroller, which takes focus so the keyboard scrolls it. */
 function conversationScroller(height: number) {
   const timeline = document.createElement("div");
   timeline.style.cssText = `height: ${height}px; overflow-y: auto`;
@@ -48,6 +50,7 @@ describe("workspace area focus", () => {
     const composer = fixture.area("composer", 2);
     sidebar.button.focus();
     fixture.controller.move(1);
+    // Without a timeline (an empty thread), the region takes focus rather than its first button.
     expect(document.activeElement).toBe(conversation.element);
     fixture.controller.move(1);
     expect(document.activeElement).toBe(composer.button);
@@ -105,7 +108,14 @@ describe("workspace area focus", () => {
     const control = document.createElement("button");
     control.id = "pending-request";
     control.textContent = "Submit";
-    area.element.append(control);
+    if (source === "conversation") {
+      // Timeline prompts sit in the scrolling timeline among other controls.
+      const timeline = conversationScroller(50);
+      const other = document.createElement("button");
+      other.style.cssText = "display: block; height: 100px";
+      timeline.append(control, other);
+      area.element.append(timeline);
+    } else area.element.append(control);
     control.focus();
     if (change === "disabled") control.disabled = true;
     else control.remove();
@@ -121,6 +131,7 @@ describe("workspace area focus", () => {
     "[control:sync-fix-53781] keeps recovery from a %s that is %s in its own chat",
     async (source, change) => {
       using fixture = setup();
+      // The main chat comes first in DOM order; a side chat reuses its area names and labels.
       const chat = (parent: HTMLElement) => {
         const conversation = fixture.area("conversation", 1, parent);
         const composer = fixture.area("composer", 2, parent);
@@ -132,7 +143,6 @@ describe("workspace area focus", () => {
       const main = chat(fixture.append("<div></div>"));
       const pane = fixture.append("<div data-side-chat-pane></div>");
       const side = chat(pane);
-      if (source.startsWith("main")) pane.parentElement?.prepend(pane);
       const own = source.startsWith("main") ? main : side;
       const control = source.endsWith("prompt")
         ? own.conversation.element.appendChild(document.createElement("button"))
@@ -153,6 +163,28 @@ describe("workspace area focus", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(composer.button));
   });
 
+  it("waits for the selected tab's content while a kept document panel stays mounted", () => {
+    using fixture = setup();
+    const panel = fixture.area("panel", 3);
+    const content = document.createElement("div");
+    content.setAttribute("data-right-panel-surface-content", "");
+    const kept = document.createElement("div");
+    kept.setAttribute("data-right-panel-kept-surface", "");
+    kept.inert = true;
+    kept.append(document.createElement("button"));
+    // A file panel still loading its chunk has a wrapper and nothing in it.
+    const loading = document.createElement("div");
+    loading.setAttribute("data-right-panel-kept-surface", "");
+    content.append(kept, loading);
+    panel.element.append(content);
+    expect(fixture.controller.focus("panel")).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    const loaded = document.createElement("button");
+    loading.append(loaded);
+    expect(fixture.controller.focus("panel")).toBe(true);
+    expect(kept.contains(document.activeElement)).toBe(false);
+  });
+
   it("focuses a side chat's message input when the panel opens on it", () => {
     using fixture = setup();
     const panel = fixture.area("panel", 3);
@@ -171,8 +203,62 @@ describe("workspace area focus", () => {
     composer.element.append(editor);
     expect(fixture.controller.focus("panel")).toBe(true);
     expect(document.activeElement).toBe(editor);
+    // F6 from the message input moves on to the panel's own controls.
     expect(fixture.controller.move(1)).toBe(true);
     expect(document.activeElement).toBe(bringBack);
+  });
+
+  it("visits a side chat's areas in the panel's place in the cycle", () => {
+    using fixture = setup();
+    const sidebar = fixture.area("sidebar", 0);
+    const conversation = fixture.area("conversation", 1);
+    const composer = fixture.area("composer", 2);
+    const panel = fixture.area("panel", 4);
+    const pane = panel.element.appendChild(document.createElement("div"));
+    const sideConversation = fixture.area("conversation", 1, pane);
+    const sideComposer = fixture.area("composer", 2, pane);
+    const terminal = fixture.area("terminal", 5);
+    const cycle = [
+      sidebar.button,
+      conversation.element,
+      composer.button,
+      sideConversation.element,
+      sideComposer.button,
+      panel.button,
+      terminal.button,
+    ];
+    sidebar.button.focus();
+    for (const expected of [...cycle.slice(1), sidebar.button]) {
+      fixture.controller.move(1);
+      expect(document.activeElement).toBe(expected);
+    }
+    for (const expected of cycle.toReversed()) {
+      fixture.controller.move(-1);
+      expect(document.activeElement).toBe(expected);
+    }
+  });
+
+  it("leaves lost focus to a requested panel that is still loading", async () => {
+    using _timers = fakeTimers();
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const panel = fixture.area("panel", 3);
+    const surface = document.createElement("div");
+    surface.dataset.rightPanelSurfaceContent = "";
+    panel.element.append(surface);
+    const visited = vi.fn();
+    composer.button.addEventListener("focus", visited);
+
+    panel.button.focus();
+    fixture.controller.request({ area: "panel" });
+    panel.button.remove();
+    vi.advanceTimersByTime(100);
+    expect(visited).not.toHaveBeenCalled();
+
+    const loaded = document.createElement("button");
+    surface.append(loaded);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.activeElement).toBe(loaded);
   });
 
   it("waits for a requested area to mount", async () => {

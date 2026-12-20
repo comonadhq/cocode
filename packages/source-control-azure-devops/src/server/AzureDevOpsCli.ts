@@ -8,6 +8,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   NonNegativeInt,
   TrimmedNonEmptyString,
+  trimAsciiWhitespace,
   type SourceControlRepositoryVisibility,
   type VcsError,
   type VcsProcessExitFailureKind,
@@ -24,7 +25,8 @@ import {
 } from "./azureDevOpsPullRequests.ts";
 import * as SourceControlProvider from "@cocode/source-control-core/server/SourceControlProvider";
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+// Endpoint security that scans each of the ~800 files az opens can make it take a minute to start.
+export const AZ_TIMEOUT_MS = 120_000;
 
 const azureDevOpsCommandErrorFields = {
   operation: Schema.Literal("execute"),
@@ -228,15 +230,22 @@ export class AzureDevOpsCli extends Context.Service<
       readonly stdin?: string;
     }) => Effect.Effect<SourceControlHost.SourceControlProcessOutput, AzureDevOpsCliError>;
 
-    readonly executeAll: (input: {
+    /**
+     * `execute` for several reads at once, each with its own outcome. Where the interpreter is
+     * known they share one `az` process; a command that fails there runs again through `execute`,
+     * so only reads belong here.
+     */
+    readonly executeAll: <const Commands extends ReadonlyArray<ReadonlyArray<string>>>(input: {
       readonly cwd: string;
-      readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+      readonly commands: Commands;
+      /** How many `az` processes run at once when the commands cannot share one. */
       readonly concurrency: number;
-    }) => Effect.Effect<
-      ReadonlyArray<
-        Result.Result<SourceControlHost.SourceControlProcessOutput, AzureDevOpsCliError>
-      >
-    >;
+    }) => Effect.Effect<{
+      readonly [Index in keyof Commands]: Result.Result<
+        SourceControlHost.SourceControlProcessOutput,
+        AzureDevOpsCliError
+      >;
+    }>;
 
     readonly listPullRequests: (input: {
       readonly cwd: string;
@@ -324,12 +333,12 @@ const RawAzureDevOpsProjectSchema = Schema.Struct({
 });
 
 function normalizeDefaultBranch(value: string | null | undefined): string | null {
-  const trimmed = value?.trim().replace(/^refs\/heads\//, "") ?? "";
+  const trimmed = trimAsciiWhitespace(value ?? "").replace(/^refs\/heads\//, "");
   return trimmed.length > 0 ? trimmed : null;
 }
 
 function normalizeRepositoryCloneUrls(
-  raw: Schema.Schema.Type<typeof RawAzureDevOpsRepositorySchema>,
+  raw: typeof RawAzureDevOpsRepositorySchema.Type,
 ): AzureDevOpsRepositoryCloneUrls {
   const projectName = raw.project?.name.trim();
   return {
@@ -404,7 +413,7 @@ function scopeFromRemoteUrl(remote: string) {
     );
     if (url.search || url.hash) return null;
     const legacy = url.hostname.endsWith(".visualstudio.com");
-    const parts = url.pathname.slice(1).split("/").map(decodeURIComponent);
+    const parts = url.pathname.slice(1).replace(/\/+$/u, "").split("/").map(decodeURIComponent);
     let organization: string | undefined;
     if (
       url.protocol === "ssh:" &&
@@ -503,9 +512,15 @@ export interface AzureCliInvocation {
   /** Arguments `az` needs before the caller's, to run the CLI in UTF-8 mode. */
   readonly args: ReadonlyArray<string>;
   readonly env?: NodeJS.ProcessEnv;
+  /** Arguments that run `BATCH_SCRIPT` in the same interpreter; absent where only the launcher is known. */
   readonly batchArgs?: ReadonlyArray<string>;
 }
 
+/**
+ * Runs each command on stdin through az's own entry module, as the launcher would, and ends what
+ * it wrote to each stream with `<boundary> <exit code>`. Starting Python is most of an `az` call
+ * on Windows, and here it is paid once.
+ */
 const BATCH_SCRIPT = `import json, runpy, sys, traceback
 boundary = sys.argv[1]
 for args in json.load(sys.stdin):
@@ -522,12 +537,14 @@ for args in json.load(sys.stdin):
         stream.write("%s %s\\n" % (boundary, code))
         stream.flush()
 `;
+// The host's own cap for one command's output, kept for each command of a batch.
 const BATCH_OUTPUT_BYTES_PER_COMMAND = 1_000_000;
 
 const encodeCommands = Schema.encodeSync(
   Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
 );
 
+/** What each command of a batch wrote to one stream, and the exit code its marker carries. */
 function batchSegments(output: string, boundary: string) {
   const segments: Array<{ readonly text: string; readonly exitCode: string }> = [];
   let start = 0;
@@ -581,7 +598,7 @@ export const textOption = (option: string, value: string) =>
 /** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
-  const invocation: AzureCliInvocation = yield* azureCliInvocation();
+  const invocation = yield* azureCliInvocation();
 
   const execute: AzureDevOpsCli["Service"]["execute"] = Effect.fn("AzureDevOpsCli.execute")(
     function* (input) {
@@ -604,7 +621,7 @@ export const make = Effect.gen(function* () {
                 GIT_OBJECT_DIRECTORY: undefined,
                 GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
               },
-              timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+              timeoutMs: input.timeoutMs ?? AZ_TIMEOUT_MS,
               maxOutputBytes: 64 * 1024,
               allowNonZeroExit: true,
             })
@@ -628,7 +645,7 @@ export const make = Effect.gen(function* () {
           ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
           classifyFailure: classifyAzFailure,
           notFoundDetail: "Pull request not found.",
-          timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          timeoutMs: input.timeoutMs ?? AZ_TIMEOUT_MS,
           ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
         })
         .pipe(
@@ -652,6 +669,7 @@ export const make = Effect.gen(function* () {
     readonly commands: ReadonlyArray<ReadonlyArray<string>>;
     readonly batchArgs: ReadonlyArray<string>;
   }) {
+    // Random, so nothing a command prints can pass for the marker that ends its output.
     const boundary = SecureRandom.uuidV4Unsafe();
     return yield* process
       .run({
@@ -661,24 +679,17 @@ export const make = Effect.gen(function* () {
         cwd: input.cwd,
         ...(invocation.env === undefined ? {} : { env: invocation.env }),
         stdin: encodeCommands(input.commands),
-        timeoutMs: DEFAULT_TIMEOUT_MS,
+        timeoutMs: AZ_TIMEOUT_MS,
         maxOutputBytes: input.commands.length * BATCH_OUTPUT_BYTES_PER_COMMAND,
       })
       .pipe(
         Effect.map((output) => {
-          if (
-            output.stdoutTruncated ||
-            output.stderrTruncated ||
-            output.stdoutInvalidUtf8 ||
-            output.stderrInvalidUtf8
-          )
-            return [];
           const stdout = batchSegments(output.stdout, boundary);
           const stderr = batchSegments(output.stderr, boundary);
           return input.commands.map((_, index) => {
             const written = stdout[index];
             const logged = stderr[index];
-            return written?.exitCode === "0" && logged?.exitCode === "0"
+            return written?.exitCode === "0" && logged !== undefined
               ? {
                   ...output,
                   stdout: written.text,
@@ -689,23 +700,24 @@ export const make = Effect.gen(function* () {
               : undefined;
           });
         }),
-        Effect.catch(() =>
-          Effect.logDebug("Azure batch failed, falling back to separate read commands").pipe(
-            Effect.as([]),
-          ),
-        ),
+        // Whatever the batch could not answer is asked again, one command per process.
+        Effect.orElseSucceed(() => []),
       );
   });
 
   const executeAll: AzureDevOpsCli["Service"]["executeAll"] = Effect.fn(
     "AzureDevOpsCli.executeAll",
-  )(function* (input) {
+  )(function* (input: {
+    readonly cwd: string;
+    readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+    readonly concurrency: number;
+  }) {
     const { batchArgs } = invocation;
     const answered =
       batchArgs === undefined || input.commands.length < 2 || input.commands.some(detectsScope)
         ? []
         : yield* executeBatch({ ...input, batchArgs });
-    return yield* Effect.forEach(
+    const results = yield* Effect.forEach(
       input.commands,
       (args, index) => {
         const output = answered[index];
@@ -715,6 +727,8 @@ export const make = Effect.gen(function* () {
       },
       { concurrency: input.concurrency },
     );
+    // `forEach` answers in order, one per command; only the tuple's length is lost.
+    return results as never;
   });
 
   const executeJson = (input: Parameters<AzureDevOpsCli["Service"]["execute"]>[0]) =>
@@ -731,6 +745,7 @@ export const make = Effect.gen(function* () {
   ) {
     const scope = scopeFromRemoteUrl(input.repository.trim());
     if (scope) {
+      // scopeFromRemoteUrl rejects values starting with `@`, so none of these reads a file.
       return {
         args: [
           `${nameOption}=${scope.repository}`,

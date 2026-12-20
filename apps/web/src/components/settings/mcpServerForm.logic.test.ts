@@ -1,5 +1,5 @@
 import type { McpServerConfig } from "@cocode/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { configOf, draftOf, draftProblem } from "./mcpServerForm.logic";
 
@@ -14,16 +14,15 @@ const saved: McpServerConfig = {
 };
 
 describe("MCP server form", () => {
-  it("keeps a saved secret, moves it on a rename, and preserves or toggles enabled state", () => {
-    const draft = draftOf("tracker", saved.transport, saved.enabled);
-    expect(configOf(draft)).toEqual(saved);
-    expect(configOf({ ...draft, enabled: true })).toEqual({ ...saved, enabled: true });
+  it("keeps a saved secret, moves it on a rename, and keeps what the form doesn't edit", () => {
+    const draft = draftOf("tracker", saved.transport);
+    expect(configOf(draft, saved)).toEqual(saved);
 
     const renamed = {
       ...draft,
       variables: draft.variables.map((variable) => ({ ...variable, name: "X-Api-Key" })),
     };
-    expect(configOf(renamed).transport).toMatchObject({
+    expect(configOf(renamed, saved).transport).toMatchObject({
       headers: [
         {
           name: "X-Api-Key",
@@ -56,9 +55,7 @@ describe("MCP server form", () => {
         },
       },
     };
-    expect(configOf(draftOf("gmail", withClient.transport, withClient.enabled))).toEqual(
-      withClient,
-    );
+    expect(configOf(draftOf("gmail", withClient.transport), withClient)).toEqual(withClient);
     const cleared = draftOf("gmail", withClient.transport);
     expect(
       configOf({ ...cleared, oauth: { ...cleared.oauth, manual: false } }).transport,
@@ -90,5 +87,23 @@ describe("MCP server form", () => {
     expect(
       draftProblem({ ...draft, url: "tracker.example/mcp?token=${MCP_TOKEN}" }, new Set()),
     ).toMatchObject({ field: "url", reason: "invalid" });
+  });
+
+  it("validates URLs in browsers without URL.canParse", () => {
+    const canParse = vi.spyOn(URL, "canParse").mockImplementation(() => {
+      throw new TypeError("URL.canParse is not a function");
+    });
+    try {
+      const draft = draftOf("tracker", saved.transport);
+      expect(draftProblem(draft, new Set())).toBeUndefined();
+      expect(
+        draftProblem(
+          { ...draft, oauth: { ...draft.oauth, manual: true, issuer: "ftp://issuer.example" } },
+          new Set(),
+        ),
+      ).toMatchObject({ field: "issuer", reason: "invalid" });
+    } finally {
+      canParse.mockRestore();
+    }
   });
 });

@@ -6,6 +6,7 @@ import { enableCliCompileCache } from "./cliCompileCache.ts";
 export async function runCliCommand() {
   const command = process.argv[2];
   if (process.argv.length === 3 && (command === "--version" || command === "-v")) {
+    // SSH setup probes the installed version; it needs neither the socket guards nor Effect.
     const { printCliVersion } = await import("./cliVersion.ts");
     printCliVersion();
     return;
@@ -18,14 +19,7 @@ export async function runCliCommand() {
   extendConnectionAttemptTimeout();
   if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
-    const [, , , worktreePath, adminDir] = process.argv;
-    if (!worktreePath || !adminDir) throw new Error("Missing linked worktree paths.");
-    try {
-      removeWorktreeContents(worktreePath, adminDir);
-    } catch (error) {
-      process.stderr.write(error instanceof Error ? error.message : String(error));
-      process.exitCode = 1;
-    }
+    removeWorktreeContents(process.argv[3]!);
   } else if (command === "__document-text") {
     const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
     try {
@@ -34,19 +28,35 @@ export async function runCliCommand() {
       if (error instanceof Error && "code" in error && /^E[A-Z0-9]+$/.test(String(error.code))) {
         throw error;
       }
+      // Exit 2 identifies document rejections; OS and process failures remain retryable.
       process.exitCode = 2;
     }
+  } else if (command === "__service-preflight") {
+    // The launcher checks the staged runtime again on the user's restart path.
+    enableCliCompileCache();
+    const { runServicePreflightCli } = await import("./cli/servicePreflight.ts");
+    runServicePreflightCli(process.argv.slice(3));
   } else if (command === "__managed-chatgpt-token") {
     const { runManagedChatGptTokenCli } = await import("./cli/managedChatGptToken.ts");
     await runManagedChatGptTokenCli(process.argv.slice(3));
   } else if (command === "acp-mcp-bridge" || command === "acp-mcp-call") {
+    // Spawned per ACP session and per fallback tool call, so reuse the compiled Effect chunks.
+    enableCliCompileCache();
     const { runAcpMcpCliFastPath } = await import("./mcp/AcpMcpStdioBridge.ts");
     await runAcpMcpCliFastPath(command, process.argv.slice(3));
+  } else if (command === "__shell-open") {
+    const { runWindowsShellOpenWorker } = await import("./process/windowsShellOpenWorker.ts");
+    runWindowsShellOpenWorker();
   } else if (command === "__peer-name-lookup") {
     const { runPeerNameLookupWorker } = await import("./peer/peerNameLookupWorker.ts");
     runPeerNameLookupWorker();
   } else if (command === "__speech-worker") {
     const mode = process.argv[3];
+    if (mode === "synthesis") {
+      const { runLocalSynthesisWorker } = await import("./speech/localSynthesisWorker.ts");
+      await runLocalSynthesisWorker();
+      return;
+    }
     if (mode !== "discover" && mode !== "model") throw new Error("Unknown speech worker mode.");
     const { runNativeSpeechWorker } = await import("./speech/native.ts");
     await runNativeSpeechWorker(mode, process.argv[4]);

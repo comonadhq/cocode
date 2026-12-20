@@ -104,6 +104,7 @@ const decodeApiError = Schema.decodeUnknownOption(ApiError);
 const decodeApiErrorEnvelope = Schema.decodeUnknownOption(ApiErrorEnvelope);
 const isCatalogError = Schema.is(CursorSdkCatalogError);
 
+// Catalog discovery uses public HTTP routes so signed-in startup does not initialize the agent runtime.
 const makeLiveProbes = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
   const baseUrl = (yield* Config.String("CURSOR_BACKEND_URL").pipe(

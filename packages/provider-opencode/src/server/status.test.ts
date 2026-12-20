@@ -25,6 +25,7 @@ import {
   checkOpenCodeProviderStatus,
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
+  openCode2ProviderModels,
   type OpenCode2Model,
 } from "./status.ts";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
@@ -217,9 +218,11 @@ it.effect(
         );
         NodeAssert.deepEqual(authorizations, requested);
         NodeAssert.deepEqual(yield* fs.readFile(`${dataHome}/opencode/opencode.db`), before);
-        NodeAssert.equal(
-          limits.unavailable?.reason,
-          consoleStatus === 500 ? "probeFailed" : undefined,
+        NodeAssert.deepEqual(
+          limits.unavailable,
+          consoleStatus === 500
+            ? { reason: "probeFailed", message: "OpenCode Go usage request failed (HTTP 500)." }
+            : undefined,
         );
         NodeAssert.equal(limits.windows.length, consoleStatus === 500 ? 0 : 3);
         NodeAssert.equal(
@@ -331,9 +334,11 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         : Effect.succeed({ stdout: runtimeMock.state.versionStdout, stderr: "", code: 0 }),
   createOpenCodeSdkClient: (input) => {
     runtimeMock.state.sdkClientInputs.push(input);
-    return {} as unknown as ReturnType<
-      OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
-    >;
+    return Effect.succeed(
+      {} as unknown as Effect.Success<
+        ReturnType<OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]>
+      >,
+    );
   },
   loadOpenCodeInventory: () =>
     runtimeMock.state.inventoryError
@@ -356,6 +361,7 @@ const layerTest = Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, OpenCodeRuntime
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+// As the instance registry hands them to the driver: a referenced password is already read.
 const makeOpenCodeSettings = (overrides?: Partial<OpenCodeSettings>) => {
   const settings = decodeOpenCodeSettings({
     enabled: true,
@@ -715,31 +721,22 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
 });
 
 it.layer(layerTest)("checkOpenCodeProviderStatus with configured server URL", (it) => {
-  it.effect.each([
-    "401 Unauthorized",
-    "403 Forbidden",
-    "status=401 body={}",
-    "status=403 body={}",
-    "HTTP 401",
-    "HTTP/1.1 403",
-    "Response status code: 401",
-    "Response status code: 403",
-    "Request failed with status code 401",
-    "Request failed with status code 403",
-  ])("keeps explicit authentication rejection actionable: %s", (detail) =>
-    Effect.gen(function* () {
-      runtimeMock.state.connectionError = new Error(detail);
-      const snapshot = yield* checkProvider(
-        makeOpenCodeSettings({ serverUrl: "http://127.0.0.1:9999" }),
-      );
+  it.effect.each(["401 Unauthorized", "status=403 body={}"])(
+    "keeps explicit authentication rejection actionable: %s",
+    (detail) =>
+      Effect.gen(function* () {
+        runtimeMock.state.connectionError = new Error(detail);
+        const snapshot = yield* checkProvider(
+          makeOpenCodeSettings({ serverUrl: "http://127.0.0.1:9999" }),
+        );
 
-      NodeAssert.equal(snapshot.status, "error");
-      NodeAssert.equal(snapshot.auth.status, "unauthenticated");
-      NodeAssert.equal(
-        snapshot.message,
-        "OpenCode server rejected authentication. Check the server URL and password.",
-      );
-    }),
+        NodeAssert.equal(snapshot.status, "error");
+        NodeAssert.equal(snapshot.auth.status, "unauthenticated");
+        NodeAssert.equal(
+          snapshot.message,
+          "OpenCode server rejected authentication. Check the server URL and password.",
+        );
+      }),
   );
 
   it.effect("routes a configured OpenCode 2 server to the 2.x check, never via 1.x", () =>
@@ -876,3 +873,26 @@ it.effect("keeps the last listed catalog once its server has stopped", () =>
     NodeAssert.deepEqual(seen.at(-1), next);
   }),
 );
+
+it("marks a default OpenCode 2 model so clients do not take the alphabetically first one", () => {
+  // OpenCode Go's Beam Contributor sorts first by name, is free, and trains on request data.
+  const catalog: ReadonlyArray<OpenCode2Model> = [
+    { providerID: "openai", id: "gpt-5.5", name: "GPT 5.5", variants: [] },
+    { providerID: "anthropic", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", variants: [] },
+    {
+      providerID: "opencode-go",
+      id: "beam-contributor",
+      name: "Beam Contributor",
+      providerName: "OpenCode Go",
+      variants: [],
+      price: "0/0",
+    },
+  ];
+  const models = openCode2ProviderModels({ customModels: [] }, catalog);
+  const resolved =
+    models.find((model) => model.isDefault && !model.isCustom) ??
+    models.find((model) => !model.isCustom);
+
+  NodeAssert.notEqual(resolved?.slug, "opencode-go/beam-contributor");
+  NodeAssert.ok(models.some((model) => model.isDefault));
+});

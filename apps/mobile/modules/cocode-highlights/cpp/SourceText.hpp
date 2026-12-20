@@ -7,6 +7,7 @@
 
 namespace margelo::nitro::cocodehighlights {
 
+/** A JS string as the UTF-8 bytes the lexer reads. */
 struct SourceText {
   std::string utf8;
 };

@@ -1,7 +1,6 @@
 // Agent steps in a linked environment: the same three operations, as that environment's CoCode tools.
 import {
   type EnvironmentId,
-  MAX_MCP_WAIT_TIMEOUT_MS,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
@@ -35,6 +34,9 @@ import {
 // A run acts for whoever owns this environment, not for an agent with modes of its own, so the
 // only ceiling on what it starts there is the access the link was paired with.
 const LIMITS = { runtimeMode: "full-access", interactionMode: "default" } as const;
+
+// CoCode Connect's edge drops a request that is idle for about 100 s, and cocode_thread_wait caps at 45 s.
+const WAIT_PIECE = Duration.seconds(45);
 
 /** The link is gone or the thread is: asking again cannot help. */
 const isFinal = (error: OrchestratorMcpFailure) =>
@@ -93,9 +95,7 @@ export const make = Effect.gen(function* () {
     const target = normalizeProjectPathForComparison(path);
     let cursor: number | null = 0;
     while (cursor !== null) {
-      const page: Schema.Schema.Type<
-        typeof ProjectToolkit.tools.cocode_project_list.successSchema
-      > = yield* call(
+      const page: typeof ProjectToolkit.tools.cocode_project_list.successSchema.Type = yield* call(
         environment,
         "cocode_project_list",
         ProjectToolkit.tools.cocode_project_list.successSchema,
@@ -193,11 +193,8 @@ export const make = Effect.gen(function* () {
     requestId: string,
     here: EnvironmentId,
   ) {
-    if (!(yield* links.enabled)) {
-      return yield* new WorkflowAgentError({
-        reason:
-          "Linked environments is off on this machine, so an agent step cannot run in another one. Turn it on in Settings → Labs.",
-      });
+    if (links.disabled !== undefined) {
+      return yield* new WorkflowAgentError({ reason: links.disabled });
     }
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
@@ -267,7 +264,7 @@ export const make = Effect.gen(function* () {
       // The newest turn already seen to end without the result, so quiet is not restarted by it.
       let counted = turnId;
       while (true) {
-        const piece = Math.min(left, MAX_MCP_WAIT_TIMEOUT_MS);
+        const piece = Math.min(left, Duration.toMillis(WAIT_PIECE));
         const waited = yield* call(
           environment,
           "cocode_thread_wait",
@@ -309,17 +306,20 @@ export const make = Effect.gen(function* () {
         {
           threadId: turn.threadId,
           runId: turn.turnId,
-          timeoutMs: MAX_MCP_WAIT_TIMEOUT_MS,
+          timeoutMs: Duration.toMillis(WAIT_PIECE),
         },
       );
       if (waited.timedOut) continue;
       // The wait follows restart continuations, so the run it names may be a later one.
       const turnId = waited.runId ?? turn.turnId;
+      // The newest activity carries a turn's error, so a failed turn needs no second read.
       const read = yield* call(environment, "cocode_thread_read", OrchestratorMcpThreadReadResult, {
         threadId: turn.threadId,
-        limit: 1,
+        view: "activity",
+        limit: 10,
         runLimit: 50,
       });
+      // The read lists only the newest runs; an older turn's status is the one the wait gave.
       const status = read.recentRuns.find((run) => run.runId === turnId)?.status ?? waited.status;
       if (status === "completed") {
         const output =
@@ -339,7 +339,14 @@ export const make = Effect.gen(function* () {
         status === "cancelled" ||
         status === "rolled_back"
       ) {
-        return { ending: status === "failed" ? "failed" : "stopped", detail: status, reply: "" };
+        const error = read.items.findLast(
+          (item) => item.type === "error" && item.runId === turnId,
+        )?.text;
+        return {
+          ending: status === "failed" ? "failed" : "stopped",
+          detail: error ? `${status}: ${error}` : status,
+          reply: "",
+        };
       }
       // The wait answered for a turn that has not ended. Asking again at once would spin.
       yield* Effect.sleep("5 seconds");

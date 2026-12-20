@@ -1,12 +1,13 @@
+import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
   AuthTerminalOperateScope,
-  managedCapabilityDenial,
   type EnvironmentId,
   type ProjectId,
   type WorktreeLayoutCommand,
 } from "@cocode/contracts";
+import { getMessages, msg } from "gt-react";
 
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { filesystemEnvironment } from "./state/filesystem";
@@ -88,6 +89,7 @@ export async function ensureWorktreeLayoutApproved(input: {
   readonly projectId: ProjectId;
   readonly projectTitle: string;
 }): Promise<WorktreeLayoutApprovalOutcome> {
+  const m = await getMessages();
   const { environmentId, projectId } = input;
   if (!readEnvironmentScope(environmentId, AuthFilesystemReadScope)) return { status: "proceed" };
   const read = await runAtomCommand(
@@ -103,13 +105,16 @@ export async function ensureWorktreeLayoutApproved(input: {
   const policy = appAtomRegistry
     .get(environmentPresentations.serverConfigsAtom)
     .get(environmentId)?.managedPolicy;
-  if (managedCapabilityDenial(policy, "worktreeLayoutCommands") !== undefined)
+  if (managedCapabilityDenial(policy, "worktreeLayoutCommands", m) !== undefined)
     return { status: "proceed" };
   if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
     return {
       status: "blocked",
-      message:
-        "This project sets up worktrees with its own command, which nobody has approved as it is written now. This connection cannot approve it: approve it from a client that can use the terminal.",
+      message: m(
+        msg(
+          "This project sets up worktrees with its own command, which nobody has approved as it is written now. This connection cannot approve it: approve it from a client that can use the terminal.",
+        ),
+      ),
     };
   }
   if (!(await requestWorktreeLayoutApproval({ projectTitle: input.projectTitle, commands }))) {
@@ -132,7 +137,9 @@ export async function ensureWorktreeLayoutApproved(input: {
     return {
       status: "blocked",
       message:
-        error instanceof Error ? error.message : "Could not approve the worktree layout command.",
+        error instanceof Error
+          ? error.message
+          : m(msg("Could not approve the worktree layout command.")),
     };
   }
   return { status: "proceed" };

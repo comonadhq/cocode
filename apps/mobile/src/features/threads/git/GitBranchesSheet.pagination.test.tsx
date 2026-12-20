@@ -1,7 +1,7 @@
 import type { VcsListRefsInput, VcsListRefsResult, VcsRef } from "@cocode/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { act, type ReactNode } from "react";
+import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -18,6 +18,17 @@ const harness = vi.hoisted(() => ({
   // Requests this returns true for stay unanswered until the test sets their atom.
   holds: (_input: VcsListRefsInput): boolean => false,
 }));
+
+// Holds a row or button for as long as it is mounted, with its latest props: React skips a child
+// whose props did not change, so recording on each call would miss what is still on screen.
+function useMounted(mounted: Map<string, PressProps>, props: PressProps) {
+  useLayoutEffect(() => {
+    mounted.set(props.label, props);
+    return () => {
+      if (mounted.get(props.label) === props) mounted.delete(props.label);
+    };
+  });
+}
 
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
@@ -37,36 +48,18 @@ vi.mock("../../../components/ui/ListSection", () => ({
     return props.children;
   },
 }));
-vi.mock("../../../components/ui/ListChoiceRow", async () => {
-  const { useEffect } = await import("react");
-  return {
-    ListChoiceRow: (props: PressProps) => {
-      harness.rows.set(props.label, props);
-      useEffect(
-        () => () => {
-          harness.rows.delete(props.label);
-        },
-        [props.label],
-      );
-      return null;
-    },
-  };
-});
-vi.mock("./gitSheetComponents", async () => {
-  const { useEffect } = await import("react");
-  return {
-    SheetActionButton: (props: PressProps) => {
-      harness.buttons.set(props.label, props);
-      useEffect(
-        () => () => {
-          harness.buttons.delete(props.label);
-        },
-        [props.label],
-      );
-      return null;
-    },
-  };
-});
+vi.mock("../../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: (props: PressProps) => {
+    useMounted(harness.rows, props);
+    return null;
+  },
+}));
+vi.mock("./gitSheetComponents", () => ({
+  SheetActionButton: (props: PressProps) => {
+    useMounted(harness.buttons, props);
+    return null;
+  },
+}));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: { environmentId: "environment-1", branch: null } }),
 }));

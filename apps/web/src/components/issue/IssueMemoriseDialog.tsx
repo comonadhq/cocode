@@ -8,6 +8,7 @@ import {
   SharedProjectId,
   type DirectAccountControlCommand,
 } from "@cocode/contracts/sharedContext";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { BrainIcon } from "lucide-react";
 import { useContext, useRef, useState } from "react";
 
@@ -85,6 +86,7 @@ function IssueMemoriseSession({
   readonly issueKey: string;
   readonly detail: IssueDetail;
 }) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const accountView = useAtomValue(sharedContextAccount.accountAtom);
   const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
@@ -148,7 +150,7 @@ function IssueMemoriseSession({
       if (result._tag === "Failure") {
         const message = readableFailure(
           squashAtomCommandFailure(result),
-          "Could not extract memories from this issue.",
+          gt`Could not extract memories from this issue.`,
         );
         setRawState((latest) =>
           IssueMemoryDrafts.receiveDraftError(latest, {
@@ -264,10 +266,14 @@ function IssueMemoriseSession({
             type: "success",
             title:
               syncedNext.savedCount === 0
-                ? "Reconciled pending memory batch"
-                : syncedNext.savedCount === 1
-                  ? "Saved 1 memory to shared context"
-                  : `Saved ${syncedNext.savedCount} memories to shared context`,
+                ? gt`Reconciled pending memory batch`
+                : gt`${plural(
+                    { count: syncedNext.savedCount },
+                    {
+                      one: part`Saved ${{ count: syncedNext.savedCount }} memory to shared context`,
+                      other: part`Saved ${{ count: syncedNext.savedCount }} memories to shared context`,
+                    },
+                  )}`,
           });
         }
         setRawState((latest) => {
@@ -294,9 +300,9 @@ function IssueMemoriseSession({
   const targetItems = [
     ...link.sharedProjects.map((project) => ({
       value: project.sharedProjectId,
-      label: `Project: ${project.name}`,
+      label: gt`Project: ${{ name: project.name }}`,
     })),
-    { value: PERSONAL_TARGET_VALUE, label: "Personal memory" },
+    { value: PERSONAL_TARGET_VALUE, label: gt`Personal memory` },
   ];
   const activeTarget = state.target;
   const currentTargetValue =
@@ -305,7 +311,7 @@ function IssueMemoriseSession({
     activeTarget._tag === "project"
       ? (link.sharedProjects.find(
           (project) => project.sharedProjectId === activeTarget.sharedProjectId,
-        )?.name ?? "this shared project")
+        )?.name ?? gt`this shared project`)
       : null;
 
   return (
@@ -317,7 +323,7 @@ function IssueMemoriseSession({
         onClick={() => startLoad(false)}
       >
         <BrainIcon aria-hidden className="size-3" />
-        Memorise
+        <T>Memorise</T>
       </Button>
 
       {state.phase !== "closed" ? (
@@ -329,9 +335,13 @@ function IssueMemoriseSession({
         >
           <DialogPopup showCloseButton={!state.saving}>
             <DialogHeader>
-              <DialogTitle>Memorise {detail.displayKey}</DialogTitle>
+              <DialogTitle>
+                <T>
+                  Memorise <Var>{detail.displayKey}</Var>
+                </T>
+              </DialogTitle>
               <DialogDescription>
-                Review extracted memories before saving them to shared context.
+                <T>Review extracted memories before saving them to shared context.</T>
               </DialogDescription>
             </DialogHeader>
 
@@ -339,9 +349,14 @@ function IssueMemoriseSession({
               {detail.capabilities.internalComments === true ? (
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2">
                   <div className="min-w-0">
-                    <Label htmlFor="issue-memorise-internal-notes">Include internal notes</Label>
+                    <Label htmlFor="issue-memorise-internal-notes">
+                      <T>Include internal notes</T>
+                    </Label>
                     <p className="text-xs text-muted-foreground">
-                      Jira Service Management internal notes stay excluded unless you turn this on.
+                      <T>
+                        Jira Service Management internal notes stay excluded unless you turn this
+                        on.
+                      </T>
                     </p>
                   </div>
                   <Switch
@@ -358,37 +373,45 @@ function IssueMemoriseSession({
                 <Alert variant="warning">
                   <AlertTitle>
                     {state.pendingSingle !== null
-                      ? "Pending save needs confirmation"
-                      : "Pending batch needs confirmation"}
+                      ? gt`Pending save needs confirmation`
+                      : gt`Pending batch needs confirmation`}
                   </AlertTitle>
                   <AlertDescription>
                     {state.pendingSingle !== null
-                      ? "A previous memory save did not receive a reply. Editing is locked until you retry and confirm it."
+                      ? gt`A previous memory save did not receive a reply. Editing is locked until you retry and confirm it.`
                       : link.batchControlSupported
-                        ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
-                        : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."}
+                        ? gt`An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it.`
+                        : gt`An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again.`}
                   </AlertDescription>
                 </Alert>
               ) : null}
 
               {state.legacyRelay ? (
                 <Alert variant="warning">
-                  <AlertTitle>Legacy relay mode</AlertTitle>
+                  <AlertTitle>
+                    <T>Legacy relay mode</T>
+                  </AlertTitle>
                   <AlertDescription>
-                    This relay saves selected memories one by one. Update CoCode Connect for batch
-                    saves.
+                    <T>
+                      This relay saves selected memories one by one. Update CoCode Connect for batch
+                      saves.
+                    </T>
                   </AlertDescription>
                 </Alert>
               ) : null}
 
               {state.relinkPending ? (
                 <Alert variant="warning">
-                  <AlertTitle>Project link changed</AlertTitle>
+                  <AlertTitle>
+                    <T>Project link changed</T>
+                  </AlertTitle>
                   <AlertDescription>
                     <div className="flex flex-col gap-2">
                       <span>
-                        This project&apos;s shared-context link changed while drafts were open.
-                        Confirm the destination before saving.
+                        <T>
+                          This project&apos;s shared-context link changed while drafts were open.
+                          Confirm the destination before saving.
+                        </T>
                       </span>
                       <div>
                         <Button
@@ -405,7 +428,7 @@ function IssueMemoriseSession({
                             )
                           }
                         >
-                          Confirm target
+                          <T>Confirm target</T>
                         </Button>
                       </div>
                     </div>
@@ -416,7 +439,9 @@ function IssueMemoriseSession({
               {state.phase === "loading" ? (
                 <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                   <Spinner />
-                  <span>Extracting memory drafts from issue history…</span>
+                  <span>
+                    <T>Extracting memory drafts from issue history…</T>
+                  </span>
                 </div>
               ) : null}
 
@@ -424,20 +449,22 @@ function IssueMemoriseSession({
                 <Alert variant="warning">
                   <AlertTitle>
                     {state.unavailableReason === "no-text-generation-model"
-                      ? "No text generation model ready"
-                      : "Could not generate memory drafts"}
+                      ? gt`No text generation model ready`
+                      : gt`Could not generate memory drafts`}
                   </AlertTitle>
                   <AlertDescription>
                     {state.unavailableReason === "no-text-generation-model"
-                      ? "Configure a ready provider model in Settings to extract issue memories."
-                      : "The text generation model did not return drafts. Try again."}
+                      ? gt`Configure a ready provider model in Settings to extract issue memories.`
+                      : gt`The text generation model did not return drafts. Try again.`}
                   </AlertDescription>
                 </Alert>
               ) : null}
 
               {state.phase === "error" && state.errorMessage !== null ? (
                 <Alert variant="error">
-                  <AlertTitle>Could not extract drafts</AlertTitle>
+                  <AlertTitle>
+                    <T>Could not extract drafts</T>
+                  </AlertTitle>
                   <AlertDescription>{state.errorMessage}</AlertDescription>
                 </Alert>
               ) : null}
@@ -452,13 +479,17 @@ function IssueMemoriseSession({
 
                   {state.errorMessage !== null ? (
                     <Alert variant="error">
-                      <AlertTitle>Some memories were not saved</AlertTitle>
+                      <AlertTitle>
+                        <T>Some memories were not saved</T>
+                      </AlertTitle>
                       <AlertDescription>{state.errorMessage}</AlertDescription>
                     </Alert>
                   ) : null}
 
                   <div className="space-y-2">
-                    <Label htmlFor="issue-memorise-target">Save destination</Label>
+                    <Label htmlFor="issue-memorise-target">
+                      <T>Save destination</T>
+                    </Label>
                     <Select
                       id="issue-memorise-target"
                       value={currentTargetValue}
@@ -478,7 +509,7 @@ function IssueMemoriseSession({
                         );
                       }}
                     >
-                      <SelectTrigger aria-label="Save destination">
+                      <SelectTrigger aria-label={gt`Save destination`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectPopup>
@@ -508,14 +539,18 @@ function IssueMemoriseSession({
                             )
                           }
                         />
-                        <span>Also link this project to {targetProjectName}</span>
+                        <span>
+                          <T>
+                            Also link this project to <Var>{targetProjectName}</Var>
+                          </T>
+                        </span>
                       </label>
                     ) : null}
                   </div>
 
                   {state.items.length === 0 ? (
                     <p className="py-4 text-sm text-muted-foreground">
-                      No durable memories found in this issue.
+                      <T>No durable memories found in this issue.</T>
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -527,7 +562,7 @@ function IssueMemoriseSession({
                           <div className="flex items-center justify-between gap-2">
                             <label className="flex items-center gap-2 text-xs font-medium">
                               <Checkbox
-                                aria-label={`Select memory ${index + 1}`}
+                                aria-label={gt`Select memory ${{ index: index + 1 }}`}
                                 checked={item.selected}
                                 disabled={editingLocked}
                                 onCheckedChange={() =>
@@ -536,17 +571,21 @@ function IssueMemoriseSession({
                                   )
                                 }
                               />
-                              <span>Memory {index + 1}</span>
+                              <span>
+                                <T>
+                                  Memory <Var>{index + 1}</Var>
+                                </T>
+                              </span>
                             </label>
                             <Badge
                               size="sm"
                               variant={item.certainty === "clear" ? "secondary" : "warning"}
                             >
-                              {item.certainty === "clear" ? "Clear" : "Uncertain"}
+                              {item.certainty === "clear" ? gt`Clear` : gt`Uncertain`}
                             </Badge>
                           </div>
                           <Textarea
-                            aria-label={`Memory ${index + 1} statement`}
+                            aria-label={gt`Memory ${{ index: index + 1 }} statement`}
                             value={item.statement}
                             disabled={editingLocked}
                             rows={2}
@@ -573,21 +612,27 @@ function IssueMemoriseSession({
 
             <DialogFooter>
               <Button variant="outline" disabled={state.saving} onClick={close}>
-                Cancel
+                <T>Cancel</T>
               </Button>
               {state.phase === "error" || state.phase === "unavailable" ? (
-                <Button onClick={() => startLoad(state.includeInternalNotes)}>Try again</Button>
+                <Button onClick={() => startLoad(state.includeInternalNotes)}>
+                  <T>Try again</T>
+                </Button>
               ) : state.phase === "ready" && (state.items.length > 0 || pendingReconcile) ? (
                 <Button disabled={saveDisabled} onClick={handleSave}>
                   {pendingReconcile
                     ? state.saving
-                      ? "Retrying…"
-                      : "Retry pending save"
+                      ? gt`Retrying…`
+                      : gt`Retry pending save`
                     : state.saving
-                      ? "Saving…"
-                      : selectedCount === 1
-                        ? "Save 1 memory"
-                        : `Save ${selectedCount} memories`}
+                      ? gt`Saving…`
+                      : gt`${plural(
+                          { count: selectedCount },
+                          {
+                            one: part`Save ${{ count: selectedCount }} memory`,
+                            other: part`Save ${{ count: selectedCount }} memories`,
+                          },
+                        )}`}
                 </Button>
               ) : null}
             </DialogFooter>

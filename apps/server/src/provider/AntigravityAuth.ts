@@ -32,6 +32,9 @@ import {
 import type { ProviderAuthController } from "./ProviderAuthService.ts";
 
 const AUTH_TIMEOUT_MS = 300_000;
+// Once initialized, a healthy agent shows the Google link within seconds; its bundled Python has no
+// IPv4 fallback, so broken IPv6 stalls each Google request. Startup is timed separately: the
+// one-file runtime unpacks on every launch (about a minute on Windows) before it answers initialize.
 const NO_RESPONSE_HINT_MS = 30_000;
 const STARTUP_HINT_MS = 90_000;
 const NOT_STARTED_MESSAGE =
@@ -239,7 +242,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             if (operation !== "idle") {
               return yield* setupError(
                 "startProcess",
-                "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
+                operation === "closed"
+                  ? "This Antigravity session belongs to a provider instance that was reconfigured. Send the message again to start a new session."
+                  : "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
               );
             }
             processes.add(owned);
@@ -352,6 +357,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           : { onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "loopback") },
       );
       const startupHint = yield* publishStartingHint(flow, STARTUP_HINT_MS, NOT_STARTED_MESSAGE);
+      // `start` reuses this memoized handshake.
       yield* runtime.initialize();
       flow.initialized = true;
       yield* Fiber.interrupt(startupHint);

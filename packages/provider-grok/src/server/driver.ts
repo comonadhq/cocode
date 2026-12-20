@@ -20,7 +20,7 @@ import {
   enrichGrokSnapshot,
 } from "./status.ts";
 import { grokUsageReader } from "./usage.ts";
-import { needsUsageAccessLimits } from "@cocode/provider-core/server/usageLimits";
+import { withUsageAccess } from "@cocode/provider-core/server/usageLimits";
 import { readGrokAccount } from "./usageLimits.ts";
 import { makeManagedServerProvider } from "@cocode/provider-core/server/managedProvider";
 import {
@@ -223,7 +223,9 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
                     usageLimits,
                   })),
                 )
-              : Effect.map(needsUsageAccessLimits, (usageLimits) => ({ ...snapshot, usageLimits })),
+              : withUsageAccess(Effect.succeed(false), Effect.die("usageAccess false branch")).pipe(
+                  Effect.map((usageLimits) => ({ ...snapshot, usageLimits })),
+                ),
           ),
       ),
       Effect.map(stampIdentity),
@@ -243,7 +245,9 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
               ...(email ? { auth: { email } } : {}),
             })),
           )
-        : Effect.map(needsUsageAccessLimits, (usageLimits) => ({ usageLimits })),
+        : withUsageAccess(Effect.succeed(false), Effect.die("usageAccess false branch")).pipe(
+            Effect.map((usageLimits) => ({ usageLimits })),
+          ),
     ).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(FileSystem.FileSystem, fileSystem),

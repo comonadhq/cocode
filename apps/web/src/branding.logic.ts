@@ -13,14 +13,17 @@ export function formatAppDisplayName(input: {
 
 function resolveHostedAppChannelLabel(channel: string | null | undefined): string | null {
   const normalized = channel?.trim().toLowerCase();
+  // oxlint-disable-next-line cocode/no-untranslated-copy -- release channel name, part of the product name
   return normalized === "nightly" ? "Nightly" : normalized === "latest" ? "Latest" : null;
 }
 
+/** Stage label of a web build. vite.config.ts stamps it into index.html's title too. */
 export function resolveWebAppStageLabel(input: {
   readonly hostedAppChannel: string | null | undefined;
   readonly development: boolean;
 }): string {
   return (
+    // oxlint-disable-next-line cocode/no-untranslated-copy -- release channel name, part of the product name
     resolveHostedAppChannelLabel(input.hostedAppChannel) ?? (input.development ? "Dev" : "Latest")
   );
 }
@@ -31,7 +34,8 @@ export function resolveServerBackedAppStageLabel(input: {
 }): string {
   return input.primaryServerVersion &&
     NIGHTLY_SERVER_VERSION_PATTERN.test(input.primaryServerVersion)
-    ? "Nightly"
+    ? // oxlint-disable-next-line cocode/no-untranslated-copy -- release channel name, part of the product name
+      "Nightly"
     : input.fallbackStageLabel;
 }
 
@@ -51,10 +55,15 @@ export function resolveServerBackedAppDisplayName(input: {
     : formatAppDisplayName({ baseName: input.baseName, stageLabel });
 }
 
+/**
+ * Names the open thread: `project / thread` on desktop, where the OS already
+ * shows the app, with the app name appended in browser tabs.
+ */
 export function resolveWindowTitle(input: {
   readonly appDisplayName: string;
-  readonly project: { readonly title: string; readonly isScratch?: boolean } | null;
+  readonly projectTitle: string | null;
   readonly threadTitle: string | null;
+  /** The screen reader title: status, then thread, then project, since a screen reader reads from the start. */
   readonly screenReader?: { readonly threadStatus: string | null };
   readonly desktop: boolean;
 }): string {
@@ -64,9 +73,7 @@ export function resolveWindowTitle(input: {
     return status ? `${status}: ${input.appDisplayName}` : input.appDisplayName;
   }
 
-  const projectTitle = input.project?.isScratch
-    ? "No project"
-    : (input.project?.title.trim() ?? "");
+  const projectTitle = input.projectTitle?.trim() ?? "";
   const context =
     projectTitle === ""
       ? threadTitle

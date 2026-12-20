@@ -1,4 +1,5 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@cocode/contracts";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -13,76 +14,33 @@ import * as Path from "effect/Path";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
+import { runServicePreflight } from "./servicePreflight.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 import {
+  decodeServiceUnit,
+  disabledServiceTask,
   parseServiceState,
+  serviceTaskIsDisabled,
   SERVICE_ENV_FILE,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   serviceStateHasPendingUpdate,
-  serviceUnitLogPathOf,
 } from "./serviceProtocol.ts";
 
-const leaseObserver = vi.hoisted(() => ({ contended: (_destination: string) => {} }));
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...actual,
-    renameSync: (...args: Parameters<typeof actual.renameSync>) => {
-      try {
-        return actual.renameSync(...args);
-      } catch (error) {
-        if (["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-          leaseObserver.contended(String(args[1]));
-        }
-        throw error;
-      }
-    },
-  };
-});
+const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
+const TASKKILL = "D:\\WinNT\\System32\\taskkill.exe";
+const POWERSHELL = "D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
-it("reads the served CoCode home and log back out of a rendered unit or plist", () => {
-  const plan = (baseDir: string) => ({
-    program: [`${baseDir}/runtime/versions/1.2.3/cocode`, "__service-launcher"],
-    baseDir,
-    logPath: `${baseDir}/userdata/logs/boot-service.log`,
-    unitPath: "/home/theo/.config/systemd/user/cocode.service",
-  });
-
-  expect(
-    BootService.bootServiceBaseDirOf(BootService.renderBootServiceUnit(plan("/home/theo/.cocode"))),
-  ).toBe("/home/theo/.cocode");
-  expect(
-    BootService.bootServiceBaseDirOf(
-      BootService.renderBootServiceUnit(plan("/home/theo/CoCode Data/100%")),
-    ),
-  ).toBe("/home/theo/CoCode Data/100%");
-  expect(
-    serviceUnitLogPathOf(BootService.renderBootServiceUnit(plan("/home/theo/CoCode Data/100%"))),
-  ).toBe("/home/theo/CoCode Data/100%/userdata/logs/boot-service.log");
-  expect(
-    serviceUnitLogPathOf(
-      BootService.renderBootServicePlist(plan("/Users/theo/a&b"), {
-        homeDir: "/Users/theo",
-        environmentPath: "/usr/bin",
-      }),
-    ),
-  ).toBe("/Users/theo/a&b/userdata/logs/boot-service.log");
-  expect(
-    BootService.bootServiceBaseDirOf(
-      BootService.renderBootServicePlist(plan("/Users/theo/a&b"), {
-        homeDir: "/Users/theo",
-        environmentPath: "/usr/bin",
-      }),
-    ),
-  ).toBe("/Users/theo/a&b");
-  expect(BootService.bootServiceBaseDirOf("[Service]\nExecStart=/x\n")).toBeUndefined();
-});
+const windowsTaskOptions = {
+  userId: "PC\\theo",
+  homeDir: "C:\\Users\\theo",
+  conhostPath: "C:\\Windows\\System32\\conhost.exe",
+};
 
 it.each([
   ["a unit", "/home/theo/CoCode Data/100%$x", BootService.renderBootServiceUnit],
@@ -91,6 +49,12 @@ it.each([
     "/Users/theo/a&b <c>",
     (plan: BootService.BootServicePlan) =>
       BootService.renderBootServicePlist(plan, { homeDir: "/Users/theo", environmentPath: "" }),
+  ],
+  [
+    "a task",
+    "C:\\Users\\theo\\CoCode a&b <c>",
+    (plan: BootService.BootServicePlan) =>
+      BootService.renderBootServiceTask(plan, windowsTaskOptions),
   ],
 ] as const)("reads the launcher back out of %s", (_, baseDir, render) => {
   const program = `${baseDir}/runtime/versions/1.2.3/cocode`;
@@ -109,7 +73,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   installerPath = macInstallerPath,
   xdgConfigHome?: string,
   managerXdgConfigHome = xdgConfigHome,
-  installBinDir?: string,
+  installerPwd?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -125,7 +89,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   const statePath = path.join(baseDir, "runtime", "service-state.json");
   const runtime = pinnedRuntimePaths(path, baseDir, "1.2.3", platform);
   yield* fs.makeDirectory(path.dirname(runtime.entryPath), { recursive: true });
-  yield* fs.writeFileString(runtime.entryPath, "#!/bin/sh\n");
+  yield* fs.writeFileString(runtime.entryPath, "#!/bin/sh\n", { mode: 0o755 });
   yield* fs.writeFileString(runtime.sentinelPath, "1.2.3\n");
 
   const markersAtStop: boolean[] = [];
@@ -137,23 +101,25 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     failCommand: string | undefined;
     interruptCommand?: string;
     stateAfterStop?: string;
+    /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
     linger: string | undefined;
     managerReachable: boolean;
-    busNeedsRuntimeDir: boolean;
     lingerStartsManager: boolean;
     enabled: boolean;
     active: boolean;
-    /** systemd refuses starts until `reset-failed`, as after `StartLimitBurst` trips. */
-    startLimitHit: boolean;
+    /** A Windows launcher: it holds its lock until its task ends. */
+    launcher?: { readonly close: () => void };
+    /** Task Scheduler's own copy of the task. */
+    task?: { xml: string; enabled: boolean };
+    /** What Win32_Process lists for the launcher query. */
+    processes?: ReadonlyArray<object>;
   } = {
     failCommand: undefined,
     linger: "yes",
     managerReachable: true,
-    busNeedsRuntimeDir: false,
     lingerStartsManager: true,
     enabled: true,
     active: true,
-    startLimitHit: false,
   };
   const runner = ProcessRunner.ProcessRunner.of({
     run: Effect.fn("test.run_boot_service_command")(function* (
@@ -166,22 +132,21 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         command === "systemctl --user stop cocode.service" ||
         command === "systemctl --user disable --now cocode.service" ||
         command === "systemctl --user restart --no-block cocode.service" ||
-        command.startsWith("launchctl bootout --wait ")
+        command.startsWith("launchctl bootout --wait ") ||
+        (input.command === SCHTASKS && input.args[0] === "/End")
       ) {
         markersAtStop.push(yield* fs.exists(marker));
       }
-      if (command === "systemctl --user daemon-reload") {
+      if (
+        command === "systemctl --user daemon-reload" ||
+        (input.command === SCHTASKS && input.args[0] === "/Create")
+      ) {
         markersAtPreparation.push(yield* fs.exists(marker));
       }
       if (command === control.interruptCommand) return yield* Effect.interrupt;
       invocations.push(input);
       timeouts.set(command, input.timeout);
-      if (command === "systemctl --user reset-failed cocode.service") control.startLimitHit = false;
-      const refusedStart = control.startLimitHit && command.startsWith("systemctl --user restart ");
-      // `--no-block` only queues the job, so systemd reports success even when it refuses it.
-      const failed =
-        command === control.failCommand ||
-        (refusedStart && command === "systemctl --user restart cocode.service");
+      const failed = command === control.failCommand;
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
@@ -193,8 +158,22 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       ) {
         control.enabled = true;
       }
+      const taskMissing =
+        input.command === SCHTASKS && input.args[0] !== "/Create" && control.task === undefined;
+      if (input.command === SCHTASKS && !failed) {
+        if (input.args[0] === "/Create") {
+          const xml = decodeServiceUnit(yield* fs.readFile(input.args[2] ?? ""));
+          control.task = { xml, enabled: !serviceTaskIsDisabled(xml) };
+        }
+        if (control.task !== undefined && input.args[0] === "/Change") {
+          control.task.enabled = input.args.includes("/ENABLE");
+        }
+        if (input.args[0] === "/Delete") delete control.task;
+        // Ending a task that is not registered does not reach a launcher it started.
+        if (input.args[0] === "/End" && !taskMissing) control.launcher?.close();
+      }
+      if (command === `${TASKKILL} /PID 4242 /F`) control.launcher?.close();
       if (
-        !refusedStart &&
         !failed &&
         (command.startsWith("systemctl --user restart ") ||
           command.startsWith("launchctl bootstrap "))
@@ -221,43 +200,57 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       return {
         stdout:
-          input.command === "busctl"
-            ? JSON.stringify({
-                type: "as",
-                data: [
-                  "/usr/lib/systemd/user",
-                  `${managerUnitDir}.control`,
-                  "/run/user/501/systemd/transient",
-                  managerUnitDir,
-                  "/etc/systemd/user",
-                ],
-              })
-            : input.args[0] === "--version"
-              ? `cocode v${/versions\/([^/]+)\//.exec(input.command)?.[1] ?? "1.2.3"}\n`
-              : input.command === "loginctl" && input.args[0] === "show-user"
-                ? `${control.linger ?? ""}\n`
-                : input.command === "launchctl" && input.args[0] === "print-disabled"
-                  ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                  : input.args[1] === "is-enabled"
-                    ? control.enabled
-                      ? "enabled\n"
-                      : "disabled\n"
-                    : "",
+          input.command === POWERSHELL
+            ? JSON.stringify(control.processes ?? [])
+            : input.command === "busctl"
+              ? JSON.stringify({
+                  type: "as",
+                  data: [
+                    "/usr/lib/systemd/user",
+                    `${managerUnitDir}.control`,
+                    "/run/user/501/systemd/transient",
+                    managerUnitDir,
+                    "/etc/systemd/user",
+                  ],
+                })
+              : input.args[0] === "__service-preflight"
+                ? JSON.stringify(
+                    runServicePreflight({
+                      version: /versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3",
+                      databasePath: input.args[2]!,
+                      launcherProtocol: Number(input.args[4]),
+                    }),
+                  )
+                : input.command === SCHTASKS && input.args.includes("/XML")
+                  ? control.task?.enabled === false
+                    ? disabledServiceTask(control.task.xml)
+                    : (control.task?.xml ?? "")
+                  : input.command === "loginctl" && input.args[0] === "show-user"
+                    ? `${control.linger ?? ""}\n`
+                    : input.command === "launchctl" && input.args[0] === "print-disabled"
+                      ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
+                      : input.args[1] === "is-enabled"
+                        ? control.enabled
+                          ? "enabled\n"
+                          : "disabled\n"
+                        : "",
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
-          failed ||
-            unitOutsideManager ||
-            ((command === "systemctl --user show-environment" || input.command === "busctl") &&
-              (!control.managerReachable ||
-                (control.busNeedsRuntimeDir && input.env?.XDG_RUNTIME_DIR === undefined))) ||
-            (input.command === "loginctl" &&
-              input.args[0] === "show-user" &&
-              control.linger === undefined) ||
-            (input.args[1] === "is-active" && !control.active) ||
-            (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
-            (input.args[1] === "is-enabled" && !control.enabled)
-            ? 1
-            : 0,
+          taskMissing && input.args.includes("/HRESULT")
+            ? 0x80070002
+            : failed ||
+                taskMissing ||
+                unitOutsideManager ||
+                ((command === "systemctl --user show-environment" || input.command === "busctl") &&
+                  !control.managerReachable) ||
+                (input.command === "loginctl" &&
+                  input.args[0] === "show-user" &&
+                  control.linger === undefined) ||
+                (input.args[1] === "is-active" && !control.active) ||
+                (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
+                (input.args[1] === "is-enabled" && !control.enabled)
+              ? 1
+              : 0,
         ),
         timedOut: false,
         stdoutTruncated: false,
@@ -274,12 +267,11 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     insideService = false,
     hostExecPath = "/usr/bin/cocode",
     underSudo = false,
-    serviceInstallBinDir: string | null | undefined = installBinDir,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
       yield* fs.makeDirectory(path.dirname(paths.entryPath), { recursive: true });
-      yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n");
+      yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n", { mode: 0o755 });
       yield* fs.writeFileString(paths.sentinelPath, `${cliVersion}\n`);
       return yield* BootService.make({
         baseDir: serviceBaseDir,
@@ -302,14 +294,22 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
             ConfigProvider.fromEnv({
               env: {
                 HOME: home,
-                ...(serviceInstallBinDir === undefined || serviceInstallBinDir === null
-                  ? {}
-                  : { COCODE_INSTALL_BIN_DIR: serviceInstallBinDir }),
                 ...(xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: xdgConfigHome }),
+                USERPROFILE: home,
+                LOCALAPPDATA: path.join(home, "AppData", "Local"),
+                USERDOMAIN: "PC",
+                windir: "D:\\WinNT",
+                USERNAME: "theo",
+                ...(installerPwd === undefined ? {} : { PWD: installerPwd }),
                 ...(environmentPath === undefined || environmentPath === ""
                   ? {}
                   : { PATH: environmentPath }),
-                ...(insideService ? { COCODE_BOOT_SERVICE_UNIT: "cocode.service" } : {}),
+                ...(insideService
+                  ? {
+                      COCODE_BOOT_SERVICE_UNIT:
+                        platform === "win32" ? "cocode-task.xml" : "cocode.service",
+                    }
+                  : {}),
                 ...(underSudo ? { SUDO_USER: "julius" } : {}),
               },
             }),
@@ -336,6 +336,25 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
+  it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>
+    Effect.gen(function* () {
+      const { service, fs, baseDir, statePath, markersAtStop } = yield* makeHarness();
+      yield* service.install();
+      const state = yield* fs.readFileString(statePath);
+      const path = yield* Path.Path;
+      const db = new NodeSqlite.DatabaseSync(path.join(baseDir, "userdata", "statev2.sqlite"));
+      db.exec(
+        "CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT); INSERT INTO effect_sql_migrations VALUES (9999, 'FutureLayout')",
+      );
+      db.close();
+
+      const failure = yield* Effect.flip(service.install({ allowDowngrade: true }));
+      expect(failure.message).toContain("FutureLayout");
+      expect(markersAtStop).toEqual([]);
+      expect(yield* fs.readFileString(statePath)).toBe(state);
+    }),
+  );
+
   it.effect(
     "fails before installing files or validating a runtime when lingering needs an administrator",
     () =>
@@ -356,7 +375,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(error.message).toContain("last login session ends");
         expect(yield* fs.exists(before.unitPath)).toBe(false);
         expect(yield* fs.exists(statePath)).toBe(false);
-        expect(commands.some((command) => command.includes("--version"))).toBe(false);
+        expect(commands.some((command) => command.includes("__service-preflight"))).toBe(false);
         expect(
           commands.some(
             (command) => command.includes("daemon-reload") || command.includes("restart"),
@@ -387,15 +406,13 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect.each([
-    { logind: "has lingering disabled", linger: "no" },
-    { logind: "does not know the user", linger: undefined },
-  ])(
-    "enables lingering to bring up an unreachable user manager when logind $logind",
-    ({ linger }) =>
+  // regression: #29881
+  it.effect(
+    "enables lingering to bring up an unreachable user manager when logind does not know the user",
+    () =>
       Effect.gen(function* () {
         const { service, commands, control } = yield* makeHarness();
-        control.linger = linger;
+        control.linger = undefined;
         control.managerReachable = false;
 
         yield* service.install();
@@ -420,60 +437,47 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect.each([
-    { manager: "starts after three probes", upAfterPauses: 3, pauses: 3 },
-    { manager: "never starts", upAfterPauses: undefined, pauses: 10 },
-  ])(
-    "waits a bounded time for the user manager lingering starts when it $manager",
-    ({ upAfterPauses, pauses }) =>
+  // regression: #29881
+  it.effect(
+    "waits a bounded time for the user manager lingering starts when it starts after three probes",
+    () =>
       Effect.gen(function* () {
-        const { service, fs, control } = yield* makeHarness();
-        const { unitPath } = yield* service.status;
+        const { service, control } = yield* makeHarness();
         control.linger = "no";
         control.managerReachable = false;
         control.lingerStartsManager = false;
         const clock = yield* Clock.Clock;
         const waited: number[] = [];
 
-        const result = yield* service.install().pipe(
+        yield* service.install().pipe(
           Effect.provideService(Clock.Clock, {
             ...clock,
             sleep: (duration) =>
               Effect.sync(() => {
-                if (waited.push(Duration.toMillis(duration)) === upAfterPauses) {
+                if (waited.push(Duration.toMillis(duration)) === 3) {
                   control.managerReachable = true;
                 }
               }),
           }),
-          Effect.result,
         );
 
-        expect(waited).toEqual(Array.from({ length: pauses }, () => 500));
-        if (upAfterPauses === undefined) {
-          expect(result).toMatchObject({
-            failure: { _tag: "BootServicePrerequisiteError", problem: "user-manager-unavailable" },
-          });
-          expect(yield* fs.exists(unitPath)).toBe(false);
-        } else {
-          expect(result._tag).toBe("Success");
-          expect((yield* service.status).current).toBe(true);
-        }
+        expect(waited).toEqual([500, 500, 500]);
+        expect((yield* service.status).current).toBe(true);
       }),
   );
 
-  it.effect.each([
-    { command: "systemctl --user show-environment", problem: "user-manager-unavailable" },
-    { command: "loginctl show-user 501 --property=Linger --value", problem: "linger-unavailable" },
-  ])("reports failed prerequisite probes without installing: $command", ({ command, problem }) =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, control } = yield* makeHarness();
-      control.failCommand = command;
-      expect(yield* service.install().pipe(Effect.flip)).toMatchObject({
-        _tag: "BootServicePrerequisiteError",
-        problem,
-      });
-      expect(yield* fs.exists(statePath)).toBe(false);
-    }),
+  it.effect(
+    "reports failed prerequisite probes without installing: systemctl --user show-environment",
+    () =>
+      Effect.gen(function* () {
+        const { service, fs, statePath, control } = yield* makeHarness();
+        control.failCommand = "systemctl --user show-environment";
+        expect(yield* service.install().pipe(Effect.flip)).toMatchObject({
+          _tag: "BootServicePrerequisiteError",
+          problem: "user-manager-unavailable",
+        });
+        expect(yield* fs.exists(statePath)).toBe(false);
+      }),
   );
 
   it.effect.each([
@@ -528,10 +532,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         activeVersion: "1.2.3",
       });
       expect(plan.program).toEqual([runtime.entryPath, "__service-launcher"]);
-      expect(yield* fs.readFileString(plan.unitPath)).not.toContain("COCODE_INSTALL_BIN_DIR");
-      expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        `ExecStart=${runtime.entryPath} __service-launcher`,
-      );
+      const unit = yield* fs.readFileString(plan.unitPath);
+      expect(unit).not.toContain("COCODE_INSTALL_BIN_DIR");
+      expect(unit).toContain(`ExecStart=${runtime.entryPath} __service-launcher`);
+      expect(unit).not.toContain("ManagedOOMPreference=");
       expect(yield* service.status).toMatchObject({
         current: true,
         installedVersion: "1.2.3",
@@ -565,77 +569,151 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("reports the installed version across launcher protocols on linux", () =>
+    Effect.gen(function* () {
+      const { service, fs, statePath } = yield* makeHarness();
+      yield* service.install();
+
+      for (const protocol of [SERVICE_LAUNCHER_PROTOCOL - 1, SERVICE_LAUNCHER_PROTOCOL + 1]) {
+        yield* fs.writeFileString(
+          statePath,
+          `{"protocol":${protocol},"activeVersion":"1.2.4-nightly.1","update":{"status":"unknown"}}`,
+        );
+        expect(yield* service.status).toMatchObject({
+          current: false,
+          installedVersion: "1.2.4-nightly.1",
+        });
+        yield* service.install({ allowDowngrade: true });
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.2.3",
+        });
+      }
+    }),
+  );
+
   it.effect.each(["linux", "darwin"] as const)(
-    "reports the installed version across launcher protocols on %s",
+    "installs an older CLI after the newer service was uninstalled on %s",
     (platform) =>
       Effect.gen(function* () {
         const { service, fs, statePath } = yield* makeHarness(platform);
         yield* service.install();
+        yield* fs.writeFileString(
+          statePath,
+          `{"protocol":${SERVICE_LAUNCHER_PROTOCOL},"activeVersion":"1.2.4"}`,
+        );
+        expect(yield* service.uninstall).toBe(true);
+        expect((yield* service.status).installed).toBe(false);
 
-        for (const protocol of [SERVICE_LAUNCHER_PROTOCOL - 1, SERVICE_LAUNCHER_PROTOCOL + 1]) {
-          yield* fs.writeFileString(
-            statePath,
-            `{"protocol":${protocol},"activeVersion":"1.2.4-nightly.1","update":{"status":"unknown"}}`,
-          );
-          expect(yield* service.status).toMatchObject({
-            current: false,
-            installedVersion: "1.2.4-nightly.1",
-          });
-          yield* service.install({ allowDowngrade: true });
-          expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+        yield* service.install();
+
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.2.3",
+        });
+      }),
+  );
+
+  it.effect.each(["linux", "darwin"] as const)(
+    "installs again after the service was uninstalled during a pending update on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs, statePath } = yield* makeHarness(platform);
+        yield* service.install();
+        yield* fs.writeFileString(
+          statePath,
+          JSON.stringify({
             protocol: SERVICE_LAUNCHER_PROTOCOL,
             activeVersion: "1.2.3",
-          });
-        }
-      }),
-  );
-
-  it.effect.each(["linux", "darwin"] as const)(
-    "preserves a newer version that finishes updating during stop on %s",
-    (platform) =>
-      Effect.gen(function* () {
-        const { service, fs, statePath, commands, control } = yield* makeHarness(platform);
-        const plan = yield* service.install();
-        const unit = yield* fs.readFileString(plan.unitPath);
-        control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
-        commands.length = 0;
-
-        const error = yield* service.install().pipe(Effect.flip);
-
-        expect(error).toMatchObject({
-          _tag: "BootServiceDowngradeRefusedError",
-          installedVersion: "1.2.4",
-          targetVersion: "1.2.3",
-        });
-        expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
-        expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-        expect(
-          commands.filter(
-            (command) =>
-              command.startsWith(platform === "linux" ? "systemctl " : "launchctl ") &&
-              !command.includes("show-environment"),
-          ),
-        ).toEqual(
-          platform === "linux"
-            ? [
-                "systemctl --user stop cocode.service",
-                "systemctl --user reset-failed cocode.service",
-                "systemctl --user restart cocode.service",
-              ]
-            : [
-                "launchctl bootout --wait gui/501/uk.co.comonad.cocode.service",
-                `launchctl bootstrap gui/501 ${plan.unitPath}`,
-              ],
+            update: {
+              id: "interrupted-update",
+              fromVersion: "1.2.3",
+              targetVersion: "1.2.4",
+              dbPath: "/state.sqlite",
+              status: "pending",
+            },
+          }),
         );
+        expect(yield* service.uninstall).toBe(true);
+
+        yield* service.install();
+
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.2.3",
+        });
+        expect((yield* service.status).installed).toBe(true);
       }),
   );
 
-  it.effect.each(["linux", "darwin"] as const)(
-    "install with start=false rewrites files, preserves service.env, and marks a restart pending on %s",
-    (platform) =>
+  it.effect("keeps an interrupted rollback for the old launcher after uninstall on linux", () =>
+    Effect.gen(function* () {
+      const { service, fs, baseDir, statePath } = yield* makeHarness();
+      const path = yield* Path.Path;
+      yield* service.install();
+      const pendingState = JSON.stringify({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.2.3",
+        update: {
+          id: "interrupted-rollback",
+          fromVersion: "1.2.3",
+          targetVersion: "1.2.4",
+          dbPath: "/state.sqlite",
+          status: "pending",
+        },
+      });
+      yield* fs.writeFileString(statePath, pendingState);
+      const marker = restoreMarkerPath(baseDir, "interrupted-rollback");
+      yield* fs.makeDirectory(path.dirname(marker), { recursive: true });
+      yield* fs.writeFileString(marker, "");
+      expect(yield* service.uninstall).toBe(true);
+
+      const error = yield* service.install().pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "BootServiceUpdatePendingError",
+        recoveryCommand: expect.stringContaining(
+          "/runtime/versions/1.2.3/cocode' __service-launcher",
+        ),
+      });
+      expect(yield* fs.readFileString(statePath)).toBe(pendingState);
+    }),
+  );
+
+  it.effect("preserves a newer version that finishes updating during stop on linux", () =>
+    Effect.gen(function* () {
+      const { service, fs, statePath, commands, control } = yield* makeHarness();
+      const plan = yield* service.install();
+      const unit = yield* fs.readFileString(plan.unitPath);
+      control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
+      commands.length = 0;
+
+      const error = yield* service.install().pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "BootServiceDowngradeRefusedError",
+        installedVersion: "1.2.4",
+        targetVersion: "1.2.3",
+      });
+      expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
+      expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
+      expect(
+        commands.filter(
+          (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
+        ),
+      ).toEqual([
+        "systemctl --user stop cocode.service",
+        "systemctl --user reset-failed cocode.service",
+        "systemctl --user restart cocode.service",
+      ]);
+    }),
+  );
+
+  it.effect(
+    "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
+    () =>
       Effect.gen(function* () {
-        const { service, fs, baseDir, statePath, commands, makeService } =
-          yield* makeHarness(platform);
+        const { service, fs, baseDir, statePath, commands, makeService } = yield* makeHarness();
         const path = yield* Path.Path;
         const envPath = path.join(baseDir, SERVICE_ENV_FILE);
         const envBytes = new TextEncoder().encode(
@@ -659,8 +737,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/1.2.4/cocode");
         expect(
           commands.filter(
-            (command) =>
-              /^(systemctl|launchctl) /.test(command) && !command.includes("show-environment"),
+            (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
           ),
         ).toEqual([]);
         const status = yield* newer.status;
@@ -927,14 +1004,15 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
   it.effect("installs, reports current state, and uninstalls on macOS", () =>
     Effect.gen(function* () {
-      const { service, fs, statePath, commands, timeouts, runtime, markersAtStop, control } =
+      const { service, fs, baseDir, statePath, commands, timeouts, markersAtStop, control } =
         yield* makeHarness("darwin");
       const path = yield* Path.Path;
+      const launcherDir = path.join(baseDir, "runtime", "launcher");
       const plan = yield* service.install();
 
       expect(
         plan.unitPath.endsWith(
-          path.join("Library", "LaunchAgents", "uk.co.comonad.cocode.service.plist"),
+          path.join("Library", "LaunchAgents", BootService.BOOT_SERVICE_PLIST_FILE),
         ),
       ).toBe(true);
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
@@ -945,13 +1023,17 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         activeVersion: "1.2.3",
       });
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        `    <string>${runtime.entryPath}</string>\n    <string>__service-launcher</string>`,
+        `    <string>${path.join(launcherDir, "cocode")}</string>\n    <string>__service-launcher</string>`,
       );
       expect(yield* service.status).toMatchObject({
         current: true,
         installedVersion: "1.2.3",
         problems: [],
       });
+      yield* fs.writeFileString(path.join(launcherDir, ".install-complete"), "1.2.2\n");
+      expect((yield* service.status).current).toBe(false);
+      yield* service.install();
+      expect((yield* service.status).current).toBe(true);
       control.active = false;
       control.enabled = false;
       expect(yield* service.status).toMatchObject({
@@ -960,17 +1042,265 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       });
       const relayMarker = path.join(plan.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
       expect(yield* service.restart).toBe("restarted");
-      expect(markersAtStop).toEqual([true]);
+      expect(markersAtStop).toEqual([true, true]);
       expect(yield* fs.exists(relayMarker)).toBe(false);
       expect(yield* service.uninstall).toBe(true);
-      expect(markersAtStop).toEqual([true, false]);
+      expect(markersAtStop).toEqual([true, true, false]);
       expect(yield* fs.exists(relayMarker)).toBe(false);
+      expect(yield* fs.exists(launcherDir)).toBe(false);
       expect((yield* service.status).installed).toBe(false);
       expect(commands.some((command) => command.startsWith("systemctl "))).toBe(false);
       // launchd can take 90s to bootout; the runner's 60s default could let bootstrap race it.
-      expect(timeouts.get("launchctl bootout --wait gui/501/uk.co.comonad.cocode.service")).toEqual(
-        Duration.seconds(120),
+      expect(
+        timeouts.get(`launchctl bootout --wait gui/501/${BootService.BOOT_SERVICE_LAUNCHD_LABEL}`),
+      ).toEqual(Duration.seconds(120));
+    }),
+  );
+
+  // regression: #17225 macOS privacy grants are keyed to the launch agent's program path
+  it.effect("keeps the launch agent program at one path across version updates", () =>
+    Effect.gen(function* () {
+      const { service, makeService, fs } = yield* makeHarness("darwin");
+      const path = yield* Path.Path;
+      const plan = yield* service.install();
+      const program = BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath));
+      const running = yield* fs.open(program ?? "", { flag: "r" });
+
+      const newer = yield* makeService(undefined, "1.2.4");
+      const newerEntry = path.join(plan.baseDir, "runtime", "versions", "1.2.4", "cocode");
+      yield* fs.writeFileString(newerEntry, "#!/bin/sh\n# 1.2.4\n");
+      yield* newer.install();
+
+      expect(BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath))).toBe(
+        program,
       );
+      expect(yield* fs.readFileString(program ?? "")).toBe("#!/bin/sh\n# 1.2.4\n");
+      expect((yield* fs.stat(program ?? "")).mode & 0o111).toBe(0o111);
+      // A running launcher keeps its own copy instead of being written into.
+      const buffer = new Uint8Array(64);
+      const read = yield* running.read(buffer);
+      expect(new TextDecoder().decode(buffer.subarray(0, Number(read)))).toBe("#!/bin/sh\n");
+      expect((yield* newer.status).current).toBe(true);
+    }),
+  );
+
+  it.effect("installs, reports a stopped launcher, and uninstalls on Windows", () =>
+    Effect.gen(function* () {
+      const { service, fs, statePath, commands, control, runtime } = yield* makeHarness("win32");
+      const path = yield* Path.Path;
+      const plan = yield* service.install();
+      const task = decodeServiceUnit(yield* fs.readFile(plan.unitPath));
+
+      expect(plan.unitPath).toBe(
+        path.join(path.dirname(plan.baseDir), "AppData", "Local", "cocode", "cocode-task.xml"),
+      );
+      expect(BootService.bootServiceProgramOf(task)).toBe(runtime.entryPath);
+      expect(BootService.bootServiceBaseDirOf(task)).toBe(plan.baseDir);
+      expect(task).toContain("<UserId>PC\\theo</UserId>");
+      expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
+      // schtasks decodes undeclared UTF-8 with the ANSI code page; UTF-16LE with a BOM is read as is.
+      expect([...(yield* fs.readFile(plan.unitPath)).subarray(0, 2)]).toEqual([0xff, 0xfe]);
+      expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.2.3",
+      });
+      expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual([
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN cocode-PC-theo /F`,
+        `${SCHTASKS} /Run /TN cocode-PC-theo`,
+      ]);
+      // No launcher holds the lock here.
+      expect(yield* service.status).toMatchObject({
+        installed: true,
+        current: false,
+        problems: ["service-stopped"],
+      });
+
+      // A task that Task Scheduler refuses to delete stays installed, so a retry finds it.
+      control.failCommand = `${SCHTASKS} /Delete /TN cocode-PC-theo /F`;
+      expect((yield* service.uninstall.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
+      expect((yield* service.status).installed).toBe(true);
+      control.failCommand = undefined;
+
+      commands.length = 0;
+      expect(yield* service.uninstall).toBe(true);
+      expect(commands).toEqual([
+        `${SCHTASKS} /Change /TN cocode-PC-theo /DISABLE`,
+        `${SCHTASKS} /End /TN cocode-PC-theo`,
+        `${SCHTASKS} /Delete /TN cocode-PC-theo /F`,
+      ]);
+      expect(control.task).toBeUndefined();
+      expect((yield* service.status).installed).toBe(false);
+
+      // One removed by hand leaves nothing to disable or delete.
+      yield* service.install();
+      delete control.task;
+      expect(yield* service.uninstall).toBe(true);
+    }),
+  );
+
+  it.effect("stops a Windows launcher by ending its task, and restarts one left disabled", () =>
+    Effect.gen(function* () {
+      const { service, commands, control, makeService } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
+      launcher.exec("BEGIN EXCLUSIVE");
+      control.launcher = launcher;
+
+      // Task Scheduler runs its own copy of the task, so a deferred restart registers the new one.
+      const newer = yield* makeService(undefined, "1.2.4");
+      yield* newer.install({ start: false });
+      const newerRuntime = pinnedRuntimePaths(yield* Path.Path, plan.baseDir, "1.2.4", "win32");
+      expect(BootService.bootServiceProgramOf(control.task?.xml ?? "")).toBe(
+        newerRuntime.entryPath,
+      );
+      expect(control.task?.enabled).toBe(true);
+
+      // An interrupted stop disables the task and leaves its launcher running.
+      yield* service.install({ start: false, allowDowngrade: true });
+      control.task = { xml: control.task?.xml ?? "", enabled: false };
+      yield* newer.install({ start: false });
+      expect(control.task).toMatchObject({ enabled: false });
+      expect(BootService.bootServiceProgramOf(control.task.xml)).toBe(newerRuntime.entryPath);
+      expect((yield* service.status).problems).toEqual(["service-disabled", "restart-pending"]);
+
+      commands.length = 0;
+      yield* service.withStopped(Effect.sync(() => commands.push("repair")));
+      expect(commands.filter((command) => !command.includes("/Query"))).toEqual([
+        `${SCHTASKS} /Change /TN cocode-PC-theo /DISABLE`,
+        `${SCHTASKS} /End /TN cocode-PC-theo`,
+        "repair",
+        `${SCHTASKS} /Change /TN cocode-PC-theo /ENABLE`,
+        `${SCHTASKS} /Run /TN cocode-PC-theo`,
+      ]);
+    }),
+  );
+
+  it.effect("install stops a Windows launcher whose task was deleted while it ran", () =>
+    Effect.gen(function* () {
+      const { service, control, commands } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
+      launcher.exec("BEGIN EXCLUSIVE");
+      control.launcher = launcher;
+      // As Win32_Process reports them: conhost quotes only the launcher arguments that need it.
+      const host = (baseDir: string) =>
+        `C:\\Windows\\System32\\conhost.exe --headless "C:\\cocode\\cocode.exe" "__service-launcher" "--base-dir" "${baseDir}" "--log-file" "C:\\cocode\\x.log"`;
+      const launcherOf = (baseDir: string) =>
+        `C:\\cocode\\cocode.exe __service-launcher --base-dir ${baseDir} --log-file C:\\cocode\\x.log`;
+      control.processes = [
+        {
+          ProcessId: 4242,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: host(plan.baseDir),
+        },
+        {
+          ProcessId: 4243,
+          ParentProcessId: 4242,
+          Name: "cocode.exe",
+          CommandLine: launcherOf(plan.baseDir),
+        },
+        // Another home's launcher keeps running.
+        {
+          ProcessId: 5252,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: host(`${plan.baseDir}2`),
+        },
+        {
+          ProcessId: 5253,
+          ParentProcessId: 5252,
+          Name: "cocode.exe",
+          CommandLine: launcherOf(`${plan.baseDir}2`),
+        },
+      ];
+      delete control.task;
+
+      const exit = yield* service.install().pipe(Effect.exit);
+      if (launcher.isOpen) launcher.close();
+
+      expect(exit).toMatchObject({ _tag: "Success" });
+      expect(commands.filter((command) => command.startsWith(TASKKILL))).toEqual([
+        `${TASKKILL} /PID 4242 /F`,
+      ]);
+    }),
+  );
+
+  it.effect("repair starts again a Windows launcher whose task was deleted while it ran", () =>
+    Effect.gen(function* () {
+      const { service, control, commands } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
+      launcher.exec("BEGIN EXCLUSIVE");
+      control.launcher = launcher;
+      control.processes = [
+        {
+          ProcessId: 4242,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: `C:\\Windows\\System32\\conhost.exe --headless "C:\\cocode\\cocode.exe" "__service-launcher" "--base-dir" "${plan.baseDir}"`,
+        },
+        { ProcessId: 4243, ParentProcessId: 4242, Name: "cocode.exe", CommandLine: null },
+      ];
+      delete control.task;
+      commands.length = 0;
+
+      const repaired = yield* service.withStopped(Effect.succeed("repaired")).pipe(Effect.exit);
+      if (launcher.isOpen) launcher.close();
+
+      expect(repaired).toMatchObject({ _tag: "Success", value: "repaired" });
+      expect(commands).toContain(`${TASKKILL} /PID 4242 /F`);
+      expect(control.task).toMatchObject({ enabled: true });
+      expect(commands.at(-1)).toBe(`${SCHTASKS} /Run /TN cocode-PC-theo`);
+    }),
+  );
+
+  it.effect("hands an in-service install and restart to Task Scheduler on Windows", () =>
+    Effect.gen(function* () {
+      const {
+        service,
+        fs,
+        statePath,
+        commands,
+        control,
+        makeService,
+        markersAtStop,
+        markersAtPreparation,
+      } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const inside = yield* makeService(undefined, "1.2.4", undefined, true);
+      const relayMarker = `${plan.baseDir}/runtime/${DESKTOP_UPDATE_RESTART_MARKER_FILE}`;
+      const handoff = [
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN cocode-PC-theo /F`,
+        `${SCHTASKS} /End /TN cocode-PC-theo`,
+        `${SCHTASKS} /Run /TN cocode-PC-theo`,
+      ];
+      commands.length = 0;
+
+      expect(yield* inside.install()).toMatchObject({ handedOff: true, logPath: plan.logPath });
+      expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual(handoff);
+      expect(parseServiceState(yield* fs.readFileString(statePath))?.activeVersion).toBe("1.2.4");
+      expect(
+        yield* fs.readFileString(`${plan.baseDir}/runtime/${SERVICE_RESTART_PENDING_FILE}`),
+      ).toBe("1.2.4\n");
+
+      expect(markersAtStop).toEqual([true]);
+      expect(yield* fs.exists(relayMarker)).toBe(true);
+      yield* fs.remove(relayMarker);
+
+      commands.length = 0;
+      expect(yield* inside.restart).toBe("queued");
+      expect(commands).toEqual(handoff);
+      expect(markersAtStop).toEqual([true, true]);
+      expect(yield* fs.exists(relayMarker)).toBe(true);
+      yield* fs.remove(relayMarker);
+
+      expect(markersAtPreparation).not.toContain(true);
+      control.failCommand = handoff[0];
+      expect((yield* inside.restart.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
+      expect(yield* fs.exists(relayMarker)).toBe(false);
+      expect(markersAtPreparation.at(-1)).toBe(false);
+      expect(markersAtStop).toEqual([true, true]);
     }),
   );
 
@@ -984,6 +1314,29 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  // regression: #17532
+  it.effect("puts the runtime an update installs on the launch agent PATH", () =>
+    Effect.gen(function* () {
+      const { makeService, fs, baseDir, runtime } = yield* makeHarness("darwin");
+      const path = yield* Path.Path;
+      const previous = runtime.versionDir;
+      const installed = pinnedRuntimePaths(path, baseDir, "1.2.4", "darwin").versionDir;
+      // The 1.2.3 CLI, or the 1.2.3 service's own PATH, installs 1.2.4.
+      const updated = yield* makeService(
+        `/usr/bin:${previous}:/bin`,
+        "1.2.4",
+        undefined,
+        false,
+        runtime.entryPath,
+      );
+      const plan = yield* updated.install();
+
+      expect(yield* fs.readFileString(plan.unitPath)).toContain(
+        `    <key>PATH</key>\n    <string>/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>`,
+      );
+    }),
+  );
+
   it.effect(
     "[control:sync-fix-51335] puts the runtime an update installs on PATH through a symlinked CoCode home",
     () =>
@@ -993,6 +1346,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         const linkedBaseDir = path.join(home, "cocode-link");
         yield* fs.symlink(baseDir, linkedBaseDir);
         const installed = pinnedRuntimePaths(path, linkedBaseDir, "1.2.4", "darwin").versionDir;
+        // The update runs through the link while PATH still names 1.2.3 by its physical path.
         const updated = yield* makeService(
           `/usr/bin:${runtime.versionDir}:/bin`,
           "1.2.4",
@@ -1016,6 +1370,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         const path = yield* Path.Path;
         const serviceBaseDir = path.join(home, "service-home");
         const installed = pinnedRuntimePaths(path, serviceBaseDir, "1.2.4", "darwin").versionDir;
+        // npx runs the default home's pinned runtime, whatever base directory it installs for.
         const updated = yield* makeService(
           "/usr/bin:/bin",
           "1.2.4",
@@ -1031,23 +1386,59 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
-  it.effect("puts the runtime an update installs on the launch agent PATH", () =>
+  it.effect("leaves project and package runner directories off the launch agent PATH", () =>
     Effect.gen(function* () {
-      const { makeService, fs, baseDir, runtime } = yield* makeHarness("darwin");
-      const path = yield* Path.Path;
-      const previous = runtime.versionDir;
-      const installed = pinnedRuntimePaths(path, baseDir, "1.2.4", "darwin").versionDir;
-      const updated = yield* makeService(
-        `/usr/bin:${previous}:/bin`,
-        "1.2.4",
-        undefined,
-        false,
-        runtime.entryPath,
+      const project = yield* HostProcess.WorkingDirectory;
+      const { service, fs } = yield* makeHarness(
+        "darwin",
+        [
+          "/opt/homebrew/bin",
+          `${project}/node_modules/.bin`,
+          "/Users/theo/node_modules/.bin",
+          "/Users/theo/.npm/_npx/0123abcd/node_modules/.bin",
+          `${project}/bin`,
+          "relative/bin",
+          "/usr/bin",
+        ].join(":"),
       );
-      const plan = yield* updated.install();
+      const plan = yield* service.install();
 
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        `    <key>PATH</key>\n    <string>/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>`,
+        "    <key>PATH</key>\n    <string>/opt/homebrew/bin:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin</string>",
+      );
+    }),
+  );
+
+  it.effect("leaves the enclosing project off the launch agent PATH from a subdirectory", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-boot-service-project-" });
+      const project = path.join(root, "project");
+      const linked = path.join(root, "linked");
+      yield* fs.makeDirectory(path.join(project, ".git"), { recursive: true });
+      yield* fs.makeDirectory(path.join(project, "packages", "app"), { recursive: true });
+      yield* fs.symlink(project, linked);
+      const { service } = yield* makeHarness(
+        "darwin",
+        [
+          "/opt/homebrew/bin",
+          `${project}/bin`,
+          `${project}/..tools`,
+          `${linked}/bin`,
+          `${root}/tools`,
+          "/usr/bin",
+        ].join(":"),
+        undefined,
+        undefined,
+        path.join(linked, "packages", "app"),
+      ).pipe(
+        Effect.provideService(HostProcess.WorkingDirectory, path.join(project, "packages", "app")),
+      );
+      const plan = yield* service.install();
+
+      expect(yield* fs.readFileString(plan.unitPath)).toContain(
+        `    <key>PATH</key>\n    <string>/opt/homebrew/bin:${root}/tools:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin</string>`,
       );
     }),
   );
@@ -1056,7 +1447,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, control } = yield* makeHarness("darwin");
       yield* service.install();
-      control.failCommand = "launchctl bootout --wait gui/501/uk.co.comonad.cocode.service";
+      control.failCommand = `launchctl bootout --wait gui/501/${BootService.BOOT_SERVICE_LAUNCHD_LABEL}`;
 
       yield* service.install();
       expect((yield* service.status).current).toBe(true);

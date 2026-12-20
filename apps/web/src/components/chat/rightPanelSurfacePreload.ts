@@ -29,7 +29,17 @@ export function preloadThreadPullRequestsPanel(): void {
 }
 
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
-  if (kind === "pull-request") preloadPullRequestDetailPanel();
-  if (kind === "issue") preloadIssueDetailPanel();
-  if (kind === "pull-requests") preloadThreadPullRequestsPanel();
+  switch (kind) {
+    case "pull-request":
+      preloadPullRequestDetailPanel();
+      return;
+    case "issue":
+      preloadIssueDetailPanel();
+      return;
+    case "pull-requests":
+      preloadThreadPullRequestsPanel();
+      return;
+    default:
+      return;
+  }
 }

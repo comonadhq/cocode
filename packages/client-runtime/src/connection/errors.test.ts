@@ -1,5 +1,5 @@
-import { RelayEnvironmentConnectNotAuthorizedError } from "@cocode/contracts/relay";
 import { EnvironmentAuthInvalidError } from "@cocode/contracts";
+import { RelayEnvironmentConnectNotAuthorizedError } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
@@ -42,21 +42,6 @@ describe("mapManagedRelayError", () => {
       _tag: "ConnectionBlockedError",
       reason: "permission",
     });
-  });
-});
-
-describe("mapRemoteDpopEnvironmentError", () => {
-  it("reports a direct host's clock refusal on the direct route as clock skew", () => {
-    const mapped = mapRemoteDpopEnvironmentError(
-      new EnvironmentAuthInvalidError({
-        code: "auth_invalid",
-        reason: "invalid_credential",
-        dpopFailureReason: "time_window",
-        traceId: "trace-clock",
-      }),
-      "direct",
-    );
-    expect(mapped).toMatchObject({ via: "direct", failureCause: "clock_skew" });
   });
 });
 

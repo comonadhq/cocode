@@ -16,6 +16,7 @@ import {
   type WorkspaceFolderState,
 } from "@cocode/contracts";
 import { FolderIcon, PlusIcon } from "lucide-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useId, useState } from "react";
 
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
@@ -25,7 +26,9 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../../state/file
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { textDirection } from "../../textDirection";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
 import { Badge } from "../ui/badge";
@@ -46,10 +49,10 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 const NO_TRACKED_FOLDERS: ReadonlyArray<ProjectTrackedFolder> = [];
 const BROWSE_SUGGESTION_LIMIT = 100;
 
-const FOLDER_STATE_LABELS: Record<WorkspaceFolderState, string> = {
-  git: "Git repository",
-  plain: "Folder",
-  missing: "Missing",
+const FOLDER_STATE_LABELS: Record<WorkspaceFolderState, string | Msg> = {
+  git: msg("Git repository"),
+  plain: msg({ context: "a plain folder that is not a Git repository" })`Folder`,
+  missing: msg({ context: "folder state: not found on disk" })`Missing`,
 };
 
 /** Tracked folder paths belong to one checkout's machine, so each checkout has its own list. */
@@ -59,9 +62,10 @@ export function ProjectRepositoriesSettings({
   members: ReadonlyArray<SidebarProjectGroupMember>;
 }) {
   const checkouts = members.filter((member) => !member.isScratch);
+  const gt = useGT();
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-repositories" title="Repositories">
+    <SettingsSection id="project-repositories" title={gt`Repositories`}>
       {checkouts.map((member) => (
         <CheckoutRepositories key={member.physicalProjectKey} member={member} />
       ))}
@@ -83,6 +87,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
       ? filesystemEnvironment.listFolders({ environmentId, input: { projectId: member.id } })
       : null,
   );
+  const waitList = useAtomQueryRunner(filesystemEnvironment.listFolders, { reportFailure: false });
   const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
     listQuery.data?.folders ?? tracked;
   // Only a workspace file's folders are offered: the rest is found without asking.
@@ -102,6 +107,8 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   // A save builds on the listed folders, so it waits for the list that follows the last one.
   const disabled = !canEdit || !isConnected || isSaving || listQuery.isPending;
+  const gt = useGT();
+  const m = useMessages();
 
   // One folder in or out: the server applies it to its own list, which another client may have
   // changed since this one was read.
@@ -109,7 +116,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
     failureTitle: string,
   ) => {
-    if (checkProjectAccess([member], failureTitle)) return false;
+    if (checkProjectAccess([member], failureTitle, m)) return false;
     setIsSaving(true);
     const result = await updateProject({
       environmentId,
@@ -122,7 +129,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     });
     setIsSaving(false);
     if (result._tag === "Failure") {
-      reportProjectFailure(failureTitle, result);
+      reportProjectFailure(failureTitle, result, m);
       return false;
     }
     listQuery.refresh();
@@ -130,13 +137,16 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   };
 
   const addFolder = async (folder: ProjectTrackedFolder) => {
-    if (await save({ track: folder }, "Failed to add folder")) setIsAddingFolder(false);
+    if (!(await save({ track: folder }, gt`Failed to add folder`))) return;
+    // Wait for save's refresh so Add folder is enabled when the dialog returns focus.
+    if (access.canReadFiles) await waitList({ environmentId, input: { projectId: member.id } });
+    setIsAddingFolder(false);
   };
 
   return (
     <>
       <SettingsRow
-        title={member.environmentLabel ?? "Environment"}
+        title={member.environmentLabel ?? gt`Environment`}
         description={member.workspaceRoot}
         control={
           <Button
@@ -146,14 +156,16 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
             onClick={() => setIsAddingFolder(true)}
           >
             <PlusIcon className="size-3.5" />
-            Add folder
+            <T>Add folder</T>
           </Button>
         }
       />
       {folders.length === 0 ? (
         <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
-          Repositories inside this folder are part of the project as soon as they are there. Add a
-          folder to bring in one from somewhere else.
+          <T>
+            Repositories inside this folder are part of the project as soon as they are there. Add a
+            folder to bring in one from somewhere else.
+          </T>
         </p>
       ) : (
         folders.map((folder) => (
@@ -162,10 +174,12 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
             className="py-2"
             title={
               <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate">{folder.name}</span>
+                <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
+                  {folder.name}
+                </span>
                 {folder.state ? (
                   <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
-                    {FOLDER_STATE_LABELS[folder.state]}
+                    {m(FOLDER_STATE_LABELS[folder.state])}
                   </Badge>
                 ) : null}
               </span>
@@ -182,10 +196,10 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
                   size="xs"
                   variant="ghost"
                   disabled={disabled}
-                  aria-label={`Remove ${folder.name} from the project`}
-                  onClick={() => void save({ untrack: folder.path }, "Failed to remove folder")}
+                  aria-label={gt`Remove ${{ name: folder.name }} from the project`}
+                  onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
                 >
-                  Remove
+                  <T>Remove</T>
                 </Button>
               )
             }
@@ -198,9 +212,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           className="py-2"
           title={
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-muted-foreground">{folder.name}</span>
+              <span
+                className="min-w-0 truncate text-muted-foreground"
+                dir={textDirection(folder.name)}
+              >
+                {folder.name}
+              </span>
               <Badge size="sm" variant="outline">
-                In workspace file
+                <T>In workspace file</T>
               </Badge>
             </span>
           }
@@ -214,10 +233,10 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
               size="xs"
               variant="ghost"
               disabled={disabled}
-              aria-label={`Add ${folder.name} to the project`}
-              onClick={() => void save({ track: folder }, "Failed to add folder")}
+              aria-label={gt`Add ${{ name: folder.name }} to the project`}
+              onClick={() => void save({ track: folder }, gt`Failed to add folder`)}
             >
-              Add
+              <T>Add</T>
             </Button>
           }
         />
@@ -276,6 +295,7 @@ function AddTrackedFolderDialog(props: {
     query,
     listedDirectoryPath: browseQuery.data?.parentPath ?? null,
     exactEntryPath: exactEntry?.fullPath ?? null,
+    platform: props.platform,
   });
   const parentPath = browsePath.canBrowseUp ? browsePath.parentPath : null;
   const hiddenCount = Math.max(0, visibleEntries.length - BROWSE_SUGGESTION_LIMIT);
@@ -298,12 +318,16 @@ function AddTrackedFolderDialog(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Add folder</DialogTitle>
+            <DialogTitle>
+              <T>Add folder</T>
+            </DialogTitle>
             <DialogDescription>
-              Track a repository or folder anywhere on this project's machine.
+              <T>Track a repository or folder anywhere on this project's machine.</T>
             </DialogDescription>
             <div className="flex flex-col gap-2 pt-1">
-              <Label htmlFor={inputId}>Folder path</Label>
+              <Label htmlFor={inputId}>
+                <T>Folder path</T>
+              </Label>
               <Input
                 id={inputId}
                 font="mono"
@@ -333,7 +357,9 @@ function AddTrackedFolderDialog(props: {
                   }
                 >
                   <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{entry.name}</span>
+                  <span className="min-w-0 truncate" dir={textDirection(entry.name)}>
+                    {entry.name}
+                  </span>
                 </button>
               ))}
               {browseQuery.error ? (
@@ -342,25 +368,27 @@ function AddTrackedFolderDialog(props: {
                 </p>
               ) : browseQuery.isPending && browseQuery.data === null ? (
                 <p role="status" className="px-2 py-1.5 text-sm text-muted-foreground">
-                  Loading folders…
+                  <T>Loading folders…</T>
                 </p>
               ) : hiddenCount > 0 ? (
                 <p className="px-2 py-1.5 text-xs text-muted-foreground">
-                  {hiddenCount} more. Keep typing to narrow the list.
+                  <T>
+                    <Var>{hiddenCount}</Var> more. Keep typing to narrow the list.
+                  </T>
                 </p>
               ) : !props.canBrowse ? (
                 <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                  This connection cannot browse folders. Enter an absolute path.
+                  <T>This connection cannot browse folders. Enter an absolute path.</T>
                 </p>
               ) : null}
             </div>
           </DialogPanel>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={props.onClose}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={folder === null || props.busy}>
-              Add folder
+              <T>Add folder</T>
             </Button>
           </DialogFooter>
         </form>

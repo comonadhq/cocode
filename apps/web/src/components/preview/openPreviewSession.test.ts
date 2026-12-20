@@ -11,6 +11,8 @@ import * as ClientRuntime from "@cocode/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult } from "effect/reactivity";
+
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as browserDefaults from "~/browser/browserDefaults";
@@ -196,7 +198,7 @@ describe("openPreviewSession", () => {
         { id: "personal", name: "Personal", kind: "persistent" },
       ],
     });
-    const baseConfig = Schema.decodeSync(ServerConfig)({
+    const baseConfig = decodeServerConfig({
       environment: {
         environmentId: threadRef.environmentId,
         label: "Local",

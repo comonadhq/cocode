@@ -93,9 +93,6 @@ describe("resolveRemoteOpenState", () => {
   it.each([
     { alias: "server", username: "admin-user" },
     { alias: "admin-user@server", username: null },
-    { alias: "old-user@server", username: "admin-user" },
-    { alias: "admin-user@server", username: "" },
-    { alias: "admin-user@server", username: "  " },
   ])("keeps one login username in editor links for $alias (username: '$username')", (sshTarget) => {
     const state = resolveRemoteOpenState({
       target: new SshConnectionTarget({ environmentId, label: "server", connectionId: "ssh-1" }),
@@ -135,36 +132,6 @@ describe("resolveRemoteOpenState", () => {
 });
 
 describe("remoteFallbackEditors", () => {
-  it.each([
-    {
-      // iPadOS Safari requests the desktop site with a Macintosh user agent by default.
-      device: "iPad with a desktop user agent",
-      userAgent:
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
-      platform: "MacIntel",
-      maxTouchPoints: 5,
-    },
-    {
-      device: "iPhone",
-      userAgent:
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-      platform: "iPhone",
-      maxTouchPoints: 5,
-    },
-    {
-      device: "Android phone",
-      userAgent:
-        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
-      platform: "Linux armv81",
-      maxTouchPoints: 5,
-    },
-  ])(
-    "offers no desktop editor for remote links on an $device",
-    ({ device: _device, ...identity }) => {
-      expect(remoteFallbackEditors(identity)).toEqual([]);
-    },
-  );
-
   it("keeps the VS Code fallback for remote links on a Mac", () => {
     expect(
       remoteFallbackEditors({

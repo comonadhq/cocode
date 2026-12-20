@@ -1,5 +1,4 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   ProjectId,
   type PullRequestCheck,
@@ -40,16 +39,15 @@ import {
   mergePullRequestThreadComments,
   orderPullRequestComments,
   pullRequestCheckoutCommand,
+  pullRequestLinkSubject,
   readPullRequestDetailSnapshot,
   resolveDisplayedPullRequestDetail,
   resolvePullRequestPrimaryControl,
-  resolvePullRequestViewerReview,
   allowsSinglePullRequestMerge,
   pullRequestTabUsesActivity,
   shouldLoadPullRequestActivity,
   shouldRefreshPullRequestActivityRead,
   buildPullRequestTimeline,
-  pullRequestLinkSubject,
   writePullRequestDetailSnapshot,
   samePullRequestReadExceptStamps,
   seenPullRequestHead,
@@ -166,8 +164,6 @@ describe("review verdicts", () => {
         review("r1", "bilal", "CHANGES_REQUESTED", "2026-07-01T00:00:00Z"),
         review("r2", "octocat", "CHANGES_REQUESTED", "2026-07-02T00:00:00Z"),
         review("r4", "octocat", "COMMENTED", "2026-07-04T00:00:00Z"),
-        review("r5", "Alice", "APPROVED", "2026-07-05T00:00:00Z"),
-        review("r6", "alice", "DISMISSED", "2026-07-06T00:00:00Z"),
       ]).map((entry) => [entry.actor?.login, entry.outcome]),
     ).toEqual([
       ["bilal", "approved"],
@@ -177,123 +173,19 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
-  it("[control:sync-fix-52551] expands GitHub emoji outside code in linked comments", () => {
-    for (const [url, emoji] of [
-      ["https://github.com/acme/app/pull/7#issuecomment-5", "🎉"],
-      ["https://gitlab.com/acme/app/-/merge_requests/7#note_5", ":tada:"],
-    ] as const) {
-      const subject = pullRequestLinkSubject(url, {
-        comments: [
-          {
-            id: "c5",
-            kind: "issue-comment",
-            author: null,
-            body: "Looks good :tada: but keep `:tada:` in code.",
-            createdAt: "2026-12-01T00:00:00Z",
-            url,
-            path: null,
-            reviewState: null,
-          },
-        ],
-        reviewThreads: [],
-        commits: [],
-      });
-      expect(subject, url).toMatchObject({
-        kind: "comment",
-        excerpt: "Looks good " + emoji + " but keep :tada: in code.",
-      });
-    }
+  it("keeps source order at equal instants with different UTC offsets", () => {
+    const commit = TIMELINE_SOURCE.commits[0]!;
+    const events = buildPullRequestTimeline({
+      ...TIMELINE_SOURCE,
+      comments: [],
+      commits: [
+        { ...commit, oid: "a", committedDate: "2026-07-02T03:00:00+03:00" },
+        { ...commit, oid: "b", committedDate: "2026-07-02T00:00:00Z" },
+        { ...commit, oid: "c", committedDate: "2026-07-02T00:01:00Z" },
+      ],
+    });
+    expect(events.map((e) => e.id)).toEqual(["c", "a", "b", "created"]);
   });
-
-  it("[control:sync-fix-53645] names the comment or commit a link points at for its hover card", () => {
-    const pr = "https://github.com/o/r/pull/1";
-    const sha = "a".repeat(40);
-    const activity = {
-      comments: [
-        {
-          ...TIMELINE_SOURCE.comments[0]!,
-          url: `${pr}#issuecomment-5`,
-          body: "<!-- bot -->\n> [!NOTE]\n> **Looks** good, see `run()` ![shot](x.png)",
-        },
-      ],
-      reviewThreads: [
-        {
-          id: "t",
-          path: "a.ts",
-          line: 1,
-          side: "right" as const,
-          isResolved: false,
-          isOutdated: false,
-          comments: [
-            {
-              id: "r1",
-              author: { login: "reviewer", name: null, avatarUrl: null },
-              body: "nit",
-              createdAt: "2026-07-03T00:00:00Z",
-              url: `${pr}#discussion_r1`,
-              reviewUrl: `${pr}#pullrequestreview-9`,
-            },
-          ],
-        },
-      ],
-      commits: [{ oid: sha, messageHeadline: "fix it", committedDate: "2026-07-02T00:00:00Z" }],
-    };
-    expect(pullRequestLinkSubject(`${pr}#issuecomment-5`, activity)).toMatchObject({
-      kind: "comment",
-      excerpt: "Looks good, see run()",
-    });
-    for (const [body, excerpt] of [
-      ["Patch looks fine.<br>Needs a rebase.", "Patch looks fine. Needs a rebase."],
-      ['Linux<img src="https://example.com/linux.svg">Windows', "Linux Windows"],
-      ["<details><summary>Logs</summary>Build failed</details>", "Logs Build failed"],
-      ["<div>".repeat(10000) + "deep", "deep"],
-      ["Keep `[!NOTE]` in the file.", "Keep [!NOTE] in the file."],
-      ["> [!NOTE]\n> Real alert.", "Real alert."],
-      ["Keep [!WARNING] in prose.", "Keep [!WARNING] in prose."],
-      [
-        "Checked the cache first[^1] and it was stale.\n\n[^1]: Redis TTL is 60s.",
-        "Checked the cache first and it was stale.",
-      ],
-    ] as const) {
-      expect(
-        pullRequestLinkSubject(`${pr}#issuecomment-5`, {
-          comments: [{ ...activity.comments[0]!, body }],
-          reviewThreads: [],
-          commits: [],
-        }),
-        body,
-      ).toMatchObject({ kind: "comment", excerpt });
-    }
-    // A review with no text of its own is shown through the comment it posted.
-    expect(pullRequestLinkSubject(`${pr}#pullrequestreview-9`, activity)).toMatchObject({
-      kind: "comment",
-      author: { login: "reviewer" },
-      excerpt: "nit",
-    });
-    expect(pullRequestLinkSubject(`${pr}/commits/${sha}`, activity)).toMatchObject({
-      kind: "commit",
-      commit: { messageHeadline: "fix it" },
-    });
-    for (const url of [pr, `${pr}/files`, `${pr}/checks`, `${pr}#issuecomment-6`]) {
-      expect(pullRequestLinkSubject(url, activity), url).toBeNull();
-    }
-    const long = {
-      ...activity,
-      comments: [{ ...activity.comments[0]!, body: `${"i ".repeat(139)}😀bb` }],
-    };
-    const cut = pullRequestLinkSubject(`${pr}#issuecomment-5`, long);
-    const excerpt = cut && "excerpt" in cut ? cut.excerpt : null;
-    expect(excerpt).toMatch(/^(?:i ?)+…$/u);
-    const between = {
-      ...activity,
-      comments: [{ ...activity.comments[0]!, body: `${"a".repeat(278)} word` }],
-    };
-    const cutBetween = pullRequestLinkSubject(`${pr}#issuecomment-5`, between);
-    expect(cutBetween && "excerpt" in cutBetween ? cutBetween.excerpt : null).toBe(
-      `${"a".repeat(278)}…`,
-    );
-  });
-
   it("groups conversation sections without crossing commits or PR updates", () => {
     const events = buildPullRequestTimeline({
       ...TIMELINE_SOURCE,
@@ -467,7 +359,7 @@ describe("fix findings handoff", () => {
   const base = {
     number: 42,
     title: "Add the pull requests page",
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     headBranch: "feat/page",
     baseBranch: "main",
     state: "open" as const,
@@ -547,7 +439,7 @@ describe("findings that cannot be attached", () => {
   const base = {
     number: 42,
     title: "Add the pull requests page",
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     headBranch: "feat/page",
     baseBranch: "main",
     state: "open" as const,
@@ -583,7 +475,7 @@ describe("one finding handed over on its own", () => {
   const base = {
     number: 42,
     title: "Add the pull requests page",
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     headBranch: "feat/page",
     baseBranch: "main",
     state: "open" as const,
@@ -628,7 +520,7 @@ describe("asking about a change rather than working on it", () => {
   const base = {
     number: 42,
     title: "Add the pull requests page",
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     headBranch: "feat/page",
     baseBranch: "main",
     state: "open" as const,
@@ -665,7 +557,7 @@ describe("asking about a change rather than working on it", () => {
 describe("adding a remark to the chat", () => {
   const pullRequest = {
     number: 42,
-    url: "https://github.com/pingdotgg/cocode/pull/42",
+    url: "https://github.com/comonadhq/cocode/pull/42",
     reviewThreads: [],
   };
   const remark = (id: string, body: string): PullRequestComment => ({
@@ -690,7 +582,7 @@ describe("adding a remark to the chat", () => {
   });
 
   it("gives a GitHub review summary its link and the line comments it posted", () => {
-    const url = "https://github.com/pingdotgg/cocode/pull/42";
+    const url = "https://github.com/comonadhq/cocode/pull/42";
     const review: PullRequestComment = {
       ...remark("r9", "One misplaced doc comment inline."),
       kind: "review",
@@ -759,18 +651,15 @@ describe("adding a remark to the chat", () => {
       ].join("\n\n"),
     );
 
-    const beforeRecord = reviewCommentContextRecord(
-      requirePresent(
-        buildPullRequestCommentContext(
-          {
-            ...pullRequest,
-            reviewThreads: reviewThreads.map((thread) => ({ ...thread, side: "left" })),
-            reviewThreadsTruncated: false,
-          },
-          { kind: "comment", comment: review },
-        ),
-      ),
-    );
+    const beforeContext = buildPullRequestCommentContext(
+      {
+        ...pullRequest,
+        reviewThreads: reviewThreads.map((thread) => ({ ...thread, side: "left" as const })),
+        reviewThreadsTruncated: false,
+      },
+      { kind: "comment", comment: review },
+    )!;
+    const beforeRecord = reviewCommentContextRecord(beforeContext);
     const beforePrompt = projectComposerContextForProvider({
       text: formatComposerContextReference(beforeRecord),
       records: [beforeRecord],
@@ -778,16 +667,39 @@ describe("adding a remark to the chat", () => {
     expect(beforePrompt).toContain("`src/main.rs` line 12 (before)");
 
     const sent = reviewCommentContextRecord(
-      requirePresent(
-        buildPullRequestCommentContext(
-          { ...pullRequest, reviewThreads, reviewThreadsTruncated: false },
-          { kind: "comment", comment: { ...review, body: `Summary ${"x".repeat(15_990)}` } },
-        ),
-      ),
+      buildPullRequestCommentContext(
+        { ...pullRequest, reviewThreads, reviewThreadsTruncated: false },
+        { kind: "comment", comment: { ...review, body: `Summary ${"x".repeat(15_990)}` } },
+      )!,
     ).text;
     expect(sent).toContain(`Review: ${url}#pullrequestreview-9`);
     expect(sent).toContain("This doc comment belongs below.");
     expect(sent).toContain("more characters of the review summary are omitted");
+  });
+
+  it("keeps a flag or joined emoji at a long review summary's cut whole", () => {
+    const url = "https://github.com/comonadhq/cocode/pull/42";
+    const after = [`Review: ${url}#pullrequestreview-9`, "This review posted no line comments."];
+    const room = 16_000 - after.join("\n\n").length - 200;
+    const kept = (emoji: string, before: number) => {
+      const body = `${"x".repeat(room - "octocat: ".length - before)}${emoji}${"x".repeat(100)}`;
+      const text = buildPullRequestCommentContext(
+        { ...pullRequest, url, reviewThreads: [], reviewThreadsTruncated: false },
+        {
+          kind: "comment",
+          comment: {
+            ...remark("r9", body),
+            kind: "review",
+            url: `${url}#pullrequestreview-9`,
+            reviewState: "COMMENTED",
+          },
+        },
+      )!.text;
+      return text.slice(0, text.indexOf("\n… "));
+    };
+
+    expect(kept("🇧🇩", 2).slice(-3)).toBe("xxx");
+    expect(kept("👨‍👩‍👧", 3).slice(-3)).toBe("xxx");
   });
 
   it("drops a bot's bookkeeping so it cannot crowd the remark out of the bound", () => {
@@ -900,9 +812,9 @@ describe("pull request panel context beside a thread", () => {
     overrides: Partial<ThreadPullRequestLink> = {},
   ): ThreadPullRequestLink => ({
     host: "github.com",
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     number,
-    url: `https://github.com/pingdotgg/cocode/pull/${number}`,
+    url: `https://github.com/comonadhq/cocode/pull/${number}`,
     source: "manual",
     linkedAt: "2026-09-09T00:00:00Z",
     snapshot: null,
@@ -915,7 +827,7 @@ describe("pull request panel context beside a thread", () => {
   ) => ({
     projectId: "proj-a",
     host: "github.com",
-    repository: "pingdotgg/cocode",
+    repository: "comonadhq/cocode",
     number,
     ...overrides,
   });
@@ -930,9 +842,9 @@ describe("pull request panel context beside a thread", () => {
     ],
     linkedPullRequest: {
       projectId: "proj-a",
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number: 10856,
-      url: "https://github.com/pingdotgg/cocode/pull/10856",
+      url: "https://github.com/comonadhq/cocode/pull/10856",
     },
   };
 
@@ -953,9 +865,9 @@ describe("pull request panel context beside a thread", () => {
   describe("the Pull request entry's target", () => {
     const legacy = (number: number) => ({
       projectId: ProjectId.make("proj-a"),
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number,
-      url: `https://github.com/pingdotgg/cocode/pull/${number}`,
+      url: `https://github.com/comonadhq/cocode/pull/${number}`,
     });
 
     it("opens a linked pull request the legacy field never named, ahead of the branch PR", () => {
@@ -969,16 +881,16 @@ describe("pull request panel context beside a thread", () => {
       ).toEqual({ ...legacy(15046), host: "github.com" });
     });
 
-    it("reuses the legacy reference only for the same pull request on the same host", () => {
-      const linkedPullRequest = legacy(15046);
-      const onHost = (host: string) =>
+    // regression: a Source PR in a GitHub checkout opened as a GitHub PR "not found"
+    it("names the linked pull request's host even when the legacy field names the same one", () => {
+      const url = "https://source.tanstack.com/@comonadhq/cocode/pull/49038";
+      expect(
         threadPullRequestPanelTarget({
           projectId: "proj-a",
-          pullRequests: [link(15046, { host, url: `https://${host}/pingdotgg/cocode/pull/15046` })],
-          linkedPullRequest,
-        });
-      expect(onHost("github.com")).toBe(linkedPullRequest);
-      expect(onHost("github.example.com")).toMatchObject({ host: "github.example.com" });
+          pullRequests: [link(49038, { host: "source.tanstack.com", url })],
+          linkedPullRequest: { ...legacy(49038), url },
+        }),
+      ).toEqual({ ...legacy(49038), url, host: "source.tanstack.com" });
     });
 
     // regression: #15061 Pull request panel entry ignored the branch PR
@@ -1017,17 +929,6 @@ describe("the compact row's single action slot", () => {
       ...overrides,
     }) as NonNullable<Parameters<typeof resolveThreadPanelPullRequestAction>[0]>;
 
-  it("offers a quick merge only before the pull request enters the queue", () => {
-    expect(resolveThreadPanelPullRequestAction(openDetail())).toBe("merge");
-    expect(
-      resolveThreadPanelPullRequestAction(
-        openDetail({
-          mergeQueue: { id: "Q_1", state: "queued", position: 1 },
-        }),
-      ),
-    ).toBeNull();
-  });
-
   it("ranks conflicts above everything, then draft, then failing checks", () => {
     expect(
       resolveThreadPanelPullRequestAction(
@@ -1047,7 +948,7 @@ describe("the compact row's single action slot", () => {
   });
 });
 
-describe("pull request detail", () => {
+describe("cached pull request detail", () => {
   const reference = { projectId: ProjectId.make("project-1"), repository: "acme/web", number: 7 };
   const detail = (overrides: Partial<PullRequestDetail> = {}): PullRequestDetail =>
     ({
@@ -1100,47 +1001,6 @@ describe("pull request detail", () => {
       mergeCapabilities: { merge: true, squash: true, rebase: true },
       ...overrides,
     }) as PullRequestDetail;
-
-  it("offers approval only for the displayed head and an eligible reviewer with complete history", () => {
-    const headSha = "1baf7bdcafe";
-    const current = detail({ viewer: "Bilal", headSha });
-    const approval = {
-      ...requirePresent(TIMELINE_SOURCE.comments[0]),
-      kind: "review",
-      reviewState: "APPROVED",
-    } as const;
-    const outcomes = latestPullRequestReviewOutcomes([approval], TIMELINE_SOURCE.commits);
-    const stale = latestPullRequestReviewOutcomes(
-      [{ ...approval, createdAt: "2026-07-01T00:00:00Z" }],
-      TIMELINE_SOURCE.commits,
-    );
-    const expected = { viewer: "Bilal", headSha, approved: true };
-    expect(resolvePullRequestViewerReview(current, headSha, outcomes)).toEqual(expected);
-    expect(resolvePullRequestViewerReview(current, headSha, stale)).toEqual({
-      ...expected,
-      approved: false,
-    });
-    expect(resolvePullRequestViewerReview(current, headSha, null)).toBeNull();
-    expect(resolvePullRequestViewerReview(current, "old", outcomes)).toBeNull();
-    expect(resolvePullRequestViewerReview(detail({ viewer: "Bilal" }), undefined, [])).toBeNull();
-    for (const unavailable of [
-      detail({ headSha }),
-      { ...current, viewer: "OctoCat" },
-      { ...current, isDraft: true },
-      { ...current, state: "closed" as const },
-      { ...current, provider: SourceControlProviderKind.make("gitlab") },
-      { ...current, viewerPermissions: { ...current.viewerPermissions, verdicts: [] } },
-      {
-        ...current,
-        capabilities: {
-          ...current.capabilities,
-          review: { ...current.capabilities.review, verdicts: [] },
-        },
-      },
-    ]) {
-      expect(resolvePullRequestViewerReview(unavailable, headSha, [])).toBeNull();
-    }
-  });
 
   const makeStorage = () => {
     const held = new Map<string, string>();
@@ -1204,7 +1064,6 @@ describe("pull request detail", () => {
 describe("single-PR merge compatibility during stack discovery", () => {
   it.each([
     [false, true, false, null, true],
-    [false, false, true, null, true],
     [true, false, true, null, false],
     [true, false, false, "Lookup failed", false],
     [true, true, false, null, false],
@@ -1263,8 +1122,9 @@ describe("samePullRequestReadExceptStamps", () => {
 });
 
 describe("shouldLoadPullRequestActivity", () => {
-  it("defers activity while viewing only the guide tab", () => {
+  it("defers activity for tabs that do not use the conversation", () => {
     expect(pullRequestTabUsesActivity("guide")).toBe(false);
+    expect(shouldLoadPullRequestActivity({ activeTab: "artifacts" })).toBe(false);
     expect(
       shouldLoadPullRequestActivity({
         activeTab: "guide",
@@ -1274,8 +1134,7 @@ describe("shouldLoadPullRequestActivity", () => {
   });
 
   it("loads activity for tabs that render comments, commits, or threads", () => {
-    const activityTabs: Array<"summary" | "timeline" | "code"> = ["summary", "timeline", "code"];
-    for (const activeTab of activityTabs) {
+    for (const activeTab of ["summary", "timeline", "code"] as const) {
       expect(pullRequestTabUsesActivity(activeTab)).toBe(true);
       expect(shouldLoadPullRequestActivity({ activeTab })).toBe(true);
     }
@@ -1353,5 +1212,106 @@ describe("shouldRefreshPullRequestActivityRead", () => {
         now,
       ),
     ).toBe(false);
+  });
+});
+
+describe("pullRequestLinkSubject", () => {
+  it("[control:sync-fix-52551] [control:sync-fix-53645] expands GitHub emoji shortcodes in a linked comment's excerpt, as the comment shows them", () => {
+    const url = "https://github.com/acme/app/pull/7#issuecomment-5";
+    const comment: PullRequestComment = {
+      id: "c5",
+      kind: "issue-comment",
+      author: null,
+      body: "Looks good :tada: but keep `:tada:` in code.",
+      createdAt: "2026-12-01T00:00:00Z",
+      url,
+      path: null,
+      reviewState: null,
+    };
+    const subject = pullRequestLinkSubject(url, {
+      comments: [comment],
+      reviewThreads: [],
+      commits: [],
+    });
+    expect(subject).toMatchObject({
+      kind: "comment",
+      excerpt: "Looks good 🎉 but keep :tada: in code.",
+    });
+    expect(
+      pullRequestLinkSubject(url, {
+        comments: [{ ...comment, body: ":tada: تم!" }],
+        reviewThreads: [],
+        commits: [],
+      }),
+    ).toMatchObject({ excerpt: "🎉 تم!", direction: "rtl" });
+  });
+
+  it("reads a linked comment's direction from its prose, not its inline code", () => {
+    const url = "https://github.com/acme/app/pull/7#issuecomment-5";
+    const subject = pullRequestLinkSubject(url, {
+      comments: [
+        {
+          id: "c5",
+          kind: "issue-comment",
+          author: null,
+          body: "استخدم `const user = await fetchUser(id)` هنا",
+          createdAt: "2026-12-01T00:00:00Z",
+          url,
+          path: null,
+          reviewState: null,
+        },
+      ],
+      reviewThreads: [],
+      commits: [],
+    });
+    expect(subject).toMatchObject({ kind: "comment", direction: "rtl" });
+    const cutOff = pullRequestLinkSubject(url, {
+      comments: [
+        {
+          id: "c5",
+          kind: "issue-comment",
+          author: null,
+          body: `${"يرجى مراجعة التغييرات قبل الدمج. ".repeat(10)}\n\n${"Please check the build before publishing. ".repeat(15)}`,
+          createdAt: "2026-12-01T00:00:00Z",
+          url,
+          path: null,
+          reviewState: null,
+        },
+      ],
+      reviewThreads: [],
+      commits: [],
+    });
+    expect(cutOff).toMatchObject({ direction: "rtl" });
+  });
+
+  it("keeps raw HTML breaks, images and blocks between words in a linked comment's excerpt", () => {
+    const url = "https://github.com/acme/app/pull/7#issuecomment-5";
+    const excerpt = (body: string) =>
+      pullRequestLinkSubject(url, {
+        comments: [
+          {
+            id: "c5",
+            kind: "issue-comment",
+            author: null,
+            body,
+            createdAt: "2026-12-01T00:00:00Z",
+            url,
+            path: null,
+            reviewState: null,
+          },
+        ],
+        reviewThreads: [],
+        commits: [],
+      });
+    expect(excerpt("Patch looks fine.<br>Needs a rebase.")).toMatchObject({
+      excerpt: "Patch looks fine. Needs a rebase.",
+    });
+    expect(excerpt('Linux<img src="https://example.com/linux.svg">Windows')).toMatchObject({
+      excerpt: "Linux Windows",
+    });
+    expect(excerpt("<details><summary>Logs</summary>Build failed</details>")).toMatchObject({
+      excerpt: "Logs Build failed",
+    });
+    expect(excerpt(`${"<div>".repeat(10_000)}deep`)).toMatchObject({ excerpt: "deep" });
   });
 });

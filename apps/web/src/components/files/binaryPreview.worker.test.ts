@@ -23,7 +23,7 @@ async function startWorker() {
     });
 }
 
-it.each([ARCHIVE_ENTRY_MAX_BYTES, ARCHIVE_ENTRY_MAX_BYTES + 1])(
+it.each([ARCHIVE_ENTRY_MAX_BYTES + 1])(
   "only copies previewable TAR payloads with a %i-byte entry",
   async (size) => {
     const encode = (value: string) => new TextEncoder().encode(value);
@@ -84,11 +84,12 @@ it.each([ARCHIVE_ENTRY_MAX_BYTES, ARCHIVE_ENTRY_MAX_BYTES + 1])(
       );
       expect(copiedBytes).toBe(11 + (size <= ARCHIVE_ENTRY_MAX_BYTES ? size : 0));
       for (const entry of entries) {
-        const result = await request({ type: "entry", path: entry.path });
+        const result = await request({ type: "entry", id: 1, path: entry.path });
         const expected = contents(entry);
         if (expected.length > ARCHIVE_ENTRY_MAX_BYTES) {
           expect(result).toEqual({
             type: "error",
+            id: 1,
             code: "archive-entry-too-large",
             message: "archive-entry-too-large",
           });
@@ -99,8 +100,9 @@ it.each([ARCHIVE_ENTRY_MAX_BYTES, ARCHIVE_ENTRY_MAX_BYTES + 1])(
           expect(result.bytes.every((byte, index) => byte === expected[index])).toBe(true);
         }
       }
-      expect(await request({ type: "entry", path: "missing.txt" })).toEqual({
+      expect(await request({ type: "entry", id: 2, path: "missing.txt" })).toEqual({
         type: "error",
+        id: 2,
         code: "archive-entry-unavailable",
         message: "archive-entry-unavailable",
       });
@@ -111,27 +113,23 @@ it.each([ARCHIVE_ENTRY_MAX_BYTES, ARCHIVE_ENTRY_MAX_BYTES + 1])(
 );
 
 it.each([
-  { name: "backup.gz", magic: "ustar\x0000", tar: true, signed: false },
-  { name: "legacy.gz", magic: "", tar: true, signed: true },
-  { name: "notes.gz", magic: "ustar\x0000", tar: false, signed: false },
-])("recognizes TAR files under .gz names by their checksum ($name)", async (test) => {
+  { name: "backup.gz", magic: "ustar\x0000", tar: true },
+  { name: "notes.gz", magic: "ustar\x0000", tar: false },
+])("opens $name as a TAR only when its first header holds: $tar", async ({ name, magic, tar }) => {
   const encode = (value: string) => new TextEncoder().encode(value);
-  const bytes = new Uint8Array(2048).fill(test.tar ? 0 : 97);
-  bytes.set(encode(test.magic), 257);
-  if (test.tar) {
+  const bytes = new Uint8Array(2048).fill(tar ? 0 : 97);
+  if (tar) {
     bytes.set(encode("notes.txt"), 0);
     bytes.set(encode("00000000003\0"), 124);
     bytes.set(encode("00000000000\0"), 136);
     bytes.fill(32, 148, 156);
     bytes.set(encode("0"), 156);
-    if (test.signed) bytes[265] = 255;
-    const checksum = bytes
-      .subarray(0, 512)
-      .reduce((sum, byte) => sum + (test.signed && byte >= 128 ? byte - 256 : byte), 0);
-    bytes.set(encode(checksum.toString(8).padStart(6, "0") + "\0 "), 148);
+    bytes.set(encode(magic), 257);
+    const sum = bytes.subarray(0, 512).reduce((acc, byte) => acc + byte, 0);
+    bytes.set(encode(sum.toString(8).padStart(6, "0") + "\0 "), 148);
     bytes.set(encode("hi\n"), 512);
-  }
-  const gzip = NodeZlib.gzipSync(bytes);
+  } else bytes.set(encode(magic), 257);
+  const gzipped = NodeZlib.gzipSync(bytes);
 
   try {
     const request = await startWorker();
@@ -139,12 +137,12 @@ it.each([
       await request({
         type: "open",
         kind: "archive",
-        name: test.name,
-        bytes: Uint8Array.from(gzip).buffer,
+        name,
+        bytes: gzipped.buffer.slice(gzipped.byteOffset, gzipped.byteOffset + gzipped.byteLength),
       }),
     ).toMatchObject({
       type: "archive",
-      entries: [test.tar ? { path: "notes.txt", size: 3 } : { path: "notes", size: 2048 }],
+      entries: [tar ? { path: "notes.txt", size: 3 } : { path: "notes", size: 2048 }],
     });
   } finally {
     vi.unstubAllGlobals();

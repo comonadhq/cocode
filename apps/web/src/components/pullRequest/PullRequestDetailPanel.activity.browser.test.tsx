@@ -15,7 +15,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, render } from "../../../test/render";
 
 const harness = vi.hoisted(() => ({
-  activityCalls: new Array<number>(),
+  activityCalls: [] as number[],
   detailAtoms: new Map<
     number,
     Atom.Writable<AsyncResult.AsyncResult<PullRequestDetail, unknown>>
@@ -27,41 +27,54 @@ const harness = vi.hoisted(() => ({
   command: vi.fn(),
 }));
 
-vi.mock("~/hooks/useHandleNewThread", () => ({
-  useNewThreadHandler: () => vi.fn(),
+vi.mock(import("~/hooks/useHandleNewThread"), () => ({
+  useNewThreadHandler: (() => vi.fn()) as never,
 }));
-vi.mock("~/state/session", async (original) => ({
-  ...(await original<typeof import("~/state/session")>()),
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
 }));
-vi.mock("~/state/sourceControlActions", async (original) => ({
-  ...(await original<typeof import("~/state/sourceControlActions")>()),
-  usePreparePullRequestThreadAction: () => ({
+vi.mock(import("~/state/sourceControlActions"), async (original) => ({
+  ...(await original()),
+  usePreparePullRequestThreadAction: (() => ({
     isAllowed: true,
     run: vi.fn(),
     error: null,
-  }),
+  })) as never,
 }));
-vi.mock("~/state/usePullRequestStack", async (original) => ({
-  ...(await original<typeof import("~/state/usePullRequestStack")>()),
-  usePullRequestStack: () => ({
+vi.mock(import("~/state/usePullRequestStack"), async (original) => ({
+  ...(await original()),
+  usePullRequestStack: (() => ({
     data: null,
     isFresh: true,
     isPending: false,
     error: null,
     refresh: vi.fn(),
-  }),
+  })) as never,
 }));
-vi.mock("~/state/use-atom-command", async (original) => ({
-  ...(await original<typeof import("~/state/use-atom-command")>()),
-  useAtomCommand: () => harness.command,
+vi.mock(import("~/state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: (() => harness.command) as never,
 }));
-vi.mock("~/state/pullRequests", async (original) => {
-  const actual = await original<typeof import("~/state/pullRequests")>();
+vi.mock(import("~/state/pullRequests"), async (original) => {
+  const actual = await original();
   const { AsyncResult: AR, Atom: At } = await import("effect/reactivity");
   const idle = At.make(AR.initial<never, never>(false));
   const allowed = At.make(true);
+  const reports = At.make(
+    AR.success({
+      items: [
+        { number: 7, name: "Visual diff", markdown: null, htmlUpdatedAt: "2026-12-15T00:00:00Z" },
+      ],
+      hasNextPage: false,
+    }),
+  );
+  const source = At.make(
+    AR.success({
+      html: `<script>fetch("data:,chart").catch(() => parent.parent.postMessage("chart ready", "*"))</script>`,
+    }),
+  );
   const getDetailAtom = (number: number) => {
     let atom = harness.detailAtoms.get(number);
     if (atom === undefined) {
@@ -82,14 +95,17 @@ vi.mock("~/state/pullRequests", async (original) => {
     ...actual,
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
-      detail: (target: { readonly input: PullRequestRef }) => getDetailAtom(target.input.number),
-      activity: (target: { readonly input: PullRequestRef }) => {
+      detail: ((target: { readonly input: PullRequestRef }) =>
+        getDetailAtom(target.input.number)) as never,
+      activity: ((target: { readonly input: PullRequestRef }) => {
         harness.activityCalls.push(target.input.number);
         return getActivityAtom(target.input.number);
-      },
-      checks: () => idle,
-      changeBreakdown: () => idle,
-      linkedThreads: () => idle,
+      }) as never,
+      checks: (() => idle) as never,
+      artifacts: (({ input }: { input: { html?: { number: number } } }) =>
+        input.html?.number === 7 ? source : reports) as never,
+      changeBreakdown: (() => idle) as never,
+      linkedThreads: (() => idle) as never,
       update: {
         ...actual.pullRequestEnvironment.update,
         permissionAtom: () => allowed,
@@ -132,6 +148,7 @@ const makeDetail = (number: number): PullRequestDetail => ({
   checks: [],
   mergeCapabilities: { merge: false, squash: false, rebase: false },
   capabilities: {
+    artifacts: true,
     diff: true,
     comment: true,
     search: true,
@@ -194,6 +211,34 @@ const renderPanel = (number: number, background: boolean) => (
   </BackgroundThreadContext>
 );
 
+it("requires a preview click to run an HTML report in an isolated frame with connections blocked", async () => {
+  harness.detailAtoms.set(
+    7,
+    Atom.make<AsyncResult.AsyncResult<PullRequestDetail, unknown>>(
+      AsyncResult.success(makeDetail(7)),
+    ),
+  );
+  await using screen = await render(renderPanel(7, false));
+  await userEvent.click(screen.getByRole("button", { name: "Artifacts" }));
+  await userEvent.click(screen.getByRole("button", { name: "Visual diff" }));
+  await expect.element(screen.getByText(/<script>fetch/)).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Open on GitHub" })).toBeVisible();
+  expect(screen.container.querySelector("iframe")).toBeNull();
+  const ready = Promise.withResolvers<string>();
+  const receive = (event: MessageEvent) => {
+    if (event.data === "chart ready") ready.resolve(event.origin);
+  };
+  window.addEventListener("message", receive);
+  try {
+    await userEvent.click(screen.getByRole("button", { name: "Preview", exact: true }));
+    expect(await ready.promise).toBe("null");
+    await userEvent.click(screen.getByRole("button", { name: "Source", exact: true }));
+    expect(screen.container.querySelector("iframe")).toBeNull();
+  } finally {
+    window.removeEventListener("message", receive);
+  }
+});
+
 it("keeps an open comment editor mounted with its unsaved draft when backgrounding and returning, and clears retained activity on PR change", async () => {
   harness.activityCalls = [];
   harness.detailAtoms.clear();
@@ -231,13 +276,16 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   await userEvent.fill(editor, "Original comment body + unsaved draft");
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
 
+  // Navigating to Settings/Usage marks the thread as backgrounded (loadActivity becomes false).
   harness.activityCalls = [];
   await screen.rerender(renderPanel(1, true));
+  // Network reads stay deferred while backgrounded, yet the editor stays mounted with its draft.
   expect(harness.activityCalls).toEqual([]);
   await expect.element(editor).toBeInTheDocument();
   expect(editor.element()).toBe(editorElement);
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
 
+  // Simulate the activity atom restarting as pending when returning to the visible thread.
   await act(() => {
     appAtomRegistry.set(activityAtom1, AsyncResult.initial(true));
   });
@@ -247,6 +295,7 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   expect(editor.element()).toBe(editorElement);
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
 
+  // Settling the refreshed activity still preserves the mounted editor and draft.
   await act(() => {
     appAtomRegistry.set(activityAtom1, AsyncResult.success(activity1));
   });
@@ -254,6 +303,7 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   expect(editor.element()).toBe(editorElement);
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
 
+  // Switching to a different PR resets retained activity so PR #1's comment never leaks into PR #2.
   await screen.rerender(renderPanel(2, false));
   await expect.element(screen.getByRole("heading", { name: "Pull request #2" })).toBeVisible();
   await expect.element(screen.getByText("Original comment body")).not.toBeInTheDocument();

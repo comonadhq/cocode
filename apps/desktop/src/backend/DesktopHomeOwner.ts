@@ -1,11 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off - Probes the server's native SQLite ownership lock.
+// oxlint-disable effecttsgo/node-builtin-import -- Probes the server's native SQLite ownership lock and an SSH-launched server's command line.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeUtil from "node:util";
-import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
-import { SSH_LAUNCH_LOCK } from "@cocode/ssh/tunnel";
-import * as Schedule from "effect/Schedule";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeUtil from "node:util";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
+import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
+import * as Schedule from "effect/Schedule";
 
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -152,13 +151,14 @@ export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeF
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { baseDir } = yield* DesktopEnvironment.DesktopEnvironment;
-    const lockPath = path.join(baseDir, "ssh-launch", SSH_LAUNCH_LOCK);
+    const lockPath = path.join(baseDir, "ssh-launch", ".launch.lock");
     const lockContents = `${process.pid}\n`;
     const takeLock = fs.writeFileString(lockPath, lockContents, { flag: "wx" }).pipe(
       Effect.retry({
         schedule: Schedule.spaced("250 millis"),
         while: (error) => error.reason._tag === "AlreadyExists",
       }),
+      Effect.timeoutOption(SSH_LAUNCH_LOCK_WAIT),
     );
     const releaseLock = yield* Effect.cached(
       fs.readFileString(lockPath).pipe(
@@ -169,10 +169,7 @@ export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeF
       ),
     );
     const locked = yield* Effect.acquireRelease(
-      takeLock.pipe(
-        Effect.timeoutOption(SSH_LAUNCH_LOCK_WAIT),
-        Effect.match({ onFailure: () => false, onSuccess: Option.isSome }),
-      ),
+      takeLock.pipe(Effect.match({ onFailure: () => false, onSuccess: Option.isSome })),
       (held) => (held ? releaseLock : Effect.void),
     );
     if (!locked) return false;
@@ -224,15 +221,24 @@ export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable
   return true;
 });
 
-export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
-  Option.match(owner, {
-    onNone: () =>
-      m(
-        msg(
-          "Another CoCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `cocode update`. If the older launcher cannot update, run `cocode service uninstall` and optionally reinstall with `cocode service install` from a current CLI. Use `npx {packageName}@latest` if `cocode` is missing or outdated, and pass `--base-dir` with the service's CoCode home to each command. Then reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
-        ),
-        { packageName: BRAND_NPM_PACKAGE },
-      ),
+/**
+ * For a home whose owner is unknown. `baseDir` is the CoCode home itself (not its `userdata`), or null
+ * when the backend's home is not known here, as for a WSL distro without an absolute COCODE_HOME.
+ */
+export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
+  baseDir === null
+    ? m(
+        msg`Another CoCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`cocode update\`. If the older launcher cannot update, run \`cocode service uninstall\` and optionally reinstall with \`cocode service install\` from a current CLI. Use \`npx ${{ packageName: BRAND_NPM_PACKAGE }}@latest\` if \`cocode\` is missing or outdated, and pass \`--base-dir\` with the service's CoCode home to each command. Then reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
+      )
+    : m(
+        msg`Another CoCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`cocode update\`. If the older launcher cannot update, run \`cocode service uninstall\` and optionally reinstall with \`cocode service install\` from a current CLI. Use \`npx ${{ packageName: BRAND_NPM_PACKAGE }}@latest\` if \`cocode\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
+      );
+
+/** `baseDir` is the CoCode home itself, not its `userdata` state directory. */
+export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
+  const uninstallCommand = `cocode service uninstall --base-dir "${baseDir}"`;
+  return Option.match(owner, {
+    onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {
       const variables = {
         pid: String(owner.pid),
@@ -242,30 +248,19 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg(
-                "The CoCode background service is using this CoCode home (PID {pid}, port {port}, version {version}). Stop it with `cocode service uninstall`, passing `--base-dir` with this CoCode home, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The CoCode background service is using this CoCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
             )
           : m(
-              msg(
-                "The CoCode background service is using this CoCode home (PID {pid}, port {port}). Stop it with `cocode service uninstall`, passing `--base-dir` with this CoCode home, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The CoCode background service is using this CoCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg(
-              "Another CoCode server (for example `cocode serve`, or one started over SSH) is using this CoCode home (PID {pid}, port {port}, version {version}). If a CoCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another CoCode server (for example \`cocode serve\`, or one started over SSH) is using this CoCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a CoCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
           )
         : m(
-            msg(
-              "Another CoCode server (for example `cocode serve`, or one started over SSH) is using this CoCode home (PID {pid}, port {port}). If a CoCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another CoCode server (for example \`cocode serve\`, or one started over SSH) is using this CoCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a CoCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
           );
     },
   });
+};

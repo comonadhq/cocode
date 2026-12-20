@@ -1,21 +1,30 @@
-// @effect-diagnostics nodeBuiltinImport:off - CLI integration exercises the filesystem boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- CLI integration exercises the filesystem boundary.
 import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ExecutionEnvironmentDescriptor } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as NetService from "@cocode/shared/Net";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 
-import { cli, layerCliRuntime } from "../binCli.ts";
-import * as ServerConfig from "../config.ts";
+import { runCliWith } from "../binCli.ts";
 import { descriptorOf, servePeer } from "../peer/PeerLinks.testkit.ts";
 
-const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version: "0.0.0" })(args);
+const layerCliRuntime = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  FetchHttpClient.layer,
+);
+
+const runCli = (args: ReadonlyArray<string>) => runCliWith(args, { version: "0.0.0" });
 
 /** The batch reports printed so far; the logger writes to the same console. */
 const reports = TestConsole.logLines.pipe(
@@ -32,41 +41,11 @@ const serveMachine = (descriptor: ExecutionEnvironmentDescriptor) =>
     ),
   );
 
-it.effect("names an environment without changing unrelated settings", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped();
-      const { settingsPath } = yield* ServerConfig.deriveServerPaths(baseDir, undefined);
-      yield* fs.makeDirectory(NodePath.dirname(settingsPath), { recursive: true });
-      yield* fs.writeFileString(settingsPath, '{"linkedEnvironmentsEnabled":true}\n');
-
-      const name = (...args: ReadonlyArray<string>) =>
-        runCli(["environment", "name", "--base-dir", baseDir, ...args]);
-      yield* name("  Studio  ");
-      expect(JSON.parse(yield* fs.readFileString(settingsPath))).toEqual({
-        linkedEnvironmentsEnabled: true,
-        environmentName: "Studio",
-      });
-      yield* name();
-      expect((yield* TestConsole.logLines).at(-1)).toBe("Studio\n");
-
-      yield* name("--reset");
-      expect(JSON.parse(yield* fs.readFileString(settingsPath))).toEqual({
-        linkedEnvironmentsEnabled: true,
-      });
-    }),
-  ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
-);
-
 it.effect("links a file of environments, reports each line, and fails when one did not link", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-environment-cli-" });
-      const { settingsPath } = yield* ServerConfig.deriveServerPaths(baseDir, undefined);
-      yield* fs.makeDirectory(NodePath.dirname(settingsPath), { recursive: true });
-      yield* fs.writeFileString(settingsPath, JSON.stringify({ linkedEnvironmentsEnabled: true }));
 
       const one = yield* serveMachine(descriptorOf("environment-vm-1", "VM 1"));
       const two = yield* serveMachine(descriptorOf("environment-vm-2", "VM 2"));

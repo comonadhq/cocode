@@ -16,7 +16,7 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     upsert: vi.fn(),
     alert: vi.fn(),
-    tasks: Array<ScheduledTask>(),
+    tasks: [] as ScheduledTask[],
     timePicker: null as {
       value: Date;
       onValueChange: (event: unknown, selected: Date) => void;
@@ -118,7 +118,7 @@ vi.mock("../../state/entities", () => ({
   useEnvironmentServerConfig: () => ({
     environment: { platform: { machine: "desktop" }, capabilities: { oneTimeSchedules: true } },
   }),
-  useThreadShell: () => null,
+  useQuietThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
@@ -165,7 +165,7 @@ import { SettingsScheduledTaskEditRouteScreen } from "./SettingsScheduledTasksRo
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   root = createRoot(container);
   mocks.alert.mockReset();
@@ -180,6 +180,7 @@ beforeEach(() => {
     schedule: { type: "fixed_time", timeOfDay: "05:00" },
     projectId: ProjectId.make("project"),
     threadId: null,
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: {
       instanceId: ProviderInstanceId.make("codex"),

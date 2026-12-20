@@ -133,9 +133,11 @@ describe("filesystem browse model", () => {
     expect(
       getFilesystemBrowseTabCompletion([entry("e\u0301\u0323a"), entry("e\u0323\u0301b")], "e"),
     ).toBeNull();
+    // A decomposed raw prefix that only respells the composed query is not a completion.
     expect(
       getFilesystemBrowseTabCompletion([entry("E\u0301"), entry("e\u0301a")], "\u00e9"),
     ).toBeNull();
+    // The shared prefix never ends inside a flag or a joined emoji.
     expect(
       getFilesystemBrowseTabCompletion(
         [entry("\u{1f1fa}\u{1f1f8} docs"), entry("\u{1f1fa}\u{1f1e6} docs")],
@@ -197,8 +199,17 @@ describe("browse entry filtering", () => {
 
   it("matches substrings and subsequences, best match first", () => {
     expect(names("code")).toEqual(["cocode", "CoCode-old", "my-cocode"]);
-    expect(names("coco")).toEqual(["cocode", "CoCode-old", "my-cocode"]);
+    expect(names("coc")).toEqual(["cocode", "CoCode-old", "my-cocode"]);
     expect(names("ccd")).toEqual(["cocode", "CoCode-old", "my-cocode"]);
     expect(names("xyz")).toEqual([]);
+  });
+
+  it("matches across NFD and NFC spellings of a name", () => {
+    const decomposed = [{ name: "Cafe\u0301", fullPath: "~/Cafe\u0301" }];
+    const composed = [{ name: "Caf\u00e9", fullPath: "~/Caf\u00e9" }];
+    expect(filterFilesystemBrowseEntries(decomposed, "caf\u00e9").visibleEntries).toEqual(
+      decomposed,
+    );
+    expect(filterFilesystemBrowseEntries(composed, "cafe\u0301").visibleEntries).toEqual(composed);
   });
 });

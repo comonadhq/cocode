@@ -34,7 +34,7 @@
   --cocode-foreground: oklch(0.269 0 0);
   --cocode-popover: white;
   --cocode-popover-foreground: oklch(0.269 0 0);
-  --cocode-primary: __BRAND_ACCENT_LIGHT__;
+  --cocode-primary: oklch(0.488 0.217 264);
   --cocode-primary-foreground: white;
   --cocode-destructive: oklch(0.577 0.245 27.325);
   --cocode-muted: rgb(0 0 0 / 4%);
@@ -43,7 +43,7 @@
   --cocode-accent-foreground: oklch(0.269 0 0);
   --cocode-border: rgb(0 0 0 / 8%);
   --cocode-input: rgb(0 0 0 / 10%);
-  --cocode-ring: __BRAND_ACCENT_LIGHT__;
+  --cocode-ring: oklch(0.488 0.217 264);
   color: var(--cocode-foreground);
   font-family: var(--cocode-font-sans);
 }

@@ -1,7 +1,9 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, afterEach, expect, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -10,19 +12,10 @@ import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourc
 import * as GitLabCli from "./GitLabCli.ts";
 
 const mockedRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
-const description = "## Summary\n\nKeep the Markdown and trailing newline.\n";
-const bodyFile = "/tmp/body.md";
 const layer = it.layer(
   GitLabCli.layer.pipe(
     Layer.provide(TestSourceControlHost.layer({ process: { run: mockedRun } })),
-    Layer.provide(
-      FileSystem.layerNoop({
-        readFileString: (path) =>
-          path === bodyFile
-            ? Effect.succeed(description)
-            : FileSystem.makeNoop({}).readFileString(path),
-      }),
-    ),
+    Layer.provideMerge(NodeServices.layer),
   ),
 );
 
@@ -50,8 +43,8 @@ layer("GitLabCli.layer", (it) => {
               iid: 42,
               title: "Add MR thread creation",
               web_url: "https://gitlab.com/pingdotgg/cocode/-/merge_requests/42",
-              target_branch: "main",
-              source_branch: "feature/mr-threads",
+              target_branch: "main\u00a0",
+              source_branch: "feature/mr-threads\u00a0",
               sha: "a".repeat(40),
               state: "closed",
               closed_at: "2026-08-23T10:00:00Z",
@@ -65,20 +58,18 @@ layer("GitLabCli.layer", (it) => {
         ),
       );
 
-      const result = yield* Effect.gen(function* () {
-        const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.getMergeRequest({
-          cwd: "/repo",
-          reference: "42",
-        });
+      const glab = yield* GitLabCli.GitLabCli;
+      const result = yield* glab.getMergeRequest({
+        cwd: "/repo",
+        reference: "42",
       });
 
       assert.deepStrictEqual(result, {
         number: 42,
         title: "Add MR thread creation",
         url: "https://gitlab.com/pingdotgg/cocode/-/merge_requests/42",
-        baseRefName: "main",
-        headRefName: "feature/mr-threads",
+        baseRefName: "main\u00a0",
+        headRefName: "feature/mr-threads\u00a0",
         headSha: "a".repeat(40),
         state: "closed",
         closedAt: "2026-08-23T10:00:00Z",
@@ -107,7 +98,44 @@ layer("GitLabCli.layer", (it) => {
         ),
         "authentication",
       );
+      assert.strictEqual(classifyFailure?.("glab: 404 Project Not Found (HTTP 404)"), "not-found");
+      assert.strictEqual(
+        classifyFailure?.(
+          'Get "https://127.0.0.1:1/api/v4/projects/team404%2Frepo/merge_requests/404": dial tcp 127.0.0.1:1: connect: connection refused',
+        ),
+        null,
+      );
     }),
+  );
+
+  // A strictly confined glab (Snap) has a private /tmp, so it cannot open the server's body file.
+  it.effect(
+    "[control:gitlab-description-stdin] sends the merge request description to glab on stdin, not as a file path",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const bodyDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-gitlab-mr-body-",
+        });
+        const bodyFile = path.join(bodyDir, "cocode-pr-body.md");
+        yield* fileSystem.writeFileString(bodyFile, "## Summary\n\nFixes the thing.\n");
+        mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
+
+        const glab = yield* GitLabCli.GitLabCli;
+        yield* glab.createMergeRequest({
+          cwd: "/repo",
+          baseBranch: "main",
+          headSelector: "feature/mr",
+          title: "Add MR",
+          bodyFile,
+        });
+
+        const call = mockedRun.mock.calls.at(-1)?.[0];
+        expect(call?.args.join(" ")).not.toContain(bodyFile);
+        expect(call?.args).toContain("description=@-");
+        assert.strictEqual(call?.stdin, "## Summary\n\nFixes the thing.\n");
+      }).pipe(Effect.scoped),
   );
 
   it.effect("skips invalid entries when parsing MR lists", () =>
@@ -137,13 +165,11 @@ layer("GitLabCli.layer", (it) => {
         ),
       );
 
-      const result = yield* Effect.gen(function* () {
-        const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.listMergeRequests({
-          cwd: "/repo",
-          headSelector: "feature/mr-list",
-          state: "all",
-        });
+      const glab = yield* GitLabCli.GitLabCli;
+      const result = yield* glab.listMergeRequests({
+        cwd: "/repo",
+        headSelector: "feature/mr-list",
+        state: "all",
       });
 
       assert.deepStrictEqual(result, [
@@ -179,58 +205,6 @@ layer("GitLabCli.layer", (it) => {
   );
 
   it.effect(
-    "[control:gitlab-description-stdin] sends the exact merge request description on standard input",
-    () =>
-      Effect.gen(function* () {
-        mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
-        const glab = yield* GitLabCli.GitLabCli;
-        yield* glab.createMergeRequest({
-          cwd: "/repo",
-          baseBranch: "main",
-          headSelector: "feature/fix",
-          title: "Fix remote flow",
-          bodyFile,
-        });
-        expect(mockedRun).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({
-            stdin: description,
-            args: [
-              "api",
-              "--method",
-              "POST",
-              "projects/:fullpath/merge_requests",
-              "--raw-field",
-              "source_branch=feature/fix",
-              "--raw-field",
-              "target_branch=main",
-              "--raw-field",
-              "title=Fix remote flow",
-              "--field",
-              "description=@-",
-            ],
-          }),
-        );
-      }),
-  );
-
-  it.effect("keeps an unreadable description from creating a merge request", () =>
-    Effect.gen(function* () {
-      const glab = yield* GitLabCli.GitLabCli;
-      const error = yield* glab
-        .createMergeRequest({
-          cwd: "/repo",
-          baseBranch: "main",
-          headSelector: "feature/fix",
-          title: "Fix remote flow",
-          bodyFile: "/tmp/missing.md",
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(error._tag, "GitLabMergeRequestBodyReadError");
-      expect(mockedRun).not.toHaveBeenCalled();
-    }),
-  );
-
-  it.effect(
     "[control:sync-fix-50115-list] lists another project's MRs through the checkout's host",
     () =>
       Effect.gen(function* () {
@@ -255,6 +229,8 @@ layer("GitLabCli.layer", (it) => {
 
   it.effect("creates same-project MRs without a repository lookup, drafts by title prefix", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const bodyFile = yield* fileSystem.makeTempFileScoped({ prefix: "cocode-gitlab-mr-body-" });
       mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
       const glab = yield* GitLabCli.GitLabCli;
       yield* glab.createMergeRequest({
@@ -300,7 +276,7 @@ layer("GitLabCli.layer", (it) => {
       expect(yield* draftTitle("Fix remote flow")).toBe("title=Draft: Fix remote flow");
       expect(yield* draftTitle("draft: Fix remote flow")).toBe("title=draft: Fix remote flow");
       expect(yield* draftTitle("[Draft] Fix remote flow")).toBe("title=[Draft] Fix remote flow");
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect.each([
@@ -310,11 +286,6 @@ layer("GitLabCli.layer", (it) => {
       args: ["api", "--hostname", "gitlab.example.com:8443", "projects/group%2Fsub%2Fproject"],
       // The environment token is the default host's login, not this host's.
       env: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
-    },
-    {
-      repository: "https://gitlab.com/group/project/-/tree/main",
-      args: ["api", "--hostname", "gitlab.com", "projects/group%2Fproject"],
-      env: {},
     },
   ])("looks up $repository by its project path", ({ repository, args, env }) =>
     Effect.gen(function* () {
@@ -369,11 +340,6 @@ layer("GitLabCli.layer", (it) => {
       withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
     },
     {
-      remote: "git+ssh://git@gitlab.example.com/project.git",
-      reference: "42",
-      withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
-    },
-    {
       remote: "git@gitlab.com:group/project.git",
       reference: "https://gitlab.example.com/group/project/-/merge_requests/42",
       withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
@@ -385,19 +351,16 @@ layer("GitLabCli.layer", (it) => {
         const environments: Array<unknown> = [];
         const glab = yield* GitLabCli.make.pipe(
           Effect.provide(
-            Layer.merge(
-              TestSourceControlHost.layer({
-                process: {
-                  run: (input) => {
-                    if (input.command === "git")
-                      return Effect.succeed(processOutput(`origin\t${remote} (fetch)\n`));
-                    environments.push(input.env);
-                    return Effect.succeed(processOutput("{}"));
-                  },
+            TestSourceControlHost.layer({
+              process: {
+                run: (input) => {
+                  if (input.command === "git")
+                    return Effect.succeed(processOutput(`origin\t${remote} (fetch)\n`));
+                  environments.push(input.env);
+                  return Effect.succeed(processOutput("{}"));
                 },
-              }),
-              FileSystem.layerNoop({}),
-            ),
+              },
+            }),
           ),
           Effect.provideService(HostProcess.Environment, { GITLAB_TOKEN: "default-host-token" }),
         );

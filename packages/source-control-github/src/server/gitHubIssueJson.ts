@@ -15,7 +15,7 @@ import type {
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
 import type { TrackerIssueSummary } from "@cocode/source-control-core/server/IssueTracker";
 
-import type * as Issues from "./generated/issues.graphql.ts";
+import type * as Issues from "./issues.graphql.ts";
 import { toReactions } from "./gitHubPullRequestJson.ts";
 
 type DetailIssue = NonNullable<NonNullable<Issues.IssueDetail.Result["repository"]>["issue"]>;

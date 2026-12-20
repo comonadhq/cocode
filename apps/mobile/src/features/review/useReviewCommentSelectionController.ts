@@ -1,3 +1,4 @@
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import type { NativeSyntheticEvent } from "react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -56,6 +57,8 @@ export function useReviewCommentSelectionController(input: {
     selectionMode = "diff",
     threadId,
   } = input;
+  const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const [sheetId] = useState(nextReviewSheetId);
   // Scoping the selection to this sheet, thread, section and diff drops it when the sheet
@@ -92,11 +95,14 @@ export function useReviewCommentSelectionController(input: {
     }
 
     if (
-      !appendReviewCommentToDraft({
-        environmentId,
-        threadId,
-        draft: reviewCommentComposerDraft(activeCommentTarget, ""),
-      })
+      !appendReviewCommentToDraft(
+        {
+          environmentId,
+          threadId,
+          draft: reviewCommentComposerDraft(activeCommentTarget, ""),
+        },
+        messages,
+      )
     ) {
       return;
     }
@@ -120,21 +126,28 @@ export function useReviewCommentSelectionController(input: {
     ? (() => {
         const rangeText = reviewCommentRangeText(
           formatReviewSelectedRangeLabel(activeCommentTarget),
+          messages,
         );
         const lineCount = activeCommentTarget.endIndex - activeCommentTarget.startIndex + 1;
         return {
           title: rangeText,
           subtitle:
             selectionMode === "file" && lineCount === 1
-              ? "Tap another line to select a range"
-              : `${lineCount} ${lineCount === 1 ? "line" : "lines"}`,
+              ? gt`Tap another line to select a range`
+              : gt`${plural(
+                  { count: lineCount },
+                  {
+                    one: part`${{ count: lineCount }} line`,
+                    other: part`${{ count: lineCount }} lines`,
+                  },
+                )}`,
           onOpenComment: openReviewCommentSheet,
           onQuote: quoteActiveTarget,
         };
       })()
     : pendingRange
       ? {
-          title: "Select range end",
+          title: gt`Select range end`,
           subtitle: null,
           onOpenComment: null,
           onQuote: null,

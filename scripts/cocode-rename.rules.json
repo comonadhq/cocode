@@ -108,6 +108,11 @@
       "pattern": "t3_write_pty"
     },
     {
+      "id": "audio-cpp-release",
+      "reason": "Published release tags and asset names on github.com/pingdotgg/audio.cpp keep their upstream t3-YYYY.MM.DD prefix.",
+      "pattern": "(?:audio-)?t3-\\d{4}\\.\\d{2}\\.\\d{2}"
+    },
+    {
       "id": "markdown-tarball",
       "reason": "Vendored tarball filename. The version token is inside the archive's own package.json.",
       "pattern": "react-native-enriched-markdown-1\\.2\\.0-t3\\.\\d+-[0-9a-f]+\\.tgz"

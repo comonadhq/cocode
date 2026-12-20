@@ -23,6 +23,7 @@ export function prepareVideoFirstFrame(
   if (fragment && new URLSearchParams(fragment).has("t")) return;
 
   try {
+    // Seeking to 0 nudges WebKit to decode frame 0 under preload="metadata" without advancing playback.
     video.currentTime = 0;
   } catch {
     // A rejected preview seek must leave the native Play control usable.

@@ -2,7 +2,7 @@
   "version": 1,
   "specs": ["docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md"],
   "tests": [
-    "packages/client-runtime/src/state/commandPermissions.test.ts",
+    "packages/client-runtime/stories/CommandPermissions.story.ts",
     "apps/server/src/auth/RpcAuthorization.test.ts",
     "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
     "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.test.tsx",

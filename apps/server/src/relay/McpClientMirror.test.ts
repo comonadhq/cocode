@@ -99,9 +99,19 @@ const layerMirror = <E, R>(secrets: Layer.Layer<ServerSecretStore.ServerSecretSt
     Layer.provideMerge(secrets),
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(
-      Layer.mock(ServerEnvironment.ServerEnvironment)({
-        getEnvironmentId: Effect.succeed(ENVIRONMENT_ID),
-      }),
+      Layer.succeed(
+        ServerEnvironment.ServerEnvironment,
+        ServerEnvironment.ServerEnvironment.of({
+          getEnvironmentId: Effect.succeed(ENVIRONMENT_ID),
+          getDescriptor: Effect.succeed({
+            environmentId: ENVIRONMENT_ID,
+            label: "Mirror Test",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "0.0.0",
+            capabilities: { repositoryIdentity: false },
+          }),
+        }),
+      ),
     ),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-mirror-test-" })),
   );

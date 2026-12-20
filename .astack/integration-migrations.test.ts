@@ -142,7 +142,7 @@ const ROUND7_OPERATIONS = [
 ] as const;
 
 const ENTRY =
-  /^\s*\[\s*(?<id>\d+),\s*"(?<name>\w+)",\s*(?:Migration\d+|Effect\.andThen\(Migration\d+, \w+\)),?\s*\],$/gm;
+  /\[\s*(?<id>\d+),\s*"(?<name>\w+)",\s*(?:Migration\d+|Effect\.andThen\(Migration\d+, \w+\)|\(\)\s*=>\s*import\("\.\/Migrations\/\d+_\w+\.ts"\)|async\s*\(\)\s*=>\s*\{[\s\S]*?\n\s*\}),?\s*\],/g;
 
 function readRegistry(source: string) {
   return Array.from(source.matchAll(ENTRY), ({ groups }) => ({
@@ -213,8 +213,8 @@ describe("installed migration identities", () => {
     expect(registryProblems(registrySource)).toEqual([]);
 
     const overwritten = registrySource.replace(
-      '[79, "SharedContext", Migration0079]',
-      '[79, "DelegatedRecoveryIndexes", Migration0079]',
+      '[79, "SharedContext", () => import("./Migrations/079_SharedContext.ts")]',
+      '[79, "DelegatedRecoveryIndexes", () => import("./Migrations/079_SharedContext.ts")]',
     );
     expect(registryProblems(overwritten)).toEqual([
       "id 79 must stay SharedContext, found DelegatedRecoveryIndexes",
@@ -222,8 +222,8 @@ describe("installed migration identities", () => {
     ]);
 
     const renumbered = registrySource.replace(
-      '[80, "SharedContextCaptureHeaders", Migration0080],',
-      '[81, "SharedContextCaptureHeaders", Migration0081],',
+      /\[\s*80,\s*"SharedContextCaptureHeaders",\s*\(\)\s*=>\s*import\("\.\/Migrations\/080_SharedContextCaptureHeaders\.ts"\),?\s*\],/,
+      '[81, "SharedContextCaptureHeaders", () => import("./Migrations/081_RepairBooleanSettledOverride.ts")],',
     );
     expect(registryProblems(renumbered)).toEqual([
       "id 81 does not follow id 81",
@@ -299,6 +299,37 @@ describe("installed migration identities", () => {
       { id: 121, name: "WorkflowPools" },
       { id: 122, name: "WorkflowRunSubject" },
       { id: 123, name: "PeerLinkReachabilityErrors" },
+    ]);
+  });
+
+  it("[control:v17-sync-migration-ids] preserves installed ids 1 to 139 and appends v0.1.17 operations at 140 to 173", () => {
+    const entries = readRegistry(registrySource);
+    const installed = entries.filter(({ id }) => id <= 139);
+    expect(installed.map(({ id }) => id)).toEqual(
+      Array.from({ length: 139 }, (_, index) => index + 1),
+    );
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of installed) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      const sha256 = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(file))
+        .digest("hex");
+      digest.update(`${id}:${name}:${sha256}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "63b247891274e0ee38c86186428a50e07c8ab617ba9d674b59f5ac0ed2fc3c6d",
+    );
+    const added = entries.filter(({ id }) => id >= 140);
+    expect(added.map(({ id }) => id)).toEqual(
+      Array.from({ length: 34 }, (_, index) => index + 140),
+    );
+    expect(added.filter(({ id }) => id === 152 || id === 153)).toEqual([
+      { id: 152, name: "HomeWidgets" },
+      { id: 153, name: "HomeWidgetInlineWorkOutput" },
     ]);
   });
 });

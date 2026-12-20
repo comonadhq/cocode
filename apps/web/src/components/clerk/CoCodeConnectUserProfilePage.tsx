@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
+import { type GT, T, useGT, useMessages, Var } from "gt-react";
 import { ServerIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -29,17 +30,17 @@ import {
 } from "./ClerkUserProfilePage";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 
-function linkedAtLabel(value: string, locale: string | undefined): string {
+function linkedAtLabel(value: string, locale: string | undefined, gt: GT): string {
   const linkedAt = new Date(value);
   return Number.isNaN(linkedAt.getTime())
-    ? "Link date unavailable"
-    : `Linked ${new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(linkedAt)}`;
+    ? gt`Link date unavailable`
+    : gt`Linked ${{ date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(linkedAt) }}`;
 }
 
-function endpointLabel(environment: RelayClientEnvironmentRecord): string {
+function endpointLabel(environment: RelayClientEnvironmentRecord, gt: GT): string {
   return environment.endpoint.providerKind === "cloudflare_tunnel"
-    ? "Managed tunnel"
-    : "Activity publishing only";
+    ? gt`Managed tunnel`
+    : gt`Activity publishing only`;
 }
 
 function CoCodeConnectEnvironmentRow(props: {
@@ -50,6 +51,7 @@ function CoCodeConnectEnvironmentRow(props: {
   readonly onDeregister: (environment: RelayClientEnvironmentRecord) => void;
 }) {
   const { environment } = props;
+  const gt = useGT();
   const locale = useFormattingLocale();
   return (
     <ClerkUserProfileRow icon={<ServerIcon className="size-4" />}>
@@ -60,13 +62,13 @@ function CoCodeConnectEnvironmentRow(props: {
               {environment.label}
             </h3>
             <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
-              {linkedAtLabel(environment.linkedAt, locale)} · {endpointLabel(environment)}
+              {linkedAtLabel(environment.linkedAt, locale, gt)} · {endpointLabel(environment, gt)}
             </p>
           </div>
           <CollapsibleTrigger
             render={
               <Button size="sm" variant="destructive-outline" disabled={props.mutationPending}>
-                Deregister
+                <T>Deregister</T>
               </Button>
             }
           />
@@ -77,17 +79,22 @@ function CoCodeConnectEnvironmentRow(props: {
             <div
               className="rounded-lg border border-input bg-muted/32 px-5 py-4 shadow-xs/5"
               role="group"
-              aria-label={`Confirm deregistration of ${environment.label}`}
+              aria-label={gt`Confirm deregistration of ${{ label: environment.label }}`}
             >
               <h4 className="text-sm leading-4.5 font-semibold text-foreground">
-                Deregister server
+                <T>Deregister server</T>
               </h4>
               <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
-                “{environment.label}” will be removed from this account.
+                <T>
+                  “<Var>{environment.label}</Var>” will be removed from this account.
+                </T>
               </p>
               <p className="mt-4 max-w-xl text-xs leading-4.5 text-muted-foreground">
-                CoCode Connect access will be revoked, any managed tunnel will be removed, and a
-                host space will become available. Local connections on your devices are not changed.
+                <T>
+                  CoCode Connect access will be revoked, any managed tunnel will be removed, and a
+                  host space will become available. Local connections on your devices are not
+                  changed.
+                </T>
               </p>
               <div className="mt-4 flex justify-end gap-2">
                 <Button
@@ -96,7 +103,7 @@ function CoCodeConnectEnvironmentRow(props: {
                   disabled={props.mutationPending}
                   onClick={() => props.onConfirmationChange(false)}
                 >
-                  Cancel
+                  <T>Cancel</T>
                 </Button>
                 <Button
                   size="sm"
@@ -104,7 +111,7 @@ function CoCodeConnectEnvironmentRow(props: {
                   disabled={props.mutationPending}
                   onClick={() => props.onDeregister(environment)}
                 >
-                  {props.mutationPending ? "Deregistering…" : "Deregister"}
+                  {props.mutationPending ? gt`Deregistering…` : gt`Deregister`}
                 </Button>
               </div>
             </div>
@@ -116,6 +123,8 @@ function CoCodeConnectEnvironmentRow(props: {
 }
 
 export function CoCodeConnectUserProfilePage() {
+  const gt = useGT();
+  const m = useMessages();
   const environmentsState = useManagedRelayEnvironments();
   const hostRequests = useManagedRelayHostRequests();
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
@@ -159,8 +168,8 @@ export function CoCodeConnectUserProfilePage() {
       void refreshRelayEnvironments();
       toastManager.add({
         type: "success",
-        title: "Server deregistered",
-        description: "CoCode Connect access was revoked and a host space is now available.",
+        title: gt`Server deregistered`,
+        description: gt`CoCode Connect access was revoked and a host space is now available.`,
       });
       return;
     }
@@ -169,7 +178,7 @@ export function CoCodeConnectUserProfilePage() {
     // The relay may have removed it before failing.
     environmentsState.refresh();
     const cause = squashAtomCommandFailure(result);
-    const message = cause instanceof Error ? cause.message : "Could not deregister the server.";
+    const message = cause instanceof Error ? cause.message : gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
     console.error("[cocode-connect] Could not deregister environment", {
       environmentId: environment.environmentId,
@@ -180,12 +189,12 @@ export function CoCodeConnectUserProfilePage() {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not deregister server",
-        description: relayFailureReason(cause) ?? message,
+        title: gt`Could not deregister server`,
+        description: relayFailureReason(cause, m) ?? message,
         ...(traceId
           ? {
               actionProps: {
-                children: "Copy trace ID",
+                children: gt`Copy trace ID`,
                 onClick: () => void navigator.clipboard?.writeText(traceId),
               },
               actionVariant: "outline",
@@ -210,7 +219,7 @@ export function CoCodeConnectUserProfilePage() {
   return (
     <ClerkUserProfilePage
       title="CoCode Connect"
-      description="Environments registered to your account. Connections on this device are managed in Settings."
+      description={gt`Environments registered to your account. Connections on this device are managed in Settings.`}
       action={
         <ClerkUserProfileRefreshButton
           disabled={deregisteringEnvironmentId !== null}
@@ -227,7 +236,7 @@ export function CoCodeConnectUserProfilePage() {
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">
-              Could not load CoCode Connect environments
+              <T>Could not load CoCode Connect environments</T>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{environmentsState.error}</p>
           </div>
@@ -235,7 +244,7 @@ export function CoCodeConnectUserProfilePage() {
 
         {isInitialLoad ? (
           <p className="border-t py-4 text-xs text-muted-foreground" role="status">
-            Loading environments…
+            <T>Loading environments…</T>
           </p>
         ) : environments.length > 0 ? (
           <ul className="border-t">
@@ -259,10 +268,14 @@ export function CoCodeConnectUserProfilePage() {
                 <ServerIcon />
               </EmptyMedia>
               <EmptyHeader>
-                <EmptyTitle>No CoCode Connect environments</EmptyTitle>
+                <EmptyTitle>
+                  <T>No CoCode Connect environments</T>
+                </EmptyTitle>
                 <EmptyDescription>
-                  Link an environment from its local Settings to make it available through CoCode
-                  Connect.
+                  <T>
+                    Link an environment from its local Settings to make it available through CoCode
+                    Connect.
+                  </T>
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

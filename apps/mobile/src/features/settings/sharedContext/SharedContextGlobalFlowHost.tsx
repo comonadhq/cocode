@@ -6,6 +6,7 @@ import {
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { DeletionScope } from "@cocode/contracts/sharedContext";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -88,6 +89,8 @@ function ActiveGlobalFlow(props: {
   readonly onDone: () => void;
 }) {
   const { request, view, onDone } = props;
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const { runner, state, busy } = useSharedContextFlow(view.session);
   const environments = useSharedContextEnvironments();
@@ -104,7 +107,7 @@ function ActiveGlobalFlow(props: {
       : request.scopes.length === 1
         ? {
             rowKey: `local-delete:${scopeKey(request.scopes[0]!)}`,
-            intent: deleteScopeIntent(request.scopes[0]!),
+            intent: deleteScopeIntent(request.scopes[0]!, m),
           }
         : null;
 
@@ -136,14 +139,16 @@ function ActiveGlobalFlow(props: {
   return (
     <>
       {request.kind === "delete-history" && request.scopes.length > 1 && state.step === null ? (
-        <Sheet title="Delete shared history" onClose={onDone} dismissDisabled={state.pending}>
+        <Sheet title={gt`Delete shared history`} onClose={onDone} dismissDisabled={state.pending}>
           <ScrollView
             className="flex-1 bg-sheet-solid"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerClassName="gap-4 p-5"
             contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
           >
-            <SettingsSection footer="Choose a shared project to review a fresh deletion preview. Cancelling changes nothing.">
+            <SettingsSection
+              footer={gt`Choose a shared project to review a fresh deletion preview. Cancelling changes nothing.`}
+            >
               {request.scopes.map((scope, index) => {
                 const key = scopeKey(scope);
                 const rowKey = `local-delete:${key}`;
@@ -151,8 +156,8 @@ function ActiveGlobalFlow(props: {
                   scope._tag === "shared-project"
                     ? (view.overview.sharedProjects.find(
                         (project) => project.sharedProjectId === scope.sharedProjectId,
-                      )?.name ?? "Shared project")
-                    : "Thread shared history";
+                      )?.name ?? gt`Shared project`)
+                    : gt`Thread shared history`;
                 const locked = SharedContextAccountCache.flowControlLocked(
                   MOBILE_LOCK_POLICY,
                   busy,
@@ -161,10 +166,10 @@ function ActiveGlobalFlow(props: {
                 return (
                   <DetailRow key={key} separated={index > 0} title={title}>
                     <Button
-                      label="Review deletion"
+                      label={gt`Review deletion`}
                       tone="danger"
                       disabled={state.pending || locked}
-                      onPress={() => void runner.runRow(rowKey, deleteScopeIntent(scope), data)}
+                      onPress={() => void runner.runRow(rowKey, deleteScopeIntent(scope, m), data)}
                     />
                   </DetailRow>
                 );

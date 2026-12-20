@@ -5,7 +5,8 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { useDiffThemeName } from "~/lib/diffRendering";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
@@ -26,8 +27,8 @@ export interface ReadOnlySourceQuoteSelection {
 
 function isEditableElement(node: EventTarget) {
   return (
-    node instanceof Element &&
-    (node.matches("input, textarea") || (node instanceof HTMLElement && node.isContentEditable))
+    isElementOfAnyWindow(node) &&
+    (node.matches("input, textarea") || (node as HTMLElement).isContentEditable)
   );
 }
 
@@ -40,7 +41,8 @@ function isEditableOrSearchTarget(event: Event) {
     .composedPath()
     .some(
       (node) =>
-        isEditableElement(node) || (node instanceof Element && node.matches("[data-search-panel]")),
+        isEditableElement(node) ||
+        (isElementOfAnyWindow(node) && node.matches("[data-search-panel]")),
     );
 }
 
@@ -63,13 +65,13 @@ export default function ReadOnlySourcePreview(props: {
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const resolvedTheme = useRenderedAppearance();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
+  const { text, onPostRender, onQuoteSelection } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [scrollContainer, setScrollContainer] = useState<HTMLElement | null>(null);
   const [selection] = useState(() => new SourceSelection());
-  const { name, text, cacheKey, onQuoteSelection } = props;
-  const source = { name, text, cacheKey };
   // CodeView only re-renders a reused item when its version changes; bump it as streaming or
   // refreshed files update text without remounting and losing scroll position.
   const [sourceRevision, setSourceRevision] = useState({
@@ -84,18 +86,19 @@ export default function ReadOnlySourcePreview(props: {
       version: sourceRevision.version + 1,
     });
   }
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- follows native selection changes and drag releases outside the file preview
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- follows the document's selection, which only it reports
   useEffect(() => {
-    const source = { name, text, cacheKey };
     const root = () => wrapper.current?.querySelector("diffs-container")?.shadowRoot;
     const sync = () => {
       const shadowRoot = root();
-      if (shadowRoot) selection.sync(shadowRoot, source);
+      if (shadowRoot) selection.sync(shadowRoot, text);
     };
+    // A drag that autoscrolls is usually released outside the preview.
     const release = () => {
       const shadowRoot = root();
-      if (shadowRoot) selection.release(shadowRoot, source);
+      if (shadowRoot) selection.release(shadowRoot, text);
     };
+    // The preview's own document: a thread pop-out is another one.
     const doc = wrapper.current?.ownerDocument ?? document;
     const view = doc.defaultView ?? window;
     doc.addEventListener("selectionchange", sync);
@@ -106,14 +109,14 @@ export default function ReadOnlySourcePreview(props: {
       view.removeEventListener("pointerup", release, true);
       view.removeEventListener("pointercancel", release, true);
     };
-  }, [selection, name, text, cacheKey]);
+  }, [selection, text]);
   const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
     if (isEditableOrSearchTarget(event.nativeEvent)) return;
     const root =
-      (event.target instanceof Element
+      (isElementOfAnyWindow(event.target)
         ? event.target.closest("diffs-container")?.shadowRoot
         : undefined) ?? wrapper.current?.querySelector("diffs-container")?.shadowRoot;
-    const copied = root ? selection.copy(root, source) : undefined;
+    const copied = root ? selection.copy(root, text) : undefined;
     if (copied === undefined) return;
     event.clipboardData.setData("text/plain", copied);
     event.preventDefault();
@@ -124,16 +127,16 @@ export default function ReadOnlySourcePreview(props: {
     const root = wrapper.current?.querySelector("diffs-container")?.shadowRoot;
     const pre = root?.querySelector("pre");
     if (!root || !pre || pre.childNodes.length === 0) return;
-    pre.ownerDocument.getSelection()?.selectAllChildren(pre);
-    selection.sync(root, source);
+    root.ownerDocument.getSelection()?.selectAllChildren(pre);
+    selection.sync(root, text);
   };
   const drawSelection = (
     node: HTMLElement,
     instance: FileInstance<unknown, undefined> | FileDiff<unknown, undefined>,
     phase: PostRenderPhase,
   ) => {
-    if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, source);
-    if (props.onPostRender && "file" in instance) return props.onPostRender(node, instance, phase);
+    if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, text);
+    if (onPostRender && "file" in instance) return onPostRender(node, instance, phase);
   };
   const items: CodeViewItem<unknown>[] = [
     {
@@ -151,7 +154,7 @@ export default function ReadOnlySourcePreview(props: {
     if (!scrollContainer) return null;
     const shadowRoot = scrollContainer.querySelector("diffs-container")?.shadowRoot;
     if (!shadowRoot) return null;
-    const range = selection.selectedLineRange(shadowRoot, source);
+    const range = selection.selectedLineRange(shadowRoot, text);
     if (!range) return null;
     const bounds = scrollContainer.getBoundingClientRect();
     let placement: FileSelectionPlacement | null = null;
@@ -188,13 +191,15 @@ export default function ReadOnlySourcePreview(props: {
       onCopy={copySelection}
       onKeyDown={selectAllSource}
       onPointerDown={(event) => {
-        if (event.target instanceof Element && event.target.closest("[data-search-panel]")) return;
+        if (isElementOfAnyWindow(event.target) && event.target.closest("[data-search-panel]")) {
+          return;
+        }
         selection.press(event.button !== 0 || event.shiftKey);
       }}
       // Scrolling unmounts rows, and a selection made in the same task has not been reported yet.
       onScrollCapture={(event) => {
         const root = event.currentTarget.querySelector("diffs-container")?.shadowRoot;
-        if (root) selection.sync(root, source);
+        if (root) selection.sync(root, text);
       }}
     >
       <div
@@ -203,6 +208,7 @@ export default function ReadOnlySourcePreview(props: {
         className="contents"
       >
         <StyledDiffCodeView<unknown>
+          // Mounts after the diff worker pool is ready, which can be after this component commits.
           containerRef={setScrollContainer}
           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
           items={items}
@@ -210,7 +216,7 @@ export default function ReadOnlySourcePreview(props: {
           options={{
             disableFileHeader: true,
             overflow: wordWrap ? "wrap" : "scroll",
-            theme: resolveDiffThemeName(resolvedTheme),
+            theme: diffThemeName,
             preferredHighlighter: PREFERRED_HIGHLIGHTER,
             ...(props.tokenizeMaxLength === undefined
               ? {}

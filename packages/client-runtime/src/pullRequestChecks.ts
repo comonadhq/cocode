@@ -1,21 +1,4 @@
-import type {
-  PullRequestCheck,
-  PullRequestChecks,
-  PullRequestDetail,
-  PullRequestMergeQueueEntry,
-} from "@cocode/contracts";
-
-const QUEUE_STATE_LABELS = {
-  queued: "waiting",
-  "awaiting-checks": "awaiting checks",
-  mergeable: "ready to merge",
-  unmergeable: "cannot merge",
-  locked: "locked",
-} satisfies Record<PullRequestMergeQueueEntry["state"], string>;
-
-export function pullRequestMergeQueueLabel(entry: PullRequestMergeQueueEntry) {
-  return `Queued (#${entry.position}, ${QUEUE_STATE_LABELS[entry.state]})`;
-}
+import type { PullRequestCheck, PullRequestChecks, PullRequestDetail } from "@cocode/contracts";
 
 export function resolvePullRequestDetailChecks(
   detail: PullRequestDetail | null,

@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 
 import * as SourceControlBuiltInDrivers from "./builtInDrivers.ts";
 
-/** Signs the server in to a forge through the forge's own app. */
+/** Signs the server in to a forge through the forge's own app, and reads what its account did. */
 export class SourceControlSignIn extends Context.Service<
   SourceControlSignIn,
   {

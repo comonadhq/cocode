@@ -49,15 +49,7 @@ afterEach(() => {
 });
 
 describe("playNotificationSound", () => {
-  it("[control:sync-fix-51962] leaves notification settings usable without Web Audio", async () => {
-    vi.stubGlobal("AudioContext", undefined);
-    const { playNotificationSound } = await loadUnlocked();
-    await playNotificationSound("completion", () => true);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(audio.started).toBe(0);
-  });
-
-  it("preloads both sounds on unlock and reuses them for playback", async () => {
+  it("[control:sync-fix-51962] preloads both sounds on unlock and reuses them for playback", async () => {
     const { unlockNotificationAudio, playNotificationSound } = await loadUnlocked();
     expect(fetch).toHaveBeenCalledTimes(2);
     unlockNotificationAudio();

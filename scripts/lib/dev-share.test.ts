@@ -39,9 +39,14 @@ const spawnerLayer = (input: {
   readonly calls?: Array<ReadonlyArray<string>>;
 }) =>
   Layer.merge(
-    Layer.mock(NetService.NetService)({
-      hasListenerOnHost: (port) => Effect.succeed(input.liveLoopbackPorts?.includes(port) ?? false),
-    }),
+    Layer.succeed(
+      NetService.NetService,
+      NetService.NetService.of({
+        ...NetService.make(),
+        hasListenerOnHost: (port) =>
+          Effect.succeed(input.liveLoopbackPorts?.includes(port) ?? false),
+      }),
+    ),
     Layer.succeed(
       ChildProcessSpawner.ChildProcessSpawner,
       ChildProcessSpawner.make((command) => {

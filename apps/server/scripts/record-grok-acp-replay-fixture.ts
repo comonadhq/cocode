@@ -27,11 +27,11 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@cocode/provider-core/server/ProviderContinuationRequests";
 import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
-import { provideDeterministicTestRuntime } from "../src/orchestration-v2/testkit/DeterministicRuntime.ts";
-import { ORCHESTRATOR_REPLAY_FIXTURES } from "../src/orchestration-v2/testkit/fixtures/index.ts";
-import { materializeFixtureInput } from "../src/orchestration-v2/testkit/fixtures/shared.ts";
-import { runOrchestratorV2Scenario } from "../src/orchestration-v2/testkit/OrchestratorScenario.ts";
-import * as ProviderReplayHarness from "../src/orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { provideDeterministicTestRuntime } from "../testkit/DeterministicRuntime.ts";
+import { ORCHESTRATOR_REPLAY_FIXTURES } from "../testkit/fixtures/index.ts";
+import { materializeFixtureInput } from "../testkit/fixtures/shared.ts";
+import { runOrchestratorV2Scenario } from "../testkit/OrchestratorScenario.ts";
+import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@cocode/provider-testing/replayWorkspace";
 import { makeGrokAcpRuntime } from "@cocode/provider-grok/testing";
 import { buildRuntimeInstructions } from "@cocode/provider-core/server/runtimeInstructions";
@@ -446,7 +446,7 @@ const recordScenario = Effect.fn("recordGrokScenario")(function* (fixtureName: s
           ...adapter,
           openSession: (input) =>
             adapter.openSession(input).pipe(
-              Effect.map((session): ProviderAdapter.ProviderAdapterV2SessionRuntime => ({
+              Effect.map((session): ProviderAdapter.ProviderAdapterSessionRuntime => ({
                 ...session,
                 startTurn: (turnInput) => onWallClock(session.startTurn(turnInput)),
                 steerTurn: (turnInput) => onWallClock(session.steerTurn(turnInput)),
@@ -465,10 +465,8 @@ const recordScenario = Effect.fn("recordGrokScenario")(function* (fixtureName: s
         TestProviderHost.layer().pipe(
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
-        NodeServices.layer,
-        NodeCrypto.layer,
         IdAllocator.layer,
-      ),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );
 
@@ -490,13 +488,7 @@ const recordScenario = Effect.fn("recordGrokScenario")(function* (fixtureName: s
     Effect.provideService(Clock.Clock, wallClock),
   );
   const result = yield* runOrchestratorV2Scenario(scenario, { afterSteps: waitForGrokIdle }).pipe(
-    Effect.provide(
-      ProviderReplayHarness.layerWithRegistry(
-        scenario,
-        layerRegistry,
-        variant.runContinuationWorker === true ? { runContinuationWorker: true } : {},
-      ),
-    ),
+    Effect.provide(ProviderReplayHarness.layerWithRegistry(scenario, layerRegistry)),
     provideDeterministicTestRuntime,
     Effect.scoped,
   );

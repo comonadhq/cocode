@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script, not server code: it reads and writes files directly.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Eval harness runs directly on Node filesystem and process APIs.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";

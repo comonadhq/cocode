@@ -33,7 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
@@ -41,7 +41,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 it.effect(
   "[control:s3-prune-deterministic-retries] prevents duplicate checkpoint capture, provider turn start, and unsettled webhook delivery after receipt expiry and restart",
@@ -87,10 +87,10 @@ it.effect(
         );
         const stores = Layer.mergeAll(db, eventStoreLayer, projectionStoreLayer);
         const maintenanceLayer = ProjectionMaintenance.layer.pipe(Layer.provide(stores));
-        const countingAdapter = ProviderAdapter.ProviderAdapterV2.of({
+        const countingAdapter = ProviderAdapter.ProviderAdapter.of({
           instanceId,
           driver,
-          getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
           planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
           openSession: () =>
             Effect.sync(() => {
@@ -365,7 +365,7 @@ it.effect(
             id: `effect:provider-turn.start:${runId}:retry`,
             commandId: turnStartCommandId,
             threadId,
-            request: { type: "provider-turn.start", runId, targetAttemptId: attemptId },
+            request: { type: "provider-turn.start", runId },
           },
         ]);
         yield* worker.drain();

@@ -7,10 +7,12 @@ import {
 } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
+import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { InfoIcon, XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
+import type { MessageResolver } from "../../i18n/messages";
 import { welcomeGuidesInstance } from "../../onboarding/welcomePage.logic";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -63,6 +65,7 @@ export function shouldShowProviderStatusBanner(
   return getProviderStatusBannerKey(status) !== null && !isDismissed;
 }
 
+// Built-in instance ids such as `codex` repeat across environments.
 export function getProviderStatusDismissalKey(
   environmentId: string | undefined,
   status: ServerProvider | null,
@@ -71,17 +74,13 @@ export function getProviderStatusDismissalKey(
   return bannerKey === null ? null : `${environmentId ?? ""}\u0000${bannerKey}`;
 }
 
+// A dismissal lasts the session, not one view, so opening another thread cannot bring it back.
 const sessionDismissedProviderStatusBannerKeys = new Set<string>();
 const dismissalListeners = new Set<() => void>();
 
 export function dismissProviderStatusBannerForSession(bannerKey: string | null): void {
   if (bannerKey === null || sessionDismissedProviderStatusBannerKeys.has(bannerKey)) return;
   sessionDismissedProviderStatusBannerKeys.add(bannerKey);
-  for (const listener of dismissalListeners) listener();
-}
-
-export function showProviderStatusBannerForSession(bannerKey: string | null): void {
-  if (bannerKey === null || !sessionDismissedProviderStatusBannerKeys.delete(bannerKey)) return;
   for (const listener of dismissalListeners) listener();
 }
 
@@ -100,18 +99,6 @@ export function useProviderStatusBannerDismissed(bannerKey: string | null): bool
   );
 }
 
-export function providerBlocksComposer(status: ServerProvider | null | undefined): boolean {
-  if (!status || status.status === "disabled" || status.status === "ready") return false;
-  return status.status === "error" || !status.installed || status.auth.status === "unauthenticated";
-}
-
-export function providerStatusLabel(status: ServerProvider): string {
-  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
-  if (!status.installed || status.status === "error") return `${providerName} offline`;
-  if (status.auth.status === "unauthenticated") return `${providerName} signed out`;
-  return `${providerName} limited`;
-}
-
 export function hasProviderSetup(status: ServerProvider): boolean {
   return (
     status.driver === "antigravity" ||
@@ -120,6 +107,10 @@ export function hasProviderSetup(status: ServerProvider): boolean {
   );
 }
 
+/**
+ * What the Welcome page can do for a provider the server can set up: install a CLI that was never
+ * installed, or sign in a signed-out one. Null for every other state, which keeps its usual banner.
+ */
 export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | null {
   if (!status.installed) return status.setup?.canInstall === true ? "install" : null;
   return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
@@ -127,7 +118,11 @@ export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | 
     : null;
 }
 
-export function getProviderStatusMessage(status: ServerProvider): string {
+/** Components pass `useMessages()` so the message follows a language switch. */
+export function getProviderStatusMessage(
+  status: ServerProvider,
+  resolve: MessageResolver = mSource,
+): string {
   if (
     status.auth.status !== "unauthenticated" &&
     status.compatibilityAdvisory?.status === "broken" &&
@@ -138,21 +133,23 @@ export function getProviderStatusMessage(status: ServerProvider): string {
   if (status.message) return status.message;
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
-    return `Open provider setup to install ${formatProviderDriverKindLabel(status.driver)} on this environment.`;
+    return resolve(
+      msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this environment.`,
+    );
   }
   if (status.auth.status === "unauthenticated") {
     if (hasProviderSetup(status)) {
       return status.driver === "antigravity"
-        ? "Open provider setup to sign in with Google."
-        : "Open provider setup to sign in.";
+        ? resolve(msg("Open provider setup to sign in with Google."))
+        : resolve(msg("Open provider setup to sign in."));
     }
-    return "Sign in via the CLI to authenticate again.";
+    return resolve(msg("Sign in via the CLI to authenticate again."));
   }
   return status.status === "ready"
-    ? "No models are available for this provider."
+    ? resolve(msg("No models are available for this provider."))
     : status.status === "error"
-      ? `${providerName} provider is unavailable.`
-      : `${providerName} provider has limited availability.`;
+      ? resolve(msg`${{ provider: providerName }} provider is unavailable.`)
+      : resolve(msg`${{ provider: providerName }} provider has limited availability.`);
 }
 
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
@@ -166,9 +163,12 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   status: ServerProvider | null;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const navigate = useNavigate();
   const { environments } = useEnvironments();
   const canRefresh = useAtomValue(serverEnvironment.refreshProviders.permissionAtom(environmentId));
+  // Welcome refuses Set up without this, so the banner offers it only with it.
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     label: "Refresh provider status",
@@ -194,6 +194,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
 
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   const setup = canManageProviders ? welcomeSetupFor(status) : null;
+  // Welcome sets up only its first-class rows; another instance opens its own provider settings.
   const openSetup = () => {
     const policy = appAtomRegistry.get(
       serverEnvironment.configValueAtom(environmentId),
@@ -215,31 +216,31 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   if (setup !== null) {
     const computer =
       environments.find((environment) => environment.environmentId === environmentId)?.label ??
-      `this computer`;
+      gt`this computer`;
     return (
       <div className="pointer-events-auto mx-auto w-fit max-w-[calc(100%-2rem)] pt-3">
         <Alert role="status" surface="glass" controlAlignment="first-line">
           <InfoIcon />
           <AlertTitle>
             {setup === "install"
-              ? `${providerName} is not set up on ${computer}`
-              : `${providerName} is not signed in on ${computer}`}
+              ? gt`${{ provider: providerName }} is not set up on ${{ computer }}`
+              : gt`${{ provider: providerName }} is not signed in on ${{ computer }}`}
           </AlertTitle>
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
                 {setup === "install"
-                  ? `Install it and sign in. It takes about a minute.`
-                  : `Sign in to use it here.`}
+                  ? gt`Install it and sign in. It takes about a minute.`
+                  : gt`Sign in to use it here.`}
               </span>
               <Button size="xs" onClick={openSetup}>
-                {`Set up ${providerName}`}
+                {gt`Set up ${{ provider: providerName }}`}
               </Button>
             </div>
           </AlertDescription>
           <AlertAction>
             <Button
-              aria-label={`Dismiss ${providerName} setup`}
+              aria-label={gt`Dismiss ${{ provider: providerName }} setup`}
               onClick={onDismiss}
               size="icon-xs"
               variant="ghost-muted"
@@ -254,11 +255,13 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
-    ? `${providerName} is unauthenticated`
+    ? gt`${{ provider: providerName }} is unauthenticated`
     : incompatible
-      ? `${providerName} ${status.version ?? ""} is ${incompatible.status === "broken" ? "known to be broken" : "unsupported"}`
-      : `${providerName} provider status`;
-  const message = incompatible?.message ?? getProviderStatusMessage(status);
+      ? incompatible.status === "broken"
+        ? gt`${{ provider: providerName }} ${{ version: status.version ?? "" }} is known to be broken`
+        : gt`${{ provider: providerName }} ${{ version: status.version ?? "" }} is unsupported`
+      : gt`${{ provider: providerName }} provider status`;
+  const message = incompatible?.message ?? getProviderStatusMessage(status, messages);
   const isWarning =
     incompatible?.status !== "broken" && (status.status === "warning" || incompatible !== null);
 
@@ -282,27 +285,35 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               {message}
             </SharedTooltipTrigger>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {onOpenProviderSetup ? (
+              {onOpenProviderSetup && hasProviderSetup(status) ? (
                 <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
-                  Open provider setup
+                  <T>Open provider setup</T>
                 </InlineButton>
               ) : null}
               <Button
-                aria-label={`Refresh ${providerName} provider status`}
+                aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
                 disabled={!canRefresh || isRefreshing}
                 onClick={() => void refresh()}
                 size="xs"
                 variant="outline"
               >
                 <RefreshIcon />
-                {isRefreshing ? "Refreshing..." : "Refresh"}
+                {isRefreshing ? gt`Refreshing...` : gt`Refresh`}
               </Button>
             </div>
           </div>
         </AlertDescription>
         <AlertAction>
           <Button
-            aria-label={`Dismiss ${providerName} provider ${status.status}`}
+            aria-label={
+              status.status === "error"
+                ? gt`Dismiss ${{ provider: providerName }} provider error`
+                : status.status === "warning"
+                  ? gt`Dismiss ${{ provider: providerName }} provider warning`
+                  : status.status === "ready"
+                    ? gt`Dismiss ${{ provider: providerName }} provider ready`
+                    : gt`Dismiss ${{ provider: providerName }} provider disabled`
+            }
             onClick={onDismiss}
             size="icon-xs"
             variant="ghost-muted"
@@ -314,21 +325,3 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     </div>
   );
 });
-
-export function ProviderDownEmptyState({
-  onOpenProviderSetup,
-  status,
-}: {
-  onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
-  status: ServerProvider;
-}) {
-  return (
-    <div className="flex max-w-sm flex-col items-center gap-3 px-6 text-center">
-      <p className="text-sm font-medium text-foreground">{providerStatusLabel(status)}</p>
-      <p className="line-clamp-3 text-sm text-muted-foreground">
-        {getProviderStatusMessage(status)}
-      </p>
-      <Button onClick={() => onOpenProviderSetup(status.instanceId)}>Open provider settings</Button>
-    </div>
-  );
-}

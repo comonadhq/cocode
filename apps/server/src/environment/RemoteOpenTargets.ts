@@ -8,15 +8,20 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as ProcessRunner from "../processRunner.ts";
 import { makeStaleWhileRevalidate } from "./staleWhileRevalidate.ts";
 
 const SSH_PORT = 22;
+// Host addresses carry no zone, so dialing one leaves through an arbitrary interface.
+const IPV6_LINK_LOCAL = /^fe[89ab][0-9a-f]:/i;
 const TARGETS_CACHE_TTL = "60 seconds";
 
 export class RemoteOpenTargets extends Context.Service<
   RemoteOpenTargets,
   {
     readonly resolveTargets: () => Effect.Effect<ReadonlyArray<RemoteOpenTarget>>;
+    /** Waits for an expired value's refresh instead of answering stale. */
+    readonly resolveSettledTargets: () => Effect.Effect<ReadonlyArray<RemoteOpenTarget>>;
   }
 >()("cocode/environment/RemoteOpenTargets") {}
 
@@ -24,10 +29,32 @@ export class RemoteOpenTargets extends Context.Service<
 export const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const net = yield* NetService.NetService;
+  const processRunner = yield* ProcessRunner.ProcessRunner;
+
+  // macOS publishes its Bonjour name (System Settings → Local Hostname), which can
+  // differ from the Unix hostname; elsewhere mDNS uses the hostname's first label.
+  const readMdnsHostLabel = Effect.gen(function* () {
+    if ((yield* HostProcess.Platform) === "darwin") {
+      const localHostName = yield* processRunner
+        .run({
+          command: "scutil",
+          args: ["--get", "LocalHostName"],
+          timeout: "5 seconds",
+          timeoutBehavior: "timedOutResult",
+        })
+        .pipe(
+          Effect.map((result) => (result.code === 0 ? result.stdout.trim() : "")),
+          Effect.orElseSucceed(() => ""),
+        );
+      if (localHostName.length > 0) return localHostName;
+    }
+    const hostname = yield* HostProcess.Hostname;
+    return hostname.split(".")[0]?.trim() ?? "";
+  });
 
   const sshdListensOnAny = (addresses: Iterable<string>) =>
     Effect.forEach(addresses, (address) => net.hasListenerOnHost(SSH_PORT, address), {
-      concurrency: 4,
+      concurrency: "unbounded",
     }).pipe(Effect.map((listening) => listening.includes(true)));
 
   const discoverTargets = Effect.gen(function* () {
@@ -40,6 +67,7 @@ export const make = Effect.gen(function* () {
     const magicDnsName =
       tailscaleStatus?.running === false ? null : (tailscaleStatus?.magicDnsName ?? null);
     const hostAddresses = [...(yield* yield* HostProcess.Addresses)];
+    // Status lists only IPv4; take the tailnet IPv6 address from the interfaces.
     const tailnetAddresses = new Set([
       ...(tailscaleStatus?.tailnetIpv4Addresses ?? []),
       ...hostAddresses.filter(isTailnetHost),
@@ -47,6 +75,8 @@ export const make = Effect.gen(function* () {
 
     const targets: Array<RemoteOpenTarget> = [];
 
+    // Probe the addresses each peer dials: sshd may be bound (ListenAddress) to
+    // loopback, the LAN or the tailnet alone, and Tailscale SSH needs no sshd.
     if (magicDnsName !== null) {
       const sshRoute =
         (yield* sshdListensOnAny(tailnetAddresses)) ||
@@ -63,18 +93,22 @@ export const make = Effect.gen(function* () {
       }
     }
 
+    // Dialing a VPN tunnel address can loop inside the VPN client (Zscaler on macOS).
+    const tunnelAddresses = yield* yield* HostProcess.TunnelAddresses;
     const lanAddresses = hostAddresses.filter(
-      (address) => !isLocalLoopbackHost(address) && !tailnetAddresses.has(address),
+      (address) =>
+        !isLocalLoopbackHost(address) &&
+        !IPV6_LINK_LOCAL.test(address) &&
+        !tailnetAddresses.has(address) &&
+        !tunnelAddresses.has(address),
     );
     if (!(yield* sshdListensOnAny(lanAddresses))) return targets;
 
-    // hostname() may be an FQDN; mDNS always uses <first-label>.local.
-    const hostname = yield* HostProcess.Hostname;
-    const shortHostname = hostname.split(".")[0]?.trim();
-    if (shortHostname !== undefined && shortHostname.length > 0) {
+    const mdnsHostLabel = yield* readMdnsHostLabel;
+    if (mdnsHostLabel.length > 0) {
       targets.push({
         kind: "mdns",
-        host: `${shortHostname}.local`,
+        host: `${mdnsHostLabel}.local`,
         ...(username === null ? {} : { username }),
       });
     }
@@ -82,11 +116,16 @@ export const make = Effect.gen(function* () {
     return targets;
   });
 
-  const resolveTargets = yield* makeStaleWhileRevalidate(discoverTargets, TARGETS_CACHE_TTL);
+  // Advertised on every client connect; probing sshd and tailscaled is slow
+  // on a loaded host, so serve the last result while it refreshes.
+  const cachedTargets = yield* makeStaleWhileRevalidate(discoverTargets, TARGETS_CACHE_TTL);
 
   return RemoteOpenTargets.of({
     resolveTargets: Effect.fn("RemoteOpenTargets.resolveTargets")(function () {
-      return resolveTargets;
+      return cachedTargets.read;
+    }),
+    resolveSettledTargets: Effect.fn("RemoteOpenTargets.resolveSettledTargets")(function () {
+      return cachedTargets.settled;
     }),
   });
 });

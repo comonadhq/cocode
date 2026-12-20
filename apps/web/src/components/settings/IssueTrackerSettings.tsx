@@ -10,6 +10,7 @@ import {
   issueTrackerSummary,
 } from "@cocode/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ElementType } from "react";
 import type {
@@ -35,7 +36,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Skeleton } from "../ui/skeleton";
 import { SecretInput } from "./SecretInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 type TrackerIcon = ElementType<{ className?: string }>;
 
@@ -51,6 +52,9 @@ const TRACKER_ICONS: Partial<Record<string, TrackerIcon>> = {
  * host's. Generic over the trackers the server reports; nothing here names Linear but its icon.
  */
 export function IssueTrackerSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const title = gt`Issue trackers`;
   const query = useEnvironmentQuery(
     issueTrackerEnvironment.connections({ environmentId, input: {} }),
   );
@@ -60,7 +64,7 @@ export function IssueTrackerSettings({ environmentId }: { readonly environmentId
   const accounts = query.data?.accounts ?? [];
   if (query.data === null && query.isPending) {
     return (
-      <SettingsSection id={searchableSetting("issue-trackers").id} title="Issue trackers">
+      <SettingsSection id={searchableSetting("issue-trackers").id} title={title}>
         <div className="grid gap-3 px-4 py-3">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-8 w-full" />
@@ -70,13 +74,13 @@ export function IssueTrackerSettings({ environmentId }: { readonly environmentId
   }
   if (query.data === null && query.error !== null) {
     return (
-      <SettingsSection id={searchableSetting("issue-trackers").id} title="Issue trackers">
+      <SettingsSection id={searchableSetting("issue-trackers").id} title={title}>
         <SettingsRow
-          title="Could not load issue trackers"
+          title={gt`Could not load issue trackers`}
           description={query.error}
           control={
             <Button size="xs" variant="outline" onClick={query.refresh}>
-              Retry
+              <T>Retry</T>
             </Button>
           }
         />
@@ -85,7 +89,7 @@ export function IssueTrackerSettings({ environmentId }: { readonly environmentId
   }
   if (trackers.length === 0) return null;
   return (
-    <SettingsSection id={searchableSetting("issue-trackers").id} title="Issue trackers">
+    <SettingsSection id={searchableSetting("issue-trackers").id} title={title}>
       {trackers.flatMap((tracker) => {
         const added = accounts.filter((account) => account.tracker === tracker.tracker);
         // Another account is added from the first one's row, which stays while any is connected.
@@ -122,6 +126,8 @@ function TrackerRow({
   readonly refreshFailed: boolean;
   readonly canAddAccount: boolean;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const Icon = TRACKER_ICONS[tracker.tracker];
   const canEdit = useAtomValue(issueTrackerEnvironment.connect.permissionAtom(environmentId));
   const connect = useAtomCommand(issueTrackerEnvironment.connect, {
@@ -142,7 +148,7 @@ function TrackerRow({
     if (token !== null && missing !== undefined) {
       setFailure({
         adding: addAccount,
-        text: `Enter the ${missing.label.toLowerCase()} first.`,
+        text: gt`Enter the ${{ field: missing.label.toLowerCase() }} first.`,
       });
       return false;
     }
@@ -168,14 +174,14 @@ function TrackerRow({
     const error = squashAtomCommandFailure(result);
     setFailure({
       adding: addAccount,
-      text: issueTrackerConnectFailure(error) ?? "The request failed.",
+      text: issueTrackerConnectFailure(error) ?? gt`The request failed.`,
     });
     return false;
   };
 
   const inputId = `issue-tracker-${tracker.tracker}-${tracker.accountId ?? ""}-${environmentId}`;
   const usable = tracker.connected && tracker.account !== null;
-  const summary = issueTrackerSummary(tracker, bindings);
+  const summary = issueTrackerSummary(tracker, bindings, messages);
 
   return (
     <div className="first:rounded-t-xl last:rounded-b-xl transition-colors hover:bg-muted/20">
@@ -200,7 +206,7 @@ function TrackerRow({
             ) : null}
             {tracker.connected && tracker.account === null ? (
               <Badge variant="destructive" size="sm">
-                Credential rejected
+                <T>Credential rejected</T>
               </Badge>
             ) : null}
           </div>
@@ -211,7 +217,7 @@ function TrackerRow({
           variant="ghost-muted"
           onClick={() => setIsExpanded((open) => !open)}
           aria-expanded={isExpanded}
-          aria-label={`Toggle ${tracker.displayName} details`}
+          aria-label={gt`Toggle ${{ tracker: tracker.displayName }} details`}
         >
           <ChevronDownIcon
             className={cn("size-3.5 transition-transform", isExpanded && "rotate-180")}
@@ -234,7 +240,7 @@ function TrackerRow({
                 title={<label htmlFor={inputId}>{tracker.credential.label}</label>}
                 description={
                   <>
-                    Stored on the server.
+                    <T>Stored on the server.</T>
                     {tracker.credential.helpUrl ? (
                       <>
                         {" "}
@@ -247,13 +253,15 @@ function TrackerRow({
                             />
                           }
                         >
-                          Create one
+                          <T>Create one</T>
                           <ExternalLinkIcon aria-hidden className="size-3" />
                         </InlineButton>
                       </>
                     ) : null}
                     {failure && !failure.adding ? (
-                      <span className="block text-destructive">{failure.text}</span>
+                      <span role="alert" className="block text-destructive">
+                        {failure.text}
+                      </span>
                     ) : null}
                   </>
                 }
@@ -275,7 +283,7 @@ function TrackerRow({
                         size="icon-sm"
                         variant="ghost-destructive"
                         onClick={() => void submit(null)}
-                        aria-label={`Disconnect ${tracker.displayName}`}
+                        aria-label={gt`Disconnect ${{ tracker: tracker.displayName }}`}
                       >
                         <XIcon className="size-3.5" />
                       </Button>
@@ -321,6 +329,7 @@ function ProjectBindings({
   readonly refreshing: boolean;
   readonly refreshFailed: boolean;
 }) {
+  const gt = useGT();
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const bind = useAtomCommand(issueTrackerEnvironment.bindProject, {
     label: `bind project to ${tracker.displayName}`,
@@ -354,8 +363,8 @@ function ProjectBindings({
   return (
     <>
       <SettingsRow
-        title="Projects"
-        description={`Pick one or more ${tracker.displayName} ${tracker.scopeNoun}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`}
+        title={gt`Projects`}
+        description={gt`Pick one or more ${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`}
       />
       {projects.map((project) => {
         // A project bound to another tracker or account keeps that binding; this picker shows it unbound.
@@ -373,13 +382,13 @@ function ProjectBindings({
                 onValueChange={(next) => void change(project.id, next)}
               >
                 <SelectTrigger
-                  aria-label={`${tracker.displayName} ${tracker.scopeNoun} for ${project.title}`}
+                  aria-label={gt`${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }} for ${{ project: project.title }}`}
                   className="w-full @min-[32rem]/settings-row:w-56"
                   size="sm"
                 >
                   <SelectValue>
                     {value.length === 0
-                      ? "Not bound"
+                      ? gt`Not bound`
                       : value
                           .map(
                             (key) => tracker.scopes.find((scope) => scope.key === key)?.name ?? key,
@@ -455,18 +464,19 @@ function AddAccountRow({
   readonly failure: string | null;
   readonly onAdd: (token: string, values: Readonly<Record<string, string>>) => Promise<boolean>;
 }) {
+  const gt = useGT();
   const [adding, setAdding] = useState(false);
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const inputId = `issue-tracker-${tracker.tracker}-add-account`;
   if (!adding) {
     return (
       <SettingsRow
-        title="Another account"
-        description={`Connect a second ${tracker.displayName} workspace or user.`}
+        title={gt`Another account`}
+        description={gt`Connect a second ${{ tracker: tracker.displayName }} workspace or user.`}
         control={
           <Button type="button" size="xs" variant="outline" onClick={() => setAdding(true)}>
             <PlusIcon className="size-3.5" />
-            Add account
+            <T>Add account</T>
           </Button>
         }
       />
@@ -484,8 +494,12 @@ function AddAccountRow({
         title={<label htmlFor={inputId}>{tracker.credential.label}</label>}
         description={
           <>
-            {`For the new ${tracker.displayName} account.`}
-            {failure ? <span className="block text-destructive">{failure}</span> : null}
+            {gt`For the new ${{ tracker: tracker.displayName }} account.`}
+            {failure ? (
+              <span role="alert" className="block text-destructive">
+                {failure}
+              </span>
+            ) : null}
           </>
         }
         control={

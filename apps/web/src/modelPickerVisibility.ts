@@ -6,6 +6,7 @@ function changeCount(doc: Document, delta: number) {
   const previous = mountedModelPickers.get(doc) ?? 0;
   const next = previous + delta;
   mountedModelPickers.set(doc, next);
+  // Only the main window's sidebar subscribes.
   if (doc === document && (previous === 0 || next === 0)) {
     for (const listener of listeners) listener();
   }

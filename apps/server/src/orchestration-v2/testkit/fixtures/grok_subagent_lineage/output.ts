@@ -1,14 +1,14 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import {
   assertBaseProjection,
   assertExecutionNodeKinds,
   assertNoExtraAppRunsForProviderChildren,
   assertTurnItemTypes,
   projectionFor,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 
 const EXPECTED_CHILDREN = [
   {

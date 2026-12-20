@@ -57,6 +57,7 @@ const readUpdateChannel = Effect.fn("ClaudeMaintenance.readUpdateChannel")(funct
         : "/etc/claude-code";
   const dropInDirectory = path.join(managedDirectory, "managed-settings.d");
   const dropIns = yield* fs.readDirectory(dropInDirectory).pipe(Effect.orElseSucceed(() => []));
+  // The updater inherits the server's config directory, not the instance's homePath.
   const configDirectory = yield* resolveClaudeHomePath({ homePath: "" }, environment);
   const settingsPaths = [
     path.join(configDirectory, "settings.json"),

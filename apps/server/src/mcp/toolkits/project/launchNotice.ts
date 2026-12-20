@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   MAX_MCP_WAIT_TIMEOUT_MS,
   MessageId,
+  type OrchestrationV2Run,
   type ProjectId,
   type RunId,
   type ThreadId,
@@ -31,12 +32,12 @@ export const deliverLaunchNotice = Effect.fn("mcp.deliverLaunchNotice")(function
   const { environmentId, callerId, threadId, projectId, runId } = launch;
   if (scope.thread?.threadId !== callerId) return;
   const wait = { threadId, runId, untilDelegatedWorkSettled: true };
-  const status = yield* Effect.gen(function* () {
-    if (environmentId === undefined) {
-      const result = yield* threads.waitForThread({ ...wait, projectId, timeoutMs: noticeWaitMs });
-      const run = result.resultRun ?? result.run;
-      return result.timedOut || run === null ? undefined : runOutcome(run);
-    }
+  let status: OrchestrationV2Run["status"] | "idle" | undefined;
+  if (environmentId === undefined) {
+    const result = yield* threads.waitForThread({ ...wait, projectId, timeoutMs: noticeWaitMs });
+    const run = result.resultRun ?? result.run;
+    status = result.timedOut || run === null ? undefined : runOutcome(run);
+  } else {
     const peer = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     if (Option.isNone(peer)) return;
     const result = yield* peer.value
@@ -50,8 +51,8 @@ export const deliverLaunchNotice = Effect.fn("mcp.deliverLaunchNotice")(function
       );
     if (Option.isNone(result) || result.value.threadId !== threadId || result.value.runId !== runId)
       return;
-    return result.value.resultRun?.status ?? result.value.status;
-  });
+    status = result.value.resultRun?.status ?? result.value.status;
+  }
   if (status === undefined || status === "idle" || !isTerminalRunStatus(status)) return;
   const { caller } = yield* readCaller();
   if (
@@ -71,7 +72,7 @@ export const deliverLaunchNotice = Effect.fn("mcp.deliverLaunchNotice")(function
     messageId: MessageId.make(`message:launch-notice:${key}`),
     text: `The thread you launched, ${launch.link ?? threadId}, ended with status ${status}. Read it with cocode_thread_read threadId ${threadId}${host}.`,
     notification: {
-      source: { kind: "system" },
+      source: { kind: "system", launchedThreadId: threadId },
       outcome:
         status === "completed" || status === "failed"
           ? status

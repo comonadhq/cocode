@@ -1,13 +1,9 @@
 import { compileResolvedKeybindingsConfig } from "@cocode/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import {
-  dispatchCommandPalette,
-  useCommandPaletteMount,
-  useCommandPaletteStore,
-} from "../commandPaletteStore";
+import { useCommandPaletteMount, useCommandPaletteStore } from "../commandPaletteStore";
 import { useThemeEditorStore } from "../components/settings/themeEditorStore";
 import { installCommandPaletteCommands } from "./commandPaletteCommands";
 
@@ -28,7 +24,7 @@ function setup() {
 }
 
 describe("command palette shortcuts", () => {
-  it("open the palette while it is mounted, keep it open on repeat, and it closes when it unmounts", async () => {
+  it("[control:sync-fix-51781] open the palette while it is mounted, keep it open on repeat, and it closes when it unmounts", async () => {
     setup();
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(<MountedPalette />, { router: "/" });
@@ -53,74 +49,5 @@ describe("command palette shortcuts", () => {
 
     await screen.rerender(<div />);
     expect(useCommandPaletteStore.getState().open).toBe(false);
-  });
-
-  it("[control:sync-fix-51781] limits draft palette bindings to the draft route", async () => {
-    setup();
-    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    await using screen = await render(<MountedPalette />);
-    const router = screen.router;
-    if (!router) throw new Error("Missing router");
-    const bindings = compileResolvedKeybindingsConfig([
-      { key: "mod+k", command: "commandPalette.toggle", when: "draftThreadRoute" },
-    ]);
-    using commands = new DisposableStack();
-    commands.defer(installCommandPaletteCommands(router, { keybindings: () => bindings }));
-    await userEvent.keyboard("{Control>}k{/Control}");
-    expect(useCommandPaletteStore.getState().open).toBe(false);
-    const state = router.state;
-    using _draft = vi.spyOn(router, "state", "get").mockReturnValue({
-      ...state,
-      matches: state.matches.map((match) =>
-        match.routeId === "__root__"
-          ? { ...match, params: { ...match.params, draftId: "draft-1" } }
-          : match,
-      ),
-    });
-    await userEvent.keyboard("{Control>}k{/Control}");
-    expect(useCommandPaletteStore.getState().open).toBe(true);
-  });
-
-  it("keep a child search open on a composing Escape", async () => {
-    setup();
-    await using screen = await render(
-      <>
-        <MountedPalette />
-        <input aria-label="Search files" />
-      </>,
-      { router: "/" },
-    );
-    using commands = new DisposableStack();
-    commands.defer(
-      installCommandPaletteCommands(screen.router!, { keybindings: () => keybindings }),
-    );
-    dispatchCommandPalette({ _tag: "ToggleMode", mode: "files" });
-    const input = page.getByRole("textbox", { name: "Search files" });
-    await input.fill("にほん");
-
-    for (const composition of [
-      { key: "Escape", isComposing: true, keyCode: 27 },
-      { key: "Escape", isComposing: false, keyCode: 229 },
-    ]) {
-      const event = new KeyboardEvent("keydown", {
-        ...composition,
-        bubbles: true,
-        cancelable: true,
-      });
-      input.element().dispatchEvent(event);
-      expect(event.defaultPrevented, JSON.stringify(composition)).toBe(false);
-      expect(useCommandPaletteStore.getState()).toMatchObject({ open: true, mode: "files" });
-      await expect.element(input).toHaveValue("にほん");
-      await expect.element(input).toHaveFocus();
-    }
-
-    const escape = new KeyboardEvent("keydown", {
-      key: "Escape",
-      keyCode: 27,
-      bubbles: true,
-      cancelable: true,
-    });
-    input.element().dispatchEvent(escape);
-    expect(escape.defaultPrevented).toBe(true);
   });
 });

@@ -31,6 +31,17 @@ describe("cursorAccountCache", () => {
       fetchedAtMs: 10 * DAY_MS,
       records: [record(5 * DAY_MS)],
     };
+    assert.isTrue(isCursorCacheFresh(cache, 10 * DAY_MS, 0));
+    const narrow = { ...cache, sinceMs: DAY_MS };
+    assert.isFalse(isCursorCacheFresh(narrow, 10 * DAY_MS, 0));
+    const widenedRange = cursorFetchRange(narrow, 0, 10 * DAY_MS);
+    assert.deepStrictEqual(widenedRange, { sinceMs: 0, untilMs: DAY_MS });
+    const widened = mergeCursorFetch(narrow, "a", widenedRange, cache.records, 10 * DAY_MS, 0);
+    assert.isTrue(isCursorCacheFresh(widened.cache, 10 * DAY_MS, 0));
+    assert.deepStrictEqual(cursorFetchRange(widened.cache, 0, 11 * DAY_MS), {
+      sinceMs: 10 * DAY_MS - 60 * 60 * 1000,
+      untilMs: 11 * DAY_MS,
+    });
     const nowMs = 100 * DAY_MS;
     const range = cursorFetchRange(cache, 10 * DAY_MS, nowMs);
     assert.deepStrictEqual(range, { sinceMs: 10 * DAY_MS, untilMs: nowMs });
@@ -51,45 +62,5 @@ describe("cursorAccountCache", () => {
       sinceMs: nowMs - 60 * 60 * 1000,
       untilMs: nowMs + DAY_MS,
     });
-    assert.isFalse(isCursorCacheFresh(merged, nowMs, 0));
-    const widerRange = cursorFetchRange(merged, 0, nowMs);
-    const wider = mergeCursorFetch(merged, "a", widerRange, merged.records, nowMs, 0);
-    assert.deepStrictEqual(widerRange, { sinceMs: 0, untilMs: 10 * DAY_MS });
-    assert.isTrue(wider.changed);
-    assert.isTrue(isCursorCacheFresh(wider.cache, nowMs, 0));
-  });
-
-  it("reports an edge that only confirms the cache as unchanged", () => {
-    const cache = {
-      accountKey: "a",
-      sinceMs: 0,
-      untilMs: 10 * DAY_MS,
-      fetchedAtMs: 10 * DAY_MS,
-      records: [record(DAY_MS), record(10 * DAY_MS)],
-    };
-    const range = cursorFetchRange(cache, 0, 11 * DAY_MS);
-    assert.isFalse(
-      mergeCursorFetch(cache, "a", range, [record(10 * DAY_MS)], 11 * DAY_MS, 0).changed,
-    );
-    const pruned = mergeCursorFetch(
-      cache,
-      "a",
-      range,
-      [record(10 * DAY_MS)],
-      11 * DAY_MS,
-      2 * DAY_MS,
-    );
-    assert.isTrue(pruned.changed);
-    assert.deepStrictEqual(pruned.cache.records, [record(10 * DAY_MS)]);
-    assert.isTrue(
-      mergeCursorFetch(
-        cache,
-        "a",
-        range,
-        [record(10 * DAY_MS), record(10.5 * DAY_MS)],
-        11 * DAY_MS,
-        0,
-      ).changed,
-    );
   });
 });

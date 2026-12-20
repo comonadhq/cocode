@@ -34,8 +34,8 @@ class CoCodeReviewDiffModule : Module() {
       Prop("selectedRowIdsJson") { view: CoCodeReviewDiffView, selectedRowIdsJson: String ->
         view.setSelectedRowIdsJson(selectedRowIdsJson)
       }
-      Prop("collapsedCommentIdsJson") { view: CoCodeReviewDiffView, json: String ->
-        view.setCollapsedCommentIdsJson(json)
+      Prop("collapsedCommentIdsJson") { view: CoCodeReviewDiffView, idsJson: String ->
+        view.setCollapsedCommentIdsJson(idsJson)
       }
       Prop("appearanceScheme") { view: CoCodeReviewDiffView, appearanceScheme: String ->
         view.setAppearanceScheme(appearanceScheme)
@@ -66,30 +66,24 @@ class CoCodeReviewDiffModule : Module() {
 
       Events(REVIEW_DIFF_EVENTS)
 
-      AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, id: String, animated: Boolean ->
-        view.scrollToFile(id, animated)
+      AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, fileId: String, anim: Boolean ->
+        view.scrollToFile(fileId, anim)
       }
       AsyncFunction("scrollToTop") { view: CoCodeReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)
       }
-      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, rows: String, resetKey: String ->
-        view.setContentResetKey(resetKey)
-        view.setRowsJson(rows)
+      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, json: String, key: String ->
+        view.setContentResetKey(key)
+        view.setRowsJson(json)
       }
       AsyncFunction("setTokensJson") { view: CoCodeReviewDiffView, tokensJson: String ->
         view.setTokensJson(tokensJson)
       }
-      AsyncFunction("setTokensPatchJson") {
-          view: CoCodeReviewDiffView,
-          tokensPatchJson: String,
-          promise: Promise
-        ->
-        view.setTokensPatchJson(tokensPatchJson) { accepted -> promise.resolve(accepted) }
+      AsyncFunction("setTokensPatchJson") { view: CoCodeReviewDiffView, json: String, p: Promise ->
+        view.setTokensPatchJson(json) { accepted -> p.resolve(accepted) }
       }
 
-      OnViewDestroys { view: CoCodeReviewDiffView ->
-        view.cleanup()
-      }
+      OnViewDestroys { view: CoCodeReviewDiffView -> view.cleanup() }
     }
   }
 }

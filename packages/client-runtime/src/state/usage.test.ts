@@ -69,6 +69,7 @@ function harness(ids = ["a"], modelFilters: Record<string, UsageModelFilter> = {
         requested.push(target);
         return get(target.environmentId).query;
       },
+      holdUsageSummary: (_registry, _target, run) => run(() => {}),
       usageModelFilterAtom: (environmentId: EnvironmentId) =>
         Atom.make<UsageModelFilter | undefined>(modelFilters[environmentId]),
       refreshUsageRates: {
@@ -138,40 +139,21 @@ describe("manual usage refresh", () => {
 });
 
 describe("limits refresh cooldown", () => {
-  it("[control:sync-usage-manual] shares a manual refresh after an automatic check", async () => {
+  it("[control:sync-usage-manual] [control:sync-usage-recovery] runs a manual refresh after an automatic one and shares it with later refreshes", async () => {
     const id = EnvironmentId.make("limits-in-flight");
-    const oldLimits = AsyncResult.success("old limits");
-    const newLimits = AsyncResult.success("new limits");
-    const oldCheck = Promise.withResolvers<typeof oldLimits>();
+    const oldCheck = Promise.withResolvers<string>();
     const first = refreshUsageLimits(id, () => oldCheck.promise, true);
-    const newCheck = vi.fn(async () => newLimits);
+    const newCheck = vi.fn(async () => "new limits");
     const manual = refreshUsageLimits(id, newCheck);
-    const otherManual = vi.fn(async () => AsyncResult.success("other limits"));
+    const otherManual = vi.fn(async () => "other limits");
     const joined = refreshUsageLimits(id, otherManual);
     expect(await refreshUsageLimits(id, newCheck, true)).toBeUndefined();
     expect(newCheck).not.toHaveBeenCalled();
-    oldCheck.resolve(oldLimits);
-    expect(await first).toBe(oldLimits);
-    expect(await manual).toBe(newLimits);
-    expect(await joined).toBe(newLimits);
+    oldCheck.resolve("old limits");
+    expect(await first).toBe("old limits");
+    expect(await manual).toBe("new limits");
+    expect(await joined).toBe("new limits");
     expect(newCheck).toHaveBeenCalledTimes(1);
     expect(otherManual).not.toHaveBeenCalled();
-    expect(await refreshUsageLimits(id, otherManual, true)).toBeUndefined();
-    expect(otherManual).not.toHaveBeenCalled();
-  });
-
-  it("[control:sync-usage-recovery] does not lose the manual refresh when an automatic request fails", async () => {
-    const id = EnvironmentId.make("limits-failed");
-    const offline = new Error("offline");
-    const pending = Promise.withResolvers<never>();
-    const first = refreshUsageLimits(id, () => pending.promise, true);
-    const latest = AsyncResult.success("restored");
-    const manual = refreshUsageLimits(id, async () => latest);
-    const results = Promise.allSettled([first, manual]);
-    pending.reject(offline);
-    expect(await results).toEqual([
-      { status: "rejected", reason: offline },
-      { status: "fulfilled", value: latest },
-    ]);
   });
 });

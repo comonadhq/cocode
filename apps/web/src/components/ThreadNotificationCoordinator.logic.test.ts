@@ -132,6 +132,7 @@ describe("createThreadNotificationGate", () => {
     const { notify, observe } = harness();
     observe(working);
     observe(completed(1));
+    // Held until the monitor left, or completing after it already had: either way unheld here.
     observe(waking);
     observe(woke(2));
     expect(notify).toHaveBeenCalledTimes(1);

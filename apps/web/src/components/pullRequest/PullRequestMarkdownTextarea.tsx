@@ -15,6 +15,7 @@ import {
   type PullRequestCompletionSupport,
   type PullRequestComposerTrigger,
 } from "@cocode/shared/pullRequestComposerTrigger";
+import { msg, useMessages } from "gt-react";
 import { CircleCheckIcon, CircleDotIcon } from "lucide-react";
 import { useId, useState, type Ref } from "react";
 import { flushSync } from "react-dom";
@@ -29,12 +30,14 @@ import { Textarea, type TextareaProps } from "../ui/textarea";
 import { PULL_REQUEST_STATE_PRESENTATION } from "./pullRequestIcons";
 import { PullRequestActorAvatar, resolvePullRequestState } from "./pullRequestPresentation";
 
+/** The repository whose users `@` completes and whose issues and change requests `#` does. */
 export interface PullRequestCompletionScope {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly support: PullRequestCompletionSupport;
 }
 
+/** Null on hosts that complete nothing, so no sigil opens a list that cannot fill. */
 export function pullRequestCompletionScope(
   detail: Pick<PullRequestDetailView, "capabilities">,
   environmentId: EnvironmentId,
@@ -45,6 +48,8 @@ export function pullRequestCompletionScope(
     ? { environmentId, projectId: reference.projectId, support: { mentions, referenceSigils } }
     : null;
 }
+// About a full list of suggestions. The popup fits itself to the space it opens into, so it never
+// flips once results grow it; the side is picked up front from the room a full list needs.
 const SUGGESTION_LIST_HEIGHT = 320;
 
 function suggestionSide(target: HTMLTextAreaElement): "top" | "bottom" {
@@ -82,6 +87,7 @@ function useCompletions(
           },
         ],
   );
+  // Older answers stay useful while the debounced search catches up, narrowed to what is typed now.
   const completions = pullRequestCompletions(trigger, hosted, COMPLETION_SUGGESTION_LIMIT);
   return {
     completions,
@@ -91,17 +97,18 @@ function useCompletions(
 }
 
 function ReferenceStateIcon({ candidate }: { candidate: PullRequestReferenceCandidate }) {
+  const m = useMessages();
   const presentation =
     candidate.kind === "change-request"
-      ? resolvePullRequestState({ state: candidate.state, isDraft: false })
+      ? resolvePullRequestState({ state: candidate.state, isDraft: false }, m)
       : candidate.state === "open"
         ? {
-            label: "Open issue",
+            label: m(msg("Open issue")),
             Icon: CircleDotIcon,
             toneClassName: PULL_REQUEST_STATE_PRESENTATION.open.toneClassName,
           }
         : {
-            label: "Closed issue",
+            label: m(msg("Closed issue")),
             Icon: CircleCheckIcon,
             toneClassName: PULL_REQUEST_STATE_PRESENTATION.merged.toneClassName,
           };
@@ -132,7 +139,7 @@ function CompletionRow({ completion }: { completion: PullRequestCompletion }) {
     <>
       <ReferenceStateIcon candidate={candidate} />
       <span className="shrink-0 font-medium tabular-nums">{candidate.reference}</span>
-      <span dir={textDirection(candidate.title)} className="min-w-0 truncate text-muted-foreground">
+      <span className="min-w-0 truncate text-muted-foreground" dir={textDirection(candidate.title)}>
         {candidate.title}
       </span>
     </>
@@ -141,16 +148,16 @@ function CompletionRow({ completion }: { completion: PullRequestCompletion }) {
 
 const EMPTY_STATE = {
   mention: {
-    label: "Mention a user",
-    pending: "Searching users...",
-    failed: "Couldn't search users on the host",
-    none: "No matching users",
+    label: msg("Mention a user"),
+    pending: msg("Searching users..."),
+    failed: msg("Couldn't search users on the host"),
+    none: msg("No matching users"),
   },
   reference: {
-    label: "Reference an issue or change request",
-    pending: "Searching...",
-    failed: "Couldn't search the host",
-    none: "No matching issues or change requests",
+    label: msg("Reference an issue or change request"),
+    pending: msg("Searching..."),
+    failed: msg("Couldn't search the host"),
+    none: msg("No matching issues or change requests"),
   },
 } as const;
 
@@ -159,6 +166,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   else if (ref) ref.current = value;
 }
 
+/** A markdown textarea for pull request text that completes `@login`, `#123` and GitLab `!123`. */
 export function PullRequestMarkdownTextarea({
   ref,
   value,
@@ -174,6 +182,7 @@ export function PullRequestMarkdownTextarea({
   readonly onValueChange: (value: string) => void;
   readonly completionScope: PullRequestCompletionScope | null;
 }) {
+  const m = useMessages();
   const listId = useId();
   const [element, setElement] = useState<HTMLTextAreaElement | null>(null);
   const [caret, setCaret] = useState<number | null>(null);
@@ -209,6 +218,7 @@ export function PullRequestMarkdownTextarea({
     flushSync(() => onValueChange(next.text));
     element.setSelectionRange(next.cursor, next.cursor);
     setCaret(next.cursor);
+    if (next.stillTriggers) setDismissedAt(trigger.rangeStart);
   };
 
   return (
@@ -297,7 +307,7 @@ export function PullRequestMarkdownTextarea({
             <div
               id={listId}
               role="listbox"
-              aria-label={EMPTY_STATE[trigger?.kind ?? "mention"].label}
+              aria-label={m(EMPTY_STATE[trigger?.kind ?? "mention"].label)}
               className="-mx-1.5"
             >
               {candidates.map((completion, index) => (
@@ -314,6 +324,7 @@ export function PullRequestMarkdownTextarea({
                   onMouseMove={() => {
                     if (index !== activeIndex) setHighlight({ query: trigger?.query ?? "", index });
                   }}
+                  // Keeps focus, and the caret, in the textarea.
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => select(completion)}
                 >
@@ -323,11 +334,11 @@ export function PullRequestMarkdownTextarea({
             </div>
           ) : (
             <p className="px-1 text-xs text-muted-foreground">
-              {
+              {m(
                 EMPTY_STATE[trigger?.kind ?? "mention"][
                   isPending ? "pending" : failed ? "failed" : "none"
-                ]
-              }
+                ],
+              )}
             </p>
           )}
         </PopoverPopup>

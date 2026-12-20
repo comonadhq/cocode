@@ -1,4 +1,10 @@
 import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import {
+  ManagedRelay,
   SharedContextAccount,
   SharedContextAccountCache,
   SharedContextPage,
@@ -7,7 +13,15 @@ import {
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
-import { EnvironmentId, ProjectId, ScheduledTaskId } from "@cocode/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
+  AuthStandardClientScopes,
+  EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ServerConfig,
+} from "@cocode/contracts";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -23,22 +37,52 @@ import {
   SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../../test/render";
-import type { sharedContextLocal } from "../../../cloud/sharedContextState";
-import { appAtomRegistry } from "../../../rpc/atomRegistry";
-import { Dialog, DialogPopup } from "../../ui/dialog";
-import { toastManager } from "../../ui/toast";
-import { SharedContextDestinationControl } from "../SharedContextDestinationControl";
-import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
-import { requestSharedContextFocus } from "./sharedContextFocus";
+
+vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay.example.test");
+
+const [
+  { render },
+  { sharedContextAccount, sharedContextLocal },
+  { environmentCatalog },
+  { connectionAtomRuntime },
+  { runtime },
+  { appAtomRegistry },
+  { environmentProjects },
+  { serverEnvironment },
+  { environmentSession },
+  { environmentShell },
+  { Dialog, DialogPopup },
+  { toastManager },
+  { SharedContextDestinationControl },
+  { SharedContextSettingsPage },
+  { requestSharedContextFocus },
+] = await Promise.all([
+  import("../../../../test/render"),
+  import("../../../cloud/sharedContextState"),
+  import("../../../connection/catalog"),
+  import("../../../connection/runtime"),
+  import("../../../lib/runtime"),
+  import("../../../rpc/atomRegistry"),
+  import("../../../state/projects"),
+  import("../../../state/server"),
+  import("../../../state/session"),
+  import("../../../state/shell"),
+  import("../../ui/dialog"),
+  import("../../ui/toast"),
+  import("../SharedContextDestinationControl"),
+  import("./SharedContextSettingsPage"),
+  import("./sharedContextFocus"),
+]);
 
 type Manager = SharedContextAccount.SharedContextAccountManager;
 type ControlResult = ReturnType<Manager["control"]["run"]>;
@@ -53,201 +97,337 @@ const TEST_PARTITION: SharedContextAccountCache.CachePartition = {
   sessionEpoch: 1,
 };
 
-const relay = await vi.hoisted(async () => {
-  const { never } = await import("effect/Effect");
-  const state: {
-    view: Atom.Writable<PageView> | undefined;
-    busy: Atom.Writable<SharedContextAccountCache.BusyState> | undefined;
-    checks: Atom.Writable<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>> | undefined;
-    activeBusyTokenId: number | null;
-    busySeq: number;
-    control: (input: Parameters<Manager["control"]["run"]>[1]) => ControlResult;
-    query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
-    status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
-    preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
-    environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
-    projects: ReadonlyArray<EnvironmentProject>;
-    pageAtomOptions: Array<Parameters<Manager["pageAtom"]>[0]>;
-  } = {
-    view: undefined,
-    busy: undefined,
-    checks: undefined,
-    activeBusyTokenId: null,
-    busySeq: 0,
-    control: () => never,
-    query: () => never,
-    status: () => never,
-    preview: () => never,
-    environments: [],
-    projects: [],
-    pageAtomOptions: [],
-  };
-  return state;
-});
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+const realRelay = await runtime.runPromise(ManagedRelay.ManagedRelayClient);
 
-vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const { SharedContextAccountCache: CacheMod } = await import("@cocode/client-runtime/relay");
-  const EffectMod = await import("effect/Effect");
-  const { Atom } = await import("effect/reactivity");
-  const view = Atom.make<PageView>({
-    kind: "signed-out",
-  }).pipe(Atom.keepAlive);
-  const accountAtom = Atom.make<SharedContextAccount.SharedContextAccountOverview>((get) => {
-    const current = get(view);
-    if (current.kind !== "ready") return current;
-    return {
-      kind: "ready",
-      session: current.session,
-      sessionKey: current.sessionKey,
-      partition: current.partition,
-      pending: current.pending,
-      overview: current.data.overview,
-      checkedAt: current.checkedAt,
-      refreshing: current.refreshing,
-      refreshError: current.refreshError,
-    };
-  });
-  const busy = Atom.make<SharedContextAccountCache.BusyState>(CacheMod.IDLE_BUSY_STATE).pipe(
-    Atom.keepAlive,
-  );
-  const checks = Atom.make<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>>(
-    new Map(),
-  ).pipe(Atom.keepAlive);
-  relay.view = view;
-  relay.busy = busy;
-  relay.checks = checks;
-  const allowed = Atom.make(true);
+const viewAtom = Atom.make<PageView>({ kind: "signed-out" }).pipe(Atom.keepAlive);
+const busyAtom = Atom.make<SharedContextAccountCache.BusyState>(
+  SharedContextAccountCache.IDLE_BUSY_STATE,
+).pipe(Atom.keepAlive);
+const checksAtom = Atom.make<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>>(
+  new Map(),
+).pipe(Atom.keepAlive);
+const projectsAtom = Atom.make<ReadonlyArray<EnvironmentProject>>([]).pipe(Atom.keepAlive);
+
+const relay: {
+  view: Atom.Writable<PageView>;
+  busy: Atom.Writable<SharedContextAccountCache.BusyState>;
+  checks: Atom.Writable<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>>;
+  activeBusyTokenId: number | null;
+  busySeq: number;
+  control: (input: Parameters<Manager["control"]["run"]>[1]) => ControlResult;
+  query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
+  status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
+  preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
+  pageAtomOptions: Array<Parameters<Manager["pageAtom"]>[0]>;
+} = {
+  view: viewAtom,
+  busy: busyAtom,
+  checks: checksAtom,
+  activeBusyTokenId: null,
+  busySeq: 0,
+  control: () => Effect.never,
+  query: () => Effect.never,
+  status: () => Effect.never,
+  preview: () => Effect.never,
+  pageAtomOptions: [],
+};
+
+vi.spyOn(realRelay, "listEnvironments").mockImplementation(() => Effect.succeed([]));
+vi.spyOn(environmentProjects.projectsAtom, "read").mockImplementation((get) => get(projectsAtom));
+
+vi.spyOn(sharedContextAccount.accountAtom, "read").mockImplementation((get) => {
+  const current = get(viewAtom);
+  if (current.kind !== "ready") return current;
   return {
-    ...actual,
-    sharedContextAccount: {
-      ...actual.sharedContextAccount,
-      accountAtom,
-      pageAtom: (options) => {
-        relay.pageAtomOptions.push(options);
-        return view;
-      },
-      busyAtom: busy,
-      checksAtom: checks,
-      revalidate: () => undefined,
-      refresh: () => undefined,
-      recordsPage: () => undefined,
-      importsPage: () => undefined,
-      suppressionsPage: () => undefined,
-      beginBusy(registry, scope) {
-        const current = registry.get(busy);
-        if (current.inFlight !== null) return null;
-        const id = ++relay.busySeq;
-        relay.activeBusyTokenId = id;
-        registry.set(busy, { ...current, inFlight: scope });
-        return { id, partition: TEST_PARTITION, scope };
-      },
-      endBusy(registry, token, options) {
-        if (token === null || relay.activeBusyTokenId !== token.id) return;
-        relay.activeBusyTokenId = null;
-        const current = registry.get(busy);
-        const nextReloading = new Set(current.reloading);
-        if (token.scope.kind === "row" && options?.keepReloading !== true) {
-          nextReloading.delete(token.scope.key);
-        }
-        registry.set(busy, { inFlight: null, reloading: nextReloading });
-      },
-      recordCheck(registry, input) {
-        if (input.readAt === null) return false;
-        const current = registry.get(checks);
-        const key = CacheMod.checkKey(input.key);
-        const activeKey =
-          input.activeBindingStamp === undefined
-            ? input.key
-            : { ...input.key, bindingStamp: input.activeBindingStamp };
-        const accepted = CacheMod.checkWins({
-          activePartition: TEST_PARTITION,
-          activeKey,
-          check: {
-            partition: input.partition,
-            key: input.key,
-            readAt: input.readAt,
-            ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
-          },
-          stored: input.stored ?? null,
-          previous: current.get(key) ?? null,
-        });
-        if (!accepted) return false;
-        const next = new Map(current);
-        next.set(key, {
-          partition: input.partition,
-          key: input.key,
-          readAt: input.readAt,
-          ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
-          outcome: input.outcome,
-        });
-        registry.set(checks, next);
-        return true;
-      },
-      clearChecks(registry, filter) {
-        const current = registry.get(checks);
-        if (filter === undefined) {
-          registry.set(checks, new Map());
-          return;
-        }
-        const next = new Map<string, SharedContextAccountCache.CachedCheck>();
-        for (const [k, entry] of current) {
-          const matchesEnv =
-            filter.environmentId === undefined || entry.key.environmentId === filter.environmentId;
-          const matchesKind = filter.kind === undefined || entry.key.kind === filter.kind;
-          const matchesBinding =
-            filter.bindingStamp === undefined || entry.key.bindingStamp === filter.bindingStamp;
-          if (!(matchesEnv && matchesKind && matchesBinding)) next.set(k, entry);
-        }
-        registry.set(checks, next);
-      },
-      control: {
-        label: "test control",
-        run: (registry, input) =>
-          EffectMod.tap(relay.control(input), (receipt) =>
-            EffectMod.sync(() => {
-              const currentView = registry.get(view);
-              if (
-                input.busyScope?.kind === "row" &&
-                CacheMod.invalidatedBy(receipt).size > 0 &&
-                currentView.kind === "ready" &&
-                currentView.refreshing
-              ) {
-                const currentBusy = registry.get(busy);
-                const nextReloading = new Set(currentBusy.reloading);
-                nextReloading.add(input.busyScope.key);
-                registry.set(busy, { ...currentBusy, reloading: nextReloading });
-              }
-            }),
-          ),
-      },
-      query: { label: "test query", run: (_registry, input) => relay.query(input) },
-    },
-    sharedContextLocal: {
-      ...actual.sharedContextLocal,
-      status: {
-        ...actual.sharedContextLocal.status,
-        run: (_registry, input) => relay.status(input),
-      },
-      preview: {
-        ...actual.sharedContextLocal.preview,
-        run: (_registry, input) => relay.preview(input),
-        permissionAtom: () => allowed,
-      },
-      text: { ...actual.sharedContextLocal.text, permissionAtom: () => allowed },
-      enqueue: { ...actual.sharedContextLocal.enqueue, permissionAtom: () => allowed },
-    },
+    kind: "ready",
+    session: current.session,
+    sessionKey: current.sessionKey,
+    partition: current.partition,
+    pending: current.pending,
+    overview: current.data.overview,
+    checkedAt: current.checkedAt,
+    refreshing: current.refreshing,
+    refreshError: current.refreshError,
   };
 });
+vi.spyOn(sharedContextAccount, "pageAtom").mockImplementation((options) => {
+  relay.pageAtomOptions.push(options);
+  return viewAtom;
+});
+vi.spyOn(sharedContextAccount.busyAtom, "read").mockImplementation((get) => get(busyAtom));
+vi.spyOn(sharedContextAccount.checksAtom, "read").mockImplementation((get) => get(checksAtom));
+vi.spyOn(sharedContextAccount, "revalidate").mockImplementation(() => undefined);
+vi.spyOn(sharedContextAccount, "refresh").mockImplementation(() => undefined);
+vi.spyOn(sharedContextAccount, "recordsPage").mockImplementation(() => undefined);
+vi.spyOn(sharedContextAccount, "importsPage").mockImplementation(() => undefined);
+vi.spyOn(sharedContextAccount, "suppressionsPage").mockImplementation(() => undefined);
+vi.spyOn(sharedContextAccount, "beginBusy").mockImplementation((registry, scope) => {
+  const current = registry.get(busyAtom);
+  if (current.inFlight !== null) return null;
+  const id = ++relay.busySeq;
+  relay.activeBusyTokenId = id;
+  registry.set(busyAtom, { ...current, inFlight: scope });
+  return { id, partition: TEST_PARTITION, scope };
+});
+vi.spyOn(sharedContextAccount, "endBusy").mockImplementation((registry, token, options) => {
+  if (token === null || relay.activeBusyTokenId !== token.id) return;
+  relay.activeBusyTokenId = null;
+  const current = registry.get(busyAtom);
+  const nextReloading = new Set(current.reloading);
+  if (token.scope.kind === "row" && options?.keepReloading !== true) {
+    nextReloading.delete(token.scope.key);
+  }
+  registry.set(busyAtom, { inFlight: null, reloading: nextReloading });
+});
+vi.spyOn(sharedContextAccount, "recordCheck").mockImplementation((registry, input) => {
+  if (input.readAt === null) return false;
+  const current = registry.get(checksAtom);
+  const key = SharedContextAccountCache.checkKey(input.key);
+  const activeKey =
+    input.activeBindingStamp === undefined
+      ? input.key
+      : { ...input.key, bindingStamp: input.activeBindingStamp };
+  const accepted = SharedContextAccountCache.checkWins({
+    activePartition: TEST_PARTITION,
+    activeKey,
+    check: {
+      partition: input.partition,
+      key: input.key,
+      readAt: input.readAt,
+      ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
+    },
+    stored: input.stored ?? null,
+    previous: current.get(key) ?? null,
+  });
+  if (!accepted) return false;
+  const next = new Map(current);
+  next.set(key, {
+    partition: input.partition,
+    key: input.key,
+    readAt: input.readAt,
+    ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
+    outcome: input.outcome,
+  });
+  registry.set(checksAtom, next);
+  return true;
+});
+vi.spyOn(sharedContextAccount, "clearChecks").mockImplementation((registry, filter) => {
+  const current = registry.get(checksAtom);
+  if (filter === undefined) {
+    registry.set(checksAtom, new Map());
+    return;
+  }
+  const next = new Map<string, SharedContextAccountCache.CachedCheck>();
+  for (const [k, entry] of current) {
+    const matchesEnv =
+      filter.environmentId === undefined || entry.key.environmentId === filter.environmentId;
+    const matchesKind = filter.kind === undefined || entry.key.kind === filter.kind;
+    const matchesBinding =
+      filter.bindingStamp === undefined || entry.key.bindingStamp === filter.bindingStamp;
+    if (!(matchesEnv && matchesKind && matchesBinding)) next.set(k, entry);
+  }
+  registry.set(checksAtom, next);
+});
+vi.spyOn(sharedContextAccount.control, "run").mockImplementation((registry, input) =>
+  Effect.tap(relay.control(input), (receipt) =>
+    Effect.sync(() => {
+      const currentView = registry.get(viewAtom);
+      if (
+        input.busyScope?.kind === "row" &&
+        SharedContextAccountCache.invalidatedBy(receipt).size > 0 &&
+        currentView.kind === "ready" &&
+        currentView.refreshing
+      ) {
+        const currentBusy = registry.get(busyAtom);
+        const nextReloading = new Set(currentBusy.reloading);
+        nextReloading.add(input.busyScope.key);
+        registry.set(busyAtom, { ...currentBusy, reloading: nextReloading });
+      }
+    }),
+  ),
+);
+vi.spyOn(sharedContextAccount.query, "run").mockImplementation((_registry, input) =>
+  relay.query(input),
+);
+vi.spyOn(sharedContextLocal.status, "run").mockImplementation((_registry, input) =>
+  relay.status(input),
+);
+vi.spyOn(sharedContextLocal.preview, "run").mockImplementation((_registry, input) =>
+  relay.preview(input),
+);
 
-vi.mock(import("./useSharedContextEnvironments"), () => ({
-  useSharedContextEnvironments: () => relay.environments,
-}));
+let activeRegistry: AtomRegistry.AtomRegistry = AtomRegistry.make();
+let activeCleanup: DisposableStack | null = null;
 
-vi.mock(import("../../../state/entities"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useProjects: () => relay.projects,
-}));
+vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => activeRegistry.get(atom));
+vi.spyOn(appAtomRegistry, "set").mockImplementation((atom, value) =>
+  activeRegistry.set(atom, value),
+);
+vi.spyOn(appAtomRegistry, "update").mockImplementation((atom, f) => activeRegistry.update(atom, f));
+vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => activeRegistry.refresh(atom));
+vi.spyOn(appAtomRegistry, "subscribe").mockImplementation((atom, listener, options) =>
+  activeRegistry.subscribe(atom, listener, options),
+);
+vi.spyOn(appAtomRegistry, "mount").mockImplementation((atom) => activeRegistry.mount(atom));
+
+function makeEnvironmentConfig(access: SharedContextFlow.EnvironmentAccess) {
+  return decodeServerConfig({
+    environment: {
+      environmentId: access.environmentId,
+      label: access.name,
+      platform: { os: "darwin", arch: "arm64" },
+      serverVersion: "1.0.0",
+      orchestrationProtocolVersion: 2,
+      capabilities: {},
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: ["one-time-token"],
+      sessionMethods: ["browser-session-cookie"],
+      sessionCookieName: "cocode_session",
+    },
+    cwd: "/work/cocode",
+    keybindingsConfigPath: "/work/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/work/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: {},
+  });
+}
+
+function createSeededRegistry(
+  environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>,
+  projects: ReadonlyArray<EnvironmentProject>,
+) {
+  const stack = new DisposableStack();
+  const skip = { skipInitialRun: true } as const;
+  const entries = new Map<EnvironmentId, ConnectionCatalogEntry>();
+  type RegistryInitialValue = NonNullable<
+    Parameters<typeof AtomRegistry.make>[0]
+  >["initialValues"] extends Iterable<infer Entry> | undefined
+    ? Entry
+    : never;
+  const initialValues: Array<RegistryInitialValue> = [
+    Atom.initialValue(connectionAtomRuntime, AsyncResult.success(Context.empty()) as never, skip),
+    Atom.initialValue(environmentCatalog.networkStatusAtom, AsyncResult.success("online"), skip),
+  ];
+  const toMount: Array<Atom.Atom<unknown>> = [];
+
+  for (const access of environments) {
+    const target = new PrimaryConnectionTarget({
+      environmentId: access.environmentId,
+      label: access.name,
+      httpBaseUrl: `http://${access.environmentId}.local:12345`,
+      wsBaseUrl: `ws://${access.environmentId}.local:12345/ws`,
+    });
+    entries.set(access.environmentId, { target, profile: Option.none(), enabled: true });
+    const config = makeEnvironmentConfig(access);
+    const scopes = AuthStandardClientScopes.filter(
+      (scope) =>
+        (access.canWriteSettings || scope !== AuthSettingsWriteScope) &&
+        (access.canReadFiles || scope !== AuthFilesystemReadScope),
+    );
+    const envProjects = projects
+      .filter((project) => project.environmentId === access.environmentId)
+      .map(({ environmentId: _envId, ...shell }) => ({
+        ...shell,
+        repositoryIdentity: shell.repositoryIdentity ?? null,
+      }));
+    const stateAtom = environmentCatalog.stateAtom(access.environmentId);
+    const configAtom = serverEnvironment.configProjection({
+      environmentId: access.environmentId,
+      input: {},
+    });
+    const initialConfigAtom = environmentSession.initialConfigAtom(access.environmentId);
+    const sessionAtom = environmentSession.sessionStateAtom(access.environmentId);
+    const shellAtom = environmentShell.stateAtom(access.environmentId);
+
+    initialValues.push(
+      Atom.initialValue(
+        stateAtom,
+        AsyncResult.success({
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          phase: access.connected ? "connected" : "offline",
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        configAtom,
+        AsyncResult.success({
+          config,
+          latestEvent: { version: 1, type: "snapshot", config },
+          source: "live",
+        }),
+        skip,
+      ),
+      Atom.initialValue(initialConfigAtom, AsyncResult.success(Option.some(config)), skip),
+      Atom.initialValue(
+        environmentSession.preparedConnectionAtom(access.environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.transportSessionAtom(access.environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        sessionAtom,
+        AsyncResult.success({
+          authenticated: true,
+          scopes: [...scopes],
+          auth: config.auth,
+          sessionMethod: "browser-session-cookie",
+          expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        shellAtom,
+        AsyncResult.success({
+          status: "live",
+          snapshot: Option.some({
+            schemaVersion: 1,
+            snapshotSequence: 1,
+            projects: envProjects,
+            threads: [],
+            archivedThreads: [],
+          }),
+          error: Option.none(),
+          generation: 1,
+          removedAt: new Map(),
+        }),
+        skip,
+      ),
+    );
+    toMount.push(stateAtom, configAtom, initialConfigAtom, sessionAtom, shellAtom);
+  }
+
+  initialValues.push(
+    Atom.initialValue(
+      environmentCatalog.catalogAtom,
+      AsyncResult.success({ isReady: true, entries }),
+      skip,
+    ),
+  );
+  toMount.push(environmentCatalog.catalogAtom, environmentCatalog.networkStatusAtom);
+
+  const registry = AtomRegistry.make({ initialValues });
+  stack.defer(() => registry.dispose());
+  for (const atom of toMount) {
+    stack.defer(registry.mount(atom));
+  }
+  return { registry, stack };
+}
 
 const session = createManagedRelaySession({
   accountId: "account-a",
@@ -404,13 +584,14 @@ function setup(
     readonly projects?: ReadonlyArray<EnvironmentProject>;
   } = {},
 ) {
+  activeCleanup?.dispose();
+  const created = createSeededRegistry(patch.environments ?? [], patch.projects ?? []);
+  activeRegistry = created.registry;
+  activeCleanup = created.stack;
   relay.activeBusyTokenId = null;
-  if (relay.busy !== undefined) {
-    appAtomRegistry.set(relay.busy, SharedContextAccountCache.IDLE_BUSY_STATE);
-  }
-  if (relay.checks !== undefined) {
-    appAtomRegistry.set(relay.checks, new Map());
-  }
+  appAtomRegistry.set(relay.busy, SharedContextAccountCache.IDLE_BUSY_STATE);
+  appAtomRegistry.set(relay.checks, new Map());
+  appAtomRegistry.set(projectsAtom, patch.projects ?? []);
   show(readyView(patch));
   relay.control = () => Effect.succeed(applied);
   relay.query = () => Effect.succeed(forgetPreview);
@@ -418,8 +599,6 @@ function setup(
   relay.preview = () => Effect.never;
   SharedContextPage.clearFocus();
   appAtomRegistry.set(managedRelaySessionAtom, null);
-  relay.environments = patch.environments ?? [];
-  relay.projects = patch.projects ?? [];
   relay.pageAtomOptions = [];
 }
 
@@ -432,7 +611,7 @@ const openView = (label: "Overview and memories" | "Sources and Day dream" | "De
 
 const renderPage = (outerClosed?: () => void) =>
   render(
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <RegistryContext.Provider value={activeRegistry}>
       {outerClosed === undefined ? (
         <SharedContextSettingsPage />
       ) : (
@@ -1091,7 +1270,7 @@ const nightly = {
 } satisfies ExposureTarget;
 const renderTaskSharing = () =>
   render(
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <RegistryContext.Provider value={activeRegistry}>
       <SharedContextDestinationControl
         target={nightly}
         label="Nightly review"

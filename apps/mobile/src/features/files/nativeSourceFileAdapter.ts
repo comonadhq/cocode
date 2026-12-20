@@ -6,7 +6,6 @@ import type {
 import type { NativeReviewDiffCommentTarget } from "../review/nativeReviewDiffAdapter";
 import type { ReviewRenderableLineRow } from "../review/reviewModel";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
-import { MOBILE_CODE_SURFACE, MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import type { HighlightedLines } from "../../lib/highlights";
 
 export const NATIVE_SOURCE_CONTENT_WIDTH = 32_000;
@@ -29,10 +28,6 @@ export function createNativeSourceStyle(
     codeFontWeight: "regular",
     lineNumberFontSize: codeSurface.lineNumberFontSize,
     lineNumberFontWeight: "regular",
-    emptyStateFontSize: Math.round(
-      MOBILE_TYPOGRAPHY.label.fontSize * (codeSurface.fontSize / MOBILE_CODE_SURFACE.fontSize),
-    ),
-    emptyStateFontWeight: "medium",
   };
 }
 
@@ -91,6 +86,8 @@ export function buildNativeSourceCommentData(
     change: "context",
     oldLineNumber: index + 1,
     newLineNumber: index + 1,
+    oldPosition: index + 1,
+    newPosition: index + 1,
     content,
     additionTokenIndex: null,
     deletionTokenIndex: null,

@@ -1,119 +1,111 @@
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
+
 interface Point {
   readonly node: Node;
   readonly offset: number;
 }
 
-interface SelectionOffsets {
+interface Ends {
   readonly anchor: number;
   readonly focus: number;
 }
 
-interface MountedRows {
-  readonly rows: ReadonlyArray<HTMLElement>;
-  readonly first: HTMLElement;
+/** The rows the virtualizer has mounted, as offsets into the file's text. */
+interface Mounted {
+  readonly rows: NodeListOf<HTMLElement>;
   readonly firstLine: number;
   readonly start: number;
   readonly end: number;
 }
 
-interface TextBoundary {
-  readonly offset: number;
-  readonly inRow: boolean;
-}
-
-interface Source {
-  readonly name: string;
-  readonly text: string;
-  readonly cacheKey?: string | undefined;
-}
-
-function lineStarts(text: string): number[] {
+/** Lines break where the renderer breaks them: at `\n`, `\r\n`, and a lone `\r`. */
+function lineStarts(text: string) {
   const starts = [0];
-  for (const ending of text.matchAll(/\r\n|\r|\n/g)) {
-    starts.push(ending.index + ending[0].length);
-  }
+  for (const match of text.matchAll(/\r\n|\r|\n/g)) starts.push(match.index + match[0].length);
   return starts;
 }
 
-function sameRange(left: StaticRange | null, right: StaticRange | null): boolean {
+function sameRange(a: StaticRange | undefined, b: StaticRange | undefined) {
+  if (!a || !b) return a === b;
   return (
-    left === right ||
-    (left !== null &&
-      right !== null &&
-      left.startContainer === right.startContainer &&
-      left.startOffset === right.startOffset &&
-      left.endContainer === right.endContainer &&
-      left.endOffset === right.endOffset)
+    a.startContainer === b.startContainer &&
+    a.startOffset === b.startOffset &&
+    a.endContainer === b.endContainer &&
+    a.endOffset === b.endOffset
   );
 }
 
-function rowOf(node: Node): HTMLElement | null {
-  const element = node instanceof Element ? node : node.parentElement;
+function rowOf(node: Node) {
+  const element = isElementOfAnyWindow(node) ? node : node.parentElement;
   return element?.closest<HTMLElement>("[data-line]") ?? null;
 }
 
+/**
+ * A text selection in a virtualized file, kept as offsets into the file's text.
+ * The browser's own selection can only reach mounted rows: an end whose row unmounts
+ * collapses onto whatever is still there, so the offsets outlive it and are drawn back
+ * onto the rows after every render.
+ */
 export class SourceSelection {
-  #source: Source | undefined;
+  #text = "";
   #lineStarts: number[] | undefined;
-  #offsets: SelectionOffsets | undefined;
-  #press: "none" | "new" | "extend" = "none";
-  #parked: { readonly range: StaticRange | null; readonly clippedByRender: boolean } | undefined;
+  #ends: Ends | undefined;
+  #pressed = false;
+  /** A press that places a caret, where a collapsed selection is the click's and never a kept one. */
+  #clicking = false;
+  /**
+   * The browser's selection as last left: by a render during a press when nothing was drawn over it,
+   * or (`clippedByRender`) as drawn clipped to the mounted rows, which must not be read back as the ends.
+   */
+  #parked:
+    | { readonly range: StaticRange | undefined; readonly clippedByRender: boolean }
+    | undefined;
 
-  #use(source: Source) {
-    const previous = this.#source;
-    if (
-      previous?.name === source.name &&
-      previous.text === source.text &&
-      previous.cacheKey === source.cacheKey
-    )
-      return;
-    this.#source = source;
+  #use(text: string) {
+    if (text === this.#text) return;
+    this.#text = text;
     this.#lineStarts = undefined;
-    this.#offsets = undefined;
-    this.#press = "none";
+    this.#ends = undefined;
     this.#parked = undefined;
-  }
-
-  get #text() {
-    return this.#source?.text ?? "";
   }
 
   get #starts() {
     return (this.#lineStarts ??= lineStarts(this.#text));
   }
 
-  #lineEnd(line: number): number {
+  #lineEnd(line: number) {
     const next = this.#starts[line + 1];
     if (next === undefined) return this.#text.length;
     return this.#text.startsWith("\r\n", next - 2) ? next - 2 : next - 1;
   }
 
-  #lineAt(offset: number): number {
+  #lineAt(offset: number) {
     let low = 0;
     let high = this.#starts.length - 1;
     while (low < high) {
-      const middle = Math.floor((low + high + 1) / 2);
-      if ((this.#starts[middle] ?? this.#text.length) <= offset) low = middle;
+      const middle = (low + high + 1) >> 1;
+      if (this.#starts[middle]! <= offset) low = middle;
       else high = middle - 1;
     }
     return low;
   }
 
-  #mounted(root: ShadowRoot): MountedRows | undefined {
-    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-line]"));
-    const [first] = rows;
-    const last = rows.at(-1);
-    if (first === undefined || last === undefined) return undefined;
+  #mounted(root: ShadowRoot): Mounted | undefined {
+    const rows = root.querySelectorAll<HTMLElement>("[data-line]");
+    const first = rows[0];
+    const last = rows[rows.length - 1];
+    if (!first || !last) return undefined;
     const firstLine = Number(first.dataset.line) - 1;
     const start = this.#starts[firstLine];
     if (start === undefined) return undefined;
-    return { rows, first, firstLine, start, end: this.#lineEnd(Number(last.dataset.line) - 1) };
+    return { rows, firstLine, start, end: this.#lineEnd(Number(last.dataset.line) - 1) };
   }
 
-  #offsetOf(point: Point, side: "start" | "end", mounted: MountedRows): TextBoundary {
-    const range = point.node.ownerDocument?.createRange() ?? document.createRange();
+  /** `inRow` is false for a point between rows, which is where an unmounted row leaves one. */
+  #offsetOf(point: Point, side: "start" | "end", mounted: Mounted) {
     const row = rowOf(point.node);
-    if (row !== null) {
+    const range = document.createRange();
+    if (row) {
       const line = Number(row.dataset.line) - 1;
       range.setStart(row, 0);
       range.setEnd(point.node, point.offset);
@@ -124,27 +116,31 @@ export class SourceSelection {
       };
     }
     range.setStart(point.node, point.offset);
-    if (side === "start") {
-      const near = mounted.rows.find((candidate) => range.comparePoint(candidate, 0) >= 0);
-      return { inRow: false, offset: this.#starts[Number(near?.dataset.line) - 1] ?? mounted.end };
-    }
-    const near = mounted.rows.findLast(
-      (candidate) => range.comparePoint(candidate, candidate.childNodes.length) <= 0,
-    );
-    return {
-      inRow: false,
-      offset: near ? this.#lineEnd(Number(near.dataset.line) - 1) : mounted.start,
-    };
+    const rows = [...mounted.rows];
+    const near =
+      side === "start"
+        ? rows.find((candidate) => range.comparePoint(candidate, 0) >= 0)
+        : rows.findLast(
+            (candidate) => range.comparePoint(candidate, candidate.childNodes.length) <= 0,
+          );
+    const offset = near
+      ? side === "start"
+        ? this.#starts[Number(near.dataset.line) - 1]!
+        : this.#lineEnd(Number(near.dataset.line) - 1)
+      : side === "start"
+        ? mounted.end
+        : mounted.start;
+    return { inRow: false, offset };
   }
 
-  #pointAt(offset: number, mounted: MountedRows): Point {
+  #pointAt(offset: number, mounted: Mounted): Point {
     const clamped = Math.max(mounted.start, Math.min(offset, mounted.end));
     const line = this.#lineAt(clamped);
     const row = mounted.rows[line - mounted.firstLine];
-    if (row === undefined) return { node: mounted.first, offset: 0 };
-    let column = clamped - (this.#starts[line] ?? clamped);
-    const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (!row) return { node: mounted.rows[0]!, offset: 0 };
+    let column = clamped - this.#starts[line]!;
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const length = node.nodeValue?.length ?? 0;
       if (column <= length) return { node, offset: column };
       column -= length;
@@ -152,35 +148,40 @@ export class SourceSelection {
     return { node: row, offset: row.childNodes.length };
   }
 
-  #read(root: ShadowRoot, afterRender: boolean): MountedRows | undefined {
+  /**
+   * Reads the browser's selection into the offsets. An end resting on the edge of the
+   * mounted rows keeps its offset when that offset lies past the edge, and a render
+   * (`afterRender`) keeps every end its unmounted row left between rows.
+   */
+  #read(root: ShadowRoot, afterRender: boolean) {
     const selection = root.ownerDocument.getSelection();
-    if (selection === null || typeof selection.getComposedRanges !== "function") {
-      this.#offsets = undefined;
+    let range: StaticRange | undefined;
+    try {
+      range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
+    } catch {
+      // Engines without composed ranges keep their own selection and copy.
+      this.#ends = undefined;
       return undefined;
     }
-    const range = selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null;
     const parked = this.#parked;
-    if (parked?.clippedByRender) {
-      if ((afterRender || this.#press === "none") && sameRange(range, parked.range))
-        return this.#mounted(root);
-      this.#parked = undefined;
-    }
     if (
-      range !== null &&
-      (!root.contains(range.startContainer) || !root.contains(range.endContainer))
+      parked?.clippedByRender &&
+      (sameRange(range, parked.range) || (afterRender && !this.#pressed))
     ) {
-      this.#offsets = undefined;
-      return undefined;
+      return this.#mounted(root);
     }
-    if (range === null && !afterRender && this.#parked?.range !== null) {
-      this.#offsets = undefined;
+    if (parked?.clippedByRender) this.#parked = undefined;
+    if (range && !(root.contains(range.startContainer) && root.contains(range.endContainer))) {
+      this.#ends = undefined;
       return undefined;
     }
     const mounted = this.#mounted(root);
-    if (mounted === undefined) return undefined;
-    if (!afterRender && this.#parked !== undefined && sameRange(range, this.#parked.range))
+    if (!mounted) return undefined;
+    if (!afterRender && this.#parked && sameRange(range, this.#parked.range)) return mounted;
+    if (!selection || !range) {
+      if (!afterRender) this.#ends = undefined;
       return mounted;
-    if (range === null) return mounted;
+    }
     const start = this.#offsetOf(
       { node: range.startContainer, offset: range.startOffset },
       "start",
@@ -191,123 +192,122 @@ export class SourceSelection {
       "end",
       mounted,
     );
-    // Select All has boundaries outside the rows, even when the virtualizer only mounts part of the file.
-    if (
-      !afterRender &&
-      !start.inRow &&
-      !end.inRow &&
-      start.offset === mounted.start &&
-      end.offset === mounted.end
-    ) {
-      this.#offsets = { anchor: 0, focus: this.#text.length };
+    const backward = selection.direction === "backward";
+    const previous = this.#ends;
+    // Select All spans the shadow tree, so it holds every mounted row from outside them.
+    const holdsEveryRow =
+      !start.inRow && !end.inRow && start.offset === mounted.start && end.offset === mounted.end;
+    if (!afterRender && holdsEveryRow) {
+      this.#ends = { anchor: 0, focus: this.#text.length };
       return mounted;
     }
-    const keeps = ({ inRow, offset }: TextBoundary, previous: number | undefined) =>
-      previous !== undefined &&
-      (inRow
-        ? (offset === mounted.start && previous < mounted.start) ||
-          (offset === mounted.end && previous > mounted.end)
+    const keeps = (now: typeof start, was: number | undefined) =>
+      was !== undefined &&
+      (now.inRow
+        ? (now.offset === mounted.start && was < mounted.start) ||
+          (now.offset === mounted.end && was > mounted.end)
         : afterRender);
-    const backward = selection.direction === "backward";
     const anchor = backward ? end : start;
     const focus = backward ? start : end;
-    const previousAnchor = this.#offsets?.anchor;
-    const previousFocus = this.#offsets?.focus;
-    const keepsAnchor = keeps(anchor, previousAnchor);
-    const keepsFocus = keeps(focus, previousFocus);
-    if (
-      start.offset === end.offset &&
-      start.inRow &&
-      end.inRow &&
-      (this.#press === "new" || !(keepsAnchor && keepsFocus))
-    ) {
-      this.#offsets = { anchor: start.offset, focus: start.offset };
+    const keepsAnchor = keeps(anchor, previous?.anchor);
+    const keepsFocus = keeps(focus, previous?.focus);
+    // A click collapses the selection, and it is a new one unless both ends were already there.
+    const collapsed = start.offset === end.offset && start.inRow && end.inRow;
+    if (collapsed && (this.#clicking || !(keepsAnchor && keepsFocus))) {
+      this.#ends = { anchor: start.offset, focus: start.offset };
       return mounted;
     }
-    this.#offsets = {
-      anchor: keepsAnchor ? (previousAnchor ?? anchor.offset) : anchor.offset,
-      focus: keepsFocus ? (previousFocus ?? focus.offset) : focus.offset,
+    this.#ends = {
+      anchor: keepsAnchor ? previous!.anchor : anchor.offset,
+      focus: keepsFocus ? previous!.focus : focus.offset,
     };
     return mounted;
   }
 
-  #draw(root: ShadowRoot, mounted: MountedRows | undefined) {
+  /** Call when the browser's selection changes. */
+  sync(root: ShadowRoot, text: string) {
+    this.#use(text);
+    this.#read(root, false);
+  }
+
+  #draw(root: ShadowRoot, mounted: Mounted | undefined) {
     this.#parked = undefined;
-    if (mounted === undefined || this.#offsets === undefined) return;
+    if (!mounted || !this.#ends) return;
+    const anchor = this.#pointAt(this.#ends.anchor, mounted);
+    const focus = this.#pointAt(this.#ends.focus, mounted);
     const selection = root.ownerDocument.getSelection();
-    if (selection === null) return;
-    const anchor = this.#pointAt(this.#offsets.anchor, mounted);
-    const focus = this.#pointAt(this.#offsets.focus, mounted);
-    const range = selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null;
-    if (this.#press !== "none" && anchor.node === focus.node && anchor.offset === focus.offset) {
-      // Collapsing the browser's selection while the button is down stops Chromium's drag.
+    const range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
+    const { anchor: anchorOffset, focus: focusOffset } = this.#ends;
+    const clipped =
+      Math.min(anchorOffset, focusOffset) < mounted.start ||
+      Math.max(anchorOffset, focusOffset) > mounted.end;
+    if (this.#pressed && anchor.node === focus.node && anchor.offset === focus.offset) {
+      // Chromium stops extending a drag once a script collapses its selection, so a drag whose
+      // ends are both unmounted keeps what the browser has left of it.
       this.#parked = { range, clippedByRender: false };
       return;
     }
-    const lowest = Math.min(this.#offsets.anchor, this.#offsets.focus);
-    const highest = Math.max(this.#offsets.anchor, this.#offsets.focus);
-    const clippedByRender = lowest < mounted.start || highest > mounted.end;
-    const backward = this.#offsets.anchor > this.#offsets.focus;
-    const [start, end] = backward ? [focus, anchor] : [anchor, focus];
+    const [start, end] = selection?.direction === "backward" ? [focus, anchor] : [anchor, focus];
     if (
       range?.startContainer === start.node &&
       range.startOffset === start.offset &&
       range.endContainer === end.node &&
-      range.endOffset === end.offset &&
-      backward === (selection.direction === "backward")
+      range.endOffset === end.offset
     ) {
-      if (clippedByRender) this.#parked = { range, clippedByRender };
+      if (clipped) this.#parked = { range, clippedByRender: true };
       return;
     }
-    selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
-    if (clippedByRender) {
+    selection?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+    if (clipped) {
+      // A projected endpoint can become an interior point when its DOM row survives the next render.
       this.#parked = {
-        range: selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null,
-        clippedByRender,
+        range: selection?.getComposedRanges({ shadowRoots: [root] })[0],
+        clippedByRender: true,
       };
     }
   }
 
-  sync(root: ShadowRoot, source: Source) {
-    this.#use(source);
-    this.#read(root, false);
-  }
-
-  render(root: ShadowRoot, source: Source) {
-    this.#use(source);
-    if (this.#offsets !== undefined) this.#draw(root, this.#read(root, true));
+  /** Call after rows mount or unmount, to draw the selection onto the rows now there. */
+  render(root: ShadowRoot, text: string) {
+    this.#use(text);
+    if (this.#ends) this.#draw(root, this.#read(root, true));
   }
 
   press(extending: boolean) {
-    this.#press = extending ? "extend" : "new";
+    this.#pressed = true;
+    this.#clicking = !extending;
     if (!extending) this.#parked = undefined;
   }
 
-  release(root: ShadowRoot, source: Source) {
-    this.#use(source);
-    if (this.#press === "none") return;
+  release(root: ShadowRoot, text: string) {
+    if (!this.#pressed) return;
+    this.#use(text);
     const mounted = this.#read(root, false);
-    this.#press = "none";
-    if (this.#offsets?.anchor === 0 && this.#offsets.focus === this.#text.length) {
-      const range = root.ownerDocument
-        .getSelection()
-        ?.getComposedRanges({ shadowRoots: [root] })[0];
+    this.#pressed = false;
+    this.#clicking = false;
+    if (this.#ends?.anchor === 0 && this.#ends.focus === text.length) {
+      const selection = root.ownerDocument.getSelection();
+      const range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
+      // Redrawing Select All's range here would cancel the click that clears it.
       if (range && !rowOf(range.startContainer) && !rowOf(range.endContainer)) return;
     }
     this.#draw(root, mounted);
   }
 
+  /** The 1-based inclusive line range of the current non-collapsed selection, or `null`. */
   selectedLineRange(
     root: ShadowRoot,
-    source: Source,
+    text: string,
   ): { readonly startLine: number; readonly endLine: number } | null {
-    this.sync(root, source);
-    if (!this.#offsets) return null;
-    const start = Math.min(this.#offsets.anchor, this.#offsets.focus);
-    const end = Math.max(this.#offsets.anchor, this.#offsets.focus);
+    this.#use(text);
+    this.#read(root, false);
+    if (!this.#ends) return null;
+    const start = Math.min(this.#ends.anchor, this.#ends.focus);
+    const end = Math.max(this.#ends.anchor, this.#ends.focus);
     if (start === end) return null;
     const startLineIndex = this.#lineAt(start);
     let endLineIndex = this.#lineAt(end);
+    // Ending right at column 0 of a later line covers up through the previous line's break.
     if (endLineIndex > startLineIndex && end === this.#starts[endLineIndex]) {
       endLineIndex -= 1;
     }
@@ -317,21 +317,24 @@ export class SourceSelection {
     };
   }
 
+  /** Clears the tracked selection offsets without touching the document text cache. */
   clear() {
-    this.#offsets = undefined;
+    this.#ends = undefined;
     this.#parked = undefined;
-    this.#press = "none";
+    this.#pressed = false;
+    this.#clicking = false;
   }
 
-  copy(root: ShadowRoot, source: Source): string | undefined {
-    this.#use(source);
+  /** The text to copy when the browser's own copy would miss part of it, else `undefined`. */
+  copy(root: ShadowRoot, text: string) {
+    this.#use(text);
     const mounted = this.#read(root, false);
-    if (mounted === undefined || this.#offsets === undefined) return undefined;
-    const start = Math.min(this.#offsets.anchor, this.#offsets.focus);
-    const end = Math.max(this.#offsets.anchor, this.#offsets.focus);
+    if (!mounted || !this.#ends) return undefined;
+    const start = Math.min(this.#ends.anchor, this.#ends.focus);
+    const end = Math.max(this.#ends.anchor, this.#ends.focus);
     if (start === end) return undefined;
-    const wholeFile = start === 0 && end === this.#text.length;
-    if (!wholeFile && start >= mounted.start && end <= mounted.end) return undefined;
-    return this.#text.slice(start, end);
+    const whole = start === 0 && end === text.length;
+    if (!whole && start >= mounted.start && end <= mounted.end) return undefined;
+    return text.slice(start, end);
   }
 }

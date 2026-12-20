@@ -8,6 +8,8 @@ import type {
   SharedContextLocalDeletionResult,
 } from "@cocode/contracts/sharedContextRpc";
 
+import { mSource, msg, type M } from "gt-react-native";
+
 import type { ConfirmDialogRequest } from "../../components/ui/Dialog.types";
 
 export const LOCAL_DELETION_QUERY_TIMEOUT_MS = 1_500;
@@ -188,8 +190,11 @@ export async function resolveMultiTargetLocalDeletionDisclosure(
 export function formatThreadDeletionMessage(
   threadTitle: string,
   notice: SharedContextPage.LocalDeletionNotice,
+  resolve: M = mSource,
 ): string {
-  const base = `“${threadTitle}” will be permanently deleted, including its terminal history.`;
+  const base = resolve(
+    msg`“${{ threadTitle }}” will be permanently deleted, including its terminal history.`,
+  );
   return notice.kind === "none" ? base : `${base}\n${notice.text}`;
 }
 
@@ -204,25 +209,30 @@ export function applyLocalDeletionDisclosureToProjectMessage(
   return lines.join("\n");
 }
 
-export function presentRetainedHistoryFollowUp(input: {
-  readonly notice: SharedContextPage.LocalDeletionNotice;
-  readonly accountId: AccountId | null;
-  readonly getActiveAccountId: () => AccountId | null;
-  readonly confirm: (request: ConfirmDialogRequest) => void;
-  readonly openPreview: (request: {
-    readonly accountId: AccountId;
-    readonly scopes: ReadonlyArray<DeletionScope>;
-  }) => void;
-}): boolean {
+export function presentRetainedHistoryFollowUp(
+  input: {
+    readonly notice: SharedContextPage.LocalDeletionNotice;
+    readonly accountId: AccountId | null;
+    readonly getActiveAccountId: () => AccountId | null;
+    readonly confirm: (request: ConfirmDialogRequest) => void;
+    readonly openPreview: (request: {
+      readonly accountId: AccountId;
+      readonly scopes: ReadonlyArray<DeletionScope>;
+    }) => void;
+  },
+  resolve: M = mSource,
+): boolean {
   if (input.notice.kind !== "retained" || input.notice.deleteHistory.length === 0) return false;
   if (input.accountId === null || input.getActiveAccountId() !== input.accountId) return false;
   const accountId = input.accountId;
   const scopes = input.notice.deleteHistory;
   input.confirm({
-    title: "Shared history kept",
-    message: `${input.notice.text} Review a deletion preview to remove it from your account archive.`,
-    cancelText: "Keep shared history",
-    confirmText: "Review deletion",
+    title: resolve(msg("Shared history kept")),
+    message: resolve(
+      msg`${{ notice: input.notice.text }} Review a deletion preview to remove it from your account archive.`,
+    ),
+    cancelText: resolve(msg("Keep shared history")),
+    confirmText: resolve(msg("Review deletion")),
     destructive: true,
     onConfirm: () => {
       if (input.getActiveAccountId() !== accountId) return;

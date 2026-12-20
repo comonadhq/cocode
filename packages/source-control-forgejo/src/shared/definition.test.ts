@@ -1,8 +1,5 @@
 import type { ChangeRequestProjectIdentity } from "@cocode/source-control-core/shared/definition";
-import {
-  makeSourceControlDefinitionRegistry,
-  recognizeRemoteWith,
-} from "@cocode/source-control-core/shared/definition";
+import { recognizeRemoteWith } from "@cocode/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
 import { definition } from "./definition.ts";
@@ -23,14 +20,16 @@ const onHost = (project: ChangeRequestProjectIdentity, link: ReturnType<typeof p
   definition.isChangeRequestInRepository(project, link) ||
   definition.canReadChangeRequestOnHost(project, link);
 
-it("claims an issue on a custom Forgejo host only with a provider hint", () => {
-  const registry = makeSourceControlDefinitionRegistry([definition]);
-  const url = "http://git.example.test:3000/Team/Repo/issues/42";
-  expect(registry.parseIssueUrl(url)).toBeNull();
-  expect(registry.parseIssueUrl(url, definition.kind)?.link).toEqual({
-    host: "git.example.test",
-    scope: "team/repo",
-    key: "42",
+describe("Forgejo commit URLs", () => {
+  const sha = "a".repeat(40);
+  const commit = (url: string) => definition.parseCommitUrl?.(new URL(url)) ?? null;
+
+  it("reads a server mounted below `/-/`, but not GitLab's `/-/commit/` route", () => {
+    expect(commit(`https://forgejo.example.com/-/maria/project/commit/${sha}`)).toMatchObject({
+      repository: "-/maria/project",
+      sha,
+    });
+    expect(commit(`https://gitlab.com/groups/gitlab-org/-/commit/${sha}`)).toBeNull();
   });
 });
 

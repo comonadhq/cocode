@@ -158,6 +158,7 @@ function selectProviderContext(
   );
 }
 
+// A host asks to place a remote it claimed (Forgejo's login lookup), so only it is consulted.
 function claimingKind(remoteUrl: string): SourceControlProviderKind | undefined {
   const kind = sourceControlDefinitions.recognizeRemote(remoteUrl)?.kind;
   return kind === "unknown" ? undefined : kind;
@@ -266,6 +267,7 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
   readonly get: (
     kind: SourceControlProviderKind,
   ) => Effect.Effect<SourceControlProvider.SourceControlProvider["Service"] | null>;
+  /** One host's spec when `kind` is given, else every host's. */
   readonly discoverySpecs: (
     kind?: SourceControlProviderKind,
   ) => Effect.Effect<ReadonlyArray<SourceControlProviderDiscoverySpec>>;
@@ -398,6 +400,7 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
           { concurrency: "unbounded" },
         ),
       ),
+      // A CLI installed or signed in since the last check may claim a remote no forge claimed.
       Effect.tap((items) => {
         const fingerprint = discoveryFingerprint(items);
         if (fingerprint === lastDiscovery) return Effect.void;

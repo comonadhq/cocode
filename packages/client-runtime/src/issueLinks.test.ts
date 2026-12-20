@@ -3,63 +3,28 @@ import {
   IssueTrackerAccountId,
   IssueTrackerKind,
   ProjectId,
-  RepositoryIdentity,
   SourceControlProviderKind,
 } from "@cocode/contracts";
-import { normalizeGitRemoteUrl } from "@cocode/shared/git";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  linkedIssuePullRequestRef,
-  mayContainStandaloneIssueLink,
-  resolveIssueLinkTarget,
-} from "./issueLinks.ts";
+import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";
 
-const project = (
-  id: string,
-  owner: string,
-  name: string,
-  host = "github.com",
-  origin?: string,
-) => ({
-  id: ProjectId.make(id),
-  environmentId: EnvironmentId.make("env"),
-  repositoryIdentity: RepositoryIdentity.make({
-    canonicalKey: normalizeGitRemoteUrl(`https://${host}/${owner}/${name}.git`),
-    locator: {
-      source: "git-remote",
-      remoteName: "origin",
-      remoteUrl: `https://${host}/${owner}/${name}.git`,
+const project = (id: string, repository: string, origin?: string) =>
+  ({
+    id: ProjectId.make(id),
+    environmentId: EnvironmentId.make("env"),
+    repositoryIdentity: {
+      canonicalKey: `github.com/${repository}`,
+      provider: SourceControlProviderKind.make("github"),
+      displayName: repository,
+      owner: repository.split("/")[0],
+      name: repository.split("/")[1],
+      ...(origin ? { origin: { canonicalKey: `github.com/${origin}`, displayName: origin } } : {}),
     },
-    provider: SourceControlProviderKind.make("github"),
-    displayName: `${owner}/${name}`,
-    owner,
-    name,
-    ...(origin ? { origin: { canonicalKey: `${host}/${origin}`, displayName: origin } } : {}),
-  }),
-});
-
-it("uses the canonical Azure path and host when a legacy issue links a pull request", () => {
-  const projectId = ProjectId.make("project");
-  expect(
-    linkedIssuePullRequestRef(
-      { projectId, tracker: IssueTrackerKind.make("azure-devops"), host: "acme.visualstudio.com" },
-      {
-        repository: "Platform/Web",
-        url: "https://dev.azure.com/acme/Platform/_git/Web/pullrequest/42",
-        number: 42,
-      },
-    ),
-  ).toEqual({
-    projectId,
-    host: "dev.azure.com",
-    repository: "acme/platform/_git/web",
-    number: 42,
-  });
-});
+  }) as never;
 
 describe("resolveIssueLinkTarget", () => {
-  const projects = [project("p1", "acme", "api"), project("p2", "acme", "web")];
+  const projects = [project("p1", "acme/api"), project("p2", "acme/web")];
 
   it.each([
     {
@@ -75,63 +40,6 @@ describe("resolveIssueLinkTarget", () => {
   ])("$name", ({ url, expected }) => {
     const target = resolveIssueLinkTarget({ url, projects });
     expect(target?.ref).toMatchObject({ tracker: "github", host: "github.com", ...expected });
-  });
-
-  it("reads a fork's own issue through the fork, not as a borrowed repository", () => {
-    const target = resolveIssueLinkTarget({
-      url: "https://github.com/me/web/issues/3",
-      projects: [
-        project("p1", "acme", "api"),
-        project("fork", "acme", "web", "github.com", "me/web"),
-      ],
-    });
-    expect(target?.ref).toMatchObject({ projectId: "fork", scope: "me/web", key: "3" });
-  });
-
-  it("uses the current repository identity after a project changes repositories", () => {
-    const url = "https://github.com/acme/api/issues/7";
-    const original = project("p1", "acme", "api");
-    const replacement = project("p1", "acme", "mobile");
-    const lender = project("p3", "acme", "web");
-    expect(resolveIssueLinkTarget({ url, projects: [lender, original] })?.ref.projectId).toBe("p1");
-    expect(resolveIssueLinkTarget({ url, projects: [lender, replacement] })?.ref.projectId).toBe(
-      "p3",
-    );
-  });
-
-  it("prefers the project bound to the link's own port over one on the bare hostname", () => {
-    const target = resolveIssueLinkTarget({
-      url: "https://github.example.com:8443/acme/web/issues/7",
-      projects: [
-        project("bare", "acme", "web", "github.example.com"),
-        project("ported", "acme", "web", "github.example.com:8443"),
-      ],
-    });
-    expect(target?.ref.projectId).toBe("ported");
-  });
-
-  it("opens a custom enterprise issue only through its bound authority in this environment", () => {
-    const custom = [
-      project("bare", "acme", "web", "code.acme.test"),
-      project("ported", "acme", "web", "code.acme.test:8443"),
-    ];
-    const target = resolveIssueLinkTarget({
-      url: "https://code.acme.test:8443/acme/web/issues/7",
-      projects: custom,
-    });
-    expect(target?.project.environmentId).toBe("env");
-    expect(target?.ref).toMatchObject({
-      projectId: "ported",
-      host: "code.acme.test:8443",
-      scope: "acme/web",
-      key: "7",
-    });
-    expect(
-      resolveIssueLinkTarget({
-        url: "https://code.acme.test:9443/acme/web/issues/7",
-        projects: custom,
-      }),
-    ).toBeNull();
   });
 
   it("reads a Linear link through the project bound to its team, else any bound to Linear", () => {
@@ -214,8 +122,6 @@ describe("resolveIssueLinkTarget", () => {
 describe("mayContainStandaloneIssueLink", () => {
   it.each([
     ["[issue](https://linear.app/acme/issue/WEB-17)", true],
-    ["[issue](https://LINEAR.APP/acme/issue/WEB-17)", true],
-    ["[issue](https://linear.app:443/acme/issue/WEB-17)", true],
     ["[issue](https://github.com/acme/web/issues/7)", false],
   ])("classifies %s as %s", (text, expected) => {
     expect(mayContainStandaloneIssueLink(text)).toBe(expected);

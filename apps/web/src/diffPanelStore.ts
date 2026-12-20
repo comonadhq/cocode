@@ -1,6 +1,3 @@
-import type { ThreadCheckpointSummary } from "@cocode/client-runtime/state/thread-checkpoints";
-import { repositoryFilePath } from "@cocode/client-runtime/state/thread-repositories";
-import { needsWorkspaceBasenameLookup } from "@cocode/client-runtime/workspace-basename-lookup";
 import type { ThreadStructureVisibleTurnItem } from "@cocode/client-runtime/state/shell";
 import { turnItemDetailRevision } from "@cocode/client-runtime/work-log/item-detail";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
@@ -14,7 +11,8 @@ import {
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { createBrowserStorage } from "./lib/storage";
+import { withNewFilesFolded } from "./lib/diffCollapse";
+import { resolveStorage } from "./lib/storage";
 
 export interface ToolCallDiffTarget {
   readonly threadId: ThreadId;
@@ -26,6 +24,7 @@ export type DiffPanelSelection =
   | ({ kind: "tool-call" } & ToolCallDiffTarget)
   | { kind: "branch"; baseRef: string | null }
   | { kind: "unstaged" }
+  /** Follows the thread's newest turn, falling back to the branch while it has none. */
   | { kind: "latest-turn" }
   | { kind: "commit"; sha: string; baseRef: string | null }
   | {
@@ -38,7 +37,8 @@ export type DiffPanelSelection =
       repository?: string;
     };
 
-type DiffPanelDefaultScope = "branch" | "unstaged" | "latest-turn";
+/** The scope picked last in the panel's menu; threads without their own pick open on it. */
+export type DiffPanelDefaultScope = "branch" | "unstaged" | "latest-turn";
 
 const DEFAULT_SELECTIONS: Record<DiffPanelDefaultScope, DiffPanelSelection> = {
   branch: { kind: "branch", baseRef: null },
@@ -50,6 +50,8 @@ interface DiffPanelStoreState {
   byThreadKey: Record<string, DiffPanelSelection>;
   defaultScope: DiffPanelDefaultScope;
   branchBaseRefByThreadKey: Record<string, string | null>;
+  /** A tracked repository the Git scopes read instead of the thread's folder. */
+  gitRepositoryPathByThreadKey: Record<string, string>;
   selectGitScope: (ref: ScopedThreadRef, scope: "branch" | "unstaged") => void;
   selectDefaultScope: (ref: ScopedThreadRef) => void;
   setDefaultScope: (scope: DiffPanelDefaultScope) => void;
@@ -57,7 +59,9 @@ interface DiffPanelStoreState {
   selectToolCall: (ref: ScopedThreadRef, target: ToolCallDiffTarget) => void;
   selectTurn: (ref: ScopedThreadRef, turnId: RunId, filePath?: string) => void;
   selectTurnRepository: (ref: ScopedThreadRef, turnId: RunId, repository: string | null) => void;
-  selectCommit: (ref: ScopedThreadRef, sha: string) => void;
+  /** Records the checkout the commit came from; null is the thread's folder. */
+  selectCommit: (ref: ScopedThreadRef, sha: string, repositoryPath: string | null) => void;
+  selectGitRepository: (ref: ScopedThreadRef, repositoryPath: string | null) => void;
   reconcileTurnSelection: (ref: ScopedThreadRef, availableTurnIds: ReadonlyArray<RunId>) => void;
   removeThread: (ref: ScopedThreadRef) => void;
 }
@@ -77,8 +81,13 @@ function branchBaseRef(
     : (state.branchBaseRefByThreadKey[threadKey] ?? null);
 }
 
-function readDefaultScope(value: unknown): DiffPanelDefaultScope {
-  return value === "latest-turn" || value === "unstaged" ? value : "branch";
+function withGitRepositoryPath(
+  byThreadKey: Record<string, string>,
+  threadKey: string,
+  repositoryPath: string | null,
+): Record<string, string> {
+  const { [threadKey]: _previous, ...rest } = byThreadKey;
+  return repositoryPath === null ? rest : { ...rest, [threadKey]: repositoryPath };
 }
 
 function withScope(
@@ -109,9 +118,9 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
       byThreadKey: {},
       defaultScope: "branch",
       branchBaseRefByThreadKey: {},
+      gitRepositoryPathByThreadKey: {},
       selectGitScope: (ref, scope) => set((state) => withScope(state, ref, scope)),
-      selectDefaultScope: (ref) =>
-        set((state) => withScope(state, ref, readDefaultScope(state.defaultScope))),
+      selectDefaultScope: (ref) => set((state) => withScope(state, ref, state.defaultScope)),
       setDefaultScope: (defaultScope) => set({ defaultScope }),
       selectBranchBaseRef: (ref, baseRef) =>
         set((state) => {
@@ -176,7 +185,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             },
           };
         }),
-      selectCommit: (ref, sha) =>
+      selectCommit: (ref, sha, repositoryPath) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
           const baseRef = branchBaseRef(state, threadKey);
@@ -186,18 +195,29 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
               [threadKey]: { kind: "commit", sha, baseRef },
             },
             branchBaseRefByThreadKey: { ...state.branchBaseRefByThreadKey, [threadKey]: baseRef },
+            gitRepositoryPathByThreadKey: withGitRepositoryPath(
+              state.gitRepositoryPathByThreadKey,
+              threadKey,
+              repositoryPath,
+            ),
           };
         }),
+      selectGitRepository: (ref, repositoryPath) =>
+        set((state) => ({
+          gitRepositoryPathByThreadKey: withGitRepositoryPath(
+            state.gitRepositoryPathByThreadKey,
+            scopedThreadKey(ref),
+            repositoryPath,
+          ),
+        })),
       reconcileTurnSelection: (ref, availableTurnIds) => {
         const state = get();
         const threadKey = scopedThreadKey(ref);
         const previous = state.byThreadKey[threadKey];
         const latestTurnId = availableTurnIds[0];
-        if (
-          previous?.kind !== "turn" ||
-          latestTurnId === undefined ||
-          availableTurnIds.includes(previous.turnId)
-        ) {
+        if (previous?.kind !== "turn" || availableTurnIds.includes(previous.turnId)) return;
+        if (latestTurnId === undefined) {
+          set(withScope(state, ref, state.defaultScope));
           return;
         }
         set({
@@ -210,23 +230,32 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
       removeThread: (ref) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
-          if (!(threadKey in state.byThreadKey) && !(threadKey in state.branchBaseRefByThreadKey)) {
+          if (
+            !(threadKey in state.byThreadKey) &&
+            !(threadKey in state.branchBaseRefByThreadKey) &&
+            !(threadKey in state.gitRepositoryPathByThreadKey)
+          ) {
             return state;
           }
           const { [threadKey]: _removed, ...byThreadKey } = state.byThreadKey;
           const { [threadKey]: _removedBaseRef, ...branchBaseRefByThreadKey } =
             state.branchBaseRefByThreadKey;
-          return { byThreadKey, branchBaseRefByThreadKey };
+          const { [threadKey]: _removedRepository, ...gitRepositoryPathByThreadKey } =
+            state.gitRepositoryPathByThreadKey;
+          return { byThreadKey, branchBaseRefByThreadKey, gitRepositoryPathByThreadKey };
         }),
     }),
     {
       name: "cocode:diff-panel-state:v1",
       version: 2,
-      storage: createJSONStorage(createBrowserStorage),
+      storage: createJSONStorage(() =>
+        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+      ),
       partialize: (state) => ({
         byThreadKey: state.byThreadKey,
         defaultScope: state.defaultScope,
         branchBaseRefByThreadKey: state.branchBaseRefByThreadKey,
+        gitRepositoryPathByThreadKey: state.gitRepositoryPathByThreadKey,
       }),
     },
   ),
@@ -234,24 +263,40 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
 
 interface DiffPanelSessionStoreState {
   collapsedFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
+  // Every file present at a fold change; a file outside it starts folded as the default says.
+  knownFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
   updateCollapsedFileKeys: (
     scopeKey: string,
+    fileKeys: ReadonlyArray<string>,
     defaults: ReadonlySet<string>,
     update: (current: ReadonlySet<string>) => ReadonlySet<string>,
   ) => void;
+  // Null follows the diffIgnoreWhitespace setting until the panel toggle is used.
   ignoreWhitespace: boolean | null;
   setIgnoreWhitespace: (ignoreWhitespace: boolean) => void;
 }
 
+// Session-only so folds and the whitespace toggle survive right-panel switches without
+// changing reload defaults.
 export const useDiffPanelSessionStore = create<DiffPanelSessionStoreState>()((set) => ({
   collapsedFileKeysByScopeKey: {},
-  updateCollapsedFileKeys: (scopeKey, defaults, update) =>
+  knownFileKeysByScopeKey: {},
+  updateCollapsedFileKeys: (scopeKey, fileKeys, defaults, update) =>
     set((state) => {
-      const current = state.collapsedFileKeysByScopeKey[scopeKey] ?? defaults;
+      const current = withNewFilesFolded(
+        state.collapsedFileKeysByScopeKey[scopeKey],
+        state.knownFileKeysByScopeKey[scopeKey],
+        defaults,
+      );
       const next = update(current);
       if (next === current) return state;
+      const known = state.knownFileKeysByScopeKey[scopeKey] ?? [];
       return {
         collapsedFileKeysByScopeKey: { ...state.collapsedFileKeysByScopeKey, [scopeKey]: next },
+        knownFileKeysByScopeKey: {
+          ...state.knownFileKeysByScopeKey,
+          [scopeKey]: new Set([...known, ...fileKeys]),
+        },
       };
     }),
   ignoreWhitespace: null,
@@ -262,7 +307,7 @@ export function selectThreadDiffPanelSelection(
   state: Pick<DiffPanelStoreState, "byThreadKey" | "defaultScope">,
   ref: ScopedThreadRef | null | undefined,
 ): DiffPanelSelection {
-  const fallback = DEFAULT_SELECTIONS[readDefaultScope(state.defaultScope)];
+  const fallback = DEFAULT_SELECTIONS[state.defaultScope] ?? DEFAULT_SELECTIONS.branch;
   if (!ref) return fallback;
   return state.byThreadKey[scopedThreadKey(ref)] ?? fallback;
 }
@@ -274,37 +319,11 @@ export function selectThreadBranchBaseRef(
   return ref ? branchBaseRef(state, scopedThreadKey(ref)) : null;
 }
 
-export function resolveFileLinkDiffTarget(
-  summaries: ReadonlyArray<
-    Pick<ThreadCheckpointSummary, "runId" | "files" | "filesTotal" | "repositories">
-  >,
-  linkPath: string,
-) {
-  const basename = needsWorkspaceBasenameLookup(linkPath);
-  for (let i = summaries.length - 1; i >= 0; i--) {
-    const summary = summaries[i];
-    if (!summary) continue;
-    const paths = new Set(summary.files.map((file) => file.path));
-    let partial = summary.filesTotal !== undefined;
-    for (const repository of summary.repositories ?? []) {
-      const { relativePath, files } = repository;
-      if (relativePath === undefined || relativePath === ".." || relativePath.startsWith("../"))
-        continue;
-      partial ||= repository.filesTotal !== undefined;
-      for (const file of files) paths.add(repositoryFilePath(relativePath, file.path));
-    }
-    if (paths.has(linkPath)) return { runId: summary.runId, path: linkPath };
-    if (partial) return null;
-    if (!basename) continue;
-    let match: string | undefined;
-    for (const path of paths) {
-      if (!path.endsWith(`/${linkPath}`)) continue;
-      if (match !== undefined) return null;
-      match = path;
-    }
-    if (match !== undefined) return { runId: summary.runId, path: match };
-  }
-  return null;
+export function selectThreadGitRepositoryPath(
+  state: Pick<DiffPanelStoreState, "gitRepositoryPathByThreadKey">,
+  ref: ScopedThreadRef | null | undefined,
+): string | null {
+  return ref ? (state.gitRepositoryPathByThreadKey[scopedThreadKey(ref)] ?? null) : null;
 }
 
 export function resolveToolCallDiffTarget(

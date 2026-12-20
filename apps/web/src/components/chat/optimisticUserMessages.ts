@@ -1,4 +1,5 @@
 import type { MessageId, ThreadId } from "@cocode/contracts";
+import { parseUrl } from "@cocode/shared/url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -14,6 +15,7 @@ import { collectUserMessageBlobPreviewUrls } from "../ChatView.logic";
 export interface OptimisticUserMessages {
   readonly threadId: ThreadId;
   readonly messages: ChatMessage[];
+  /** One slot per image attachment, in order; `null` where the image has no blob preview. */
   readonly handoff: Readonly<Record<string, ReadonlyArray<string | null>>>;
 }
 
@@ -129,7 +131,7 @@ class ImagePreloadError extends Schema.TaggedError<ImagePreloadError>()("ImagePr
   host: Schema.String,
 }) {
   static fromUrl(url: string) {
-    const parsed = URL.parse(url, globalThis.location?.href);
+    const parsed = parseUrl(url, globalThis.location?.href);
     return new ImagePreloadError({ protocol: parsed?.protocol ?? "", host: parsed?.host ?? "" });
   }
 }

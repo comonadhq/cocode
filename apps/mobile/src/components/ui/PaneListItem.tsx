@@ -3,6 +3,7 @@ import { Pressable } from "react-native";
 import type { PaneListItemProps } from "./PaneListItem.types";
 export type { PaneListItemProps } from "./PaneListItem.types";
 
+/** A selectable entry in a pane's navigation list, such as a changed file. */
 export function PaneListItem(props: PaneListItemProps) {
   return (
     <Pressable

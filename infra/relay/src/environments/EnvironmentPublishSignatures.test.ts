@@ -1,7 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync or sign.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync or sign.
 import * as NodeCrypto from "node:crypto";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   RelayAgentActivityPublishProofPayload,
   RelayAgentActivityPublishRequest,
@@ -19,6 +18,9 @@ import * as Schema from "effect/Schema";
 
 import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayConfiguration from "../Config.ts";
+import * as RelayDb from "../db.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import { relayDpopProofs } from "../persistence/schema.ts";
 import * as EnvironmentPublishSignatures from "./EnvironmentPublishSignatures.ts";
 
 const keyPair = NodeCrypto.generateKeyPairSync("ed25519", {
@@ -87,27 +89,17 @@ const freshRequest = Effect.gen(function* () {
   } satisfies RelayAgentActivityPublishRequest;
 });
 
-function layer(replay?: Partial<DpopProofs.DpopProofReplay["Service"]>) {
-  return EnvironmentPublishSignatures.layer.pipe(
-    Layer.provide(
-      Layer.merge(
-        RelayConfiguration.layer(config),
-        Layer.succeed(DpopProofs.DpopProofReplay, {
-          verifyAndConsume:
-            replay?.verifyAndConsume ?? (() => Effect.die("unexpected DPoP proof verification")),
-          consume: replay?.consume ?? (() => Effect.succeed(true)),
-          pruneExpired: replay?.pruneExpired ?? Effect.void,
-        }),
-      ),
-    ),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
-  );
-}
+const testLayer = EnvironmentPublishSignatures.layer.pipe(
+  Layer.provide(RelayConfiguration.layer(config)),
+  Layer.provide(DpopProofs.layer),
+  Layer.provideMerge(PgliteRelayDb.layerMigrated),
+  Layer.provideMerge(NodeCryptoLayer.layer),
+);
 
 describe("EnvironmentPublishSignatures", () => {
-  it.effect("verifies activity JWTs and scopes replay storage to the environment key", () => {
-    let replayThumbprint: string | null = null;
-    return Effect.gen(function* () {
+  it.effect("verifies activity JWTs and scopes replay storage to the environment key", () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
       const request = yield* freshRequest;
       const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
       yield* signatures.verify({
@@ -116,7 +108,10 @@ describe("EnvironmentPublishSignatures", () => {
         threadId: state.threadId,
         request,
       });
-      expect(replayThumbprint).toBe(
+      const rows = yield* db.select().from(relayDpopProofs);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.jti).toBe("publish-jti");
+      expect(rows[0]?.thumbprint).toBe(
         `env-publish:${NodeCrypto.createHash("sha256")
           .update(
             stableStringify({
@@ -126,18 +121,8 @@ describe("EnvironmentPublishSignatures", () => {
           )
           .digest("base64url")}`,
       );
-    }).pipe(
-      Effect.provide(
-        layer({
-          consume: (input) =>
-            Effect.sync(() => {
-              replayThumbprint = input.thumbprint;
-              return true;
-            }),
-        }),
-      ),
-    );
-  });
+    }).pipe(Effect.provide(testLayer)),
+  );
 
   it.effect("rejects top-level state tampering", () =>
     Effect.gen(function* () {
@@ -163,13 +148,19 @@ describe("EnvironmentPublishSignatures", () => {
           });
         }
       }
-    }).pipe(Effect.provide(layer())),
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("rejects replayed activity JWT ids", () =>
     Effect.gen(function* () {
       const request = yield* freshRequest;
       const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
+      yield* signatures.verify({
+        environmentId: state.environmentId,
+        environmentPublicKey: keyPair.publicKey,
+        threadId: state.threadId,
+        request,
+      });
       const result = yield* Effect.result(
         signatures.verify({
           environmentId: state.environmentId,
@@ -190,6 +181,6 @@ describe("EnvironmentPublishSignatures", () => {
           });
         }
       }
-    }).pipe(Effect.provide(layer({ consume: () => Effect.succeed(false) }))),
+    }).pipe(Effect.provide(testLayer)),
   );
 });

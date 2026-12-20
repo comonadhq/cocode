@@ -6,6 +6,7 @@ import {
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { useMessages } from "gt-react-native";
 import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
@@ -368,14 +369,19 @@ function FolderSuggestions(props: {
   readonly disabled: boolean;
   readonly onChoose: (path: string) => void;
 }) {
+  const m = useMessages();
   const loadBrowse = useAtomQueryRunner(filesystemEnvironment.browse, { reportFailure: false });
   const [controller] = useState(() =>
-    createFolderBrowseController(async ({ environmentId, partialPath, signal }) => {
-      const result = await loadBrowse({ environmentId, input: { partialPath } }, { signal });
-      return result._tag === "Success"
-        ? { ok: true, entries: result.value.entries }
-        : { ok: false, error: formatEnvironmentQueryError(result.cause) };
-    }),
+    createFolderBrowseController(
+      async ({ environmentId, partialPath, signal }) => {
+        const result = await loadBrowse({ environmentId, input: { partialPath } }, { signal });
+        return result._tag === "Success"
+          ? { ok: true, entries: result.value.entries }
+          : { ok: false, error: formatEnvironmentQueryError(result.cause, m) };
+      },
+      undefined,
+      m,
+    ),
   );
   const browse = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- fences debounced remote browse RPCs to sheet open lifecycle

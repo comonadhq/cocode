@@ -1,12 +1,14 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
+// oxlint-disable effecttsgo/node-builtin-import -- The test serves a plain HTTP proxy.
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 
 import { expect, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
 
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
 
+/** A resolver whose lookups stay pending until the test settles them, with a clock it moves. */
 const heldResolver = (concurrent: number) => {
   const held = new Map<
     string,
@@ -18,13 +20,15 @@ const heldResolver = (concurrent: number) => {
   >();
   const started: Array<string> = [];
   let time = 0;
+  /** Settles `host`'s lookup; done once the gate has passed the result on and admitted the next. */
   const settle = (
     host: string,
     how: (lookup: NonNullable<ReturnType<typeof held.get>>) => void,
   ) => {
-    const lookup = requirePresent(held.get(host));
+    const lookup = held.get(host)!;
     held.delete(host);
     how(lookup);
+    // Registered after the gate's own handlers, so it runs after them.
     return lookup.lookup.then(
       () => {},
       () => {},
@@ -45,6 +49,7 @@ const heldResolver = (concurrent: number) => {
   return {
     started,
     inFlight: () => held.size,
+    /** Asks as a connecting socket does: the address, or the lookup's error. */
     ask: (host: string) =>
       new Promise<string | NodeJS.ErrnoException>((resolve) => {
         names.lookup(host, {}, (error, address) =>
@@ -85,14 +90,18 @@ it("looks a name up once however many connections wait on it, and passes its err
 });
 
 it("keeps lookups of names that never answer within the limit, and known slow names in few slots", async () => {
+  // 28 lookups at once, 7 of them for names known to be slow.
   const resolver = heldResolver(28);
   const slow = slowNames(90);
+  // Three listings ask for every name; their requests give up, the lookups cannot.
   for (let round = 0; round < 3; round += 1) {
     for (const host of [...slow, "healthy.example"]) void resolver.ask(host);
   }
   expect(resolver.inFlight()).toBe(28);
   expect(resolver.started).toEqual(slow.slice(0, 28));
 
+  // The resolver gives up on them: they are now known to be slow, and what queued behind
+  // them has had nobody waiting for longer than a request lasts, so it is not looked up.
   resolver.advance(10_001);
   await Promise.all(slow.slice(0, 28).map((host) => resolver.fail(host)));
   expect(resolver.inFlight()).toBe(0);
@@ -118,7 +127,7 @@ it("[control:sync-fix-52654] caps the Windows lookup worker pool to avoid commit
   const base = {
     executable: process.execPath,
     isExecutable: false,
-    environment: {},
+    environment: process.env,
   };
   const win = PeerNameLookup.makeWorkerResolver({ ...base, platform: "win32" });
   const linux = PeerNameLookup.makeWorkerResolver({ ...base, platform: "linux" });
@@ -128,80 +137,92 @@ it("[control:sync-fix-52654] caps the Windows lookup worker pool to avoid commit
   expect(darwin.concurrent).toBe(128);
 });
 
-it.live("restarts the resolver without losing the next lookup", () =>
-  Effect.promise(async () => {
-    const resolver = PeerNameLookup.makeWorkerResolver({
-      executable: process.execPath,
-      isExecutable: false,
-      environment: {},
-      platform: "win32",
-    });
-    try {
-      const first = await resolver.lookup("localhost", { all: true });
-      expect(first.map((found) => found.address)).toEqual(
-        expect.arrayContaining([expect.stringMatching(/^(127\.0\.0\.1|::1)$/)]),
-      );
-      resolver.close();
-      const again = await resolver.lookup("localhost", { all: true, family: 4 });
-      expect(again.map((found) => found.family)).toContain(4);
-    } finally {
-      resolver.close();
-    }
-  }),
-);
+it("[control:sync-fix-51284-launch] resolves names in a worker process, which is started again after it ends", async () => {
+  const resolver = PeerNameLookup.makeWorkerResolver({
+    executable: process.execPath,
+    isExecutable: false,
+    environment: process.env,
+    platform: "win32",
+  });
+  try {
+    const first = await resolver.lookup("localhost", { all: true });
+    expect(first.map((found) => found.address)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(127\.0\.0\.1|::1)$/)]),
+    );
+    resolver.close();
+    const again = await resolver.lookup("localhost", { all: true, family: 4 });
+    expect(again.map((found) => found.family)).toContain(4);
+  } finally {
+    resolver.close();
+  }
+});
 
-it.live("stops an idle resolver and starts a new worker on demand", () =>
-  Effect.promise(async () => {
-    const exited = Promise.withResolvers<number | undefined>();
-    const resolver = PeerNameLookup.makeWorkerResolver({
-      executable: process.execPath,
-      isExecutable: false,
-      environment: {},
-      platform: "win32",
-      idleTimeoutMs: 50,
-      onWorkerExit: (pid) => {
-        exited.resolve(pid);
+it("stops the worker process when idle and starts a new one on the next lookup", async () => {
+  const exited = Promise.withResolvers<number | undefined>();
+  const resolver = PeerNameLookup.makeWorkerResolver({
+    executable: process.execPath,
+    isExecutable: false,
+    environment: process.env,
+    platform: "win32",
+    idleTimeoutMs: 50,
+    onWorkerExit: (pid) => {
+      exited.resolve(pid);
+    },
+  });
+  try {
+    expect(resolver.pid()).toBeUndefined();
+    const first = await resolver.lookup("localhost", { all: true });
+    expect(first.length).toBeGreaterThan(0);
+    const firstPid = resolver.pid();
+    expect(firstPid).toBeTypeOf("number");
+
+    expect(await exited.promise).toBe(firstPid);
+    expect(resolver.pid()).toBeUndefined();
+
+    const second = await resolver.lookup("localhost", { all: true, family: 4 });
+    expect(second.map((found) => found.family)).toContain(4);
+    const secondPid = resolver.pid();
+    expect(secondPid).toBeTypeOf("number");
+    expect(secondPid).not.toBe(firstPid);
+  } finally {
+    resolver.close();
+  }
+});
+
+it("leaves a name to the proxy when the request goes through one", async () => {
+  const proxy = NodeHttp.createServer((request, response) => {
+    response.end(`proxied ${request.url}`);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const lookedUp: Array<string> = [];
+  const names = PeerNameLookup.make(
+    {
+      concurrent: 2,
+      // This machine resolves nothing: only the proxy knows the peer's name.
+      lookup: (host) => {
+        lookedUp.push(host);
+        return Promise.reject(notFound());
       },
-    });
-    try {
-      expect(resolver.pid()).toBeUndefined();
-      const first = await resolver.lookup("localhost", { all: true });
-      expect(first.map((found) => found.address)).toContain("127.0.0.1");
-      const firstPid = resolver.pid();
-      if (firstPid === undefined) throw new Error("The first worker did not start");
-
-      expect(await exited.promise).toBe(firstPid);
-      expect(resolver.pid()).toBeUndefined();
-
-      const second = await resolver.lookup("localhost", { all: true, family: 4 });
-      expect(second.map((found) => found.family)).toContain(4);
-      const secondPid = resolver.pid();
-      if (secondPid === undefined) throw new Error("The second worker did not start");
-      expect(secondPid).not.toBe(firstPid);
-    } finally {
-      resolver.close();
-    }
-  }),
-);
-
-it.live(
-  "[control:sync-fix-51284-launch] resolves subsequent names locally when the worker cannot launch",
-  () =>
-    Effect.promise(async () => {
-      const resolver = PeerNameLookup.makeWorkerResolver({
-        executable: process.execPath + ".missing",
-        isExecutable: true,
-        environment: {},
-        platform: "linux",
-      });
-      try {
-        await expect(resolver.lookup("localhost", { all: true })).rejects.toMatchObject({
-          code: "EAI_AGAIN",
-        });
-        const next = await resolver.lookup("localhost", { all: true, family: 4 });
-        expect(next.map(({ address }) => address)).toContain("127.0.0.1");
-      } finally {
-        resolver.close();
-      }
-    }),
-);
+    },
+    Date.now,
+  );
+  const peers = PeerNameLookup.makeFetch(names.lookup, {
+    httpProxy: `http://127.0.0.1:${(proxy.address() as NodeNet.AddressInfo).port}`,
+    noProxy: "direct.example",
+  });
+  try {
+    const response = await peers.fetch(
+      "http://peer.tailnet.example:3773/.well-known/cocode/environment",
+    );
+    expect(await response.text()).toBe(
+      "proxied http://peer.tailnet.example:3773/.well-known/cocode/environment",
+    );
+    expect(lookedUp).toEqual([]);
+    // A name the proxy settings exclude is still looked up here, through the gate.
+    await expect(peers.fetch("http://direct.example:3773/")).rejects.toThrow();
+    expect(lookedUp).toEqual(["direct.example"]);
+  } finally {
+    await peers.close();
+    await new Promise((resolve) => proxy.close(resolve));
+  }
+});

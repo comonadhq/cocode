@@ -1,7 +1,10 @@
+import "../../composer-markdown-math";
 import { isProviderSkillUserInvocable } from "@cocode/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@cocode/contracts";
 import { assistantCitationLabel } from "@cocode/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@cocode/shared/inlineSkills";
+import { voiceMessageDuration } from "@cocode/shared/speech";
+import { msg, useMessages } from "gt-react";
 import { fileDisplayName } from "@cocode/shared/path";
 import {
   CircleDashedIcon,
@@ -13,9 +16,9 @@ import {
   QuoteIcon,
   TerminalIcon,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@cocode/client-runtime/composer-editor/mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
@@ -24,10 +27,12 @@ import type {
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { ContextChipShell } from "../contextChipParts";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { SavedSecretChip } from "./SavedSecretChip";
 import { SkillChipIcon } from "./SkillInlineText";
 
 type Theme = "light" | "dark";
 
+// Upload progress and PR state stay with the editor, so the row shows each reference by kind.
 const CONTEXT_REFERENCE_ICONS: Record<
   ComposerDraftContextRecord["kind"],
   (label: string, theme: Theme) => ReactElement
@@ -41,6 +46,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   environment: () => <MonitorIcon />,
 };
 
+// Mirrors the editor's chip: only a draft record of the same kind resolves a reference.
 function resolvedContextRecord(
   records: ComposerDraftContextRecords,
   kind: string,
@@ -52,12 +58,23 @@ function resolvedContextRecord(
   return entry;
 }
 
+/**
+ * The draft as the editor's chips, drawn inert: the collapsed row is a single button that
+ * expands the composer, so these chips carry no popovers, links or focus stops.
+ */
 export function CollapsedComposerPromptPreview(props: {
   prompt: string;
   skills: ReadonlyArray<ServerProviderSkill>;
   contextRecords: ComposerDraftContextRecords;
   theme: Theme;
 }) {
+  return renderSegments(props, useMessages());
+}
+
+function renderSegments(
+  props: Parameters<typeof CollapsedComposerPromptPreview>[0],
+  m: ReturnType<typeof useMessages>,
+): ReactNode[] {
   let offset = 0;
   return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
     const key = offset;
@@ -68,6 +85,8 @@ export function CollapsedComposerPromptPreview(props: {
       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
       case "model":
         return segment.source;
+      case "secret":
+        return <SavedSecretChip key={key} name={segment.name} />;
       case "citation":
         return (
           <ContextChip key={key} kind="citation">
@@ -93,7 +112,11 @@ export function CollapsedComposerPromptPreview(props: {
             key={key}
             kind={entry.kind}
             icon={CONTEXT_REFERENCE_ICONS[entry.kind](segment.label, props.theme)}
-            label={segment.label}
+            label={
+              entry.kind === "file" && voiceMessageDuration(entry.record) !== null
+                ? m(msg("Voice"))
+                : segment.label
+            }
           />
         ) : (
           <ContextChipShell

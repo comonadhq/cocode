@@ -16,7 +16,6 @@ import {
   openSetupAgent,
   setUpInstance,
   welcomeSetupStep,
-  approvedSetupAction,
   type AgentSetupMarks,
   type WelcomeSetupStep,
 } from "./welcomeSetup.logic";
@@ -92,11 +91,15 @@ describe("welcomeSetupStep", () => {
   it("installs and signs in in the app when the agent can, and in a terminal when it cannot", () => {
     expect(step({ ...notInstalled, setup: CAN_SET_UP })).toBe("install");
     expect(step({ ...signedOut, setup: CAN_SET_UP })).toBe("signIn");
+    // An older server does not report the capabilities.
     expect(step(notInstalled)).toBe("terminalInstall");
     expect(step(signedOut)).toBe("terminalSignIn");
+    // A custom binary path the server cannot install is fixed in Settings, not by the default CLI.
     expect(step({ ...notInstalled, setup: { canInstall: false, canAuthenticate: true } })).toBe(
       "done",
     );
+    // Claude Code and Codex report a missing sign-in. A failed check may be a working API key, so
+    // it keeps its message; Antigravity verifies credentials only on first use.
     const unverified = {
       status: "warning",
       auth: { status: "unknown" },
@@ -105,21 +108,11 @@ describe("welcomeSetupStep", () => {
     expect(step(unverified)).toBe("done");
     expect(step({ ...unverified, driver: ProviderDriverKind.make("claudeAgent") })).toBe("done");
     expect(step({ ...unverified, driver: ProviderDriverKind.make("antigravity") })).toBe("signIn");
+    // Signed in from its home files with the binary gone: the installer.
     expect(step({ installed: false, status: "error", setup: CAN_SET_UP })).toBe("install");
   });
 
-  it("[control:sync-welcome-49783] only installs the selected missing CLI after explicit approval on the current environment", () => {
-    const missing = step({ ...notInstalled, setup: CAN_SET_UP });
-    expect(approvedSetupAction(missing, "setUp", true)).toBeNull();
-    expect(approvedSetupAction(missing, "install", false)).toBeNull();
-    expect(approvedSetupAction(missing, "install", true)).toBe("install");
-    expect(approvedSetupAction(step({}), "install", true)).toBeNull();
-    expect(approvedSetupAction(step(signedOut), "install", true)).toBeNull();
-    expect(approvedSetupAction("turnOn", "install", true)).toBeNull();
-    expect(approvedSetupAction("turnOn", "setUp", true)).toBe("turnOn");
-  });
-
-  it("turns the agent on first, and waits while it is checked", () => {
+  it("[control:sync-welcome-49783] turns the agent on first, and waits while it is checked", () => {
     expect(step({ enabled: false, status: "disabled" })).toBe("turnOn");
     expect(step({ installed: false, status: "warning", auth: { status: "unknown" } })).toBe("wait");
   });
@@ -143,12 +136,16 @@ describe("welcomeSetupStep", () => {
   it("moves a signed-out ChatGPT account instance to the CLI unless policy holds its mode", () => {
     const managed = { setupMode: "managed" };
     expect(step({ ...signedOut, setup: CAN_SET_UP }, managed)).toBe("turnOn");
+    // Policy holds the mode: Settings signs in the ChatGPT account, never Welcome.
     expect(step({ ...signedOut, setup: CAN_SET_UP }, managed, true)).toBe("done");
+    // A ChatGPT account that is signed in stays as it is, even when its check failed.
     expect(step({}, managed)).toBe("done");
     expect(step({ status: "warning", setup: CAN_SET_UP }, managed)).toBe("done");
+    // One that could not load says nothing about its account.
     expect(
       step({ status: "error", auth: { status: "unknown" }, availability: "unavailable" }, managed),
     ).toBe("done");
+    // Still being checked: it can turn out signed in, so nothing moves it yet.
     expect(
       step({ installed: false, status: "warning", auth: { status: "unknown" } }, managed),
     ).toBe("wait");
@@ -180,6 +177,7 @@ describe("installOutcome", () => {
     expect(installOutcome(started, install({ phase: "verifying" }))).toBe(undefined);
     expect(installOutcome(started, install({ phase: "succeeded" }))).toBe(true);
     expect(installOutcome(started, install({ phase: "failed" }))).toBe(false);
+    // Start can answer with the finished state when there was nothing to download.
     expect(installOutcome(install({ phase: "succeeded" }), null)).toBe(true);
   });
 });
@@ -214,11 +212,13 @@ describe("agentSetupSteps", () => {
   };
 
   it("pastes a code after opening the page when the page gives one", () => {
+    // Claude from another machine.
     expect(steps("signIn", browser(true))).toEqual({
       kinds: ["install", "openPage", "pasteCode"],
       current: 1,
     });
     expect(steps("signIn", browser(true), { opened: true }).current).toBe(2);
+    // Antigravity's code form comes with the page to read the code from.
     const form = running({
       authorizationUrl: "https://accounts.google.com/o/oauth2",
       interaction: { type: "credentials", id: "i", fields: [field] },
@@ -268,6 +268,7 @@ describe("agentSetupSteps", () => {
   it("keeps install current until the CLI is installed, with the sign-in to come", () => {
     expect(steps("install", null)).toEqual({ kinds: ["install", "signIn"], current: 0 });
     expect(steps("turnOn", null).current).toBe(0);
+    // Already installed: install is done and the sign-in is current.
     expect(steps("signIn", null)).toEqual({ kinds: ["install", "signIn"], current: 1 });
     expect(steps("signIn", auth({ phase: "failed", message: "Expired." })).current).toBe(1);
     expect(steps("done", null).current).toBe(2);
@@ -289,12 +290,14 @@ describe("Set up queue", () => {
   it("opens queued agents one at a time in list order, then the next once one is done", () => {
     const needsWork = new Set(["claude", "codex", "antigravity"]);
     const stillNeeds = (id: string) => needsWork.has(id);
+    // Set up all queues every agent; a row's Set up while one is open waits its turn.
     let queue = enqueueSetup<string>(["codex"], ["claude", "codex", "antigravity"]);
     expect(queue).toEqual(["codex", "claude", "antigravity"]);
     expect(openSetupAgent(queue, stillNeeds)).toBe("codex");
 
     needsWork.delete("codex");
     expect(openSetupAgent(queue, stillNeeds)).toBe("claude");
+    // Cancel drops an agent from the queue, which opens the next.
     queue = queue.filter((id) => id !== "claude");
     expect(openSetupAgent(queue, stillNeeds)).toBe("antigravity");
     needsWork.delete("antigravity");

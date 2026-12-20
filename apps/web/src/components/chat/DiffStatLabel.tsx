@@ -1,19 +1,40 @@
+import { useGT } from "gt-react";
 import { memo } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { formatFraction } from "~/lib/formatFraction";
 import { cn } from "~/lib/utils";
 
-function formatCompactDiffCount(value: number, locale: string | undefined): string {
-  if (value < 1000) return String(value);
-  const [scale, suffix] =
-    value < 999_500
-      ? ([1_000, "k"] as const)
-      : value < 999_500_000
-        ? ([1_000_000, "m"] as const)
-        : ([1_000_000_000, "b"] as const);
-  const rounded =
-    value < 10 * scale ? Math.round(value / (scale / 10)) / 10 : Math.round(value / scale);
-  return `${formatFraction(rounded, locale)}${suffix}`;
+let compactFormat: { locale: string | undefined; format: Intl.NumberFormat } | undefined;
+function compactDiffFormat(locale: string | undefined): Intl.NumberFormat {
+  if (compactFormat === undefined || compactFormat.locale !== locale) {
+    compactFormat = { locale, format: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }) };
+  }
+  return compactFormat.format;
+}
+
+function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
+  if (value < 1000) return decimal.format(value);
+  if (value < 999_500) {
+    const k = value / 1000;
+    return `${decimal.format(k < 10 ? Math.round(value / 100) / 10 : Math.round(k))}k`;
+  }
+  if (value < 999_500_000) {
+    const m = value / 1_000_000;
+    return `${decimal.format(m < 10 ? Math.round(value / 100_000) / 10 : Math.round(m))}m`;
+  }
+  const b = value / 1_000_000_000;
+  return `${decimal.format(b < 10 ? Math.round(value / 100_000_000) / 10 : Math.round(b))}b`;
+}
+
+/**
+ * Exact counts below 100,000, then the short form (123k, 2.3m). For rows that keep their totals
+ * on one line beside a label, where a seven-digit count would run out of the row.
+ */
+export function useDiffTotalFormat(): (count: number) => string {
+  const locale = useFormattingLocale();
+  const exact = new Intl.NumberFormat(locale);
+  const decimal = compactDiffFormat(locale);
+  return (count) =>
+    count < 100_000 ? exact.format(count) : formatCompactDiffCount(count, decimal);
 }
 
 export const DiffStatLabel = memo(function DiffStatLabel(props: {
@@ -22,12 +43,13 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
   className?: string;
   layout?: "aligned" | "inline";
 }) {
-  const locale = useFormattingLocale();
   const { additions, deletions, className, layout = "aligned" } = props;
+  const gt = useGT();
+  const decimal = compactDiffFormat(useFormattingLocale());
   return (
     <span
       role="group"
-      aria-label={`${additions} additions, ${deletions} deletions`}
+      aria-label={gt`${{ additions }} additions, ${{ deletions }} deletions`}
       className={cn(
         layout === "inline"
           ? "inline-flex items-center gap-1 tabular-nums align-middle"
@@ -36,10 +58,10 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
       )}
     >
       <span aria-hidden="true" className="font-mono text-diff-addition-foreground">
-        +{formatCompactDiffCount(additions, locale)}
+        +{formatCompactDiffCount(additions, decimal)}
       </span>
       <span aria-hidden="true" className="font-mono text-diff-deletion-foreground">
-        -{formatCompactDiffCount(deletions, locale)}
+        -{formatCompactDiffCount(deletions, decimal)}
       </span>
     </span>
   );

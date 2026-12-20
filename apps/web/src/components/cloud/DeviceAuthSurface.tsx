@@ -1,3 +1,4 @@
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
@@ -19,10 +20,10 @@ type DeviceAuthState =
   | { readonly status: "rejected"; readonly reason: CliApprovalFailure };
 
 const rejectMessage = {
-  expired: "This code expired or does not exist. Check the code, or run the command again.",
-  not_accepted: "That code was not accepted.",
-  unavailable: "Could not reach CoCode Connect. Try again.",
-  sign_in: "Your session ended. Sign in again, then press Approve or Deny.",
+  expired: msg("This code expired or does not exist. Check the code, or run the command again."),
+  not_accepted: msg("That code was not accepted."),
+  unavailable: msg("Could not reach CoCode Connect. Try again."),
+  sign_in: msg("Your session ended. Sign in again, then press Approve or Deny."),
 } satisfies Record<CliApprovalFailure, string>;
 
 function finishedCopy(
@@ -31,11 +32,14 @@ function finishedCopy(
   switch (state.status) {
     case "approved":
       return {
-        title: "Terminal approved",
-        description: "You can close this tab and return to the terminal.",
+        title: msg("Terminal approved"),
+        description: msg("You can close this tab and return to the terminal."),
       };
     case "denied":
-      return { title: "Request denied", description: "The terminal stops waiting." };
+      return {
+        title: msg("Request denied"),
+        description: msg("The terminal stops waiting."),
+      };
     case "idle":
     case "submitting":
     case "rejected":
@@ -44,6 +48,8 @@ function finishedCopy(
 }
 
 export function DeviceAuthSurface() {
+  const gt = useGT();
+  const m = useMessages();
   const { getSession, isLoaded, isSignedIn } = useAuth();
   const [code, setCode] = useState(
     () => new URL(window.location.href).searchParams.get("code") ?? "",
@@ -70,7 +76,11 @@ export function DeviceAuthSurface() {
   if (finished) {
     return (
       <StandalonePage>
-        <StandalonePageHeader context="Device login" {...finished} />
+        <StandalonePageHeader
+          context={gt`Device login`}
+          title={m(finished.title)}
+          description={m(finished.description)}
+        />
         <div className="mt-6">
           <Button
             type="button"
@@ -80,7 +90,7 @@ export function DeviceAuthSurface() {
               setState({ status: "idle" });
             }}
           >
-            Use another code
+            <T>Use another code</T>
           </Button>
         </div>
       </StandalonePage>
@@ -93,9 +103,9 @@ export function DeviceAuthSurface() {
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context="Device login"
-        title="Approve the terminal"
-        description="Enter the code shown in your terminal."
+        context={gt`Device login`}
+        title={gt`Approve the terminal`}
+        description={gt`Enter the code shown in your terminal.`}
       />
       <div className="mt-6 space-y-4">
         <Input
@@ -105,15 +115,15 @@ export function DeviceAuthSurface() {
             setCode(event.target.value);
             setState({ status: "idle" });
           }}
-          placeholder="XXXX-XXXX"
+          placeholder={gt`XXXX-XXXX`}
         />
         {state.status === "rejected" ? (
           <Alert variant="error">
-            <AlertDescription>{rejectMessage[state.reason]}</AlertDescription>
+            <AlertDescription>{m(rejectMessage[state.reason])}</AlertDescription>
             {state.reason === "sign_in" ? (
               <AlertAction>
                 <Button type="button" size="sm" variant="outline" onClick={requestSignInDialog}>
-                  Sign in
+                  <T>Sign in</T>
                 </Button>
               </AlertAction>
             ) : null}
@@ -121,15 +131,17 @@ export function DeviceAuthSurface() {
         ) : null}
         {isLoaded && !isSignedIn ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-muted-foreground">Sign in to approve this terminal.</p>
+            <p className="text-sm text-muted-foreground">
+              <T>Sign in to approve this terminal.</T>
+            </p>
             <Button type="button" size="sm" variant="outline" onClick={requestSignInDialog}>
-              Sign in
+              <T>Sign in</T>
             </Button>
           </div>
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={blocked} onClick={() => void submit("approve")}>
-            {submitting === "approve" ? "Approving..." : "Approve"}
+            {submitting === "approve" ? gt`Approving...` : gt`Approve`}
           </Button>
           <Button
             type="button"
@@ -137,7 +149,7 @@ export function DeviceAuthSurface() {
             disabled={blocked}
             onClick={() => void submit("deny")}
           >
-            {submitting === "deny" ? "Denying..." : "Deny"}
+            {submitting === "deny" ? gt`Denying...` : gt`Deny`}
           </Button>
         </div>
       </div>

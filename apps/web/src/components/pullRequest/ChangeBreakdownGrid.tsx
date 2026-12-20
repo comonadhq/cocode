@@ -1,54 +1,75 @@
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
 import type { PullRequestChangeBreakdown } from "@cocode/contracts";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 
-const KIND_LABELS = [
-  ["code", "Code"],
-  ["tests", "Tests"],
-  ["mocks", "Mocks"],
-  ["generated", "Generated"],
-  ["docs", "Docs"],
-] as const satisfies ReadonlyArray<
-  readonly [keyof NonNullable<PullRequestChangeBreakdown>, string]
->;
+const KIND_LABELS = {
+  code: msg({ context: "kind of changed file" })`Code`,
+  tests: msg({ context: "kind of changed file" })`Tests`,
+  mocks: msg({ context: "kind of changed file" })`Mocks`,
+  generated: msg({ context: "kind of changed file" })`Generated`,
+  docs: msg({ context: "kind of changed file" })`Docs`,
+} satisfies Record<keyof NonNullable<PullRequestChangeBreakdown>, string | Msg>;
 
 type DiffTotals = { additions: number; deletions: number };
 
 export function ChangeBreakdownGrid({
+  formatCount = formatDiffCount,
   breakdown,
   total,
 }: {
+  formatCount?: typeof formatDiffCount;
   breakdown: NonNullable<PullRequestChangeBreakdown>;
   total?: DiffTotals;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   return (
     <div className="grid grid-cols-[auto_auto_auto] justify-start gap-x-4 gap-y-1 py-0.5 font-mono tabular-nums">
-      {KIND_LABELS.map(([kind, label]) => {
+      {(Object.keys(KIND_LABELS) as Array<keyof typeof KIND_LABELS>).map((kind) => {
         const { additions, deletions } = breakdown[kind];
         return additions === 0 && deletions === 0 ? null : (
-          <BreakdownRow key={kind} label={label} additions={additions} deletions={deletions} />
+          <BreakdownRow
+            formatCount={formatCount}
+            key={kind}
+            label={m(KIND_LABELS[kind])}
+            additions={additions}
+            deletions={deletions}
+          />
         );
       })}
       {total ? (
         <>
           <div className="col-span-3 border-t border-border" />
-          <BreakdownRow label="Total" additions={total.additions} deletions={total.deletions} />
+          <BreakdownRow
+            formatCount={formatCount}
+            label={gt({ context: "sum of changed lines" })`Total`}
+            additions={total.additions}
+            deletions={total.deletions}
+          />
         </>
       ) : null}
     </div>
   );
 }
 
-function BreakdownRow({ label, additions, deletions }: DiffTotals & { label: string }) {
+function BreakdownRow({
+  label,
+  additions,
+  deletions,
+  formatCount,
+}: DiffTotals & { label: string; formatCount: typeof formatDiffCount }) {
+  const gt = useGT();
   return (
     <>
       <span className="font-sans">
-        {label} <span className="sr-only">{`${additions} additions, ${deletions} deletions`}</span>
+        {label}{" "}
+        <span className="sr-only">{gt`${{ additions }} additions, ${{ deletions }} deletions`}</span>
       </span>
       <span aria-hidden="true" className="text-right text-diff-addition-foreground">
-        +{formatDiffCount(additions)}
+        +{formatCount(additions)}
       </span>
       <span aria-hidden="true" className="text-right text-diff-deletion">
-        -{formatDiffCount(deletions)}
+        -{formatCount(deletions)}
       </span>
     </>
   );

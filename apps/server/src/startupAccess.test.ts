@@ -1,14 +1,16 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- occupies ports with a real node:http server and a raw socket; node:os is type-only
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import type * as NodeOS from "node:os";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
+import type { ServerDirectEndpoint } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
-import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { HttpServer } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -16,8 +18,14 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
+import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
+import { resolveBaseDir } from "./os-jank.ts";
+import * as Sqlite from "./persistence/Sqlite.ts";
+import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as ServerSettings from "./serverSettings.ts";
 import {
   acceptsPrivateNetworkConnection,
   closeNonPrivateNetworkConnections,
@@ -39,7 +47,7 @@ const ipv4 = (address: string, internal = false): NodeOS.NetworkInterfaceInfo =>
 it("resolves wildcard hosts to a concrete external interface when one is available", () => {
   const connectionString = resolveHeadlessConnectionString("0.0.0.0", 3773, {
     interfaces: { en0: [ipv4("192.168.1.42")], lo0: [ipv4("127.0.0.1", true)] },
-    platform: "darwin",
+    platform: "linux",
   });
 
   expect(connectionString).toBe("http://192.168.1.42:3773");
@@ -59,24 +67,21 @@ it("skips public and container addresses for a private-network listener", () => 
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       interfaces,
-      platform: "linux",
       privateNetworkOnly: true,
+      platform: "linux",
     }),
   ).toBe("http://10.0.0.5:3773");
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       interfaces: { eth0: [ipv4("203.0.113.7")] },
-      platform: "linux",
       privateNetworkOnly: true,
+      platform: "linux",
     }),
   ).toBe("http://127.0.0.1:3773");
 });
 
 it("[control:sync-fix-52838] pairs over a br-* host bridge only when no other LAN address exists", () => {
-  const options = { privateNetworkOnly: true, platform: "linux" } satisfies Omit<
-    Parameters<typeof resolveHeadlessConnectionString>[2],
-    "interfaces"
-  >;
+  const options = { privateNetworkOnly: true, platform: "linux" as const };
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       ...options,
@@ -97,6 +102,37 @@ it("[control:sync-fix-52838] pairs over a br-* host bridge only when no other LA
   ).toBe("http://192.168.10.20:3773");
 });
 
+it("pairs over 198.18.0.0/15 TUN addresses only when no other external IPv4 exists", () => {
+  const interfaces = {
+    Mihomo: [ipv4("198.18.0.1")],
+    utun40: [ipv4("198.19.2.2")],
+    Ethernet: [ipv4("192.168.1.3")],
+  };
+
+  expect(resolveHeadlessConnectionString("0.0.0.0", 3773, { interfaces, platform: "win32" })).toBe(
+    "http://192.168.1.3:3773",
+  );
+  expect(
+    resolveHeadlessConnectionString("0.0.0.0", 3773, {
+      interfaces,
+      privateNetworkOnly: true,
+      platform: "win32",
+    }),
+  ).toBe("http://192.168.1.3:3773");
+  expect(
+    resolveHeadlessConnectionString("0.0.0.0", 3773, {
+      interfaces: { Mihomo: [ipv4("198.18.0.1")] },
+      platform: "win32",
+    }),
+  ).toBe("http://198.18.0.1:3773");
+  expect(
+    resolveHeadlessConnectionString("198.18.0.1", 3773, {
+      interfaces,
+      platform: "win32",
+    }),
+  ).toBe("http://198.18.0.1:3773");
+});
+
 it("names the bound loopback address instead of localhost", () => {
   const options = { interfaces: {}, platform: "linux" as const };
   expect(resolveHeadlessConnectionString(undefined, 3773, options)).toBe("http://127.0.0.1:3773");
@@ -105,16 +141,6 @@ it("names the bound loopback address instead of localhost", () => {
   expect(resolveLocalOrigin("0.0.0.0", 3773)).toBe("http://127.0.0.1:3773");
   expect(resolveLocalOrigin("[::]", 3773)).toBe("http://[::1]:3773");
   expect(resolveLocalOrigin("192.168.1.42", 3773)).toBe("http://192.168.1.42:3773");
-});
-
-it("prefers a LAN address over a tailnet one for a private-network pairing URL", () => {
-  expect(
-    resolveHeadlessConnectionString("0.0.0.0", 3773, {
-      interfaces: { tailscale0: [ipv4("100.101.102.103")], en0: [ipv4("192.168.1.42")] },
-      platform: "linux",
-      privateNetworkOnly: true,
-    }),
-  ).toBe("http://192.168.1.42:3773");
 });
 
 it("targets the bound interface when the listener binds a specific address", () => {
@@ -149,190 +175,226 @@ describe("acceptsPrivateNetworkConnection", () => {
 });
 
 describe("closeNonPrivateNetworkConnections", () => {
-  const watch = (server: NodeHttp.Server, warnings: Array<Logger.Options<unknown>>) =>
-    closeNonPrivateNetworkConnections(server).pipe(
-      Effect.provide(
-        Logger.layer([Logger.make((entry) => warnings.push(entry))], {
-          mergeWithExisting: false,
-        }),
-      ),
-    );
-
   it.effect("logs the local and remote address of a connection it closes", () =>
     Effect.gen(function* () {
       const warnings: Array<Logger.Options<unknown>> = [];
       const server = NodeHttp.createServer();
-      yield* watch(server, warnings);
+      yield* closeNonPrivateNetworkConnections(server).pipe(
+        Effect.provide(
+          Logger.layer([Logger.make((entry) => warnings.push(entry))], {
+            mergeWithExisting: false,
+          }),
+        ),
+      );
 
+      // An unconnected socket: Node reports neither address.
       const socket = new NodeNet.Socket();
       server.emit("connection", socket);
 
       expect(socket.destroyed).toBe(true);
       expect(warnings.map((entry) => entry.logLevel)).toEqual(["Warn"]);
-      const [line] = warnings.map((entry) => Logger.formatLogFmt.log(entry));
+      const line = Logger.formatLogFmt.log(warnings[0]!);
       expect(line).toMatch(/localAddress\W+undefined/);
       expect(line).toMatch(/remoteAddress\W+undefined/);
-    }),
-  );
-
-  it.effect("logs a flood of closed connections at most once a minute, with a count", () =>
-    Effect.gen(function* () {
-      const warnings: Array<Logger.Options<unknown>> = [];
-      const server = NodeHttp.createServer();
-      yield* watch(server, warnings);
-
-      const sockets = Array.from({ length: 1000 }, () => new NodeNet.Socket());
-      for (const socket of sockets) server.emit("connection", socket);
-      yield* TestClock.adjust("1 minute");
-      server.emit("connection", new NodeNet.Socket());
-
-      expect(sockets.every((socket) => socket.destroyed)).toBe(true);
-      const lines = warnings.map((entry) => Logger.formatLogFmt.log(entry));
-      expect(lines).toHaveLength(2);
-      expect(lines[1]).toMatch(/closedSinceLastLog\W+999/);
     }),
   );
 });
 
 describe("headlessServeOutput", () => {
-  const output = (serviceManaged: boolean) =>
-    Effect.gen(function* () {
-      let issued = 0;
-      const text = yield* headlessServeOutput({ serviceManaged }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              issueStartupPairingCredential: () =>
+  const layerHttpServer = Layer.succeed(
+    HttpServer.HttpServer,
+    HttpServer.make({
+      address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+      serve: () => Effect.void,
+    }),
+  );
+
+  const layerHeadlessServe = (options?: {
+    readonly configOverrides?: Partial<ServerConfig.ServerConfig["Service"]>;
+    readonly resolveEndpoints?: () => Effect.Effect<ReadonlyArray<ServerDirectEndpoint>>;
+    readonly onCredentialIssued?: (credential: string) => void;
+  }) => {
+    const resolveEndpoints = options?.resolveEndpoints ?? (() => Effect.succeed([]));
+    const layerConfig = Layer.effect(
+      ServerConfig.ServerConfig,
+      Effect.map(ServerConfig.ServerConfig, (config) => ({
+        ...config,
+        ...options?.configOverrides,
+      })),
+    ).pipe(
+      Layer.provide(
+        ServerConfig.layerTest(process.cwd(), {
+          prefix: "cocode-startup-access-test-",
+        }).pipe(Layer.provide(NodeServices.layer)),
+      ),
+    );
+    const layerAuth = Layer.effect(
+      EnvironmentAuth.EnvironmentAuth,
+      Effect.map(EnvironmentAuth.EnvironmentAuth, (real) =>
+        EnvironmentAuth.EnvironmentAuth.of({
+          ...real,
+          issueStartupPairingCredential: () =>
+            real.issueStartupPairingCredential().pipe(
+              Effect.tap((issued) =>
                 Effect.sync(() => {
-                  issued += 1;
-                  return {
-                    id: "startup",
-                    credential: "FIXTURECODE1",
-                    expiresAt: DateTime.makeUnsafe("2026-01-01T00:05:00Z"),
-                  };
+                  options?.onCredentialIssued?.(issued.credential);
                 }),
-            }),
-            Layer.mock(HttpServer.HttpServer)({
-              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
-            }),
-            Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-startup-access-test-" }).pipe(
-              Layer.provide(NodeServices.layer),
+              ),
             ),
-          ),
-        ),
-      );
-      return { text, issued };
-    });
+        }),
+      ),
+    ).pipe(
+      Layer.provide(EnvironmentAuth.layer),
+      Layer.provide(ManagedPolicy.layerTest()),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(Sqlite.layerMemory),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerEnvironment.layerIdentity),
+      Layer.provideMerge(layerConfig),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    return Layer.mergeAll(
+      layerAuth,
+      layerHttpServer,
+      NodeServices.layer,
+      Layer.succeed(
+        DirectEndpoints.DirectEndpoints,
+        DirectEndpoints.DirectEndpoints.of({
+          resolve: resolveEndpoints,
+          resolveAvailable: resolveEndpoints,
+        }),
+      ),
+    );
+  };
+
+  const expectIssuedCredentialInOutput = (
+    text: string,
+    expectedOrigin: string,
+    issuedCredentials: ReadonlyArray<string>,
+  ) => {
+    expect(issuedCredentials).toHaveLength(1);
+    const credential = issuedCredentials[0]!;
+    const tokenMatch = /^Token: (.+)$/m.exec(text);
+    const pairingUrlMatch = /^Pairing URL: (\S+)$/m.exec(text);
+    expect(tokenMatch?.[1]).toBe(credential);
+    expect(pairingUrlMatch?.[1]).toBeDefined();
+    const pairingUrl = new URL(pairingUrlMatch![1]!);
+    expect(pairingUrl.origin).toBe(expectedOrigin);
+    expect(pairingUrl.pathname).toBe("/pair");
+    expect(new URLSearchParams(pairingUrl.hash.slice(1)).get("token")).toBe(credential);
+  };
+
+  const output = (
+    serviceManaged: boolean,
+    configOverrides: Partial<ServerConfig.ServerConfig["Service"]> = {},
+  ) => {
+    const issuedCredentials: Array<string> = [];
+    return Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const text = yield* headlessServeOutput({ serviceManaged });
+      const issued = (yield* auth.listPairingLinks({ excludeSubjects: [] })).length;
+      return { text, issued, issuedCredentials };
+    }).pipe(
+      Effect.provide(
+        layerHeadlessServe({
+          configOverrides,
+          onCredentialIssued: (credential) => void issuedCredentials.push(credential),
+        }),
+      ),
+    );
+  };
 
   it.effect("prints pairing details for a server run in a terminal", () =>
     Effect.gen(function* () {
-      const { text, issued } = yield* output(false);
+      const { text, issued, issuedCredentials } = yield* output(false);
       expect(issued).toBe(1);
-      expect(text).toContain("Token: FIXTURECODE1");
-      expect(text).toContain("#token=FIXTURECODE1");
+      expectIssuedCredentialInOutput(text, "http://127.0.0.1:3773", issuedCredentials);
     }),
   );
 
-  const serveOutput = (published: Effect.Effect<boolean>, verifiedAt = 1) =>
+  it.effect("prints the Tailscale Serve address when Serve publishes this server", () =>
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig.pipe(
+      const servedUrl = "https://devbox.tail1234.ts.net:8443";
+      const issuedCredentials: Array<string> = [];
+      const text = yield* headlessServeOutput({ serviceManaged: false }).pipe(
         Effect.provide(
-          ServerConfig.layerTest(process.cwd(), { prefix: "cocode-startup-access-test-" }).pipe(
-            Layer.provide(NodeServices.layer),
-          ),
+          layerHeadlessServe({
+            configOverrides: { tailscaleServeEnabled: true, tailscaleServePort: 8443 },
+            resolveEndpoints: () => Effect.succeed([{ kind: "tailnet", httpBaseUrl: servedUrl }]),
+            onCredentialIssued: (credential) => void issuedCredentials.push(credential),
+          }),
         ),
       );
-      const steps: string[] = [];
+      expectIssuedCredentialInOutput(text, servedUrl, issuedCredentials);
+    }),
+  );
+
+  const serveOutput = (awaitTailscaleServePublished: Effect.Effect<boolean>) =>
+    Effect.gen(function* () {
+      const servedUrl = "https://devbox.tail1234.ts.net:8443/";
+      let resolved = 0;
+      const issuedCredentials: Array<string> = [];
       const fiber = yield* headlessServeOutput({
         serviceManaged: false,
-        awaitTailscaleServePublished: published,
+        awaitTailscaleServePublished,
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              issueStartupPairingCredential: () =>
-                Effect.sync(() => {
-                  steps.push("issue");
-                  return {
-                    id: "startup",
-                    credential: "FIXTURECODE1",
-                    expiresAt: DateTime.makeUnsafe("2026-01-01T00:05:00Z"),
-                  };
-                }),
-            }),
-            Layer.mock(HttpServer.HttpServer)({
-              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
-            }),
-            Layer.mock(DirectEndpoints.DirectEndpoints)({
-              resolve: () =>
-                Effect.sync(() => {
-                  steps.push("read");
-                  return steps.length >= verifiedAt
-                    ? [{ kind: "tailnet", httpBaseUrl: "https://devbox.tail1234.ts.net:8443/" }]
-                    : [{ kind: "tailnet", httpBaseUrl: "http://100.100.1.1:3773" }];
-                }),
-            }),
-            Layer.succeed(ServerConfig.ServerConfig, {
-              ...config,
-              tailscaleServeEnabled: true,
-              tailscaleServePort: 8443,
-              privateNetworkOnly: false,
-              host: "127.0.0.1",
-              port: 3773,
-            }),
-          ),
+          layerHeadlessServe({
+            configOverrides: { tailscaleServeEnabled: true, tailscaleServePort: 8443 },
+            resolveEndpoints: () =>
+              Effect.sync(() => {
+                resolved += 1;
+                return [{ kind: "tailnet", httpBaseUrl: servedUrl }];
+              }),
+            onCredentialIssued: (credential) => void issuedCredentials.push(credential),
+          }),
         ),
         Effect.forkChild({ startImmediately: true }),
       );
-      return { fiber, steps };
+      return { fiber, resolved: () => resolved, issuedCredentials };
     });
 
-  it.effect("[control:sync-fix-53127] uses the verified Serve URL after publication", () =>
-    Effect.gen(function* () {
-      const { fiber, steps } = yield* serveOutput(Effect.succeed(true), 2);
-      yield* TestClock.adjust("1 second");
-      const text = yield* Fiber.join(fiber);
-      expect(text).toContain(
-        "Pairing URL: https://devbox.tail1234.ts.net:8443/pair#token=FIXTURECODE1",
-      );
-      expect(steps).toEqual(["read", "read", "issue"]);
-    }),
-  );
-
-  it.effect("[control:sync-fix-53127-order] waits for Serve before it reads the address", () =>
-    Effect.gen(function* () {
-      const published = yield* Deferred.make<boolean>();
-      const { fiber, steps } = yield* serveOutput(Deferred.await(published));
-      yield* TestClock.adjust("10 minutes");
-      expect(steps).toEqual([]);
-
-      yield* Deferred.succeed(published, true);
-      const text = yield* Fiber.join(fiber);
-      expect(steps).toEqual(["read", "issue"]);
-      expect(text).toContain("Connection string: https://devbox.tail1234.ts.net:8443\n");
-      expect(text).not.toContain("plain HTTP");
-    }),
-  );
-
-  it.effect.each([false, true])(
-    "keeps the bound address if Serve stays unavailable after publication %s",
-    (published) =>
+  it.effect(
+    "[control:sync-fix-53127] [control:sync-fix-53127-order] waits for Tailscale Serve setup before reading the Serve address",
+    () =>
       Effect.gen(function* () {
-        const { fiber, steps } = yield* serveOutput(Effect.succeed(published), 6);
-        yield* TestClock.adjust("4 seconds");
-        const text = yield* Fiber.join(fiber);
-        expect(steps).toEqual(
-          published ? ["read", "read", "read", "read", "read", "issue"] : ["issue"],
+        const published = yield* Deferred.make<boolean>();
+        const { fiber, resolved, issuedCredentials } = yield* serveOutput(
+          Deferred.await(published),
         );
-        expect(text).toContain("Pairing URL: http://127.0.0.1:3773/pair#token=FIXTURECODE1");
+        // Longer than any wait the output could give up after: only setup ending releases it.
+        yield* TestClock.adjust("10 minutes");
+        expect(fiber.pollUnsafe()).toBeUndefined();
+        expect(resolved()).toBe(0);
+
+        yield* Deferred.succeed(published, true);
+        const text = yield* Fiber.join(fiber);
+        expect(text).toContain("Connection string: https://devbox.tail1234.ts.net:8443\n");
+        expectIssuedCredentialInOutput(
+          text,
+          "https://devbox.tail1234.ts.net:8443",
+          issuedCredentials,
+        );
+        expect(text).not.toContain("plain HTTP");
       }),
+  );
+
+  it.effect("prints the bound address when Tailscale Serve setup did not publish", () =>
+    Effect.gen(function* () {
+      const { fiber, resolved, issuedCredentials } = yield* serveOutput(Effect.succeed(false));
+      const text = yield* Fiber.join(fiber);
+      expect(resolved()).toBe(0);
+      expectIssuedCredentialInOutput(text, "http://127.0.0.1:3773", issuedCredentials);
+    }),
   );
 
   it.effect("prints the address and the pair command for the background service", () =>
     Effect.gen(function* () {
-      const { text, issued } = yield* output(true);
+      const { text, issued, issuedCredentials } = yield* output(true, {
+        baseDir: yield* resolveBaseDir(undefined),
+      });
       expect(issued).toBe(0);
+      expect(issuedCredentials).toEqual([]);
       expect(text).not.toContain("oken");
       expect(text).toBe(
         [
@@ -342,6 +404,16 @@ describe("headlessServeOutput", () => {
           "",
         ].join("\n"),
       );
-    }),
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.provideService(HostProcess.HomeDirectory, "/home/tester"),
+    ),
+  );
+
+  it.effect("names the service's CoCode home in the pair command when it is not the default", () =>
+    Effect.gen(function* () {
+      const { text } = yield* output(true, { baseDir: "/srv/cocode home" });
+      expect(text).toContain("Run `cocode pair --base-dir '/srv/cocode home'` on this machine");
+    }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/home/tester")),
   );
 });

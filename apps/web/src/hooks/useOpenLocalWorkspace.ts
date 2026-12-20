@@ -5,8 +5,10 @@ import {
 } from "@cocode/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
 import type { DesktopAppActivationRequest } from "@cocode/contracts";
+import { useMessages, msg } from "gt-react";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
+
 import { newProjectId } from "../lib/utils";
 import { readProjects, waitForProject } from "../state/entities";
 import { useEnvironment } from "../state/environments";
@@ -18,7 +20,14 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
+/**
+ * Opens a folder on this computer as a project in this computer's environment: an
+ * existing project opens (and unarchives), a new one is added. Used by `cocode <dir>`
+ * activations and folders dropped on the sidebar. `ready` is false until that
+ * environment's projects have loaded, so a known folder is not added twice.
+ */
 export function useOpenLocalWorkspace() {
+  const m = useMessages();
   const localEnvironment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
@@ -64,7 +73,9 @@ export function useOpenLocalWorkspace() {
         });
         if (result._tag === "Failure") {
           const error = squashAtomCommandFailure(result);
-          throw error instanceof Error ? error : new Error("CoCode could not add the project.");
+          throw error instanceof Error
+            ? error
+            : new Error(m(msg("CoCode could not add the project.")));
         }
         return projectId;
       },
@@ -77,11 +88,14 @@ export function useOpenLocalWorkspace() {
             candidate.environmentId === projectRef.environmentId &&
             candidate.id === projectRef.projectId,
         );
+        // Opening an archived project's folder again brings the project back.
         if (project?.archivedAt != null) {
           void updateProject({
             environmentId: projectRef.environmentId,
             input: { projectId: projectRef.projectId, archived: false },
-          }).then((result) => reportProjectFailure("Failed to unarchive project", result));
+          }).then((result) =>
+            reportProjectFailure(m(msg("Failed to unarchive project")), result, m),
+          );
         }
         return openThread(projectRef);
       },

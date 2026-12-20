@@ -1,4 +1,4 @@
-import type { DeviceType } from "../../../lib/device-type";
+import { Atom } from "effect/reactivity";
 import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
@@ -13,6 +13,7 @@ export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) 
 }
 
 export type WorkspaceTab = NavigationTab;
+/** Lists with their own search: the searchable tabs and the Settings list. */
 export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
@@ -34,10 +35,19 @@ export interface WorkspaceTabsState {
   readonly tabs: Readonly<Record<WorkspaceSearchTab, WorkspaceTabState>>;
 }
 
+/**
+ * The tab state as a slot for `tab` sees it: live, except that its own tab stays selected, so a
+ * retained iOS slot keeps rendering its own page after the user switches away.
+ */
+export function pinnedWorkspaceTabsAtom(base: Atom.Atom<WorkspaceTabsState>, tab: WorkspaceTab) {
+  return Atom.make((get) => ({ ...get(base), selectedTab: tab }));
+}
+
 function emptyTab(): WorkspaceTabState {
   return { query: "", searchMode: "resting", scrollOffset: 0, searchEntryOffset: 0 };
 }
 
+/** The list a workspace page belongs to. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
   if (routeName === "Issue") return "issues";
   return routeName === "PullRequest" ? "pullRequests" : "threads";
@@ -136,21 +146,13 @@ export function workspaceDockBottomClearance(input: {
   return 64 + Math.max(input.bottomInset, input.keyboardHeight) + 16;
 }
 
-export function duoSidebarBottomClearance(input: {
-  readonly bottomInset: number;
-  readonly keyboardHeight: number;
-  readonly sidebarPicker: boolean;
-}) {
-  const pickerHeight = input.sidebarPicker ? 64 : 0;
-  return Math.max(input.bottomInset + pickerHeight, input.keyboardHeight) + 16;
-}
-
 export function workspaceSearchBottomClearance(input: {
   readonly bottomInset: number;
   readonly bottomBarInset?: number;
   readonly keyboardHeight: number;
 }) {
   const bottom = input.bottomBarInset ?? Math.max(input.bottomInset, 12);
+  // AboveKeyboard lifts the field to an 8-point gap above the keyboard.
   return (
     Math.max(bottom, input.keyboardHeight > 0 ? input.keyboardHeight + 8 : 0) +
     WORKSPACE_TOOLBAR.height +
@@ -176,17 +178,4 @@ export function workspaceTabForNativeSlot(order: readonly WorkspaceTab[], slot: 
   if (slot === "settings") return "settings";
   const index = NATIVE_WORKSPACE_TAB_SLOTS.findIndex((candidate) => candidate === slot);
   return order[index] ?? null;
-}
-
-export function workspaceComposePlacement(input: {
-  readonly device: DeviceType;
-  readonly floating: boolean;
-  readonly sidebarPicker: boolean;
-  readonly split: boolean;
-  readonly page: boolean;
-}) {
-  if (input.floating || input.sidebarPicker || (input.device === "pad" && input.split))
-    return "dock";
-  if (input.device === "duo-unfolded" && !input.page) return "search";
-  return "header";
 }

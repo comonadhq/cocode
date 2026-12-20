@@ -47,13 +47,17 @@ const reconnecting = connectingEnvironment("reconnecting", RETAINED_FAILURE);
 
 it("[control:sync-fix-51161] shows pending cache refresh without hiding offline and reconnect states", () => {
   expect(workspaceConnectionStatusPresentation(workspaceState())).toBeNull();
-  expect(workspaceConnectionStatusPresentation(workspaceState(), true)).toEqual({
+  expect(workspaceConnectionStatusPresentation(workspaceState(), undefined, true)).toEqual({
     label: "Syncing threads...",
     showsProgress: false,
     syncing: true,
   });
   expect(
-    workspaceConnectionStatusPresentation(workspaceState({ networkStatus: "offline" }), true),
+    workspaceConnectionStatusPresentation(
+      workspaceState({ networkStatus: "offline" }),
+      undefined,
+      true,
+    ),
   ).toEqual({
     label: "You are offline",
     showsProgress: false,
@@ -66,6 +70,7 @@ it("[control:sync-fix-51161] shows pending cache refresh without hiding offline 
         hasConnectingEnvironment: true,
         connectingEnvironments: [reconnecting],
       }),
+      undefined,
       true,
     ),
   ).toEqual({

@@ -1,3 +1,9 @@
+/**
+ * Forgejo's issue shapes, beside the pull request ones they share users, labels and comments
+ * with. Gitea answers the same API, so a Gitea server reads through this too.
+ *
+ * @module source-control-forgejo/server/forgejoIssueJson
+ */
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -33,6 +39,7 @@ export const ForgejoIssue = Schema.Struct({
 export const ForgejoIssueRepository = Schema.Struct({
   ...ForgejoRepository.fields,
   has_issues: Schema.optional(Schema.Boolean),
+  external_tracker: Schema.optional(Schema.NullOr(Schema.Struct({}))),
 });
 
 /** One row of `/issues/{index}/timeline`, which is a comment with a type and a subject. */

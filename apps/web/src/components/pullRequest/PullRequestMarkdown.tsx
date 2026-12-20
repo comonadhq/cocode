@@ -1,3 +1,4 @@
+import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, PaperclipIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { markdownImageSourceFragment } from "@cocode/client-runtime/markdown-images";
@@ -30,6 +31,7 @@ export const PullRequestMarkdownContext = createContext<{
   extensions: MarkdownExtensions;
   lineBreaks: boolean;
   threadRef: ScopedThreadRef | null;
+  /** The change request's `owner/name`, which can differ from the checkout the body renders in. */
   repository: string | null;
 } | null>(null);
 
@@ -58,6 +60,7 @@ function PullRequestHostMedia({
   image?: ReactNode;
   fallback?: ReactNode;
 }) {
+  const gt = useGT();
   const resource: AssetResource = {
     _tag: SOURCE_CONTROL_MEDIA_ASSET,
     cwd,
@@ -84,7 +87,7 @@ function PullRequestHostMedia({
     <MediaVideoPlayer
       src={src === null ? null : src + markdownImageSourceFragment(url)}
       originalUrl={url}
-      label={label ?? "Pull request video"}
+      label={label ?? gt`Pull request video`}
       className="w-full"
       videoClassName="rounded-lg border border-border/60"
       onRetry={refreshAssetUrl}
@@ -107,6 +110,7 @@ function PullRequestBodySegmentView({
   lineBreaks: boolean;
   onTaskListChange: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
 }) {
+  const gt = useGT();
   const context = useContext(PullRequestMarkdownContext);
   const listPanelRef = useContext(PullRequestMarkdownPanelContext);
   const repository = context?.repository ?? undefined;
@@ -158,7 +162,7 @@ function PullRequestBodySegmentView({
         threadRef={threadRef}
         pullRequestPanelRef={threadRef ?? listPanelRef}
         environmentId={environmentId}
-        {...(segment.footnotes
+        {...(segment.kind === "markdown" && segment.footnotes
           ? { extensions: pullRequestFootnoteExtensions(context?.extensions, segment.footnotes) }
           : context
             ? { extensions: context.extensions }
@@ -219,7 +223,7 @@ function PullRequestBodySegmentView({
       key={`${segment.id}:${segment.url}`}
       src={segment.url}
       originalUrl={segment.url}
-      label={segment.label ?? "Pull request video"}
+      label={segment.label ?? gt`Pull request video`}
       className="w-full"
       videoClassName="rounded-lg border border-border/60"
     />
@@ -245,7 +249,12 @@ function PullRequestAttachmentLink({
     >
       <PaperclipIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
-        {label ?? `Open attachment on ${sourceControlHostLabel ?? new URL(attachmentUrl).hostname}`}
+        {label ?? (
+          <T>
+            Open attachment on{" "}
+            <Var>{sourceControlHostLabel ?? new URL(attachmentUrl).hostname}</Var>
+          </T>
+        )}
       </span>
       <ExternalLinkIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
     </a>
@@ -267,6 +276,7 @@ export function PullRequestMarkdown({
   threadRef?: ScopedThreadRef | null;
   lineBreaks?: boolean;
   className?: string;
+  /** `markerOffset` is into `text`. Checkboxes stay read-only without it. */
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
 }) {
   const segments = splitPullRequestBody(text);

@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -30,7 +29,7 @@ it("[control:sync-fix-50688-tree] comes back with the folders it left collapsed 
   {
     await using _screen = await render(tree);
     await vi.waitFor(() => expect(findTreeRow("src/beta/two.ts")).not.toBeNull());
-    requirePresent(findTreeRow("src/beta/")).click();
+    findTreeRow("src/beta/")!.click();
     await vi.waitFor(() => expect(findTreeRow("src/beta/two.ts")).toBeNull());
   }
 
@@ -65,7 +64,7 @@ it("[control:sync-fix-50688-tree-page] keeps a collapsed folder from a later pag
     await vi.waitFor(() => expect(findTreeRow("early/one.ts")).not.toBeNull());
     await screen.rerender(paged(allPages));
     await vi.waitFor(() => expect(findTreeRow("late/a.ts")).not.toBeNull());
-    requirePresent(findTreeRow("late/")).click();
+    findTreeRow("late/")!.click();
     await vi.waitFor(() => expect(findTreeRow("late/a.ts")).toBeNull());
   }
 

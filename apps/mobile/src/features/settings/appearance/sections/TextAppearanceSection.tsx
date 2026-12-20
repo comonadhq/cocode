@@ -1,3 +1,4 @@
+import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { Platform } from "react-native";
 
 import { Menu } from "../../../../components/ui/Menu";
@@ -19,30 +20,33 @@ import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
 
 interface FontChoice<Id extends string> {
   readonly id: Id;
-  readonly label: string;
+  readonly label: string | Msg;
   /** A typeface name, or a message for detail copy. */
-  readonly detail?: string;
+  readonly detail?: string | Msg;
 }
 
 const FONT_CHOICES: ReadonlyArray<FontChoice<MobileFontId>> = [
   {
     id: "system",
-    label: "System",
+    label: msg({ context: "font choice: the device's own system font" })`System`,
+    // oxlint-disable-next-line cocode/no-untranslated-copy -- typeface names are not translated
     detail: Platform.OS === "ios" ? "SF Pro" : "Roboto",
   },
-  { id: "geist", label: "Geist" },
+  { id: "dm-sans", label: msg({ context: "font choice: the DM Sans typeface name" })`DM Sans` },
 ];
 
 const MONO_FONT_CHOICES: ReadonlyArray<FontChoice<MobileMonoFontId>> = [
   {
     id: "system",
-    label: "System",
+    label: msg({ context: "font choice: the device's own system font" })`System`,
     detail: Platform.OS === "ios" ? "SF Mono" : undefined,
   },
   {
     id: "meslo",
-    label: "MesloLGS NF",
-    detail: "Includes Nerd Font symbols",
+    label: msg({ context: "font choice: the MesloLGS NF typeface name" })`MesloLGS NF`,
+    detail: msg({
+      context: "font choice detail: the font has terminal prompt icons",
+    })`Includes Nerd Font symbols`,
   },
 ];
 
@@ -54,14 +58,15 @@ function FontMenuRow<Id extends string>(props: {
   readonly selected: Id;
   readonly onSelect: (id: Id) => void;
 }) {
+  const m = useMessages();
   const selected = props.choices.find((choice) => choice.id === props.selected);
   return (
     <Menu
       title={props.label}
       actions={props.choices.map((choice) => ({
         id: choice.id,
-        title: choice.label,
-        subtitle: choice.detail,
+        title: m(choice.label),
+        subtitle: choice.detail === undefined ? undefined : m(choice.detail),
         state: choice.id === props.selected ? ("on" as const) : ("off" as const),
       }))}
       onPressAction={({ nativeEvent }) => {
@@ -74,13 +79,14 @@ function FontMenuRow<Id extends string>(props: {
         icon={props.icon}
         label={props.label}
         valuePosition="trailing"
-        value={selected?.label}
+        value={selected === undefined ? undefined : m(selected.label)}
       />
     </Menu>
   );
 }
 
 export function TextAppearanceSection() {
+  const gt = useGT();
   const {
     isReady,
     appearance,
@@ -94,24 +100,24 @@ export function TextAppearanceSection() {
   } = useAppearancePreferences();
 
   return (
-    <SettingsSection title="Text">
+    <SettingsSection title={gt({ context: "settings section for text size" })`Text`}>
       <TextAppearancePreview fontSize={appearance.baseFontSize} />
       <AppearancePreviewSeparator />
       <FontSizeSliderRow
         disabled={!isReady}
         icon="textformat.size"
-        label="Text size"
+        label={gt`Text size`}
         max={MAX_BASE_FONT_SIZE}
         min={MIN_BASE_FONT_SIZE}
         onChange={setBaseFontSize}
         step={BASE_FONT_SIZE_STEP}
         value={appearance.baseFontSize}
-        valueLabel={`${appearance.baseFontSize} pt`}
+        valueLabel={gt`${{ size: appearance.baseFontSize }} pt`}
       />
       <FontMenuRow
         disabled={!isReady}
         icon="textformat"
-        label="Font"
+        label={gt({ context: "settings row for the app typeface" })`Font`}
         choices={FONT_CHOICES}
         selected={fontId}
         onSelect={setFontId}
@@ -119,7 +125,9 @@ export function TextAppearanceSection() {
       <FontMenuRow
         disabled={!isReady}
         icon="chevron.left.forwardslash.chevron.right"
-        label="Monospace font"
+        label={gt({
+          context: "settings row for the typeface of code, diffs, and the terminal",
+        })`Monospace font`}
         choices={MONO_FONT_CHOICES}
         selected={monoFontId}
         onSelect={setMonoFontId}
@@ -127,7 +135,7 @@ export function TextAppearanceSection() {
       <SettingsSwitchRow
         disabled={!isReady}
         icon="plusminus"
-        label="Render math"
+        label={gt`Render math`}
         value={mathRenderingEnabled}
         onValueChange={setMathRenderingEnabled}
       />

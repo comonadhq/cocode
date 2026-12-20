@@ -1,11 +1,15 @@
 import { isActiveSubagentStatus } from "@cocode/client-runtime/state/subagentRuntime";
 import type { OrchestrationV2Subagent } from "@cocode/contracts";
-import { formatDuration } from "@cocode/shared/orchestrationTiming";
+import { formatDuration, formatLiveDuration } from "@cocode/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
+
+import { mSource } from "gt-react-native";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function subagentCardElapsed(
   agents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">>,
   nowMs: number,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const starts = agents.flatMap((agent) =>
     agent.startedAt ? [DateTime.toEpochMillis(agent.startedAt)] : [],
@@ -17,5 +21,6 @@ export function subagentCardElapsed(
     agent.completedAt ? [DateTime.toEpochMillis(agent.completedAt)] : [],
   );
   const duration = (live ? nowMs : Math.max(...ends)) - Math.min(...starts);
-  return duration > 0 ? formatDuration(duration) : null;
+  if (live) return formatLiveDuration(duration, resolve);
+  return duration > 0 ? formatDuration(duration, resolve) : null;
 }

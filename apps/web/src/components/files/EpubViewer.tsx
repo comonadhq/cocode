@@ -1,4 +1,5 @@
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -78,10 +79,6 @@ function ReadingFrame(props: {
   }, [anchor]);
   const darkPage = resolvedTheme === "dark" && !props.page.styles?.length && !fixed;
   const srcDoc = epubSource(props.page, darkPage);
-  const mediaTitle = (item: HTMLMediaElement) =>
-    item.title.trim() ||
-    item.getAttribute("aria-label")?.trim() ||
-    (item.localName === "video" ? gt("Video preview") : gt("Audio preview"));
   return (
     <>
       {props.page.narration?.length && !openMedia ? (
@@ -100,18 +97,14 @@ function ReadingFrame(props: {
                 setOpenMedia(item);
               }}
             >
-              {mediaTitle(item)}
+              {item.title.trim() ||
+                item.getAttribute("aria-label")?.trim() ||
+                (item.localName === "video" ? gt`Video preview` : gt`Audio preview`)}
             </Button>
           ))}
         </div>
       ) : null}
-      {openMedia ? (
-        <EpubMediaDialog
-          title={mediaTitle(openMedia)}
-          media={openMedia}
-          onClose={() => setOpenMedia(null)}
-        />
-      ) : null}
+      {openMedia ? <EpubMediaDialog media={openMedia} onClose={() => setOpenMedia(null)} /> : null}
       <div ref={container} className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both">
         <div
           className={fixed ? "mx-auto" : "size-full"}
@@ -185,6 +178,7 @@ export default function EpubViewer(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const [location, setLocation] = useState<EpubLocation>({ index: props.book.first });
   const [zoom, setZoom] = useState(1);
   const { index, anchor } = location;
@@ -196,7 +190,7 @@ export default function EpubViewer(props: {
   const chapterLabel = (i: number) =>
     props.book.chapters[i]?.title ??
     (i === index ? page?.title : undefined) ??
-    gt("Chapter {number}", { number: String(i + 1) });
+    gt`Chapter ${{ number: String(i + 1) }}`;
   const named = new Set(props.book.contents.map((item) => item.index));
   const options: (EpubLocation & { title: string })[] = [
     ...props.book.contents,
@@ -206,9 +200,27 @@ export default function EpubViewer(props: {
   ].sort((a, b) => a.index - b.index);
   const exact = options.findIndex((option) => option.index === index && option.anchor === anchor);
   const selected = exact < 0 ? options.findIndex((option) => option.index === index) : exact;
-  const title = options[selected]?.title ?? chapterLabel(index);
+  const title = options[selected]?.title;
   const previous = props.book.chapters.findLastIndex((chapter, i) => i < index && chapter.linear);
   const next = props.book.chapters.findIndex((chapter, i) => i > index && chapter.linear);
+  const reader = useRef<HTMLDivElement>(null);
+  // A button that disables itself when pressed would drop keyboard focus out of the reader.
+  const keepFocusIf = (disables: boolean) => {
+    if (disables) reader.current?.focus({ preventScroll: true });
+  };
+  const stepChapter = (target: number) => {
+    const forward = target > index;
+    keepFocusIf(
+      !props.book.chapters.some(
+        (chapter, i) => chapter.linear && (forward ? i > target : i < target),
+      ),
+    );
+    setLocation({ index: target });
+  };
+  const changeZoom = (value: number, limit: number) => {
+    keepFocusIf(value === limit);
+    setZoom(value);
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {props.book.chapters.length > 1 || props.book.contents.length > 1 ? (
@@ -217,9 +229,9 @@ export default function EpubViewer(props: {
           dir={props.book.rtl ? "rtl" : "ltr"}
         >
           <FileSurfaceAction
-            label={gt("Previous chapter")}
+            label={gt`Previous chapter`}
             disabled={previous < 0}
-            onPress={() => setLocation({ index: previous })}
+            onPress={() => stepChapter(previous)}
           >
             {props.book.rtl ? (
               <ChevronRightIcon className="size-3.5" />
@@ -235,26 +247,38 @@ export default function EpubViewer(props: {
               }}
             >
               <SelectTrigger
-                aria-label={gt("Chapter", { $context: "noun, book chapter picker" })}
+                aria-label={gt({ context: "noun, book chapter picker" })`Chapter`}
                 size="xs"
               >
-                <SelectValue dir={hasRightToLeftLetter(title) ? textDirection(title) : undefined}>
-                  {title}
+                <SelectValue
+                  dir={title && hasRightToLeftLetter(title) ? textDirection(title) : undefined}
+                >
+                  {title ?? chapterLabel(index)}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 {options.map((option, i) => (
-                  <SelectItem key={`${option.index}:${option.anchor ?? ""}`} value={i}>
-                    {option.title}
+                  <SelectItem
+                    key={`${option.index}:${option.anchor ?? ""}`}
+                    value={i}
+                    label={option.title}
+                  >
+                    <span
+                      dir={
+                        hasRightToLeftLetter(option.title) ? textDirection(option.title) : undefined
+                      }
+                    >
+                      {option.title}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectPopup>
             </Select>
           </div>
           <FileSurfaceAction
-            label={gt("Next chapter")}
+            label={gt`Next chapter`}
             disabled={next < 0}
-            onPress={() => setLocation({ index: next })}
+            onPress={() => stepChapter(next)}
           >
             {props.book.rtl ? (
               <ChevronLeftIcon className="size-3.5" />
@@ -266,57 +290,64 @@ export default function EpubViewer(props: {
       ) : null}
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-3 py-1 text-xs text-muted-foreground max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
         <span className="min-w-0 flex-1 tabular-nums" role="status">
-          {gt("Chapter {page} of {count}", {
-            page: String(index + 1),
-            count: String(props.book.chapters.length),
-          })}
-          {props.sizeBytes ? ` · ${formatAttachmentSize(props.sizeBytes)}` : ""}
+          {gt`Chapter ${{ page: String(index + 1) }} of ${{ count: String(props.book.chapters.length) }}`}
+          {props.sizeBytes ? ` · ${formatAttachmentSize(props.sizeBytes, messages, locale)}` : ""}
         </span>
         <FileSurfaceAction
-          label={gt("Decrease reading size")}
+          label={gt`Decrease reading size`}
           disabled={zoom <= 0.5}
-          onPress={() => setZoom(zoom - 0.25)}
+          onPress={() => changeZoom(zoom - 0.25, 0.5)}
         >
           <MinusIcon className="size-3.5" />
         </FileSurfaceAction>
         <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
         <FileSurfaceAction
-          label={gt("Increase reading size")}
+          label={gt`Increase reading size`}
           disabled={zoom >= 2}
-          onPress={() => setZoom(zoom + 0.25)}
+          onPress={() => changeZoom(zoom + 0.25, 2)}
         >
           <PlusIcon className="size-3.5" />
         </FileSurfaceAction>
         <FileSurfaceAction
-          label={gt("Reset reading size")}
+          label={gt`Reset reading size`}
           disabled={zoom === 1}
-          onPress={() => setZoom(1)}
+          onPress={() => changeZoom(1, 1)}
         >
           <RotateCcwIcon className="size-3.5" />
         </FileSurfaceAction>
       </div>
-      {page ? (
-        <ReadingFrame
-          key={index}
-          page={page}
-          name={`${props.name}: ${chapterLabel(index)}`}
-          location={location}
-          zoom={zoom}
-          navigate={setLocation}
-        />
-      ) : result && "message" in result ? (
-        <div
-          role="alert"
-          className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center"
-        >
-          <p className="text-sm font-medium">
-            <T>No preview for this file</T>
-          </p>
-          <p className="max-w-sm text-xs text-muted-foreground">{previewFailureText(result)}</p>
-        </div>
-      ) : (
-        <FileSurfaceLoading />
-      )}
+      <div
+        ref={reader}
+        role="region"
+        aria-label={props.name}
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        {page ? (
+          <ReadingFrame
+            key={index}
+            page={page}
+            name={`${props.name}: ${chapterLabel(index)}`}
+            location={location}
+            zoom={zoom}
+            navigate={setLocation}
+          />
+        ) : result && "message" in result ? (
+          <div
+            role="alert"
+            className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center"
+          >
+            <p className="text-sm font-medium">
+              <T>No preview for this file</T>
+            </p>
+            <p className="max-w-sm text-xs text-muted-foreground">
+              {previewFailureText(result, messages)}
+            </p>
+          </div>
+        ) : (
+          <FileSurfaceLoading />
+        )}
+      </div>
     </div>
   );
 }

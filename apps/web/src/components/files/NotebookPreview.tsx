@@ -1,6 +1,8 @@
 /* oxlint-disable react/no-array-index-key -- Notebook cells and outputs retain their saved source order. */
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -36,7 +38,9 @@ function notebookCellFileName(kind: "code" | "raw", language: string) {
 }
 
 function NotebookSource(props: { readonly name: string; readonly text: string }) {
-  const [height, setHeight] = useState(Math.min(360, props.text.split("\n").length * 20 + 16));
+  const [height, setHeight] = useState(() =>
+    Math.min(360, props.text.split("\n", 18).length * 20 + 16),
+  );
   const measure = (node: HTMLElement) => {
     setHeight(Math.min(360, Math.ceil(node.getBoundingClientRect().height)));
   };
@@ -51,17 +55,24 @@ export default function NotebookPreview(props: {
   readonly notebook: Extract<OfficeWorkerResult, { type: "notebook" }>;
   readonly sizeBytes?: number | undefined;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
+  const locale = useFormattingLocale();
   const positionKey = useContext(PreviewPositionKey);
   const [saved] = useState(() => savedPositions.get(positionKey));
   const [visible, setVisible] = useState(saved?.visible ?? 20);
   const scroll = useRef<HTMLDivElement>(null);
   const savePosition = (root: HTMLElement, expanded: number) => {
     const top = root.getBoundingClientRect().top;
-    const cells = Array.from(cellsOf(root));
-    const cell = Math.max(
-      0,
-      cells.findIndex((node) => node.getBoundingClientRect().bottom > top),
-    );
+    const cells = cellsOf(root);
+    let low = 0;
+    let high = cells.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (cells[mid]!.getBoundingClientRect().bottom > top) high = mid;
+      else low = mid + 1;
+    }
+    const cell = low < cells.length ? low : 0;
     savedPositions.set(positionKey, {
       visible: expanded,
       cell,
@@ -133,13 +144,21 @@ export default function NotebookPreview(props: {
         className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
         role="status"
       >
-        {props.notebook.cells.length.toLocaleString()}{" "}
-        {props.notebook.cells.length === 1 ? "cell" : "cells"} · {props.notebook.language}
+        {gt`${plural(
+          { count: props.notebook.cells.length },
+          {
+            one: part`${{ formatted: props.notebook.cells.length.toLocaleString(locale) }} cell`,
+            other: part`${{ formatted: props.notebook.cells.length.toLocaleString(locale) }} cells`,
+          },
+        )}`}{" "}
+        · {props.notebook.language}
         {props.sizeBytes !== undefined
-          ? ` · ${props.sizeBytes === 0 ? "0 bytes" : formatAttachmentSize(props.sizeBytes)}`
+          ? ` · ${props.sizeBytes === 0 ? gt`0 bytes` : formatAttachmentSize(props.sizeBytes, messages, locale)}`
           : ""}
       </div>
-      <FileSurfaceNotice>Saved outputs only. Code is never executed.</FileSurfaceNotice>
+      <FileSurfaceNotice>
+        <T>Saved outputs only. Code is never executed.</T>
+      </FileSurfaceNotice>
       <div
         ref={scroll}
         className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto"
@@ -155,7 +174,7 @@ export default function NotebookPreview(props: {
             {props.notebook.cells.slice(0, visible).map((cell, index) => (
               <section
                 key={index}
-                aria-label={`Cell ${index + 1}`}
+                aria-label={gt`Cell ${{ number: String(index + 1) }}`}
                 className="min-w-0 overflow-hidden rounded-md border border-border/60"
               >
                 <div className="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
@@ -192,15 +211,15 @@ export default function NotebookPreview(props: {
                         mounted ? (
                           <DocumentPages
                             html={output.text}
-                            name={`Cell ${index + 1} HTML output`}
+                            name={gt`Cell ${{ number: String(index + 1) }} HTML output`}
                             output
-                            initialOutputHeight={estimatedHeight}
+                            estimatedOutputHeight={estimatedHeight}
                           />
                         ) : null
                       ) : output.kind === "image" ? (
                         <img
                           src={output.text}
-                          alt={`Cell ${index + 1} output`}
+                          alt={gt`Cell ${{ number: String(index + 1) }} output`}
                           loading="lazy"
                           className="max-h-96 max-w-full p-4 object-contain"
                         />
@@ -215,7 +234,9 @@ export default function NotebookPreview(props: {
               </section>
             ))}
             {props.notebook.cells.length === 0 ? (
-              <p className="text-sm text-muted-foreground">This notebook is empty.</p>
+              <p className="text-sm text-muted-foreground">
+                <T>This notebook is empty.</T>
+              </p>
             ) : null}
             {visible < props.notebook.cells.length ? (
               <div className="select-none">
@@ -227,7 +248,13 @@ export default function NotebookPreview(props: {
                     setVisible(visible + 20);
                   }}
                 >
-                  Show more cells ({props.notebook.cells.length - visible} remaining)
+                  {gt`${plural(
+                    { count: props.notebook.cells.length - visible },
+                    {
+                      one: part`Show more cells (${{ count: props.notebook.cells.length - visible }} remaining)`,
+                      other: part`Show more cells (${{ count: props.notebook.cells.length - visible }} remaining)`,
+                    },
+                  )}`}
                 </Button>
               </div>
             ) : null}

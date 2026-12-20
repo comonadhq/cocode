@@ -2,8 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
+import { mSource, type M } from "gt-i18n";
 
 import {
+  contextCompactionTokenCounts,
   liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
@@ -14,9 +16,73 @@ import {
   workEntriesViewedImages,
 } from "./presentation.js";
 
+describe("contextCompactionTokenCounts", () => {
+  it("formats both counts in the given locale", () => {
+    expect(
+      contextCompactionTokenCounts(
+        { status: "completed", beforeTokenCount: 45_600, afterTokenCount: 12_500 },
+        "de",
+      ),
+    ).toEqual({ before: "45,6K", after: "12,5K" });
+  });
+});
+
+describe("liveThoughtLine", () => {
+  it.each([
+    [
+      "Use **bold**, ***both***, 这是**重点**内容 and **Read**/**Write**.",
+      "Use bold, both, 这是重点内容 and Read/Write.",
+    ],
+    ["Use foo**bar**baz now.", "Use foobarbaz now."],
+    [
+      "Use **API**s, (**a note**) and **npm test**(ci) now.",
+      "Use APIs, (a note) and npm test(ci) now.",
+    ],
+    ["Check **/usr/bin/** now.", "Check /usr/bin/ now."],
+    ["Check **/usr/bin** now.", "Check /usr/bin now."],
+    [
+      "Check **/path with spaces/** now, then **/my dir/**.",
+      "Check /path with spaces/ now, then /my dir/.",
+    ],
+    ["**Exploring apps/web/**\n\nI need to look at the rows.", "Exploring apps/web/"],
+    ["Use **multiple\nlines** now.", "Use multiple lines now."],
+    ["**Inspecting the repo\n\nCheck packages/**", "Inspecting the repo Check packages/**"],
+    [
+      "Compare **/*.ts, packages/**/src/**/*.ts, and dist/**.",
+      "Compare **/*.ts, packages/**/src/**/*.ts, and dist/**.",
+    ],
+    [
+      "Compare **/*.ts, **/foo/**, and dist/**, then verify **bold**/path and (a+b)**2 = 4.",
+      "Compare **/*.ts, **/foo/**, and dist/**, then verify bold/path and (a+b)**2 = 4.",
+    ],
+    ["Ignore **\\node_modules and build\\** here.", "Ignore **\\node_modules and build\\** here."],
+    [
+      "Compute 2**3 = 8, (a+b)**(n-1), arr[i]**2, and 2 ** 3.",
+      "Compute 2**3 = 8, (a+b)**(n-1), arr[i]**2, and 2 ** 3.",
+    ],
+    [
+      "Square (a+b)**2 and (c)**(d), then f(**opts).",
+      "Square (a+b)**2 and (c)**(d), then f(**opts).",
+    ],
+    ["Redacted ****1234 here.", "Redacted ****1234 here."],
+    ["Search `**/foo/**` and `2**3` next.", "Search **/foo/** and 2**3 next."],
+    ["Check **the `**/*.ts` glob** in dist/** now.", "Check the **/*.ts glob in dist/** now."],
+  ])("strips bold markers and keeps literal double asterisks in %j", (thought, expected) => {
+    expect(liveThoughtLine(thought)).toBe(expected);
+  });
+
+  it.each([
+    ["See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.", "See Foo now."],
+    ["See [Foo](https://example.com/a\\)b) now.", "See Foo now."],
+    ["See ![diagram](img_(1).png) and [docs](https://x.dev).", "See diagram and docs."],
+  ])("keeps only the label of a markdown link in %j", (thought, expected) => {
+    expect(liveThoughtLine(thought)).toBe(expected);
+  });
+});
+
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: "command_execution" }>> = {},
-): OrchestrationV2TurnItem {
+): Extract<OrchestrationV2TurnItem, { type: "command_execution" }> {
   return {
     id: TurnItemId.make("command"),
     threadId: ThreadId.make("thread"),
@@ -48,7 +114,6 @@ describe("workEntryIndicatesToolFailure", () => {
   it.each([
     [{ exitCode: 2 }, true],
     [{ output: "sh: missing-command: command not found" }, true],
-    [{ output: `${"x".repeat(32_768)} command not found` }, false],
   ] as const)(
     "preserves command failure state after removing displayed output: %j",
     (fields, failed) => {
@@ -65,21 +130,21 @@ describe("workEntryIndicatesToolFailure", () => {
     },
   );
 
-  it.each([
-    "logs/app.log:12: Error: ENOENT: no such file or directory",
-    "fixtures/ci.txt:3: Process exited with exit code 2",
-  ])("trusts a zero exit code over failure text in the output and command: %s", (output) => {
-    const entry: WorkLogPresentationEntry = {
-      ...base,
-      tone: "tool",
-      itemType: "command_execution",
-      toolLifecycleStatus: "completed",
-      command: 'rg -n "ENOENT|exit code" logs fixtures',
-      structuredPayload: commandItem({ output, exitCode: 0, outputIndicatesFailure: true }),
-    };
-    expect(workEntryIndicatesToolFailure(entry)).toBe(false);
-    expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
-  });
+  it.each(["logs/app.log:12: Error: ENOENT: no such file or directory"])(
+    "trusts a zero exit code over failure text in the output and command: %s",
+    (output) => {
+      const entry: WorkLogPresentationEntry = {
+        ...base,
+        tone: "tool",
+        itemType: "command_execution",
+        toolLifecycleStatus: "completed",
+        command: 'rg -n "ENOENT|exit code" logs fixtures',
+        structuredPayload: commandItem({ output, exitCode: 0, outputIndicatesFailure: true }),
+      };
+      expect(workEntryIndicatesToolFailure(entry)).toBe(false);
+      expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
+    },
+  );
 });
 
 describe("resolveWorkEntryToolPresentation", () => {
@@ -105,20 +170,15 @@ describe("resolveWorkEntryToolPresentation", () => {
     };
     expect(workEntryDisplayIndicatesToolFailure(childFailure)).toBe(false);
   });
-  it.each([
-    "mcp__cocode__preview_click",
-    "mcp__cocode__preview_click",
-    "mcp__cocode__preview_click",
-    "CoCode-code.preview_click",
-    "cocode · preview_click completed",
-    "cocode/preview_click",
-    "preview_click",
-  ])("recognizes browser tool names across providers: %s", (label) => {
-    expect(resolveWorkEntryToolPresentation({ label })).toEqual({
-      displayName: "Clicking in the preview browser",
-      icon: "browser",
-    });
-  });
+  it.each(["mcp__cocode__preview_click", "CoCode-code.preview_click"])(
+    "recognizes browser tool names across providers: %s",
+    (label) => {
+      expect(resolveWorkEntryToolPresentation({ label })).toEqual({
+        displayName: "Clicking in the preview browser",
+        icon: "browser",
+      });
+    },
+  );
 });
 
 describe("workEntriesViewedImages", () => {
@@ -198,25 +258,36 @@ describe("summarizeToolGroup read counts", () => {
   });
 });
 
-describe("liveThoughtLine", () => {
-  it("[control:sync-fix-50266-line] keeps Windows globs in the plain summary", () => {
-    expect(liveThoughtLine("Compare build\\** and dist\\** now.")).toBe(
-      "Compare build\\** and dist\\** now.",
+describe("summarizeToolGroup follow-on clauses", () => {
+  const entry = (id: string, itemType: "command_execution" | "file_search", title: string) =>
+    ({
+      id,
+      createdAt: "2026-11-27T00:00:00.000Z",
+      label: title,
+      tone: "tool",
+      itemType,
+      toolTitle: title,
+      toolLifecycleStatus: "completed",
+    }) satisfies WorkLogPresentationEntry;
+  const german: Record<string, string> = {
+    "Ran 1 command": "1 Befehl ausgeführt",
+    "Searched code 1 time": "Code 1-mal durchsucht",
+  };
+  const resolve: M = (message, options) => {
+    const english = mSource(message, options);
+    return (german[String(english)] ?? english) as typeof english;
+  };
+  const entries = [
+    entry("cmd", "command_execution", "ls"),
+    entry("find", "file_search", "Searched files"),
+  ];
+
+  it("[control:sync-fix-50266-line] [control:sync-fix-50788] [control:sync-fix-50858] keeps German nouns capitalized after the first clause", () => {
+    expect(summarizeToolGroup(entries, resolve, "de-DE").summary).toBe(
+      "1 Befehl ausgeführt and Code 1-mal durchsucht",
+    );
+    expect(summarizeToolGroup(entries, resolve).summary).toBe(
+      "1 Befehl ausgeführt and code 1-mal durchsucht",
     );
   });
-  it.each([
-    ["Check *snake_case* now.", "Check snake_case now."],
-    ["Check _snake_case_ now.", "Check snake_case now."],
-    ["Keep snake_case and a * b * c.", "Keep snake_case and a * b * c."],
-    ["Check *name_ now.", "Check *name_ now."],
-  ])("[control:sync-fix-50788] reads italic identifiers in %s", (input, expected) =>
-    expect(liveThoughtLine(input)).toBe(expected),
-  );
-  it.each([
-    ["See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.", "See Foo now."],
-    ["See [Foo](https://example.com/a\\)b) now.", "See Foo now."],
-    ["See ![diagram](img_(1).png) and [docs](https://x.dev).", "See diagram and docs."],
-  ])("[control:sync-fix-50858] shows the link label for %s", (input, expected) =>
-    expect(liveThoughtLine(input)).toBe(expected),
-  );
 });

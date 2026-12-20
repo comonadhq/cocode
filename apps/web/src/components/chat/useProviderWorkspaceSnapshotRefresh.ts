@@ -18,6 +18,11 @@ const idleRefreshAtom: Atom.Atom<ProviderWorkspaceSnapshotRefreshState | undefin
   ProviderWorkspaceSnapshotRefreshState | undefined
 >(undefined).pipe(Atom.withLabel("provider-workspace-snapshot-refresh:idle"));
 
+/**
+ * Keeps a provider's workspace snapshot fresh for the composer's cwd while
+ * mounted. Returns a check to run when the user types, and whether the cwd's
+ * skills are still being scanned.
+ */
 export function useProviderWorkspaceSnapshotRefresh(input: {
   readonly environmentId: EnvironmentId | null;
   readonly gitCwd: string | null;

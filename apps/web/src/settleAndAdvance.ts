@@ -30,6 +30,7 @@ export function registerSnoozeAndAdvance(handler: SnoozeAndAdvance): () => void 
   };
 }
 
+/** False means no sidebar is mounted; snooze in place. */
 export function snoozeAndAdvance(threadRef: ScopedThreadRef, choice: SnoozeChoice): boolean {
   if (!registeredSnoozeAndAdvance) return false;
   registeredSnoozeAndAdvance(threadRef, choice);

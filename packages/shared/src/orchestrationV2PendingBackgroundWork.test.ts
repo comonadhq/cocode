@@ -3,13 +3,13 @@ import { ProviderInstanceId, ProviderThreadId } from "@cocode/contracts";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
+  deriveRunningSubagentCount,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
 describe("backgroundWorkHoldsCompletion", () => {
   it.each([
     ["a dev server", false, [{ taskId: "dev", kind: "command" }]],
-    ["a dev server's watchdog monitor", false, [{ taskId: "watch", kind: "monitor" }]],
     ["a command the agent waits on", true, [{ taskId: "tests", kind: "command", awaited: true }]],
     ["a subagent", true, [{ taskId: "review", kind: "subagent" }]],
   ] as const)("with %s pending, holds completion: %s", (_case, holds, tasks) => {
@@ -145,6 +145,7 @@ describe("derivePendingBackgroundWork", () => {
     expect(tasks).toEqual([
       {
         taskId: "cmd-new",
+        runId: "run-2",
         description: "still pending",
         kind: "command",
       },
@@ -376,6 +377,39 @@ describe("derivePendingBackgroundWork kinds", () => {
       expect(backgroundWorkHoldsCompletion(tasks)).toBe(true);
     });
 
+    it("keeps watching after a rewind while dropping the rolled-back run's work", () => {
+      const tasks = derivePendingBackgroundWork({
+        latestRun: { id: "run-2" as never, ordinal: 2, status: "rolled_back" },
+        providerThreads: [
+          {
+            id: "pt-1" as never,
+            pendingBackgroundTasks: [{ taskId: "bg-1", description: "sleep 20", kind: "command" }],
+          },
+        ],
+        turnItems: [
+          {
+            id: "item-1" as never,
+            type: "command_execution",
+            status: "running",
+            title: "abandoned",
+            runId: "run-2",
+            nativeItemRef: { nativeId: "cmd-1" },
+            input: "sleep 99",
+          },
+        ],
+        pullRequests: [link(1, { state: "open" })],
+      });
+      expect(tasks).toEqual([
+        {
+          taskId: "pull-request-watch:github.com/acme/app#1",
+          description: "Watching pull request #1",
+          kind: "monitor",
+          awaited: true,
+        },
+      ]);
+      expect(backgroundWorkHoldsCompletion(tasks)).toBe(true);
+    });
+
     it("stops a watch whose checks all finished from holding the thread, while still listing it", () => {
       const tasks = derivePendingBackgroundWork({
         latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
@@ -391,6 +425,7 @@ describe("derivePendingBackgroundWork kinds", () => {
         },
       ]);
       expect(backgroundWorkHoldsCompletion(tasks)).toBe(false);
+      // Unlike a monitor that wakes per line, it lets a comment wake's run complete too.
       expect(
         monitorHoldsWakeCompletion({
           latestRunBackgroundWake: true,
@@ -439,5 +474,179 @@ describe("derivePendingBackgroundWork kinds", () => {
       });
       expect(backgroundWorkHoldsCompletion(untilMerged)).toBe(true);
     });
+  });
+});
+
+describe("deriveRunningSubagentCount", () => {
+  it("counts active subagent items while the parent run is active", () => {
+    const input = {
+      latestRun: { id: "run-1" as never, ordinal: 1, status: "running" as const },
+      providerThreads: [
+        {
+          id: "pt-1" as never,
+          pendingBackgroundTasks: [{ taskId: "cmd-1", kind: "command" as const }],
+        },
+      ],
+      turnItems: [
+        {
+          id: "sub-1",
+          type: "subagent" as const,
+          status: "running" as const,
+          title: "Audit A",
+          childThreadId: "thread:child-a" as never,
+        },
+        {
+          id: "sub-2",
+          type: "subagent" as const,
+          status: "pending" as const,
+          title: "Audit B",
+          childThreadId: "thread:child-b" as never,
+        },
+        {
+          id: "sub-idle",
+          type: "subagent" as const,
+          status: "idle" as const,
+          title: "Idle child",
+          childThreadId: "thread:child-idle" as never,
+        },
+        {
+          id: "sub-done",
+          type: "subagent" as const,
+          status: "completed" as const,
+          title: "Done child",
+          childThreadId: "thread:child-done" as never,
+        },
+        {
+          id: "cmd-run",
+          type: "command_execution" as const,
+          status: "running" as const,
+          title: "vp test",
+        },
+      ],
+    };
+
+    expect(derivePendingBackgroundWork(input)).toEqual([]);
+    expect(deriveRunningSubagentCount(input)).toBe(2);
+  });
+
+  it("dedupes provider-thread roster subagents and follow-ups sharing a child thread", () => {
+    expect(
+      deriveRunningSubagentCount({
+        latestRun: { id: "run-1" as never, ordinal: 1, status: "running" },
+        activeProviderThreadId: "pt-active",
+        providerThreads: [
+          {
+            id: "pt-active" as never,
+            pendingBackgroundTasks: [
+              { taskId: "native-1", kind: "subagent" },
+              { taskId: "native-only", kind: "subagent" },
+              { taskId: "watch-1", kind: "monitor" },
+            ],
+          },
+          {
+            id: "pt-inactive" as never,
+            pendingBackgroundTasks: [{ taskId: "stale-sub", kind: "subagent" }],
+          },
+        ],
+        turnItems: [
+          {
+            id: "item-native-1",
+            type: "subagent",
+            status: "running",
+            title: "Subagent 1",
+            nativeItemRef: { nativeId: "native-1" },
+            childThreadId: "thread:child-1" as never,
+          },
+          {
+            id: "item-followup-1",
+            type: "subagent",
+            status: "waiting",
+            title: "Subagent 1 follow-up",
+            childThreadId: "thread:child-1" as never,
+          },
+          {
+            id: "item-remote",
+            type: "subagent",
+            status: "running",
+            title: "Remote child",
+            childThreadId: null,
+          },
+        ],
+      }),
+    ).toBe(3);
+  });
+
+  it("counts follow-ups queued to one linked-environment thread as one subagent", () => {
+    const remoteChild = { environmentId: "linked", threadId: "remote-thread" };
+    const followUp = (id: string, status: "running" | "pending") => ({
+      id,
+      type: "subagent" as const,
+      status,
+      title: "Remote work",
+      origin: "app_owned",
+      subagentId: id,
+      childThreadId: null,
+      remoteChild,
+    });
+    const input = {
+      latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" as const },
+      providerThreads: [],
+      turnItems: [followUp("follow-up-1", "running"), followUp("follow-up-2", "pending")],
+    };
+
+    expect(derivePendingBackgroundWork(input)).toMatchObject([
+      { taskId: "follow-up-1", kind: "subagent" },
+    ]);
+    expect(deriveRunningSubagentCount(input)).toBe(1);
+  });
+
+  it("returns 0 when the latest run is rolled back and skips items from rolled-back runs", () => {
+    expect(
+      deriveRunningSubagentCount({
+        latestRun: { id: "run-1" as never, ordinal: 1, status: "rolled_back" },
+        providerThreads: [
+          {
+            id: "pt-1" as never,
+            pendingBackgroundTasks: [{ taskId: "stale-bg", kind: "subagent" }],
+          },
+        ],
+        turnItems: [
+          {
+            id: "item-rewound",
+            type: "subagent",
+            status: "running",
+            title: "Rewound",
+            runId: "run-1",
+          },
+        ],
+      }),
+    ).toBe(0);
+
+    expect(
+      deriveRunningSubagentCount({
+        latestRun: { id: "run-2" as never, ordinal: 2, status: "running" },
+        runs: [
+          { id: "run-1" as never, ordinal: 1, status: "rolled_back" },
+          { id: "run-2" as never, ordinal: 2, status: "running" },
+        ],
+        providerThreads: [],
+        turnItems: [
+          {
+            id: "item-rewound",
+            type: "subagent",
+            status: "running",
+            title: "Rewound",
+            runId: "run-1",
+          },
+          {
+            id: "item-live",
+            type: "subagent",
+            status: "running",
+            title: "Live",
+            runId: "run-2",
+          },
+        ],
+      }),
+    ).toBe(1);
   });
 });

@@ -8,6 +8,7 @@ import * as Result from "effect/Result";
 
 const utf8 = (value: string) => new TextEncoder().encode(value);
 
+/** Compares hashes so the comparison does not leak either string's length. */
 export const constantTimeEquals = Effect.fn("webhookVerification.constantTimeEquals")(function* (
   a: string,
   b: string,

@@ -5,7 +5,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
+import { threadErrorText } from "@cocode/client-runtime/state/threads";
 import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@cocode/contracts";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";
 import { Platform, ScrollView, Share, View } from "react-native";
@@ -26,10 +28,11 @@ import { environmentThreadDetails } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadGuestShare } from "./ThreadGuestShareBar";
 
-const TITLE = "Share with guest";
+const TITLE = msg("Share with guest");
 const COPY_FEEDBACK_DURATION_MS = 1200;
-const PENDING_MESSAGES_NOTICE =
-  "Send or dismiss pending guest messages in the thread before creating a new link.";
+const PENDING_MESSAGES_NOTICE = msg(
+  "Send or dismiss pending guest messages in the thread before creating a new link.",
+);
 
 type CreateState =
   | { readonly status: "idle" }
@@ -40,6 +43,8 @@ type CreateState =
 type GuestShareTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
 export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTarget>) {
+  const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { environmentId, threadId } = route.params;
@@ -80,7 +85,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
 
   const create = async () => {
     if (hasPendingMessages) {
-      Dialog.alert("Guest messages are waiting", PENDING_MESSAGES_NOTICE);
+      Dialog.alert(gt`Guest messages are waiting`, m(PENDING_MESSAGES_NOTICE));
       return;
     }
     setState({ status: "creating" });
@@ -96,13 +101,13 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     const error = squashAtomCommandFailure(result);
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : "Could not create a guest link.",
+      message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
     });
   };
 
   const copy = async (url: string) => {
     if (!(await tryCopyTextWithHaptic(url, { target: "guest link" }))) {
-      Dialog.alert("Could not copy", "Try again.");
+      Dialog.alert(gt`Could not copy`, gt`Try again.`);
       return;
     }
     setCopiedAtMs(Date.now());
@@ -112,7 +117,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     // Android ignores `url`; iOS turns a `message` URL into plain text instead of a link preview.
     Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch((cause: unknown) => {
       console.error("Failed to share guest link.", cause);
-      Dialog.alert("Could not share the link", "Copy it instead.");
+      Dialog.alert(gt`Could not share the link`, gt`Copy it instead.`);
     });
   };
 
@@ -147,13 +152,13 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               </Text>
             </View>
             <Text className="px-1 text-xs text-foreground-muted">
-              Send it to one person. It works once and expires in 24 hours.
+              <T>Send it to one person. It works once and expires in 24 hours.</T>
             </Text>
           </View>
           <View className="flex-row gap-3">
             <View className="flex-1">
               <Button
-                label={copied ? "Copied" : "Copy"}
+                label={copied ? gt`Copied` : gt`Copy`}
                 icon={copied ? "checkmark" : "doc.on.doc"}
                 fullWidth
                 onPress={() => void copy(createdLink.url)}
@@ -161,7 +166,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <View className="flex-1">
               <Button
-                label="Share"
+                label={gt`Share`}
                 icon="square.and.arrow.up"
                 tone="primary"
                 fullWidth
@@ -181,30 +186,34 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               />
             </View>
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
-              The guest sees the thread as you do, including command output and the agent's
-              reasoning. Each message they send waits for you.
+              <T>
+                The guest sees the thread as you do, including command output and the agent's
+                reasoning. Each message they send waits for you.
+              </T>
             </Text>
           </View>
           <View className="gap-1.5">
             {!threadLoaded ? (
               <Text className="text-sm text-foreground-muted">
                 {threadDeleted
-                  ? "This thread was deleted."
-                  : (threadLoadError ?? "Checking for an active link…")}
+                  ? gt`This thread was deleted.`
+                  : threadLoadError !== null
+                    ? threadErrorText(threadLoadError, m)
+                    : gt`Checking for an active link…`}
               </Text>
             ) : activeShare !== null ? (
               <Text className="text-sm text-foreground">
                 {activeShare.guestName !== null
-                  ? `${activeShare.guestName} is a guest. A new link ends their access.`
-                  : "A guest link is active. A new link ends the current one."}
+                  ? gt`${{ name: activeShare.guestName }} is a guest. A new link ends their access.`
+                  : gt`A guest link is active. A new link ends the current one.`}
               </Text>
             ) : (
               <Text className="text-sm text-foreground">
-                The link works once and expires in 24 hours.
+                <T>The link works once and expires in 24 hours.</T>
               </Text>
             )}
             {hasPendingMessages ? (
-              <Text className="text-sm text-foreground-muted">{PENDING_MESSAGES_NOTICE}</Text>
+              <Text className="text-sm text-foreground-muted">{m(PENDING_MESSAGES_NOTICE)}</Text>
             ) : null}
             {state.status === "failed" ? (
               <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
@@ -215,12 +224,12 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
           <Button
             label={
               creating
-                ? "Creating link…"
+                ? gt`Creating link…`
                 : state.status === "failed"
-                  ? "Try again"
+                  ? gt`Try again`
                   : activeShare !== null
-                    ? "Create new link"
-                    : "Create link"
+                    ? gt`Create new link`
+                    : gt`Create link`
             }
             tone="primary"
             fullWidth
@@ -238,7 +247,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       <View collapsable={false} className="flex-1 bg-sheet">
         <SheetHeader
           presentation="native"
-          title={TITLE}
+          title={m(TITLE)}
           onClose={close}
           dismissDisabled={creating}
         />
@@ -250,7 +259,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   return (
     <View collapsable={false} className="flex-1 bg-header">
       <NativeStackScreenOptions options={{ sheetCornerRadius: 28 }} />
-      <AppBar sheet title={TITLE} hideBottomBorder onBack={close} />
+      <AppBar sheet title={m(TITLE)} hideBottomBorder onBack={close} />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );

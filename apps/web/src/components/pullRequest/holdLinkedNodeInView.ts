@@ -1,7 +1,13 @@
+import { isEditableFocused } from "~/lib/editableFocus";
 import { observeResize } from "~/lib/observeResize";
 
 const USER_SCROLL_INTENT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
+/**
+ * Keeps a linked node `offset()` below the scroller's top while the content around it opens and
+ * its markdown loads, until the user scrolls, the node leaves, or the returned stop runs. Only the
+ * scroller moves; scrollIntoView would also scroll the panel's clipped ancestors.
+ */
 export function holdLinkedNodeInView(
   node: HTMLElement,
   scroller: HTMLElement,
@@ -22,13 +28,8 @@ export function holdLinkedNodeInView(
     scroller.addEventListener(type, stop, { passive: true, signal: controller.signal });
   }
   align();
-  const active = document.activeElement;
-  if (
-    !(active instanceof HTMLElement) ||
-    !(active.isContentEditable || active.matches("input, textarea, select"))
-  ) {
-    node.focus({ preventScroll: true });
-  }
+  // Activity can load after the click; by then the user may be typing elsewhere.
+  if (!isEditableFocused(node.ownerDocument.activeElement)) node.focus({ preventScroll: true });
   return stop;
 }
 

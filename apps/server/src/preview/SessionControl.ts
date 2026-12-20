@@ -150,6 +150,10 @@ export class SessionControl {
     return this.action(() => this.owner === viewerId, run);
   }
 
+  /**
+   * Merge into only adjacent waiting work with the same key; the running action and
+   * intervening actions keep their order. Work sharing a key must share its input type.
+   */
   humanLatest<A>(
     viewerId: string,
     key: string,

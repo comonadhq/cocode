@@ -52,6 +52,8 @@ export function retainAcknowledgedThreadMessage(message: AcknowledgedThreadMessa
   );
 }
 
+// A bounded window later pages the message out and a remount restarts at sequence 0, so
+// rows must leave as soon as their thread has caught up, not at the next write.
 export function pruneCaughtUpAcknowledgedThreadMessages(
   threadKey: string,
   thread: Parameters<typeof threadHasCaughtUpTo>[1],

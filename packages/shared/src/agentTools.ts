@@ -15,6 +15,33 @@ export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: str
   return disabledSkills.some((entry) => entry.toLowerCase() === lowered);
 }
 
+/** Whether CoCode itself gives agents a server named `name`, on the environment or in any project. */
+export function isCoCodeMcpServer(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+  name: string,
+): boolean {
+  return (
+    Object.hasOwn(settings.mcpServers, name) ||
+    Object.values(settings.projectSettingsOverrides).some(
+      (project) => project?.mcpServers?.[name]?.transport !== undefined,
+    )
+  );
+}
+
+/**
+ * Whether CoCode's agent sessions skip the agent's own server `name`. A server CoCode gives agents has its
+ * own switch in `mcpServers`, so the list never reaches it.
+ */
+export function isAgentMcpServerOff(
+  settings: Pick<
+    ServerSettings,
+    "disabledAgentMcpServers" | "mcpServers" | "projectSettingsOverrides"
+  >,
+  name: string,
+): boolean {
+  return settings.disabledAgentMcpServers.includes(name) && !isCoCodeMcpServer(settings, name);
+}
+
 export function disabledAgentMcpServers(
   settings: Pick<
     ServerSettings,

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";
 
-type ThreadDetailsExpandableSection = "pullRequests" | "issues";
+export type ThreadDetailsExpandableSection = "pullRequests" | "issues";
 
 const THREAD_DETAILS_EXPANDED_KEY_PREFIX = "cocode:thread-details-expanded:v1:";
 const SECTIONS: ReadonlyArray<ThreadDetailsExpandableSection> = ["pullRequests", "issues"];

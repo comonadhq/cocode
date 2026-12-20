@@ -3,13 +3,9 @@ import {
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isTailnetHost,
+  normalizeHostname,
 } from "@cocode/shared/hostClassification";
-import {
-  type DesktopSshEnvironmentTarget,
-  type ExecutionEnvironmentCapabilities,
-  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@cocode/contracts";
+import type { DesktopSshEnvironmentTarget } from "@cocode/contracts";
 import * as Option from "effect/Option";
 
 import {
@@ -25,6 +21,8 @@ import {
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ConnectionRouteKind =
   | "relay"
@@ -90,6 +88,7 @@ function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTar
   }
 }
 
+/** Every route of an environment shows the name its server reports; null when all already do. */
 export function routesWithLabel(
   routes: ReadonlyArray<ConnectionRoute>,
   label: string,
@@ -126,27 +125,10 @@ function directAddressKind(hostname: string, tailscale = false) {
   if (isLocalLoopbackHost(hostname)) return "loopback";
   if (tailscale || isTailnetHost(hostname)) return "tailnet";
   if (isSharedAddressSpaceHost(hostname)) return "vpn";
-  return isPrivateNetworkHost(hostname) ? "lan" : "public";
-}
-
-export function fileAttachmentUploadLimit(
-  advertised: ExecutionEnvironmentCapabilities["fileAttachments"],
-  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
-): number | null {
-  if (!advertised) return null;
-  const ordinary = Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES);
-  if (
-    !connection ||
-    (connection.target._tag !== "PrimaryConnectionTarget" &&
-      connection.target._tag !== "BearerConnectionTarget")
-  )
-    return ordinary;
-  const url = URL.parse(connection.httpBaseUrl);
-  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return ordinary;
-  const kind = directAddressKind(url.hostname, advertised.tailscalePeer);
-  return kind === "loopback" || kind === "tailnet" || kind === "vpn"
-    ? Math.min(advertised.maxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
-    : ordinary;
+  // OpenWrt and many home routers name LAN hosts under `.lan`.
+  return isPrivateNetworkHost(hostname) || normalizeHostname(hostname).endsWith(".lan")
+    ? "lan"
+    : "public";
 }
 
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
@@ -177,6 +159,27 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
   if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
   return connectionRouteKind(route) === "loopback";
+}
+
+/**
+ * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * file pass the usual size cap, and the server checks the same from its side.
+ *
+ * `tailscalePeer` is the server's word that this socket's peer has a Tailscale address. A name
+ * alone cannot show that: a short MagicDNS name such as `desk` can also resolve on the LAN.
+ */
+export function isDirectUploadConnection(
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+  tailscalePeer = false,
+): boolean {
+  const tag = connection?.target._tag;
+  if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
+  try {
+    const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
+    return kind === "loopback" || kind === "tailnet" || kind === "vpn";
+  } catch {
+    return false;
+  }
 }
 
 /** A loopback or LAN host answers within a few seconds or is not there. */
@@ -222,7 +225,9 @@ export function upsertRoute(
   const id = connectionRouteId(route.target);
   return routes.some((existing) => connectionRouteId(existing.target) === id)
     ? routes.map((existing) => (connectionRouteId(existing.target) === id ? route : existing))
-    : insertRoute(routes, route, { aheadOfSameKind: true });
+    : // A route paired at a new address, such as localhost beside a saved
+      // 127.0.0.1, goes first among its kind so its fresh credential connects.
+      insertRoute(routes, route, { aheadOfSameKind: true });
 }
 
 export function findRouteToSameAddress(
@@ -245,22 +250,22 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   }
 }
 
-export function connectionRouteLabel(
-  route: ConnectionRoute,
-  tailscaleHttpsLabel = "Tailscale HTTPS",
-): string {
+const COCODE_CONNECT_NAME = "CoCode Connect";
+
+/** @public */
+export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mSource): string {
   switch (connectionRouteKind(route)) {
     case "relay":
-      return "CoCode Connect";
+      return COCODE_CONNECT_NAME;
     case "loopback":
-      return "This device";
+      return resolve(msg("This device"));
     case "lan":
       return "LAN";
     case "tailnet":
       // Tailscale Serve answers over HTTPS on the machine's name; the same machine's
       // plain address is another route, so the two are told apart.
       return routeHttpBaseUrl(route)?.startsWith("https:") === true
-        ? tailscaleHttpsLabel
+        ? resolve(msg("Tailscale HTTPS"))
         : "Tailscale";
     case "vpn":
       return "VPN";
@@ -271,7 +276,7 @@ export function connectionRouteLabel(
         : "SSH";
     }
     case "public":
-      return routeHostname(route) ?? "Remote link";
+      return routeHostname(route) ?? resolve(msg("Remote link"));
   }
 }
 
@@ -298,7 +303,10 @@ export function hasRelayRoute(
 export function isCoCodeConnectRoute(route: ConnectionRoute): boolean {
   if (route.target._tag === "RelayConnectionTarget") return true;
   const profile = Option.getOrNull(route.profile);
-  return profile?._tag === "BearerConnectionProfile" && profile.authorization === "cocode-connect";
+  return (
+    profile?._tag === "BearerConnectionProfile" &&
+    (profile.authorization === "cocode-connect" || profile.pairedOver === "cocode-connect")
+  );
 }
 
 export function mergeLearnedRoutes(input: {
@@ -474,8 +482,8 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         wsBaseUrl: profile.wsBaseUrl,
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
-        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
+        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
       }),
     ),
   };
@@ -503,6 +511,43 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
+export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    profile?._tag === "BearerConnectionProfile" &&
+    profile.learned === true &&
+    profile.authorization === "cocode-connect"
+  );
+}
+
+/** A route that signs in through CoCode Connect, so a code minted over it belongs to that account. */
+export function signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
+  return (
+    route !== undefined &&
+    (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))
+  );
+}
+
+export function isPairedOverConnect(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "cocode-connect";
+}
+
+/**
+ * What a CoCode Connect sign-out leaves: no Connect route, nothing learned through it, and no
+ * address paired with a code minted over it, so the next account inherits none of them.
+ */
+export function routesAfterSignOut(
+  routes: ReadonlyArray<ConnectionRoute>,
+): ReadonlyArray<ConnectionRoute> {
+  return routes
+    .filter((route) => route.target._tag === "RelayConnectionTarget" || isPairedOverConnect(route))
+    .reduce(
+      (remaining, route) => routesAfterRemoving(remaining, connectionRouteId(route.target)),
+      routes,
+    );
+}
+
 /**
  * A learned route borrows the credential of the route it was learned over, so
  * it cannot outlive that route: removing CoCode Connect also removes routes learned
@@ -518,8 +563,7 @@ export function routesAfterRemoving(
   return routes.filter((route) => {
     if (route === removed) return false;
     if (!isLearned(route)) return true;
-    const profile = Option.getOrNull(route.profile);
-    if (profile?._tag === "BearerConnectionProfile" && profile.authorization === "cocode-connect") {
+    if (isRelayLearnedRoute(route)) {
       return removed.target._tag !== "RelayConnectionTarget";
     }
     return credentialConnectionId(connectionRouteId(route.target)) !== removedId;
@@ -556,28 +600,12 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
-export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
-  return isLearned(route) && isCoCodeConnectRoute(route);
-}
-
-export function isPairedOverConnect(route: ConnectionRoute): boolean {
-  const profile = Option.getOrNull(route.profile);
-  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "cocode-connect";
-}
-
-export function routesAfterSignOut(routes: ReadonlyArray<ConnectionRoute>) {
-  const pairedIds = new Set(
-    routes.filter(isPairedOverConnect).map((route) => connectionRouteId(route.target)),
-  );
-  return routes.filter(
-    (route) =>
-      !isCoCodeConnectRoute(route) &&
-      !pairedIds.has(credentialConnectionId(connectionRouteId(route.target))),
-  );
-}
-
+/** Whether a CoCode Connect sign-out removes the whole environment. */
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
+  return (
+    routesAfterSignOut(connectionRoutes(entry)).length === 0 ||
+    connectionRoutes(entry).every(isCoCodeConnectRoute)
+  );
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

@@ -20,6 +20,7 @@ import type {
 } from "@cocode/contracts/sharedContextRpc";
 import type * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
+import { mSource, msg } from "gt-i18n";
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { enqueueOutcome, type ImportApprovalPorts } from "./sharedContextLocal.ts";
@@ -176,7 +177,7 @@ const idle: FlowState = {
 
 const failure = (error: unknown): Notice => ({
   tone: "error",
-  text: error instanceof Error ? error.message : "The request could not finish. Try again.",
+  text: error instanceof Error ? error.message : msg("The request could not finish. Try again."),
 });
 
 export function createFlow(ports: FlowPorts) {
@@ -303,7 +304,7 @@ export function clearHeldData(
     return null;
   return {
     kind: "clear-held",
-    label: "Clear held data",
+    label: msg("Clear held data"),
     environmentId: environment.environmentId,
     name: environment.name,
     accountId: status.availability.accountId,
@@ -363,7 +364,9 @@ async function runIntent(
             step: {
               kind: "confirm",
               title: intent.label,
-              text: `Clear held local shared data on ${intent.name}? ${HELD_DATA_MEANING[intent.reason]} Uploads that were not sent are discarded. Cloud history stays.`,
+              text: mSource(
+                msg`Clear held local shared data on ${{ name: intent.name }}? ${{ meaning: HELD_DATA_MEANING[intent.reason] }} Uploads that were not sent are discarded. Cloud history stays.`,
+              ),
               confirm: { ...intent, confirmed: true },
               destructive: true,
             },
@@ -407,7 +410,9 @@ async function runIntent(
           step: from,
           notice: {
             tone: "error",
-            text: "Batch actions are not available on this relay yet. Forget memories one at a time instead.",
+            text: msg(
+              "Batch actions are not available on this relay yet. Forget memories one at a time instead.",
+            ),
           },
         };
       }
@@ -684,13 +689,16 @@ async function clearHeld(
   return result._tag === "Failure"
     ? {
         step: from,
-        notice: { tone: "error", text: "The held local data could not be cleared. Try again." },
+        notice: {
+          tone: "error",
+          text: msg("The held local data could not be cleared. Try again."),
+        },
       }
     : {
         step: null,
         notice: {
           tone: "success",
-          text: "Held local data cleared. Cloud history stays unchanged.",
+          text: msg("Held local data cleared. Cloud history stays unchanged."),
         },
         cleared: intent.environmentId,
       };
@@ -705,7 +713,7 @@ async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<
     : {
         environmentId: target.environmentId,
         kind: "failed",
-        text: `Could not check ${target.name}. Try again.`,
+        text: mSource(msg`Could not check ${{ name: target.name }}. Try again.`),
       };
 }
 

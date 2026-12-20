@@ -1,3 +1,4 @@
+import { ensureDeviceDirectory } from "./DeviceDirectory.ts";
 import { pruneLocalDeviceTools } from "./deviceToolMaintenance.ts";
 import { deviceToolInstallMessage } from "@cocode/contracts";
 // The hub runs at origin root; CoCode strips its prefix and the Device panel derives stream URLs from it.
@@ -152,6 +153,8 @@ const androidSdk = Effect.gen(function* () {
     path.join(home, "Android", "Sdk"),
     path.join(environment.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "Android", "Sdk"),
   ];
+  // A stale ANDROID_HOME can name a partial SDK while a usable one sits elsewhere: prefer a
+  // complete SDK, then one with adb (enough for connected phones), then emulator alone.
   let adbOnly: { root: string; adb: boolean; emulator: boolean } | undefined;
   let emulatorOnly: typeof adbOnly;
   for (const root of candidates) {
@@ -172,6 +175,7 @@ const androidSdk = Effect.gen(function* () {
     if (sdk.adb || sdk.emulator) return sdk;
   }
   if (emulatorOnly) return emulatorOnly;
+  // No real SDK anywhere: report what the configured root is missing.
   if (explicit[0]) return yield* inspect(explicit[0]);
   return { root: null, adb: false, emulator: false };
 });
@@ -182,13 +186,16 @@ const deviceHostEnvironment = (
   hostPlatform: NodeJS.Platform,
   path: Path.Path,
 ): NodeJS.ProcessEnv => {
-  const systemRoot =
-    hostPlatform === "win32"
-      ? Object.entries(environment).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1]
-      : undefined;
+  // agent-device proves its daemon's identity with a bare `powershell.exe`; an unusable one
+  // earlier on PATH leaves the registration without a start time and its client waiting forever.
+  const systemRoot = Object.entries(environment).find(
+    ([key]) => key.toUpperCase() === "SYSTEMROOT",
+  )?.[1];
   const prepend = [
     ...(sdkRoot ? [path.join(sdkRoot, "platform-tools"), path.join(sdkRoot, "emulator")] : []),
-    ...(systemRoot ? [path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0")] : []),
+    ...(hostPlatform === "win32" && systemRoot
+      ? [path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0")]
+      : []),
   ];
   if (prepend.length === 0) return environment;
   return {
@@ -423,6 +430,20 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     return `${Option.getOrUndefined(info.value.mtime)?.getTime()}:${info.value.size}`;
   });
 
+  const prepareDirectory = (directory: string) =>
+    ensureDeviceDirectory(config.stateDir, directory).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new DeviceHost.DeviceHostError({
+            hostId,
+            step: "preparing the device state directory",
+            cause,
+          }),
+      ),
+    );
+
   const spawnHub = Effect.fn("LocalDeviceHost.spawnHub")(function* (
     hubTool: DeviceToolPaths,
     nodePath: string,
@@ -430,12 +451,10 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   ): Effect.fn.Return<HubProcess, DeviceHost.DeviceHostError> {
     yield* reapStaleHub;
     const stamp = yield* emulatorStamp;
-    yield* fs
-      .makeDirectory(agentDeviceStateDir(path, config.stateDir), { recursive: true })
-      .pipe(Effect.ignore);
+    yield* prepareDirectory(agentDeviceStateDir(path, config.stateDir));
     // The hub records its token in this folder, kept with the rest of the server's state.
     const hubStateDir = path.join(config.stateDir, "device", "hub");
-    yield* fs.makeDirectory(hubStateDir, { recursive: true, mode: 0o700 }).pipe(Effect.ignore);
+    yield* prepareDirectory(hubStateDir);
     const port = yield* net.reserveLoopbackPort("127.0.0.1").pipe(
       Effect.mapError(
         (cause) =>
@@ -606,7 +625,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     | DeviceHost.AgentDeviceStartError
   > {
     const stateDir = agentDeviceStateDir(path, config.stateDir);
-    yield* fs.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+    yield* prepareDirectory(stateDir);
     const existing = yield* readDaemonFile().pipe(Effect.option);
     const daemonEnvironment: NodeJS.ProcessEnv = {
       ...(yield* currentHostEnvironment),
@@ -673,6 +692,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       });
     }
     const result = runResult.success;
+    // The client waits for a registration that proves the daemon's identity; without a start
+    // time it never accepts the daemon, so name that instead of a bare timeout.
     if (result.timedOut && started._tag === "Some" && !started.value.processStartTime?.trim()) {
       return yield* new DeviceHost.AgentDeviceStartError({
         hostId,
@@ -721,6 +742,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     }
   });
 
+  // The daemon may predate this process (an earlier server was killed, possibly on an
+  // older pin), so stop it with the CLI of its recorded version when that is installed.
   const stopAgentDeviceDaemon = Effect.gen(function* () {
     if (!(yield* fs.exists(daemonFilePath()))) return;
     const recorded = yield* readDaemonFile().pipe(Effect.option);
@@ -982,9 +1005,13 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     }),
   );
 
+  let stopped = false;
   const stop: DeviceHost.DeviceHost["Service"]["stop"] = startLock.withPermits(1)(
     Effect.gen(function* () {
       const running = yield* Ref.getAndSet(runningRef, null);
+      // The scope finalizer follows early shutdown. The first stop still reaps an inherited daemon.
+      if (!running && stopped) return;
+      // Hub cleanup waits for its exit unbounded; it must not strand the detached agent daemon.
       yield* Effect.all(
         [
           stopHub(running?.hub).pipe(
@@ -994,6 +1021,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
         ],
         { concurrency: "unbounded", discard: true },
       );
+      stopped = true;
     }),
   );
 

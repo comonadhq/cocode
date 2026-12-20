@@ -1,4 +1,5 @@
 import type { EditorSelection } from "@pierre/diffs/edit";
+import { useGT } from "gt-react";
 import { MessageCircleIcon, QuoteIcon } from "lucide-react";
 import {
   useEffect,
@@ -10,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
@@ -18,6 +20,7 @@ import {
 } from "~/lib/selectionActions";
 
 import { Button } from "../ui/button";
+import { usePortalContainer } from "../ui/portal-container";
 
 export interface FileLineSelectionRange {
   readonly startLine: number;
@@ -34,6 +37,7 @@ export interface ResolvedFileSelection {
   readonly placement: FileSelectionPlacement;
 }
 
+/** Whether any Pierre editor selection covers a non-empty character span. */
 export function hasNonCollapsedEditorSelection(
   selections: ReadonlyArray<Pick<EditorSelection, "start" | "end">> | undefined,
 ): boolean {
@@ -46,6 +50,7 @@ export function hasNonCollapsedEditorSelection(
   );
 }
 
+/** Converts non-collapsed Pierre editor selections into a 1-based inclusive line span. */
 export function resolveEditorSelectedLineRange(
   selections: ReadonlyArray<Pick<EditorSelection, "start" | "end">> | undefined,
   lineCount: number,
@@ -64,6 +69,7 @@ export function resolveEditorSelectedLineRange(
     if (start.line === end.line && start.character === end.character) continue;
 
     const startLine = Math.max(1, Math.min(lineCount, start.line + 1));
+    // A range ending at column 0 of a later line covers through the previous line's break.
     const rawEndLine = end.line > start.line && end.character === 0 ? end.line : end.line + 1;
     const endLine = Math.max(startLine, Math.min(lineCount, rawEndLine));
     minLine = Math.min(minLine, startLine);
@@ -134,7 +140,9 @@ export function FileSelectionToolbar({
   const [activeSelection, setActiveSelection] = useState<ActiveFileSelection | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
-  const view = container?.ownerDocument.defaultView;
+  const gt = useGT();
+  const view = useOwnerWindow();
+  const portalContainer = usePortalContainer();
 
   const isStale =
     activeSelection !== null &&
@@ -152,7 +160,7 @@ export function FileSelectionToolbar({
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!view || !toolbar || !selection) return;
+    if (!toolbar || !selection) return;
     const viewport = { width: view.innerWidth, height: view.innerHeight };
     toolbar.style.left = "0px";
     toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport })}px`;
@@ -167,7 +175,7 @@ export function FileSelectionToolbar({
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- observes pointer, scroll, keyboard, and selection events on the file surface DOM
   useEffect(() => {
-    if (!view || !container || disabled) return;
+    if (!container || disabled) return;
     const clear = () => setActiveSelection(null);
     const update = () => {
       const next = readSelection();
@@ -186,7 +194,7 @@ export function FileSelectionToolbar({
     // Pierre's editable surface handles Shift+Arrow, Select All, and Escape internally without firing selectionchange.
     const onKeySelection = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
-      if (toolbarRef.current && event.composedPath().includes(toolbarRef.current)) return;
+      if (toolbarRef.current?.contains(event.target as Node)) return;
       if (event.key === "Escape") {
         actions.cancel();
         clear();
@@ -210,7 +218,7 @@ export function FileSelectionToolbar({
     };
   }, [container, disabled, resetKey, view, watchKeyboard]);
 
-  if (!view || !selection || disabled) return null;
+  if (!selection || disabled) return null;
 
   const dismiss = () => {
     actionsRef.current?.cancel();
@@ -223,6 +231,7 @@ export function FileSelectionToolbar({
   };
 
   const handleQuote = () => {
+    // A keystroke can change the selection before the pending refresh replaces this snapshot.
     const range = resolveSelection()?.range;
     dismiss();
     if (range) onQuote(range);
@@ -238,7 +247,7 @@ export function FileSelectionToolbar({
     <div
       ref={setToolbarRef}
       role="toolbar"
-      aria-label="Selection actions"
+      aria-label={gt`Selection actions`}
       data-file-selection-toolbar=""
       className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
       onPointerDown={(event) => {
@@ -257,25 +266,25 @@ export function FileSelectionToolbar({
         type="button"
         size="sm"
         variant="ghost"
-        aria-label="Quote selection in composer"
+        aria-label={gt`Quote selection in composer`}
         onClick={handleQuote}
       >
         <QuoteIcon aria-hidden="true" />
-        Quote
+        {gt({ context: "verb, quotes selected code into the prompt" })`Quote`}
       </Button>
       {onComment ? (
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          aria-label="Comment on selection"
+          aria-label={gt`Comment on selection`}
           onClick={handleComment}
         >
           <MessageCircleIcon aria-hidden="true" />
-          Comment
+          {gt({ context: "verb, adds a comment on selected code" })`Comment`}
         </Button>
       ) : null}
     </div>,
-    view.document.body,
+    portalContainer ?? view.document.body,
   );
 }

@@ -3,8 +3,6 @@ import { turnItemHasDetail } from "@cocode/client-runtime/work-log/item-detail";
 import { isHostPath, resolveWorkspaceFilePath } from "@cocode/shared/path";
 import { collectToolFilePaths } from "@cocode/shared/toolActivity";
 
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
-
 export function fileReadNotFoundText(
   item: OrchestrationV2TurnItem,
   output: string | null,
@@ -30,19 +28,78 @@ export function fileReadNotFoundText(
   return `${match[1]} ${resolvedPath}`;
 }
 
-export function formatFileChangeLine(
+function editPath(path: string, workspaceRoot: string | undefined): string {
+  return workspaceRoot ? resolveWorkspaceFilePath(path, workspaceRoot) : path;
+}
+
+function formatFileChangeLine(
   change: OrchestrationV2FileChangeDetail,
   workspaceRoot: string | undefined,
 ): string {
-  const path = formatWorkspaceRelativePath(change.path, workspaceRoot);
-  const oldPath = change.oldPath
-    ? `${formatWorkspaceRelativePath(change.oldPath, workspaceRoot)} → `
-    : "";
-  const fileType =
-    change.fileType || change.mimeType
-      ? ` (${[change.fileType, change.mimeType].filter(Boolean).join(", ")})`
-      : "";
-  return `${change.operation} ${oldPath}${path}${fileType}`;
+  const path = editPath(change.path, workspaceRoot);
+  const fileTypes = [change.fileType, change.mimeType].filter(Boolean).join(", ");
+  const fileType = fileTypes ? ` (${fileTypes})` : "";
+  const { operation, oldPath } = change;
+  if (oldPath) {
+    return `${operation} ${editPath(oldPath, workspaceRoot)} → ${path}${fileType}`;
+  }
+  return `${operation} ${path}${fileType}`;
+}
+
+export function fileChangeInspectorPaths(
+  item: Pick<Extract<OrchestrationV2TurnItem, { type: "file_change" }>, "fileName" | "changes">,
+  workspaceRoot: string | undefined,
+) {
+  const changes = item.changes ?? [];
+  const change = changes.length === 1 ? changes[0] : undefined;
+  if (changes.length === 0) {
+    return { filePath: editPath(item.fileName, workspaceRoot), lines: [] };
+  }
+  if (
+    change &&
+    !change.oldPath &&
+    !change.fileType &&
+    !change.mimeType &&
+    (change.operation === "update" || change.operation === "modify")
+  ) {
+    return { filePath: editPath(change.path, workspaceRoot), lines: [] };
+  }
+  return {
+    filePath: null,
+    lines: changes.map((change) => ({
+      key: JSON.stringify([change.operation, change.oldPath, change.path]),
+      text: formatFileChangeLine(change, workspaceRoot),
+    })),
+  };
+}
+
+/** The row label is the file's path or its workspace-relative tail, so the row names the file. */
+export function labelNamesFile(label: string, filePath: string): boolean {
+  const text = label.trim().replaceAll("\\", "/");
+  const path = filePath.replaceAll("\\", "/");
+  return text.length > 0 && (path === text || path.endsWith(`/${text}`));
+}
+
+export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: string): boolean {
+  const text = label.trim();
+  if (!text) return false;
+  switch (item.type) {
+    case "system_notice":
+      return item.message.trim() === text;
+    case "notification":
+      return (
+        item.detail?.trim() === text ||
+        (item.source.kind === "command" && item.summary === text && !turnItemHasDetail(item))
+      );
+    case "approval_request":
+      return item.prompt?.trim() === text;
+    case "file_search":
+      return !item.results?.length && item.pattern?.trim() === text;
+    case "web_search":
+      return !item.results?.length && item.patterns?.join("\n").trim() === text;
+    default:
+      return false;
+  }
 }
 
 /** The row label already shows a search pattern unless the provider titled the search itself. */
@@ -51,21 +108,6 @@ export function fileSearchInspectorShowsPattern(
 ): boolean {
   const pattern = item.pattern?.trim();
   return Boolean(pattern && item.title && !item.title.includes(pattern));
-}
-
-export function fileChangeInspectorPath(
-  fileName: string,
-  workspaceRoot: string | undefined,
-  rowLabel: string | undefined,
-  hasOtherDetail: boolean,
-) {
-  const path = formatWorkspaceRelativePath(fileName, workspaceRoot);
-  const label = rowLabel?.trim().replaceAll("\\", "/");
-  return hasOtherDetail &&
-    label &&
-    (fileName.replaceAll("\\", "/") === label || path === label || path.endsWith(`/${label}`))
-    ? null
-    : path;
 }
 
 export function inspectorHasDetail(item: OrchestrationV2TurnItem): boolean {

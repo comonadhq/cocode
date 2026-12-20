@@ -129,11 +129,17 @@ jobs:
       - name: Check generated Expo GraphQL operations
         run: vp run --filter cocode generate --check
 
+      - name: Check generated Linear GraphQL operations
+        run: vp run --filter @cocode/issue-tracker-linear generate --check
+
+      - name: Check generated HTML preview assets
+        run: vp run html-render:generate --check
+
       - name: Check i18n catalogs
         run: vp run i18n:check
 
       - name: Check
-        run: vp check
+        run: vpr check
 
   build:
     name: Build and Typecheck
@@ -524,7 +530,7 @@ jobs:
           COCODE_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/wire-transfer-benchmark.json
         run: vp run --filter cocode test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
-      # integration/transferBudgetV2.integration.test.ts writes the report; exactly one shard
+      # benchmarks/transferBudgetV2.integration.test.ts writes the report; exactly one shard
       # produces these files. Gating the upload on their presence keeps a
       # single `thread-transfer-results` artifact per run, which is the name
       # thread-transfer-report.yml resolves.

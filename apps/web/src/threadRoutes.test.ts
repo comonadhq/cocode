@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@cocode/client-runtime/state/threads";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  ThreadSyncError,
+} from "@cocode/client-runtime/state/threads";
 import { ThreadId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -143,17 +146,8 @@ describe("threadRoutes", () => {
         ...route,
         unlistedThreadDetail: {
           ...EMPTY_ENVIRONMENT_THREAD_STATE,
-          error: Option.some("Connection interrupted"),
-        },
-      }),
-    ).toBe("failed");
-    expect(
-      resolveThreadRouteRenderState({
-        ...route,
-        unlistedThreadDetail: {
-          ...EMPTY_ENVIRONMENT_THREAD_STATE,
           status: "synchronizing",
-          error: Option.some("Connection interrupted"),
+          error: Option.some(new ThreadSyncError({ detail: "Connection interrupted" })),
         },
       }),
     ).toBe("failed");

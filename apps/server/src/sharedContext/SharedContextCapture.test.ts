@@ -36,8 +36,10 @@ import {
   SOURCE_CHUNK_BYTES,
 } from "@cocode/shared/sharedContext/capture";
 import { entityKey } from "./sync.ts";
+import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -46,12 +48,19 @@ import * as Result from "effect/Result";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as SecretResolver from "../secrets/SecretResolver.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
 import * as SharedContextRuntime from "./runtimeLayer.ts";
@@ -704,6 +713,42 @@ it.effect(
       }),
     );
     const persistenceLayer = Sqlite.layerMemory;
+    const layerSharedContextDeps = Layer.mergeAll(
+      TextGeneration.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ProviderInstallationGate.layer,
+            Layer.effect(
+              SourceControlProviderRegistry.SourceControlProviderRegistry,
+              SourceControlProviderRegistry.makeWithProviders([]),
+            ).pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  VcsDriverRegistry.layer.pipe(
+                    Layer.provide(VcsProcess.layer),
+                    Layer.provide(ProcessRunner.layer),
+                  ),
+                  TestSourceControlHost.layer(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      TextGenerators.layer.pipe(Layer.provide(SecretResolver.layer)),
+      ServerSecretStore.layer,
+    ).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ServerSettings.layerTest(),
+          ProviderInstanceRegistry.layerEmpty,
+          ServerConfig.layerTest(process.cwd(), { prefix: "cocode-sc-capture-wired-" }),
+        ),
+      ),
+      Layer.provideMerge(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
+      ),
+    );
     // Mirrors server.ts: SharedContextRuntime.layer and SharedContextRuntime.layerCapture sit above
     // and below provider hydration and each receive persistenceLayer so Layer memoization shares one store.
     const wiredLayer = Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStore.layer).pipe(
@@ -716,13 +761,7 @@ it.effect(
           getEnvironmentId: Effect.succeed(environmentId),
         }),
       ),
-      Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
-      Layer.provideMerge(Layer.mock(ServerSettings.ServerSettingsService)({})),
-      Layer.provideMerge(Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({})),
-      Layer.provideMerge(Layer.mock(TextGeneration.TextGeneration)({})),
-      Layer.provideMerge(Layer.mock(TextGenerators.TextGenerators)({})),
-      Layer.provideMerge(NodeCrypto.layer),
-      Layer.provide(NodeServices.layer),
+      Layer.provideMerge(layerSharedContextDeps),
     );
     return Effect.gen(function* () {
       const store = yield* initialize;

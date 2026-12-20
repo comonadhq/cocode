@@ -3,6 +3,7 @@ import {
   readHostCredentialSettings,
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
+import { T, Var } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 
@@ -46,14 +47,20 @@ export function SourceControlAppAccessNotice(props: {
   return (
     <View className="mb-4 gap-1 rounded-2xl bg-grouped-card px-4 py-3">
       <Text className="text-sm text-foreground-muted">
-        {appSignIn.appName} isn't installed on {owner}, so requests here use your own GitHub login
-        and its lower rate limit.
+        <T>
+          <Var>{appSignIn.appName}</Var> isn't installed on <Var>{owner}</Var>, so requests here use
+          your own GitHub login and its lower rate limit.
+        </T>
       </Text>
       <Pressable
         accessibilityRole="link"
         onPress={() => void tryOpenExternalUrl(appSignIn.installUrl, "provider-auth")}
       >
-        <Text className="text-sm font-cocode-bold text-foreground">Install on {owner}</Text>
+        <Text className="text-sm font-cocode-bold text-foreground">
+          <T>
+            Install on <Var>{owner}</Var>
+          </T>
+        </Text>
       </Pressable>
     </View>
   );

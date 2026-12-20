@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   onDebug: undefined as NativeReviewDiffViewProps["onDebug"],
   autoViewport: false,
   contentResetKeyLandsLate: false,
+  nativeMounts: 0,
   rows: vi.fn(),
   tokens: vi.fn(),
   highlight: vi.fn(),
@@ -45,6 +46,9 @@ function RawView({
   useLayoutEffect(() => {
     mocks.onDebug = onDebug;
   });
+  useLayoutEffect(() => {
+    mocks.nativeMounts += 1;
+  }, []);
   useImperativeHandle(nativeRef, () => ({
     async setRowsJson(value: string, resetKey?: string) {
       mocks.rows(value);
@@ -95,7 +99,11 @@ function RawView({
 
 vi.mock("expo", () => ({ requireNativeView: () => RawView }));
 vi.mock("react-native", () => ({
+  StyleSheet: { absoluteFill: {} },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => <div data-testid="default-loading" />,
 }));
 vi.mock("../../components/ui/EmptyState", () => ({
   EmptyState: ({
@@ -151,6 +159,7 @@ function setup(integrated = false) {
   mocks.onDebug = undefined;
   mocks.autoViewport = false;
   mocks.contentResetKeyLandsLate = false;
+  mocks.nativeMounts = 0;
   mocks.rows.mockClear();
   mocks.tokens.mockClear();
   mocks.highlight
@@ -262,12 +271,13 @@ function setup(integrated = false) {
     async mountPullRequest(targetFileId?: string) {
       await act(async () => root.render(<PullRequestDiff targetFileId={targetFileId} />));
     },
-    async showSection(contentResetKey: string) {
+    async showSection(contentResetKey: string, loadingFallback?: ReactNode) {
       await act(async () =>
         root.render(
           <NativeDiff
             rowsJson='[{"kind":"line","id":"r0"}]'
             contentResetKey={contentResetKey}
+            loadingFallback={loadingFallback}
             appearanceScheme="light"
             themeJson="{}"
             rowHeight={20}
@@ -288,6 +298,9 @@ function setup(integrated = false) {
         ),
       };
       await act(async () => root.render(<PullRequestDiff />));
+    },
+    get isDefaultLoadingShown() {
+      return container.querySelector("[data-testid=default-loading]") !== null;
     },
     get tokenRows() {
       return container.querySelector("[data-token-rows]")?.getAttribute("data-token-rows");
@@ -317,6 +330,13 @@ function setup(integrated = false) {
       const button = container.querySelector("button");
       expect(button?.textContent).toBe("Retry diff");
       act(() => button!.click());
+    },
+    rowsDecoded(contentResetKey: string) {
+      act(() =>
+        mocks.onDebug?.({
+          nativeEvent: { message: "rows-decoded", contentResetKey },
+        } as unknown as Parameters<NonNullable<NativeReviewDiffViewProps["onDebug"]>>[0]),
+      );
     },
     decodeFailure() {
       act(() =>
@@ -358,7 +378,18 @@ it("renders identical rows after switching sections when the reset key prop land
   expect(screen.container.textContent).toBe("Rendered diff");
 });
 
-it.each(["retry", "comment update"])(
+it("clears the loading status for rows-decoded events without a reset key", async () => {
+  using screen = setup(true);
+  await screen.showSection("thread:git:changes", "Loading diff…");
+  act(() =>
+    mocks.onDebug?.({
+      nativeEvent: { message: "rows-decoded" },
+    } as unknown as Parameters<NonNullable<NativeReviewDiffViewProps["onDebug"]>>[0]),
+  );
+  expect(screen.container.textContent).not.toContain("Loading diff…");
+});
+
+it.each(["retry"])(
   "re-highlights accepted rows after a native row failure, PR %s, and viewport revisit",
   async (recovery) => {
     using screen = setup(true);

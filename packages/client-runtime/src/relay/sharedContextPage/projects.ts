@@ -5,6 +5,7 @@ import type {
   ExposureTarget,
   ProjectLink,
 } from "@cocode/contracts/sharedContext";
+import { mSource, msg } from "gt-i18n";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import {
   choice,
@@ -74,18 +75,22 @@ function bindingStop(
       return null;
     case "relink-required":
       return {
-        status: { label: "Stopped · environment needs relink", tone: "warning" },
-        detail: `${environment} must be linked again before this checkout shares new work.`,
+        status: { label: msg("Stopped · environment needs relink"), tone: "warning" },
+        detail: mSource(
+          msg`${{ environment }} must be linked again before this checkout shares new work.`,
+        ),
       };
     case "revoked":
       return {
-        status: { label: "Stopped · environment no longer linked", tone: "warning" },
-        detail: `${environment} no longer shares with your account. Link it again in CoCode Connect to share from this checkout.`,
+        status: { label: msg("Stopped · environment no longer linked"), tone: "warning" },
+        detail: mSource(
+          msg`${{ environment }} no longer shares with your account. Link it again in CoCode Connect to share from this checkout.`,
+        ),
       };
     case undefined:
       return {
-        status: { label: "Stopped · environment not linked", tone: "neutral" },
-        detail: `${environment} is not linked to your account.`,
+        status: { label: msg("Stopped · environment not linked"), tone: "neutral" },
+        detail: mSource(msg`${{ environment }} is not linked to your account.`),
       };
     default: {
       const unhandled: never = binding;
@@ -115,9 +120,9 @@ export function buildProjects(
       (project) => json([project.environmentId, project.localProjectId]) === values.local,
     );
   const linkForm: PanelForm = {
-    title: "Link a project",
-    description: "Choose each link yourself. Capture and sharing stay separate controls.",
-    submitLabel: "Link project",
+    title: msg("Link a project"),
+    description: msg("Choose each link yourself. Capture and sharing stay separate controls."),
+    submitLabel: msg("Link project"),
     fields: [
       choice(
         "local",
@@ -186,10 +191,11 @@ export function buildProjects(
         state: link.state,
         status:
           link.state === "replaced"
-            ? { label: "Replaced by a newer link", tone: "neutral" }
-            : { label: "Unlinked", tone: "neutral" },
-        detail:
+            ? { label: msg("Replaced by a newer link"), tone: "neutral" }
+            : { label: msg("Unlinked"), tone: "neutral" },
+        detail: msg(
           "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
+        ),
       };
     const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
     const stopped = bindingStop(
@@ -201,10 +207,10 @@ export function buildProjects(
       ...common,
       state: "active",
       status: !link.captureEnabled
-        ? { label: "Capture off", tone: "neutral" }
+        ? { label: msg("Capture off"), tone: "neutral" }
         : paused
-          ? { label: "Paused for the whole account", tone: "warning" }
-          : (stopped?.status ?? { label: "Capture on", tone: "success" }),
+          ? { label: msg("Paused for the whole account"), tone: "warning" }
+          : (stopped?.status ?? { label: msg("Capture on"), tone: "success" }),
       detail: stopped?.detail ?? null,
       capture: {
         checked: link.captureEnabled,
@@ -228,11 +234,13 @@ export function buildProjects(
       workScope: {
         label:
           selected === null
-            ? "Topic: automatic (matches branch)"
-            : `Topic: ${topicLabel(data, selected) ?? "a chosen topic"}`,
+            ? msg("Topic: automatic (matches branch)")
+            : mSource(
+                msg`Topic: ${{ topic: topicLabel(data, selected) ?? msg("a chosen topic") }}`,
+              ),
         choose: named(`Choose topic for ${place}`, {
           kind: "work-scope",
-          label: "Choose topic",
+          label: msg("Choose topic"),
           link,
           after: null,
         }),
@@ -262,10 +270,11 @@ export function buildProjects(
     title: SECTION_TITLES.projects,
     meaning: "A shared project collects memories and plans from the checkouts you link to it.",
     create: formAction("Create shared project", {
-      title: "Create a shared project",
-      description:
+      title: msg("Create a shared project"),
+      description: msg(
         "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. Link each project you want to share yourself.",
-      submitLabel: "Create project",
+      ),
+      submitLabel: msg("Create project"),
       fields: [field("name", "Name")],
       command: (values) => ({ _tag: "create-shared-project", name: values.name }),
     }),
@@ -273,11 +282,11 @@ export function buildProjects(
       shared.length === 0 || linkable.length === 0 ? null : formAction("Link project", linkForm),
     linkHint:
       shared.length === 0
-        ? "Create a shared project first."
+        ? msg("Create a shared project first.")
         : accountIds.size === 0
           ? NO_ACCOUNT_ENVIRONMENT
           : linkable.length === 0
-            ? "Open a project on an environment that is linked to your account."
+            ? msg("Open a project on an environment that is linked to your account.")
             : null,
     rows: shared.map((project) => {
       const links = overview.links.filter(
@@ -289,7 +298,7 @@ export function buildProjects(
         name: project.name,
         summary:
           active === 0
-            ? "No linked checkouts"
+            ? msg("No linked checkouts")
             : plural(active, "linked checkout", "linked checkouts"),
         moreName: `More actions: ${project.name}`,
         links: links.map(linkRow),
@@ -309,7 +318,7 @@ export function buildProjects(
         ),
         deleteHistory: named(`Delete history of ${project.name}`, {
           kind: "delete",
-          label: "Delete project history",
+          label: msg("Delete project history"),
           scope: { _tag: "shared-project", sharedProjectId: project.sharedProjectId },
         }),
       };
@@ -343,18 +352,18 @@ function projectLinkState(
 
 function granted(grant: ExposureGrant, project: ProjectLinkState): Sharing {
   if (!grant.enabled)
-    return { enabled: false, status: { label: "Sharing off", tone: "neutral" }, project };
+    return { enabled: false, status: { label: msg("Sharing off"), tone: "neutral" }, project };
   switch (project) {
     case "linked":
-      return { enabled: true, status: { label: "Sharing on", tone: "success" }, project };
+      return { enabled: true, status: { label: msg("Sharing on"), tone: "success" }, project };
     case "not-linked":
       return {
         enabled: true,
-        status: { label: "Sharing on · project not linked", tone: "warning" },
+        status: { label: msg("Sharing on · project not linked"), tone: "warning" },
         project,
       };
     case "unknown":
-      return { enabled: true, status: { label: "Sharing on", tone: "neutral" }, project };
+      return { enabled: true, status: { label: msg("Sharing on"), tone: "neutral" }, project };
     default: {
       const unhandled: never = project;
       return unhandled;
@@ -366,19 +375,19 @@ function defaultSharing(target: ExposureTarget, project: ProjectLinkState): Shar
   if (project === "not-linked")
     return {
       enabled: false,
-      status: { label: "Not shared · project not linked", tone: "neutral" },
+      status: { label: msg("Not shared · project not linked"), tone: "neutral" },
       project,
     };
   return target._tag === "thread" && project === "linked"
     ? {
         enabled: true,
         status: {
-          label: "On by default for your own turns, off in guest-shared threads",
+          label: msg("On by default for your own turns, off in guest-shared threads"),
           tone: "success",
         },
         project,
       }
-    : { enabled: false, status: { label: "Not shared", tone: "neutral" }, project };
+    : { enabled: false, status: { label: msg("Not shared"), tone: "neutral" }, project };
 }
 
 function destinationRow(
@@ -392,7 +401,7 @@ function destinationRow(
   return {
     key: exposureKey(target),
     kind: target._tag,
-    kindLabel: target._tag === "thread" ? "Thread" : "Scheduled task",
+    kindLabel: target._tag === "thread" ? msg("Thread") : msg("Scheduled task"),
     label: title,
     environment,
     status,
@@ -451,7 +460,11 @@ function nothingToChoose(
     away.length === accountIds.size
       ? "Connect to an environment from this device to list its threads and scheduled tasks."
       : "No threads or scheduled tasks yet.";
-  return away.length === 0 ? lead : `${lead} Not connected from this device: ${away.join(", ")}.`;
+  return away.length === 0
+    ? lead
+    : mSource(
+        msg`${{ lead }} Not connected from this device: ${{ environments: away.join(", ") }}.`,
+      );
 }
 
 export const DESTINATION_CHOICE_CAP = 40;

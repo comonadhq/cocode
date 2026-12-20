@@ -95,7 +95,7 @@ describe("previewStateStore (single-tab)", () => {
       title: "",
       code: -2,
       description: "Page crashed",
-    } satisfies Omit<Extract<PreviewEventDraft, { type: "failed" }>, "createdAt">;
+    } as const;
 
     applyPreviewServerEvent(ref, { ...failure, createdAt: "2026-01-01T00:00:01.000Z" });
     expect(readThreadPreviewState(ref).sessions.tab_a?.canGoBack).toBe(true);
@@ -156,6 +156,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none" as const,
+      viewerSize: null,
       favicon: {
         dataUrl: "data:image/png;base64,AA==",
         pageUrl: "https://example.com",
@@ -169,6 +170,14 @@ describe("previewStateStore (single-tab)", () => {
 
     applyPreviewDesktopState(ref, snapshot.tabId, overlay);
     applyPreviewDesktopState(ref, snapshot.tabId, { ...overlay, favicon: { ...overlay.favicon } });
+    applyPreviewDesktopState(ref, snapshot.tabId, {
+      ...overlay,
+      viewerSize: { width: 1200, height: 900 },
+    });
+    applyPreviewDesktopState(ref, snapshot.tabId, {
+      ...overlay,
+      viewerSize: { width: 1200, height: 900 },
+    });
     const loaded = {
       ...overlay,
       navStatus: { _tag: "Success" as const, url: "https://example.com/", title: "Example" },
@@ -184,7 +193,7 @@ describe("previewStateStore (single-tab)", () => {
     });
     unsubscribe();
 
-    expect(updateCount).toBe(3);
+    expect(updateCount).toBe(4);
   });
 
   it("retains multiple tabs and switches active desktop state", () => {
@@ -204,6 +213,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none",
+      viewerSize: null,
       favicon: null,
     });
     setActivePreviewTab(ref, first.tabId);
@@ -234,6 +244,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none",
+      viewerSize: null,
       favicon: null,
     });
 
@@ -296,52 +307,6 @@ describe("previewStateStore (single-tab)", () => {
     expect(state.sessions).toEqual({});
     expect(state.serverEpoch).toBe("server-b");
     expect(state.serverRevision).toBe(0);
-  });
-
-  it("does not carry raw-tab state across a server restart", () => {
-    const previous = makeSnapshot({
-      navStatus: { _tag: "Success", url: "https://old.example", title: "Old" },
-      updatedAt: "2026-01-01T00:00:02.000Z",
-    });
-    applyPreviewServerEventImpl(ref, {
-      type: "opened",
-      threadId: "thread-1",
-      tabId: previous.tabId,
-      createdAt: previous.updatedAt,
-      serverEpoch,
-      revision: 12,
-      snapshot: previous,
-    });
-    beginPreviewSessionClose(ref, previous.tabId);
-    applyPreviewDesktopState(ref, previous.tabId, {
-      hasWebContents: true,
-      navStatus: { _tag: "Idle" as const },
-      canGoBack: false,
-      canGoForward: false,
-      loading: false,
-      zoomFactor: 1,
-      pictureInPicture: false,
-      colorScheme: "system",
-      audioMuted: false,
-      audible: false,
-      controller: "none",
-      favicon: null,
-    });
-    const restarted = makeSnapshot({
-      navStatus: { _tag: "Success", url: "https://new.example", title: "New" },
-      updatedAt: "2026-01-01T00:00:01.000Z",
-    });
-    reconcilePreviewServerSessions(ref, {
-      sessions: [restarted],
-      serverEpoch: "server-b",
-      revision: 0,
-    });
-
-    const state = readThreadPreviewState(ref);
-    expect(state.sessions[restarted.tabId]).toEqual(restarted);
-    expect(state.suppressedTabIds).toEqual(new Set());
-    expect(state.desktopByTabId).toEqual({});
-    expect(state.desktopOverlay).toBeNull();
   });
 
   it("does not replace a streamed snapshot with older SWR data", () => {

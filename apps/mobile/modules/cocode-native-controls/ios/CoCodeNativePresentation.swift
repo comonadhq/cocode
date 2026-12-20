@@ -7,25 +7,28 @@ final class CoCodePresentationSources {
     init(_ view: UIView) { self.view = view }
   }
 
+  /// The same file embedded twice registers twice; removing one copy keeps the other.
   private var entries: [String: [Entry]] = [:]
 
   func register(_ view: UIView, identifier: String) {
-    var copies = entries[identifier, default: []].filter { $0.view != nil && $0.view !== view }
-    copies.append(Entry(view))
-    entries[identifier] = copies
+    var list = (entries[identifier] ?? []).filter { $0.view != nil && $0.view !== view }
+    list.append(Entry(view))
+    entries[identifier] = list
   }
 
   func remove(_ view: UIView, identifier: String) {
-    let copies = entries[identifier, default: []].filter { $0.view != nil && $0.view !== view }
-    entries[identifier] = copies.isEmpty ? nil : copies
+    let list = (entries[identifier] ?? []).filter { $0.view != nil && $0.view !== view }
+    entries[identifier] = list.isEmpty ? nil : list
   }
 
   func view(for identifier: String) -> UIView? {
-    let views = entries[identifier, default: []].compactMap { $0.view?.subviews.first }
-    return views.last(where: { view in
+    let views = (entries[identifier] ?? []).compactMap(\.view)
+    // Prefer an on-screen copy, the latest first; use the child bounds, not the wrapper's stretched ones.
+    let source = views.last(where: { view in
       guard let window = view.window else { return false }
       return window.bounds.intersects(view.convert(view.bounds, to: window))
     }) ?? views.last
+    return source?.subviews.first
   }
 }
 
@@ -37,16 +40,9 @@ final class CoCodePresentationSourceView: ExpoView {
       if !identifier.isEmpty { sources?.register(self, identifier: identifier) }
     }
   }
-  var galleryIdentifier: String? {
-    didSet {
-      if let oldValue { sources?.remove(self, identifier: oldValue) }
-      if let galleryIdentifier { sources?.register(self, identifier: galleryIdentifier) }
-    }
-  }
 
   deinit {
     sources?.remove(self, identifier: identifier)
-    if let galleryIdentifier { sources?.remove(self, identifier: galleryIdentifier) }
   }
 }
 

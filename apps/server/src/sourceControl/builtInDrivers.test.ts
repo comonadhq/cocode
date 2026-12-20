@@ -1,9 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { SourceControlProviderKind } from "@cocode/contracts";
-import type { SourceControlDriverInstance } from "@cocode/source-control-core/server/driver";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import { fakeSourceControlDriverInstance } from "@cocode/source-control-testing/fakeSourceControlDriver";
@@ -16,19 +14,6 @@ import { FetchHttpClient } from "effect/http";
 
 import * as BuiltInDrivers from "./builtInDrivers.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
-
-type BuildDriver = (
-  kind: string,
-) => Effect.Effect<SourceControlDriverInstance, never, Scope.Scope | FeatureFlags.FeatureFlags>;
-const mock = vi.hoisted(() => vi.fn<BuildDriver>());
-vi.mock("@cocode/source-control-github/server/driver", async () => {
-  const Effect = await import("effect/Effect");
-  return { driver: { make: Effect.suspend(() => mock("github")) } };
-});
-vi.mock("@cocode/source-control-gitlab/server/driver", async () => {
-  const Effect = await import("effect/Effect");
-  return { driver: { make: Effect.suspend(() => mock("gitlab")) } };
-});
 
 const kind = SourceControlProviderKind.make;
 const layerTest = Layer.mergeAll(
@@ -44,10 +29,8 @@ function setup() {
   const built: string[] = [];
   const closed: string[] = [];
   const failing = new Set<string>();
-  mock.mockImplementation((name) =>
+  const makeDriver = (name: string) =>
     Effect.gen(function* () {
-      const flags = yield* FeatureFlags.FeatureFlags;
-      assert.isFalse(flags.tanstackSource);
       if (failing.delete(name)) return yield* Effect.die(new Error(`${name} failed to load`));
       built.push(name);
       yield* Effect.addFinalizer(() =>
@@ -56,26 +39,34 @@ function setup() {
         }),
       );
       return fakeSourceControlDriverInstance(name);
-    }),
-  );
-  return { built, closed, failing };
+    });
+  return {
+    built,
+    closed,
+    failing,
+    loaders: {
+      ...BuiltInDrivers.DriverLoaders.defaultValue(),
+      github: async () => ({ driver: { make: makeDriver("github") } }),
+      gitlab: async () => ({ driver: { make: makeDriver("gitlab") } }),
+    },
+  };
 }
 
 it.effect(
   "[control:sync-fix-50226] loads selected drivers once, retries failed loads, and exposes loaded instances in order",
   () => {
-    const { built, closed, failing } = setup();
+    const { built, closed, failing, loaders } = setup();
     return Effect.gen(function* () {
       const scope = yield* Scope.make();
-      const drivers = yield* BuiltInDrivers.make.pipe(Effect.provideService(Scope.Scope, scope));
+      const drivers = yield* BuiltInDrivers.make.pipe(
+        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(BuiltInDrivers.DriverLoaders, loaders),
+      );
       assert.deepStrictEqual(
         drivers.kinds,
-        sourceControlDefinitions.definitions
-          .map(({ kind }) => kind)
-          .filter((kind) => kind !== "tanstack-source"),
+        sourceControlDefinitions.definitions.map(({ kind }) => kind),
       );
       assert.deepStrictEqual(drivers.loaded(), []);
-      assert.strictEqual(yield* drivers.get(kind("tanstack-source")), null);
       assert.strictEqual(yield* drivers.get(kind("missing")), null);
       assert.deepStrictEqual(built, []);
       failing.add("gitlab");

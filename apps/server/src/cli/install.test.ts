@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -60,7 +59,7 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
         const older = path.join(runtimeDir, "versions/0.0.1/cocode");
         const alias = path.join(root, "alias");
         yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-        yield* fs.makeDirectory(path.dirname(older));
+        yield* fs.makeDirectory(path.dirname(older), { recursive: true });
         yield* fs.writeFileString(older, "", { mode: 0o755 });
         yield* fs.symlink(path.join(root, ".cocode"), alias);
         for (const present of [true, false]) {
@@ -75,7 +74,7 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
       }),
   );
 
-  it.effect("links the running runtime, records it, and never replaces another cocode", () =>
+  it.effect("installs the running runtime, records it, and never replaces another cocode", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -154,37 +153,31 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
       yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
 
-      yield* fs.remove(link);
-      yield* fs.symlink(older, link);
-      const blocked = installCli().pipe(
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fs,
-          rename: () =>
-            Effect.fail(
-              new PlatformError.PlatformError(
-                new PlatformError.SystemError({
-                  _tag: "PermissionDenied",
-                  module: "FileSystem",
-                  method: "rename",
-                  pathOrDescriptor: link,
-                }),
-              ),
-            ),
-        }),
+      // A script an earlier install wrote is ours too.
+      yield* fs.writeFileString(link, posixLauncherScript(older));
+      yield* provide(installCli());
+      assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+
+      // install.sh can have written the script through a symlinked COCODE_HOME.
+      yield* fs.makeDirectory(path.dirname(older));
+      yield* fs.writeFileString(older, "", { mode: 0o755 });
+      yield* fs.symlink(path.join(root, ".cocode"), alias);
+      yield* fs.writeFileString(
+        link,
+        posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/cocode")),
       );
-      assert.include((yield* provide(blocked).pipe(Effect.flip)).message, "Could not write");
-      assert.equal(yield* fs.readLink(link), older);
-      assert.deepEqual(yield* fs.readDirectory(path.dirname(link)), ["cocode"]);
+      yield* provide(installCli());
+      assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
 
       // An empty spot is created exclusively: a file that appears first is kept.
       yield* fs.remove(link);
       const racing = installCli().pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
-          link: (target, path) =>
+          link: (from, to) =>
             fs
-              .writeFileString(path, "#!/bin/sh\necho raced\n")
-              .pipe(Effect.andThen(fs.link(target, path))),
+              .writeFileString(to, "#!/bin/sh\necho raced\n")
+              .pipe(Effect.andThen(fs.link(from, to))),
         }),
       );
       assert.include((yield* provide(racing).pipe(Effect.flip)).message, "Could not write");
@@ -221,6 +214,17 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
       // A PowerShell command for this window; the saved PATH is left to the user.
       assert.equal(windowsInstalled.pathCommand, `$env:Path += ';${path.join(root, "bin")}'`);
+      // A shim written through a junctioned CoCode home is still ours.
+      const olderExe = path.join(runtimeDir, "versions/0.0.1/cocode.exe");
+      yield* fs.writeFileString(olderExe, "");
+      const junction = path.join(root, "junction");
+      yield* fs.symlink(path.join(root, ".cocode"), junction);
+      yield* fs.writeFileString(
+        shim,
+        `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.1/cocode.exe")}" %*`,
+      );
+      yield* windows(installCli());
+      assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
       const unrunnable = yield* windows(
         installCli().pipe(
           Effect.provideService(
@@ -276,6 +280,7 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
         yield* offer(false, { args: ["status", "--json"] });
         yield* offer(false, { args: ["up", "--yes"] });
         yield* offer(false, { args: ["status", "--json=true"] });
+        yield* offer(false, { args: ["auth", "session", "issue", "--token-only"] });
         const globalBin = path.join(root, "global-bin");
         yield* fs.makeDirectory(globalBin);
         yield* fs.writeFileString(path.join(globalBin, "cocode"), "");
@@ -297,7 +302,7 @@ it.layer(NodeServices.layer)("cocode install", (it) => {
         asked = 0;
 
         // A runner's own .bin on PATH, even found through a bare launcher record, is not an installed cocode.
-        const npxBin = path.join(npmPackage, "../../.bin");
+        const npxBin = path.join(npmPackage, "../.bin");
         const pnpmBin = path.join(root, ".cache/pnpm/dlx/abc/node_modules/.bin");
         for (const bin of [npxBin, pnpmBin]) {
           yield* fs.makeDirectory(bin, { recursive: true });

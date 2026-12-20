@@ -57,6 +57,7 @@ function createConfirmDialogQueue() {
         if (state.status === "idle") showNext();
       });
     },
+    // A late click or animation callback must never answer the next question.
     respond(shown: ConfirmDialogState, confirmed: boolean) {
       if (state !== shown || state.status !== "confirming") return;
       pending.shift()?.resolve(confirmed);
@@ -70,9 +71,10 @@ function createConfirmDialogQueue() {
 }
 
 const mainQueue = createConfirmDialogQueue();
-const popoutQueues = new WeakMap<Pick<Window, "closed">, typeof mainQueue>();
+const popoutQueues = new WeakMap<Window, typeof mainQueue>();
 
-export function confirmDialogsFor(view: Pick<Window, "closed">) {
+/** Each window mounts its own host. Unmounting cancels its active and queued questions. */
+export function confirmDialogsFor(view: Window) {
   if (view === globalThis.window) return mainQueue;
   let queue = popoutQueues.get(view);
   if (!queue) {
@@ -91,7 +93,7 @@ function workingWindow() {
 export function requestConfirmDialog(
   message: string,
   options?: ConfirmDialogOptions,
-  view: Pick<Window, "closed"> = workingWindow(),
+  view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;
   return confirmDialogsFor(view).request(message, options);

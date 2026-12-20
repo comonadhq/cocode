@@ -214,30 +214,31 @@ describe("AcpClientTerminals", () => {
     },
   );
 
-  it.live.each([
-    { text: "a".repeat(64) + "TAIL", limit: 16 },
-    { text: "€".repeat(16) + "TAIL", limit: 6 },
-  ])("truncates buffered output from the beginning at the $limit byte limit", ({ text, limit }) =>
-    withTerminals((terminals) =>
-      Effect.gen(function* () {
-        const created = yield* terminals.create({
-          sessionId: "session",
-          command: process.execPath,
-          args: ["-e", `process.stdout.write(${JSON.stringify(text)});`],
-          outputByteLimit: limit,
-        });
-        yield* terminals.waitForExit({ sessionId: "session", terminalId: created.terminalId });
+  it.live.each([{ text: "a".repeat(64) + "TAIL", limit: 16 }])(
+    "truncates buffered output from the beginning at the $limit byte limit",
+    ({ text, limit }) =>
+      withTerminals((terminals) =>
+        Effect.gen(function* () {
+          const created = yield* terminals.create({
+            sessionId: "session",
+            command: process.execPath,
+            // One write per timer tick so the buffer trims across many chunks.
+            args: [
+              "-e",
+              `const t = ${JSON.stringify(text)}; let i = 0; const w = () => { if (i < t.length) { process.stdout.write(t[i++]); setTimeout(w); } }; w();`,
+            ],
+            outputByteLimit: limit,
+          });
+          yield* terminals.waitForExit({ sessionId: "session", terminalId: created.terminalId });
 
-        const output = yield* terminals.output({
-          sessionId: "session",
-          terminalId: created.terminalId,
-        });
-        expect(output.truncated).toBe(true);
-        expect(output.output.endsWith("TAIL")).toBe(true);
-        expect(Buffer.byteLength(output.output)).toBeLessThanOrEqual(limit);
-        expect(output.output).not.toContain("\uFFFD");
-      }),
-    ),
+          const output = yield* terminals.output({
+            sessionId: "session",
+            terminalId: created.terminalId,
+          });
+          expect(output.truncated).toBe(true);
+          expect(output.output).toBe(text.slice(-limit));
+        }),
+      ),
   );
 
   it.live("kills long-running commands and rejects released terminal handles", () =>

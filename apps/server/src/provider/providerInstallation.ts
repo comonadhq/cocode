@@ -65,6 +65,7 @@ type InstallationError =
   | CodexInstallation.CodexInstallationError
   | VendorCliInstallation.VendorCliInstallationError;
 
+/** One instance's installer: CoCode's managed download, or the vendor's own script. */
 interface InstallRoute {
   readonly start: Effect.Effect<ProviderInstallState, InstallationError>;
   readonly cancel: (operationId: string) => Effect.Effect<ProviderInstallState, InstallationError>;
@@ -94,11 +95,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   ) {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ProviderSetupError({
             instanceId,
             operation,
             detail: "Could not read provider installation settings.",
+            cause,
           }),
       ),
     );
@@ -129,6 +131,10 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     remove: undefined,
   });
 
+  // Google's script first, so `agy` lands on PATH like a manual install; the managed runtime
+  // when the script fails or its CLI cannot run here. Clients see one operation either way.
+  // A managed runtime that is already there keeps its own updates and reinstalls, and a compatible
+  // `agy` already on PATH means the user asked for the managed runtime (the script would stop there).
   const antigravityRoute = (env: NodeJS.ProcessEnv): InstallRoute => {
     const managed = managedRoute(antigravityInstallation);
     const compatiblePath = antigravityInstallation.resolveCompatiblePath(env);
@@ -159,6 +165,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     });
     return {
       ...managed,
+      // A running vendor install owns the work, even after its fallback made a managed runtime.
       start: Effect.all([
         vendorInstallation.state("antigravity"),
         antigravityInstallation.state,
@@ -172,12 +179,14 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
           );
         }),
       ),
+      // The vendor service refuses only ids it does not own (running or current).
       cancel: (operationId) =>
         vendorInstallation.cancel("antigravity", operationId).pipe(
           Effect.catchTags({
             VendorCliInstallationError: () => antigravityInstallation.cancel(operationId),
           }),
         ),
+      // The vendor operation is the newest news until the managed state changes and sets it to idle.
       changes: Stream.zipLatest(
         vendorInstallation.changes("antigravity"),
         antigravityInstallation.changes,
@@ -214,6 +223,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         detail:
           "This instance uses a custom executable. Clear its binary path to manage installation in CoCode.",
       });
+    // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(
       yield* mergeProviderInstanceEnvironment(entry?.environment),
     );
@@ -225,6 +235,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       if (refuseCustomExecutable && binaryPath && binaryPath !== "codex") {
         return yield* customExecutable();
       }
+      // Managed setup keeps CoCode's private download; any other Codex uses OpenAI's script.
       return config.setupMode === "managed"
         ? { driver, route: managedRoute(codexInstallation) }
         : { driver, route: vendorRoute("codex", env) };
@@ -247,12 +258,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   });
 
   const failure = (instanceId: ProviderInstanceId) => (error: InstallationError) =>
-    new ProviderSetupError({
-      instanceId,
-      operation: error.operation,
-      detail: error.detail,
-      cause: error.cause,
-    });
+    new ProviderSetupError({ instanceId, operation: error.operation, detail: error.detail });
 
   // Every instance without a custom executable runs the one managed runtime, so an install
   // replaces the runtime behind all of their model lists, not only the instance that asked.
@@ -290,11 +296,15 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       Stream.changesWith((previous, next) => previous.operationId === next.operationId),
     );
 
+  // Watched for the server's lifetime: the provider update flow starts installs too, and one
+  // can finish while every client is disconnected. An operation is checked once.
   yield* antigravityInstallation.changes.pipe(
     succeededOnce,
     Stream.runForEach(() => checkManagedRuntimeInstances().pipe(Effect.ignore({ log: true }))),
     Effect.forkIn(scope),
   );
+  // A vendor script finished: re-probe so instances report the new CLI without a restart. A
+  // managed fallback for Antigravity is already covered by the watch above.
   yield* vendorInstallation.changes("antigravity").pipe(
     succeededOnce,
     Stream.filter((state) => state.source === "local"),
@@ -324,6 +334,8 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     return yield* route.cancel(input.operationId).pipe(Effect.mapError(failure(input.instanceId)));
   });
 
+  // Watching an installation is when its owner can act on an update, so the
+  // lookup runs then, in the background, unless update checks are off.
   const subscribe = (input: ProviderSetupInput) =>
     Stream.unwrap(
       requireRoute(input.instanceId, "observe-install").pipe(

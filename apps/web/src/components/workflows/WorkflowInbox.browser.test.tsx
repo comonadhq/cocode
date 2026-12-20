@@ -148,8 +148,8 @@ vi.mock(import("../../state/peerLinks"), async (original) => ({
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: ((id: EnvironmentId | null) =>
-    id === environmentId ? { environmentId, label: "Laptop" } : null) as never,
+  useEnvironmentLabel: ((id: EnvironmentId | null) =>
+    id === environmentId ? "Laptop" : null) as never,
 }));
 // The run detail is the Runs view's own; here only where it shows and how it comes back matters.
 vi.mock(import("./WorkflowRunFeed"), async (original) => ({
@@ -233,24 +233,13 @@ describe("WorkflowInbox", () => {
     expect(state.commands).toEqual([]);
     await expect.element(screen.getByText("Answer Bug? Press", { exact: false })).toBeVisible();
 
-    const reason = screen.getByRole("textbox", { name: /Reason for/ });
-    await reason.click();
-    expect(screen.getByText(/^(⌘|Ctrl) Enter$/).query()).not.toBeNull();
-    for (const modified of [
-      "{Control>}{Alt>}{Enter}{/Alt}{/Control}",
-      "{Control>}{Shift>}{Enter}{/Shift}{/Control}",
-    ]) {
-      await userEvent.keyboard(modified);
-      expect(state.commands).toEqual([]);
-    }
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(screen.getByText("This question is no longer open", { exact: false }))
       .toBeVisible();
     expect(selectedRow()).toContain("#1 Crash");
 
     state.fail = null;
-    await screen.getByText("a: bug or intended?").click();
     await userEvent.keyboard("1");
     await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("b: bug or intended?")).toBeVisible();

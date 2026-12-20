@@ -144,13 +144,23 @@ const make = Effect.gen(function* () {
     linkedAccess: linked.access,
   });
 
+  // One answer per card at a time: two answers racing on one card must not
+  // both link. Other cards go on while a slow peer holds one.
   const answerLocks = yield* KeyedLock.make<TurnItemId>();
-  const cardStateLocks = yield* KeyedLock.make<ThreadId>();
+  // Per thread, held only to read a card before answering and to record the
+  // answer, never while linking. A link ends older cards for the same
+  // machine, but not one already being answered (its key is in answerLocks);
+  // an answer that starts after that reads the ended card and links nothing.
+  const lifecycleLocks = yield* KeyedLock.make<ThreadId>();
 
+  /**
+   * Closes a card still waiting when its agent retries naming a machine linked
+   * meanwhile. Nothing wakes the agent: the retry itself returns the link.
+   */
   const closeAsLinked = (threadId: ThreadId, turnItemId: TurnItemId, linked: PeerLink) =>
     answerLocks.withLock(
       turnItemId,
-      cardStateLocks.withLock(
+      lifecycleLocks.withLock(
         threadId,
         Effect.gen(function* () {
           const card = yield* readCard(threadId, turnItemId);
@@ -181,10 +191,10 @@ const make = Effect.gen(function* () {
         "cocode_environment_link",
       );
       const threadId = threadScope.thread.threadId;
-      if (!(yield* peerLinks.enabled)) {
+      if (peerLinks.disabled !== undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+          message: peerLinks.disabled,
         });
       }
       const unreadable = (error: unknown) =>
@@ -232,6 +242,7 @@ const make = Effect.gen(function* () {
         }
       }
       const key = input.clientRequestId ?? (yield* random.uuidV4());
+      // A retry with the same clientRequestId finds this card and records nothing.
       const turnItemId = cardId(threadId, scope.requestNamespace, key);
       if (input.clientRequestId !== undefined) {
         const existing = yield* readCard(threadId, turnItemId).pipe(Effect.mapError(unreadable));
@@ -252,6 +263,8 @@ const make = Effect.gen(function* () {
             "Asking to link an environment requires an active run owned by this MCP provider session.",
         });
       }
+      // Anything can answer at an address as any machine, so a card for an
+      // address names none. The client names it from addresses it already has.
       yield* record(
         {
           id: turnItemId,
@@ -339,7 +352,7 @@ const make = Effect.gen(function* () {
         "orchestration_v2.thread_id": input.threadId,
         "link_request.answer": input.answer.type,
       });
-      const card = yield* cardStateLocks.withLock(
+      const card = yield* lifecycleLocks.withLock(
         input.threadId,
         Effect.gen(function* () {
           const card = yield* readCard(input.threadId, input.turnItemId).pipe(
@@ -356,6 +369,8 @@ const make = Effect.gen(function* () {
           return { ...card, runId: card.runId, nodeId: card.nodeId };
         }),
       );
+      // An id beside an address is what answered there, recorded by an older
+      // server. Linking that machine could send its pairing code to the address.
       const outcome: LinkRequestOutcome =
         card.url !== undefined &&
         card.environmentId !== undefined &&
@@ -368,7 +383,7 @@ const make = Effect.gen(function* () {
           : yield* answerOutcome(input.answer);
       // If Stop closed the card while linking, the card keeps that; the link
       // itself stands and Settings lists it.
-      yield* cardStateLocks.withLock(
+      yield* lifecycleLocks.withLock(
         input.threadId,
         Effect.flatMap(answerLocks.activeKeys, (answering) =>
           record(
@@ -396,6 +411,10 @@ const make = Effect.gen(function* () {
   return PeerLinkRequests.of({ request, answer });
 });
 
+/**
+ * Turn item ids are global; scope the key to this thread and provider session,
+ * since a later session may reuse it.
+ */
 const cardId = (threadId: ThreadId, requestNamespace: string, key: string) =>
   TurnItemId.make(
     `turn-item:link-request:${encodeURIComponent(threadId)}:${encodeURIComponent(requestNamespace)}:${encodeURIComponent(key)}`,
@@ -426,6 +445,7 @@ const resultOf = (card: LinkRequestItem): OrchestratorMcpEnvironmentLinkResult =
   }
 };
 
+/** What the agent's words call the target: its address, its id, or the user's pick. */
 const linkTarget = (card: Pick<LinkRequestItem, "url" | "environmentId">) =>
   card.url ?? card.environmentId ?? "a machine";
 
@@ -442,7 +462,7 @@ const outcomeNotice = (
     case "linked": {
       const label = outcome.linkedLabel ?? target;
       return {
-        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there.`,
+        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there: to run a task there and report back in this conversation, use delegate_task with target.environmentId ${outcome.linkedEnvironmentId}. Use cocode_thread_handoff only when the user asks to move this conversation there.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "completed",

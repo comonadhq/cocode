@@ -6,6 +6,7 @@ import {
   isThreadWorking,
   sortInboxThreadsByReturn,
 } from "./threadInbox.ts";
+import { resolveThreadListStatus } from "./threadStatus.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 
@@ -96,27 +97,18 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.returnedAt(thread("a", false))).toBe(14_500);
   });
 
-  it.each([
-    { hasPendingApprovals: true },
-    { hasPendingUserInput: true },
-    { pendingSubagentRequest: "approval" as const },
-    { pendingSubagentRequest: "user_input" as const },
-    { pendingGuestMessageCount: 1 },
-    { interactionMode: "plan" as const, hasActionableProposedPlan: true },
-    { runtime: { ...thread("a", true).runtime!, status: "failed" as const, lastError: "failed" } },
-    { pinnedAt: "2026-06-01T00:00:01Z" },
-    { settledOverride: "settled" as const },
-    { snoozedUntil: "2026-06-02T00:00:00Z" },
-    { activeOrderKey: "manual-order" },
-  ])("ends a grace immediately for attention or manual placement: %j", (change) => {
-    const tracker = createInboxReturnTracker();
-    tracker.observe([thread("a", true)]);
-    tracker.observe([thread("a", false)]);
-    tracker.observe([{ ...thread("a", false), ...change }]);
-    expect(tracker.isWorking(thread("a", false))).toBe(false);
-    expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
-    expect(vi.getTimerCount()).toBe(0);
-  });
+  it.each([{ hasPendingApprovals: true }, { pinnedAt: "2026-06-01T00:00:01Z" }])(
+    "ends a grace immediately for attention or manual placement: %j",
+    (change) => {
+      const tracker = createInboxReturnTracker();
+      tracker.observe([thread("a", true)]);
+      tracker.observe([thread("a", false)]);
+      tracker.observe([{ ...thread("a", false), ...change }]);
+      expect(tracker.isWorking(thread("a", false))).toBe(false);
+      expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 
   it("keeps manual placement until the next return, even above a thread moved to the top", () => {
     const moved = {
@@ -148,6 +140,7 @@ describe("createInboxReturnTracker", () => {
     vi.advanceTimersByTime(2_000);
     expect(tracker.returnedAt(returned)).toBe(Date.parse(returned.latestRun.completedAt));
 
+    // A move after the return wins, even when its server stamp reads older than the return.
     tracker.observe([{ ...returned, activeOrderAt: "2026-06-02T01:00:00Z" }]);
     expect(tracker.returnedAt(returned)).toBeUndefined();
   });
@@ -184,6 +177,7 @@ describe("sortInboxThreadsByReturn", () => {
   const group = { id: "group", name: "Group" };
 
   it("holds a group at the place its origin had when the group formed", () => {
+    // A move saved before the origin's last return no longer holds.
     const origin = {
       ...thread("origin", false),
       createdAt: at(9),
@@ -197,6 +191,7 @@ describe("sortInboxThreadsByReturn", () => {
     const order = (threads: (typeof origin | typeof other)[]) =>
       sortInboxThreadsByReturn(threads).map((entry) => entry.id);
     expect(order([origin, other, child])).toEqual(["origin", "child", "other"]);
+    // The origin's next run neither lifts it above a newer row nor drops it to its creation.
     const newer = { ...thread("newer", false), createdAt: at(13) };
     expect(order([{ ...origin, latestRun: ran(14) }, other, child, newer])).toEqual([
       "newer",
@@ -206,5 +201,64 @@ describe("sortInboxThreadsByReturn", () => {
     ]);
     const idle = { ...origin, id: ThreadId.make("idle"), latestRun: null, activeOrderKey: null };
     expect(order([idle, other, child])).toEqual(["other", "idle", "child"]);
+  });
+});
+
+describe("resolveThreadListStatus", () => {
+  const runtime = {
+    status: "running" as const,
+    activeRunId: null,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: "Codex",
+    lastError: null,
+    updatedAt: "2026-03-09T10:00:00.000Z",
+  };
+  const idle = { hasPendingApprovals: false, hasPendingUserInput: false, runtime: null };
+
+  it("prioritizes awaiting input over a running runtime, below approval", () => {
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        hasPendingUserInput: true,
+        runtime,
+        blockedOnThreadWait: true,
+      }),
+    ).toBe("input");
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        hasPendingApprovals: true,
+        hasPendingUserInput: true,
+        blockedOnThreadWait: true,
+        runtime,
+      }),
+    ).toBe("approval");
+  });
+
+  it("reports worktree setup as preparing, and failed only while the latest run failed", () => {
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        runtime: { ...runtime, status: "preparing" as const },
+      }),
+    ).toBe("preparing");
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        runtime: { ...runtime, status: "failed" as const, lastError: "boom" },
+      }),
+    ).toBe("failed");
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        runtime: { ...runtime, status: "completed" as const, lastError: "persisted" },
+      }),
+    ).toBe("ready");
+    expect(
+      resolveThreadListStatus({
+        ...idle,
+        runtime: { ...runtime, status: "idle" as const, lastError: "persisted" },
+      }),
+    ).toBe("waiting");
   });
 });

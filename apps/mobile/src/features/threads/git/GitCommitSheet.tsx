@@ -4,8 +4,9 @@ import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -44,6 +45,7 @@ const retainedCommitDraftAtom = Atom.make<
 
 export function GitCommitSheet(props: GitCommitSheetProps) {
   const repository = gitRepositoryTargetFromRoute(props.route.params);
+  const gt = useGT();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const threadWorktree = useSelectedThreadWorktree();
@@ -52,7 +54,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
   const gitActions = useSelectedThreadGitActions(repository);
   const { canWriteSourceControl, canCreateFeatureBranch } = gitActions;
 
-  const gitStatus = useEnvironmentQuery(
+  const slimGitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
@@ -60,9 +62,33 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
         })
       : null,
   );
+  const gitStatus = useEnvironmentQuery(
+    selectedThread !== null && selectedThreadCwd !== null
+      ? vcsEnvironment.status({
+          environmentId: selectedThread.environmentId,
+          input: { cwd: selectedThreadCwd, omitWorkingTreeFiles: false },
+        })
+      : null,
+  );
 
-  const isDefaultRef = gitStatus.data?.isDefaultRef ?? false;
-  const allFiles = gitStatus.data?.workingTree?.files ?? [];
+  // Retained full-file status can lag behind slim status across the idle TTL after a branch change.
+  const hasStaleBranchFullStatus =
+    gitStatus.data !== null &&
+    slimGitStatus.data !== null &&
+    gitStatus.data.refName !== slimGitStatus.data.refName;
+  const commitStatus = hasStaleBranchFullStatus
+    ? slimGitStatus.data
+    : (gitStatus.data ?? slimGitStatus.data);
+  const hasFullFiles = commitStatus !== null && commitStatus.workingTree.filesOmitted !== true;
+  const isAwaitingBranchFiles = hasStaleBranchFullStatus && !hasFullFiles;
+  const rawFilesError = gitStatus.error ?? (!hasFullFiles ? slimGitStatus.error : null) ?? null;
+  const isFilesLoading =
+    (Boolean(gitStatus.isPending) && (!hasFullFiles || rawFilesError !== null)) ||
+    (commitStatus !== null && !hasFullFiles && rawFilesError === null);
+  const filesError = isFilesLoading ? null : rawFilesError;
+  const hasCurrentFiles = hasFullFiles && rawFilesError === null;
+  const isDefaultRef = commitStatus?.isDefaultRef ?? false;
+  const allFiles = hasCurrentFiles ? commitStatus.workingTree.files : [];
 
   const selectionKey =
     selectedThread !== null && selectedThreadCwd !== null
@@ -89,7 +115,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     }
   }
   const [selectionBranch, setSelectionBranch] = useState(
-    retained !== undefined ? retained.refName : (gitStatus.data?.refName ?? null),
+    retained !== undefined ? retained.refName : (commitStatus?.refName ?? null),
   );
   const [consumedTransfer, setConsumedTransfer] = useState<typeof retained>();
   const createdBranch =
@@ -97,10 +123,15 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       ? retained.createdBranch
       : undefined;
   const busy = gitState.gitOperationLabel !== null || createdBranch === null;
-  if (gitStatus.data && selectionBranch !== gitStatus.data.refName && createdBranch !== null) {
-    setSelectionBranch(gitStatus.data.refName);
+  if (
+    !isAwaitingBranchFiles &&
+    commitStatus &&
+    selectionBranch !== commitStatus.refName &&
+    createdBranch !== null
+  ) {
+    setSelectionBranch(commitStatus.refName);
     setConsumedTransfer(retained);
-    if (createdBranch !== gitStatus.data.refName) {
+    if (createdBranch !== commitStatus.refName) {
       setExcludedFiles(new Set());
     }
   }
@@ -112,7 +143,14 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
   const selectedDeletions = selectedFiles.reduce((sum, file) => sum + file.deletions, 0);
 
   const runCommitAction = async (featureBranch: boolean) => {
-    if (!canWriteSourceControl || (featureBranch && !canCreateFeatureBranch)) return;
+    if (
+      !canWriteSourceControl ||
+      (featureBranch && !canCreateFeatureBranch) ||
+      !hasCurrentFiles ||
+      noneSelected ||
+      busy
+    )
+      return;
     const commitMessage = dialogCommitMessage.trim();
     const submitted = {
       refName: selectionBranch,
@@ -129,6 +167,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       action: "commit",
       featureBranch,
       ...(commitMessage ? { commitMessage } : {}),
+      ...(commitStatus?.refName ? { expectedBranch: commitStatus.refName } : {}),
       ...(excludedFiles.size > 0 ? { filePaths: selectedFiles.map((file) => file.path) } : {}),
       onProgress: (event) => {
         if (event.kind === "action_failed") checkedOutBranch = event.createdBranch;
@@ -155,12 +194,15 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     <FitSheet
       header={
         <SheetHeader
-          title="Commit changes"
-          subtitle={[repository?.name, gitStatus.data?.refName ?? "(detached HEAD)"]
+          title={gt`Commit changes`}
+          subtitle={[
+            repository?.name,
+            commitStatus !== null ? (commitStatus.refName ?? gt`(detached HEAD)`) : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           onCancel={() => navigation.goBack()}
-          accessibilityLabel="Cancel commit"
+          accessibilityLabel={gt`Cancel commit`}
         />
       }
       keyboardShouldPersistTaps="handled"
@@ -170,36 +212,49 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     >
       {isDefaultRef ? (
         <Text className="text-sm text-warning-foreground">
-          You’re on the default branch. You can create a new branch when committing.
+          <T>You’re on the default branch. You can create a new branch when committing.</T>
         </Text>
       ) : null}
       <View className="gap-2">
-        <Text className="text-sm font-cocode-medium text-foreground">Commit message</Text>
+        <Text className="text-sm font-cocode-medium text-foreground">
+          <T>Commit message</T>
+        </Text>
         <TextInput
           multiline
-          accessibilityLabel="Commit message"
+          accessibilityLabel={gt`Commit message`}
           value={dialogCommitMessage}
           onChangeText={setDialogCommitMessage}
-          placeholder="Describe your changes…"
+          placeholder={gt`Describe your changes…`}
           textAlignVertical="top"
           className="min-h-24 rounded-xl bg-subtle px-4 py-3 text-base"
         />
         <Text className="text-xs text-foreground-muted">
-          Leave empty to generate a message automatically.
+          <T>Leave empty to generate a message automatically.</T>
         </Text>
       </View>
       <View>
         <View className="flex-row items-center justify-between gap-2 pb-2">
           <View className="flex-1 gap-1">
-            <Text className="text-base font-cocode-bold text-foreground">Changed files</Text>
-            <Text className="text-xs text-foreground-muted">
-              {selectedFiles.length} of {allFiles.length} selected · +
-              {formatDiffCount(selectedInsertions)} −{formatDiffCount(selectedDeletions)}
+            <Text className="text-base font-cocode-bold text-foreground">
+              <T>Changed files</T>
             </Text>
+            {hasCurrentFiles ? (
+              <Text className="text-xs text-foreground-muted">
+                <T>
+                  <Var>{selectedFiles.length}</Var> of <Var>{allFiles.length}</Var> selected · +
+                  <Var>{formatDiffCount(selectedInsertions)}</Var> −
+                  <Var>{formatDiffCount(selectedDeletions)}</Var>
+                </T>
+              </Text>
+            ) : null}
           </View>
           {allFiles.length > 0 ? (
             <Button
-              label={allSelected ? "Deselect all" : "Select all"}
+              label={
+                allSelected
+                  ? gt`Deselect all`
+                  : gt({ context: "selects every changed file to commit" })`Select all`
+              }
               tone="text"
               onPress={() =>
                 setExcludedFiles(
@@ -211,8 +266,29 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
             />
           ) : null}
         </View>
-        {allFiles.length === 0 ? (
-          <Text className="py-4 text-sm text-foreground-muted">No changed files to commit.</Text>
+        {isFilesLoading ? (
+          <View className="items-center py-4">
+            <ActivityIndicator />
+          </View>
+        ) : filesError !== null ? (
+          <View className="gap-3 py-3">
+            <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
+              {filesError}
+            </Text>
+            <Button
+              label={gt`Try again`}
+              tone="secondary"
+              size="compact"
+              onPress={() => {
+                gitStatus.refresh();
+                if (slimGitStatus.error !== null) slimGitStatus.refresh();
+              }}
+            />
+          </View>
+        ) : !hasCurrentFiles || allFiles.length === 0 ? (
+          <Text className="py-4 text-sm text-foreground-muted">
+            <T>No changed files to commit.</T>
+          </Text>
         ) : (
           allFiles.map((file) => {
             const included = !excludedFiles.has(file.path);
@@ -282,7 +358,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       </View>
       <View className="gap-2">
         <Button
-          label="Commit changes"
+          label={gt`Commit changes`}
           icon="checkmark"
           tone="primary"
           fullWidth
@@ -290,7 +366,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
           onPress={() => void runCommitAction(false)}
         />
         <Button
-          label="Commit on a new branch"
+          label={gt`Commit on a new branch`}
           icon="arrow.branch"
           tone="text"
           fullWidth

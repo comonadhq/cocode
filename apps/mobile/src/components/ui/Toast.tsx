@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { cn } from "../../lib/cn";
 import { MOBILE_MOTION, MOBILE_SHAPE } from "../../lib/designTokens";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState } from "react";
@@ -42,6 +43,8 @@ export type ToastProps = {
   readonly children?: ReactNode;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (expanded: boolean) => void;
+  /** The toast's height without its details, which stays put while they animate open. */
+  readonly onCollapsedHeightChange?: (height: number) => void;
 } & (
   | { readonly dismissMode: "swipe"; readonly onDismiss: () => void }
   | { readonly dismissMode?: "button"; readonly onDismiss?: () => void }
@@ -56,9 +59,11 @@ export function Toast(props: ToastProps) {
 }
 
 function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
+  const gt = useGT();
   const { fontScale } = useWindowDimensions();
   const { colorScheme } = useControlTheme();
   const borderRadius = Platform.OS === "ios" ? 28 : MOBILE_SHAPE.toast;
+  const { onCollapsedHeightChange } = props;
   // Explicit single-line notices reserve the action's width and truncate the text.
   const inlineAction = props.singleLine || (!props.description && fontScale < 1.5);
   const message =
@@ -85,58 +90,74 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
       style={{ borderRadius }}
     >
       <View
-        className={cn(
-          "flex-row items-center gap-3",
-          Platform.OS === "ios" && inlineAction && action && "pl-5",
-          Platform.OS === "ios" && props.onExpandedChange && "pl-3",
-        )}
+        onLayout={
+          onCollapsedHeightChange &&
+          ((event) => {
+            // The surface pads this block equally above and below.
+            const { y, height } = event.nativeEvent.layout;
+            onCollapsedHeightChange(height + y * 2);
+          })
+        }
       >
-        {props.busy ? (
-          <AppActivityIndicator />
-        ) : (
-          <SymbolView
-            name={
-              props.tone === "danger" || props.tone === "warning"
-                ? "exclamationmark.triangle"
-                : "checkmark.circle"
-            }
-            size={20}
-            tintColorClassName={
-              props.tone === "danger"
-                ? "accent-danger-foreground"
-                : props.tone === "warning"
-                  ? "accent-warning-foreground"
-                  : "accent-icon"
-            }
-          />
-        )}
-        <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
-          <AppText
-            textRole="footnote"
-            className="font-cocode-semibold"
-            numberOfLines={props.singleLine ? 1 : undefined}
-            accessibilityLabel={props.singleLine ? message : undefined}
-          >
-            {message}
-          </AppText>
-          {props.description && !props.singleLine ? (
-            <AppText textRole="label" className="text-foreground-muted">
-              {props.description}
+        <View
+          className={cn(
+            "flex-row items-center gap-3",
+            // Match the leading inset to the action label's, which sits inside the button's padding.
+            Platform.OS === "ios" && inlineAction && action && "pl-5",
+            Platform.OS === "ios" && props.onExpandedChange && "pl-3",
+          )}
+        >
+          {props.busy ? (
+            <AppActivityIndicator />
+          ) : (
+            <SymbolView
+              name={
+                props.tone === "danger" || props.tone === "warning"
+                  ? "exclamationmark.triangle"
+                  : "checkmark.circle"
+              }
+              size={20}
+              tintColorClassName={
+                props.tone === "danger"
+                  ? "accent-danger-foreground"
+                  : props.tone === "warning"
+                    ? "accent-warning-foreground"
+                    : "accent-icon"
+              }
+            />
+          )}
+          <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
+            <AppText
+              textRole="footnote"
+              className="font-cocode-semibold"
+              numberOfLines={props.singleLine ? 1 : undefined}
+              accessibilityLabel={props.singleLine ? message : undefined}
+            >
+              {message}
             </AppText>
+            {props.description && !props.singleLine ? (
+              <AppText textRole="label" className="text-foreground-muted">
+                {props.description}
+              </AppText>
+            ) : null}
+          </View>
+          {inlineAction && action ? <View className="self-center">{action}</View> : null}
+          {props.onExpandedChange ? (
+            <Disclosure
+              expanded={props.expanded === true}
+              onExpandedChange={props.onExpandedChange}
+            />
+          ) : null}
+          {props.onDismiss && props.dismissMode !== "swipe" ? (
+            <IconButton
+              accessibilityLabel={gt`Dismiss message`}
+              icon="xmark"
+              onPress={props.onDismiss}
+            />
           ) : null}
         </View>
-        {inlineAction && action ? <View className="self-center">{action}</View> : null}
-        {props.onExpandedChange ? (
-          <Disclosure
-            expanded={props.expanded === true}
-            onExpandedChange={props.onExpandedChange}
-          />
-        ) : null}
-        {props.onDismiss && props.dismissMode !== "swipe" ? (
-          <IconButton accessibilityLabel="Dismiss message" icon="xmark" onPress={props.onDismiss} />
-        ) : null}
+        {action && !inlineAction ? <View className="mt-2 self-end">{action}</View> : null}
       </View>
-      {action && !inlineAction ? <View className="mt-2 self-end">{action}</View> : null}
       {props.children ? (
         <ToastExpansion expanded={props.expanded === true}>{props.children}</ToastExpansion>
       ) : null}
@@ -167,6 +188,7 @@ function Disclosure(props: {
   readonly expanded: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
 }) {
+  const gt = useGT();
   const { expanded } = props;
   const turn = useDerivedValue(() =>
     withTiming(expanded ? 1 : 0, expanded ? ENTER_TIMING : COLLAPSE_TIMING),
@@ -177,7 +199,7 @@ function Disclosure(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Details"
+      accessibilityLabel={gt`Details`}
       accessibilityState={{ expanded }}
       hitSlop={4}
       onPress={() => props.onExpandedChange(!expanded)}
@@ -241,6 +263,7 @@ function ToastExpansion(props: { readonly expanded: boolean; readonly children: 
   );
 }
 function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) {
+  const gt = useGT();
   const [glassReady, setGlassReady] = useState(Platform.OS !== "ios");
   const finishEntering = useCallback(() => setGlassReady(true), []);
   // UIKit can skip glass on a moving host; remount the surface after entry so its blur installs.
@@ -309,7 +332,7 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
               accessibilityRole="alert"
               accessibilityLiveRegion="assertive"
               accessibilityLabel={props.message}
-              accessibilityActions={[{ name: "dismiss", label: "Dismiss message" }]}
+              accessibilityActions={[{ name: "dismiss", label: gt`Dismiss message` }]}
               onAccessibilityAction={({ nativeEvent }) => {
                 if (nativeEvent.actionName === "dismiss") onDismiss();
               }}

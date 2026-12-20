@@ -6,9 +6,9 @@ import { page } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
-import { useBrowserSurfaceStore } from "./browserSurfaceStore";
+import { browserSurfaceElementId, useBrowserSurfaceStore } from "./browserSurfaceStore";
 
-it("presents a webview in the right panel sheet above the sheet, and its overlays above the webview", async () => {
+it("[control:sync-fix-51336] presents a webview in the right panel sheet above the sheet, and its overlays above the webview", async () => {
   const onFind = vi.fn();
   const onClose = vi.fn();
   await using _screen = await render(
@@ -26,6 +26,10 @@ it("presents a webview in the right panel sheet above the sheet, and its overlay
 
   expect(sheetZIndex).toBe(46);
   expect(webviewZIndex).toBeGreaterThan(sheetZIndex);
+  // The sheet aria-hides the webview's fixed layer, so the slot must own it for screen readers.
+  expect(sheet!.querySelector("[data-browser-surface-slot]")?.getAttribute("aria-owns")).toBe(
+    browserSurfaceElementId("sheet-tab"),
+  );
 
   const find = page.getByRole("button", { name: "Find in page" });
   await expect.element(find).toBeVisible();
@@ -35,36 +39,4 @@ it("presents a webview in the right panel sheet above the sheet, and its overlay
   await find.click();
   expect(onFind).toHaveBeenCalledOnce();
   expect(onClose).not.toHaveBeenCalled();
-});
-
-it("[control:sync-fix-51336] repositions a sheet browser after a slide with no resize", async () => {
-  await using screen = await render(
-    <div data-slot="sheet-viewport">
-      <div data-testid="slide">
-        <BrowserSurfaceSlot tabId="sliding" visible className="h-40 w-40" />
-      </div>
-    </div>,
-  );
-  const slide = screen.getByTestId("slide").element();
-  if (!(slide instanceof HTMLElement)) throw new Error("Missing sheet");
-  const position = () => useBrowserSurfaceStore.getState().byTabId["sliding"]?.rect?.x;
-  const initial = position();
-  if (initial === undefined) throw new Error("Missing surface");
-  slide.style.transform = "translateX(45px)";
-  expect(position()).toBe(initial);
-  slide.dispatchEvent(new Event("transitionend", { bubbles: true }));
-  expect(position()).toBe(initial + 45);
-});
-it("keeps overlays in place for an inline slot", async () => {
-  await using _screen = await render(
-    <div data-testid="panel">
-      <BrowserSurfaceSlot tabId="inline-tab" visible className="h-40 w-40">
-        <button type="button">Find in page</button>
-      </BrowserSurfaceSlot>
-    </div>,
-  );
-  const find = page.getByRole("button", { name: "Find in page" });
-  await expect.element(find).toBeVisible();
-  expect(find.element().closest('[data-testid="panel"]')).not.toBeNull();
-  expect(useBrowserSurfaceStore.getState().byTabId["inline-tab"]?.zIndex).toBe(30);
 });

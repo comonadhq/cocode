@@ -44,19 +44,28 @@ export function getProjectionArrayReplacementIndex(
   return arrayReplacements.get(previous)?.get(next);
 }
 
-function replaceProjectionArrayItem<T>(
+export function recordProjectionArrayReplacement(
+  previous: ReadonlyArray<unknown>,
+  next: ReadonlyArray<unknown>,
+  index: number,
+): void {
+  if (previous === next) return;
+  let replacements = arrayReplacements.get(previous);
+  if (replacements === undefined) {
+    replacements = new WeakMap();
+    arrayReplacements.set(previous, replacements);
+  }
+  replacements.set(next, index);
+}
+
+export function replaceProjectionArrayItem<T>(
   items: ReadonlyArray<T>,
   index: number,
   item: T,
 ): ReadonlyArray<T> {
   const next = items.slice();
   next[index] = item;
-  let replacements = arrayReplacements.get(items);
-  if (replacements === undefined) {
-    replacements = new WeakMap();
-    arrayReplacements.set(items, replacements);
-  }
-  replacements.set(next, index);
+  recordProjectionArrayReplacement(items, next, index);
   return next;
 }
 
@@ -66,11 +75,11 @@ function upsertEntity<T extends { readonly id: unknown }>(
 ): ReadonlyArray<T> {
   const index = items.findIndex((candidate) => candidate.id === item.id);
   if (index === -1) return [...items, item];
-  const next = [...items];
-  next[index] = item;
-  return next;
+  return replaceProjectionArrayItem(items, index, item);
 }
 
+// The server's reasoning preview is the settled text with whitespace collapsed, cut with `…`.
+// A mismatch means the provider corrected the text, so prior streamed text is stale.
 function reasoningPreviewMatches(preview: string, text: string): boolean {
   const collapse = (value: string) => value.replace(/\s+/gu, " ").trim();
   return collapse(text).startsWith(
@@ -217,7 +226,20 @@ function upsertVisibleTurnItem(
   // Streamed updates land on the newest rows. Item ids are unique, so the
   // search can start there.
   let index = rows.length - 1;
-  while (index >= 0 && rows[index]!.sourceItemId !== item.id) index -= 1;
+  // The same scan checks whether a new item can append without the ordering
+  // pass: it is later than every local row and no position needs renumbering.
+  let canAppend = true;
+  while (index >= 0) {
+    const row = rows[index]!;
+    if (row.sourceItemId === item.id) break;
+    if (
+      row.position !== index ||
+      (row.visibility === "local" && row.item.ordinal >= item.ordinal)
+    ) {
+      canAppend = false;
+    }
+    index -= 1;
+  }
   const next = {
     position: 0,
     visibility: "local" as const,
@@ -243,6 +265,7 @@ function upsertVisibleTurnItem(
   ) {
     return rows;
   }
+  if (index === -1 && canAppend) return [...rows, { ...next, position: rows.length }];
   // The item goes before the first later local row, as if its old row were
   // removed first. Inserts, reorders, and inherited-to-local changes need
   // this ordering pass; replacements above preserve every other row.
@@ -273,6 +296,10 @@ function upsertVisibleTurnItem(
   return updated;
 }
 
+// A user item retained for a queued run stays hidden until the run leaves the
+// queue, and its update can arrive before or after that run update. Items in
+// `turnItems` were loaded or streamed, so they skip the partial-window check;
+// items never received stay absent.
 function restoreQueuedUserItems(
   projection: OrchestrationV2ThreadProjection,
   runId?: OrchestrationV2Run["id"],
@@ -414,6 +441,7 @@ export function applyOrchestrationV2ProjectionEvent(
           ),
         ),
       };
+    // Session lifecycle is not activity, as on the server.
     case "provider-session.attached":
     case "provider-session.updated":
       return {
@@ -469,6 +497,7 @@ export function applyOrchestrationV2ProjectionEvent(
         previous.text.length > payload.text.length &&
         reasoningPreviewMatches(payload.text, previous.text)
       ) {
+        // Keep already-streamed text on screen while `textOmitted` triggers the final detail fetch.
         payload = { ...payload, text: previous.text };
       }
       if (
@@ -524,9 +553,12 @@ function applyTurnItemTextDelta(
   },
   options?: ApplyOrchestrationV2ProjectionEventOptions,
 ): OrchestrationV2ThreadProjection | null {
-  const itemIndex = projection.turnItems.findLastIndex((entry) => entry.id === input.id);
-  const existing = projection.turnItems[itemIndex];
-  if (existing === undefined) return null;
+  let itemIndex = projection.turnItems.length - 1;
+  while (itemIndex >= 0 && projection.turnItems[itemIndex]!.id !== input.id) {
+    itemIndex -= 1;
+  }
+  if (itemIndex === -1) return null;
+  const existing = projection.turnItems[itemIndex]!;
   if (
     existing.type !== "assistant_message" &&
     existing.type !== "reasoning" &&
@@ -583,6 +615,26 @@ function applyTurnItemTextDelta(
   const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
   const turnItems = replaceProjectionArrayItem(projection.turnItems, itemIndex, nextItem);
   const next = { ...projection, updatedAt: input.occurredAt, turnItems };
+  const rows = projection.visibleTurnItems;
+  for (let visibleIndex = rows.length - 1; visibleIndex >= 0; visibleIndex -= 1) {
+    const row = rows[visibleIndex]!;
+    if (row.sourceItemId === nextItem.id) {
+      if (
+        row.visibility === "local" &&
+        row.sourceThreadId === nextItem.threadId &&
+        row.item.ordinal === nextItem.ordinal
+      ) {
+        return {
+          ...next,
+          visibleTurnItems: replaceProjectionArrayItem(rows, visibleIndex, {
+            ...row,
+            item: nextItem,
+          }),
+        };
+      }
+      break;
+    }
+  }
   return {
     ...next,
     visibleTurnItems: shouldShowLocalTurnItem(next, nextItem)
@@ -591,6 +643,7 @@ function applyTurnItemTextDelta(
   };
 }
 
+/** Returns null when the delta's base record or offset does not match so callers can resync. */
 export function applyOrchestrationV2ThreadTextDelta(
   projection: OrchestrationV2ThreadProjection | null,
   delta: OrchestrationV2ThreadTextDelta,
@@ -599,9 +652,12 @@ export function applyOrchestrationV2ThreadTextDelta(
   if (projection === null) return null;
   switch (delta.target) {
     case "message": {
-      const messageIndex = projection.messages.findLastIndex((entry) => entry.id === delta.id);
-      const existing = projection.messages[messageIndex];
-      if (existing === undefined) return null;
+      let messageIndex = projection.messages.length - 1;
+      while (messageIndex >= 0 && projection.messages[messageIndex]!.id !== delta.id) {
+        messageIndex -= 1;
+      }
+      if (messageIndex === -1) return null;
+      const existing = projection.messages[messageIndex]!;
       if (!existing.streaming || existing.text.length !== delta.offset) return null;
       const messageUpdatedAt = delta.updatedAt ?? delta.occurredAt;
       const nextMessage = {
@@ -647,9 +703,12 @@ export function applyOrchestrationV2ThreadTextDelta(
         options,
       );
     case "plan": {
-      const planIndex = projection.plans.findLastIndex((entry) => entry.id === delta.id);
-      const existing = projection.plans[planIndex];
-      if (existing === undefined) return null;
+      let planIndex = projection.plans.length - 1;
+      while (planIndex >= 0 && projection.plans[planIndex]!.id !== delta.id) {
+        planIndex -= 1;
+      }
+      if (planIndex === -1) return null;
+      const existing = projection.plans[planIndex]!;
       if (
         existing.kind !== "proposed_plan" ||
         (existing.status !== "draft" && existing.status !== "active") ||
@@ -683,5 +742,4 @@ export function applyOrchestrationV2ThreadTextDelta(
       );
     }
   }
-  return delta satisfies never;
 }

@@ -16,6 +16,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
+import { mSource, msg, T, useGT, useMessages, Var, type M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -58,20 +59,23 @@ function formatTrustedTimestamp(approvedAt: DateTime.Utc): string {
 
 function toMutationResult(
   result: AtomCommandResult<unknown, unknown>,
+  resolve: M = mSource,
 ): ConnectDeviceMutationResult {
   if (result._tag === "Success") return { ok: true };
   if (isAtomCommandInterrupted(result)) {
     return {
       ok: false,
       interrupted: true,
-      message: "The connection dropped before this finished.",
+      message: resolve(msg("The connection dropped before this finished.")),
     };
   }
   const error = squashAtomCommandFailure(result);
   return {
     ok: false,
     message:
-      error instanceof Error && error.message.trim().length > 0 ? error.message : "Try again.",
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message
+        : resolve(msg("Try again.")),
   };
 }
 
@@ -114,6 +118,8 @@ export function SettingsConnectDevicesRouteScreen({
 }
 
 function ConnectDevicesDetail({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const connections = useRemoteConnections();
   const environment = connections.connectedEnvironments.find(
@@ -160,15 +166,18 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
   const connectDenial = managedCapabilityDenial(managedPolicy, "connect");
   const approvalLocked = isManagedSettingPath(managedPolicy, "requireConnectDeviceApproval");
   const approvalSetting = connectDeviceApprovalSetting(config);
-  const switchState = deriveConnectDeviceApprovalSwitchState({
-    connected,
-    approvalSetting,
-    canWrite: canWriteAccess,
-    managedReason: connectDenial,
-    approvalLocked,
-    managedOrganization: managedPolicy?.organization,
-    busy: savingApproval || busyId !== null,
-  });
+  const switchState = deriveConnectDeviceApprovalSwitchState(
+    {
+      connected,
+      approvalSetting,
+      canWrite: canWriteAccess,
+      managedReason: connectDenial,
+      approvalLocked,
+      managedOrganization: managedPolicy?.organization,
+      busy: savingApproval || busyId !== null,
+    },
+    m,
+  );
 
   const snapshot = access.data?.type === "snapshot" ? access.data.payload : null;
   const rows = connectDeviceRows({
@@ -215,17 +224,20 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
     const targetEnvironmentId = environmentId;
     const liveConfig = appAtomRegistry.get(serverEnvironment.configValueAtom(targetEnvironmentId));
     const livePolicy = liveConfig?.managedPolicy;
-    const liveSwitch = deriveConnectDeviceApprovalSwitchState({
-      connected:
-        appAtomRegistry.get(environmentPresentations.presentationAtom(targetEnvironmentId))
-          ?.connection.phase === "connected",
-      approvalSetting: connectDeviceApprovalSetting(liveConfig),
-      canWrite: readEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope),
-      managedReason: managedCapabilityDenial(livePolicy, "connect"),
-      approvalLocked: isManagedSettingPath(livePolicy, "requireConnectDeviceApproval"),
-      managedOrganization: livePolicy?.organization,
-      busy: false,
-    });
+    const liveSwitch = deriveConnectDeviceApprovalSwitchState(
+      {
+        connected:
+          appAtomRegistry.get(environmentPresentations.presentationAtom(targetEnvironmentId))
+            ?.connection.phase === "connected",
+        approvalSetting: connectDeviceApprovalSetting(liveConfig),
+        canWrite: readEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope),
+        managedReason: managedCapabilityDenial(livePolicy, "connect"),
+        approvalLocked: isManagedSettingPath(livePolicy, "requireConnectDeviceApproval"),
+        managedOrganization: livePolicy?.organization,
+        busy: false,
+      },
+      m,
+    );
     if (!liveSwitch.visible || liveSwitch.disabled) return;
 
     actionInFlightRef.current = true;
@@ -237,12 +249,13 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
         environmentId: targetEnvironmentId,
         input: { patch: { requireConnectDeviceApproval: enabled } },
       }),
+      m,
     );
     actionInFlightRef.current = false;
     if (activeEnvironmentRef.current !== targetEnvironmentId) return;
     setSavingApproval(false);
     if (!result.ok) {
-      setError(`Could not update device approval: ${result.message}`);
+      setError(gt`Could not update device approval: ${{ message: result.message }}`);
     }
   };
 
@@ -253,7 +266,7 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
     if (actionInFlightRef.current) return;
     const targetEnvironmentId = environmentId;
     if (!readEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope)) {
-      setError("Your session does not have permission to manage CoCode Connect devices.");
+      setError(gt`Your session does not have permission to manage CoCode Connect devices.`);
       return;
     }
     if (action === "approve") {
@@ -280,12 +293,14 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
       if (activeEnvironmentRef.current !== targetEnvironmentId) return;
       setBusyId(null);
       if (rawResult._tag !== "Success") {
-        const mutation = toMutationResult(rawResult);
-        if (!mutation.ok) setError(`Could not approve ${row.name}: ${mutation.message}`);
+        const mutation = toMutationResult(rawResult, m);
+        if (!mutation.ok) {
+          setError(gt`Could not approve ${{ name: row.name }}: ${{ message: mutation.message }}`);
+        }
         return;
       }
       if (!rawResult.value.approved) {
-        setNotice("Request no longer waiting. It expired or was answered elsewhere.");
+        setNotice(gt`Request no longer waiting. It expired or was answered elsewhere.`);
       }
       return;
     }
@@ -298,25 +313,30 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
     if (activeEnvironmentRef.current !== targetEnvironmentId) return;
     setBusyId(null);
     if (rawResult._tag !== "Success") {
-      const mutation = toMutationResult(rawResult);
-      if (!mutation.ok) setError(`Could not deny ${row.name}: ${mutation.message}`);
+      const mutation = toMutationResult(rawResult, m);
+      if (!mutation.ok) {
+        setError(gt`Could not deny ${{ name: row.name }}: ${{ message: mutation.message }}`);
+      }
       return;
     }
     if (!rawResult.value.revoked) {
-      setNotice("Request no longer waiting. It expired or was answered elsewhere.");
+      setNotice(gt`Request no longer waiting. It expired or was answered elsewhere.`);
     }
   };
 
   const requestRevoke = (row: Extract<ConnectDeviceRow, { readonly kind: "trusted" }>) => {
     if (actionInFlightRef.current || row.revoke.kind !== "available") return;
     const targetEnvironmentId = environmentId;
-    const plan = planConnectDeviceRevokeAlert({
-      deviceName: row.name,
-      approvalSetting,
-      managedReason: connectDenial,
-      approvalLocked,
-      canWrite: canWriteAccess,
-    });
+    const plan = planConnectDeviceRevokeAlert(
+      {
+        deviceName: row.name,
+        approvalSetting,
+        managedReason: connectDenial,
+        approvalLocked,
+        canWrite: canWriteAccess,
+      },
+      m,
+    );
     Dialog.alert(
       plan.title,
       plan.message,
@@ -332,28 +352,33 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
               setError(null);
               setNotice(null);
             }
-            const outcome = await executeConnectDeviceRevoke({
-              targetEnvironmentId,
-              proofKeyThumbprint: row.proofKeyThumbprint,
-              deviceName: row.name,
-              choice: button.choice,
-              readCurrentState: (id) => readLiveTargetState(id, row.proofKeyThumbprint),
-              saveApproval: async (id) =>
-                toMutationResult(
-                  await updateSettings({
-                    environmentId: id,
-                    input: { patch: { requireConnectDeviceApproval: true } },
-                  }),
-                ),
-              revokeDevice: async (id, thumbprint) =>
-                toMutationResult(
-                  await revoke({
-                    environmentId: id,
-                    input: { proofKeyThumbprint: thumbprint },
-                  }),
-                ),
-              refreshTarget: refreshEnvironmentAccessSnapshot,
-            });
+            const outcome = await executeConnectDeviceRevoke(
+              {
+                targetEnvironmentId,
+                proofKeyThumbprint: row.proofKeyThumbprint,
+                deviceName: row.name,
+                choice: button.choice,
+                readCurrentState: (id) => readLiveTargetState(id, row.proofKeyThumbprint),
+                saveApproval: async (id) =>
+                  toMutationResult(
+                    await updateSettings({
+                      environmentId: id,
+                      input: { patch: { requireConnectDeviceApproval: true } },
+                    }),
+                    m,
+                  ),
+                revokeDevice: async (id, thumbprint) =>
+                  toMutationResult(
+                    await revoke({
+                      environmentId: id,
+                      input: { proofKeyThumbprint: thumbprint },
+                    }),
+                    m,
+                  ),
+                refreshTarget: refreshEnvironmentAccessSnapshot,
+              },
+              m,
+            );
             actionInFlightRef.current = false;
             if (activeEnvironmentRef.current !== targetEnvironmentId) return;
             setBusyId(null);
@@ -380,7 +405,7 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
   };
 
   return (
-    <SettingsScreen title="Connect devices">
+    <SettingsScreen title={gt`Connect devices`}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
@@ -389,14 +414,14 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
       >
         {!environment ? (
           <Text className="text-base text-foreground-muted">
-            This environment is no longer saved on this device.
+            <T>This environment is no longer saved on this device.</T>
           </Text>
         ) : (
           <>
             {switchState.visible ? (
-              <SettingsSection title="Approval">
+              <SettingsSection title={gt`Approval`}>
                 <SettingsSwitchRow
-                  label="Require approval for new devices"
+                  label={gt`Require approval for new devices`}
                   subtitle={switchState.description}
                   value={switchState.checked}
                   disabled={switchState.disabled}
@@ -412,7 +437,7 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
             ) : null}
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
 
-            <SettingsSection title="CoCode Connect devices">
+            <SettingsSection title={gt`CoCode Connect devices`}>
               {connectDenial !== undefined ? (
                 <View className="px-4 py-3">
                   <Text className="text-sm text-foreground-muted">{connectDenial}</Text>
@@ -422,31 +447,33 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
               {!connected ? (
                 <View className="px-4 py-4">
                   <Text className="text-sm text-foreground-muted">
-                    Connect this environment to view and manage CoCode Connect devices.
+                    <T>Connect this environment to view and manage CoCode Connect devices.</T>
                   </Text>
                 </View>
               ) : !canReadAccess ? (
                 <View className="px-4 py-4">
                   <Text className="text-sm text-foreground-muted">
-                    This connection does not have permission to view CoCode Connect devices.
+                    <T>This connection does not have permission to view CoCode Connect devices.</T>
                   </Text>
                 </View>
               ) : access.isPending && snapshot === null ? (
                 <View className="flex-row items-center gap-3 px-4 py-4">
                   <AppActivityIndicator colorClassName="accent-icon-muted" />
-                  <Text className="text-sm text-foreground-muted">Loading devices…</Text>
+                  <Text className="text-sm text-foreground-muted">
+                    <T>Loading devices…</T>
+                  </Text>
                 </View>
               ) : access.error !== null && snapshot === null ? (
                 <View className="gap-3 px-4 py-4">
                   <Text selectable className="text-sm text-danger-foreground">
                     {access.error}
                   </Text>
-                  <Button label="Try again" size="compact" onPress={access.refresh} />
+                  <Button label={gt`Try again`} size="compact" onPress={access.refresh} />
                 </View>
               ) : rows.length === 0 ? (
                 <View className="px-4 py-4">
                   <Text className="text-sm text-foreground-muted">
-                    No waiting or trusted CoCode Connect devices.
+                    <T>No waiting or trusted CoCode Connect devices.</T>
                   </Text>
                 </View>
               ) : (
@@ -462,14 +489,18 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
                       >
                         <View className="gap-1">
                           <Text className="text-base font-cocode-medium text-foreground">
-                            Waiting for approval ·{" "}
-                            <Text className="font-mono text-base font-cocode-medium tabular-nums text-foreground">
-                              {row.verificationCode}
-                            </Text>
+                            <T>
+                              Waiting for approval ·{" "}
+                              <Text className="font-mono text-base font-cocode-medium tabular-nums text-foreground">
+                                <Var>{row.verificationCode}</Var>
+                              </Text>
+                            </T>
                           </Text>
                           <Text className="text-sm text-foreground-muted">
-                            {row.detail}. Approve only if the device in front of you shows this
-                            code.
+                            <T>
+                              <Var>{row.detail}</Var>. Approve only if the device in front of you
+                              shows this code.
+                            </T>
                           </Text>
                           {row.approve.kind === "managed" ? (
                             <Text className="text-sm text-foreground-muted">
@@ -479,14 +510,14 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
                         </View>
                         <View className="flex-row flex-wrap items-center gap-2">
                           <Button
-                            label="Deny"
+                            label={gt`Deny`}
                             tone="danger"
                             disabled={row.deny.kind !== "available" || anyBusy}
                             loading={rowBusy}
                             onPress={() => void handleWaitingAction(row, "deny")}
                           />
                           <Button
-                            label={rowBusy ? "Saving…" : "Approve"}
+                            label={rowBusy ? gt`Saving…` : gt`Approve`}
                             tone="primary"
                             disabled={row.approve.kind !== "available" || anyBusy}
                             loading={rowBusy}
@@ -511,7 +542,7 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
                           </Text>
                           {row.current ? (
                             <StatusPill
-                              label="This device"
+                              label={gt`This device`}
                               pillClassName="bg-subtle-strong"
                               textClassName="text-foreground-secondary"
                               size="compact"
@@ -519,16 +550,18 @@ function ConnectDevicesDetail({ environmentId }: { readonly environmentId: Envir
                           ) : null}
                         </View>
                         <Text className="text-sm text-foreground-muted">
-                          <Text className="font-mono text-sm tabular-nums text-foreground-muted">
-                            {row.verificationCode}
-                          </Text>
-                          {" · "}Trusted since {formatTrustedTimestamp(row.approvedAt)}
+                          <T>
+                            <Text className="font-mono text-sm tabular-nums text-foreground-muted">
+                              <Var>{row.verificationCode}</Var>
+                            </Text>
+                            {" · "}Trusted since <Var>{formatTrustedTimestamp(row.approvedAt)}</Var>
+                          </T>
                         </Text>
                       </View>
                       {row.revoke.kind !== "current-device" ? (
                         <View className="flex-row flex-wrap items-center gap-2">
                           <Button
-                            label={rowBusy ? "Revoking…" : "Revoke"}
+                            label={rowBusy ? gt`Revoking…` : gt`Revoke`}
                             tone="danger"
                             disabled={row.revoke.kind !== "available" || anyBusy}
                             loading={rowBusy}

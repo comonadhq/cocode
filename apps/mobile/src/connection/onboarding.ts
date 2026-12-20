@@ -54,8 +54,7 @@ export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
   scheduler: onboardingScheduler,
   concurrency: {
     mode: "singleFlight",
-    key: (input: ConnectionOnboarding.DirectPairingInput) =>
-      JSON.stringify([input.environmentId, input.routeId]),
+    key: (input: ConnectionOnboarding.DirectPairingInput) => input.routeId,
   },
   execute: (input: ConnectionOnboarding.DirectPairingInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(

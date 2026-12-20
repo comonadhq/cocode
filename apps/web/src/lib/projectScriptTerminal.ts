@@ -1,8 +1,9 @@
 import { terminalNumber } from "@cocode/shared/terminalLabels";
 
 /**
- * Project actions reuse only an idle drawer terminal (the active one first). Right-panel, setup and
- * settle shells never qualify: reopening one restarts it and clears its output.
+ * Project actions reuse only an idle drawer terminal (the active one first). Right-panel ids are
+ * excluded: one PTY would render in both surfaces. Setup and settle script shells are excluded:
+ * their environment differs, so reopening one restarts it and clears the script's output.
  */
 export function findReusableProjectScriptTerminal(input: {
   readonly drawerTerminalIds: ReadonlyArray<string>;

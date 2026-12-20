@@ -106,12 +106,6 @@ export function decideGuestShareCommand(input: {
   readonly now: DateTime.Utc;
 }): Result.Result<OrchestrationV2AppThread, string> {
   const { thread, command, now } = input;
-  if (
-    (command.type === "thread.guest-share.redeem" ||
-      command.type === "thread.guest-message.submit") &&
-    (thread.archivedAt !== null || thread.deletedAt !== null)
-  )
-    return Result.fail(GUEST_FAILURE.inactive);
   const share = thread.guestShare ?? null;
   const withShare = (guestShare: ThreadGuestShare | null) =>
     Result.succeed({ ...thread, guestShare, updatedAt: now });
@@ -134,7 +128,13 @@ export function decideGuestShareCommand(input: {
     case "thread.guest-share.close":
       return share === null ? Result.succeed(thread) : withShare(null);
     case "thread.guest-share.redeem": {
-      if (share === null || share.id !== command.shareId || isExpired(share, now)) {
+      if (
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null ||
+        share === null ||
+        share.id !== command.shareId ||
+        isExpired(share, now)
+      ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
       if (share.guestName !== null) return Result.fail(GUEST_FAILURE.used);
@@ -142,6 +142,8 @@ export function decideGuestShareCommand(input: {
     }
     case "thread.guest-message.submit": {
       if (
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null ||
         share === null ||
         share.id !== command.shareId ||
         share.guestName === null ||

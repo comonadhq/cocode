@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   setPinnedSpy: vi.fn<(input: { environmentId: EnvironmentId; pinned: boolean }) => void>(),
 }));
 
-vi.mock("~/state/server", async () => {
+vi.mock(import("~/state/server"), async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     primaryServerKeybindingsAtom: Atom.make([
@@ -23,18 +23,22 @@ vi.mock("~/state/server", async () => {
         },
       },
     ]),
-  };
+  } as never;
 });
 
-vi.mock("~/connection/catalog", () => ({
-  environmentCatalog: { setPinned: {} },
-}));
+vi.mock(
+  import("~/connection/catalog"),
+  () =>
+    ({
+      environmentCatalog: { setPinned: {} },
+    }) as never,
+);
 
-vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => async (input: { environmentId: EnvironmentId; pinned: boolean }) => {
+vi.mock(import("~/state/use-atom-command"), () => ({
+  useAtomCommand: (() => async (input: { environmentId: EnvironmentId; pinned: boolean }) => {
     mocks.setPinnedSpy(input);
     return { _tag: "Success" as const };
-  },
+  }) as never,
 }));
 
 import "~/index.css";
@@ -102,15 +106,15 @@ function SelectorHarness({
   );
 }
 
-function setup() {
-  mocks.setPinnedSpy.mockReset();
-}
-
 it("pins from an open selector without selecting or jumping rows, then reorders on reopen", async () => {
-  setup();
+  mocks.setPinnedSpy.mockReset();
   const onEnvironmentChange = vi.fn();
 
-  await using screen = await render(<SelectorHarness onEnvironmentChange={onEnvironmentChange} />);
+  await using screen = await render(
+    <SelectorHarness onEnvironmentChange={onEnvironmentChange} />,
+    // Router is not used by the standalone selector control.
+    { router: false },
+  );
 
   const trigger = screen.getByRole("combobox", { name: "Run on" });
   await trigger.click();
@@ -125,9 +129,10 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   expect(document.querySelectorAll('[data-slot="select-separator"]')).toHaveLength(1);
 
   const pinStudio = document.querySelector<HTMLButtonElement>('button[title^="Pin Studio"]');
-  if (!pinStudio) throw new Error("Missing Pin Studio button");
-  await userEvent.click(pinStudio);
+  expect(pinStudio).not.toBeNull();
+  await userEvent.click(pinStudio!);
 
+  // Pinning must not select the row, close the popup, or jump rows while the menu stays open.
   expect(onEnvironmentChange).not.toHaveBeenCalled();
   expect(optionLabels()).toEqual(["VPS", "This machine", "Studio"]);
 
@@ -137,6 +142,8 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   await expect.poll(optionLabels).toEqual(["Studio", "VPS", "This machine"]);
   expect(document.querySelectorAll('[data-slot="select-separator"]')).toHaveLength(1);
 
+  // Keyboard users can toggle pin on the highlighted row using the thread.pin shortcut.
+  // Base UI focuses the highlighted row a moment after opening; keys sent before that only move focus.
   await expect.element(page.getByRole("option", { name: "This machine" })).toHaveFocus();
   await expect
     .element(page.getByRole("option", { name: "This machine" }))

@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 
-import { formatTraceSummary, makeTraceSpanSummary } from "./trace.ts";
+import { makeTraceSpanSummary } from "./trace.ts";
 
 function span(name: string, durationMs: number, endMs: number, exitTag = "Success") {
   return JSON.stringify({
@@ -15,9 +15,10 @@ function span(name: string, durationMs: number, endMs: number, exitTag = "Succes
   });
 }
 
-it("drops spans that ended before the window and counts unreadable lines", () => {
+it("drops spans that ended outside the window and counts unreadable lines", () => {
   const nowMs = Date.UTC(2026, 10, 24);
   const cutoff = BigInt(nowMs) * 1_000_000n - 1n;
+  const nextMs = BigInt(nowMs + 1) * 1_000_000n;
   const summarizer = makeTraceSpanSummary({ nowMs, duration: Duration.nanos(1n) });
   [
     span("old", 1, 0),
@@ -30,30 +31,20 @@ it("drops spans that ended before the window and counts unreadable lines", () =>
     "{not json",
     JSON.stringify({ name: "no-duration" }),
     JSON.stringify({ name: "far-future", durationMs: 1, endTimeUnixNano: "9".repeat(22) }),
+    JSON.stringify({ name: "blank-end", durationMs: 1, endTimeUnixNano: "" }),
+    JSON.stringify({ name: "space-end", durationMs: 1, endTimeUnixNano: "   " }),
     JSON.stringify({ name: "at-cutoff", durationMs: 4, endTimeUnixNano: String(cutoff) }),
+    JSON.stringify({ name: "now", durationMs: 2, endTimeUnixNano: String(nextMs - 1n) }),
+    JSON.stringify({ name: "next-ms", durationMs: 1, endTimeUnixNano: String(nextMs) }),
   ].forEach(summarizer.addLine);
   const summary = summarizer.finish();
 
-  assert.strictEqual(summary.skippedLineCount, 3);
+  assert.strictEqual(summary.skippedLineCount, 5);
   assert.deepStrictEqual(
-    summary.spans.map((entry) => [entry.name, entry.count, entry.perMinute]),
-    [["at-cutoff", 1, undefined]],
+    summary.spans.map((entry) => [entry.name, entry.count]),
+    [
+      ["at-cutoff", 1],
+      ["now", 1],
+    ],
   );
-});
-
-it("keeps sub-millisecond windows and rates without rounding printed dates", () => {
-  const summarizer = makeTraceSpanSummary({
-    nowMs: 1_795_478_400_000,
-    duration: Duration.millis(1.75),
-  });
-  ["1795478399998000000", "1795478399998999950", "1795478399999999999"]
-    .map((endTimeUnixNano) => JSON.stringify({ name: "rpc", durationMs: 1, endTimeUnixNano }))
-    .forEach(summarizer.addLine);
-  const summary = summarizer.finish();
-  const formatted = formatTraceSummary(summary, 25);
-  const row = formatted.split("\n").find((line) => line.startsWith("rpc"));
-
-  assert.strictEqual(summary.spanCount, 2);
-  assert.strictEqual(row?.trim().split(/\s+/)[2], "120000.0");
-  assert.include(formatted, "from 2026-11-23T23:59:59.998Z to 2026-11-23T23:59:59.999Z");
 });

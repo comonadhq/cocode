@@ -1,7 +1,7 @@
 import type { OrchestrationV2FileSearchResult } from "@cocode/contracts";
 import { groupFileSearchResults } from "@cocode/client-runtime/work-log/item-detail";
 import { splitSearchText, type SearchRange } from "@cocode/shared/paletteSearch";
-import { useGT } from "gt-react";
+import { useGT, plural, part as gtPart } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { cn } from "../../lib/utils";
@@ -28,6 +28,8 @@ function backtracksSafely(pattern: string) {
   );
 }
 
+// ripgrep reads patterns by code point, as JavaScript's `u` flag does: `.` and classes keep an
+// emoji whole and `\p{…}` works. Patterns only valid without it, like `\-`, still highlight.
 function compilePattern(pattern: string, flags: string) {
   try {
     return new RegExp(pattern, `${flags}u`);
@@ -41,38 +43,49 @@ function compilePattern(pattern: string, flags: string) {
 // was case-insensitive. A pattern JavaScript can't parse just goes unhighlighted.
 function patternMatcher(
   pattern: string | undefined,
-  results: ReadonlyArray<OrchestrationV2FileSearchResult>,
-) {
+  lines: ReadonlyArray<string>,
+): RegExp | undefined {
   if (!pattern?.trim() || !backtracksSafely(pattern)) return undefined;
   try {
-    const sensitive = compilePattern(pattern, "g");
-    const folded = compilePattern(pattern, "gi");
-    const ignoreCase = results.some((result) => {
-      if (result.line === undefined) return false;
-      const text = result.preview?.trim() ?? "";
-      return matchRanges(text, sensitive).length === 0 && matchRanges(text, folded).length > 0;
-    });
-    return ignoreCase ? folded : sensitive;
+    const caseSensitive = compilePattern(pattern, "g");
+    const ignoreCase = compilePattern(pattern, "gi");
+    const ignoredCase = lines.some(
+      (text) =>
+        matchRanges(text, caseSensitive).length === 0 && matchRanges(text, ignoreCase).length > 0,
+    );
+    return ignoredCase ? ignoreCase : caseSensitive;
   } catch {
     return undefined;
   }
 }
 
-function matchRanges(text: string, matcher: RegExp | undefined): ReadonlyArray<SearchRange> {
+function visibleLine(line: string) {
+  const trimmedStart = line.trimStart();
+  return { text: trimmedStart.trimEnd(), offset: line.length - trimmedStart.length };
+}
+
+// Ranges are in the trimmed preview's coordinates. Matching the original line keeps anchors like
+// `^ {2}` working; a line only over the limit because of indentation matches its visible text.
+function matchRanges(line: string, matcher: RegExp | undefined): ReadonlyArray<SearchRange> {
+  const { text, offset } = visibleLine(line);
   if (!matcher || text.length > MAX_HIGHLIGHTED_LINE_CHARS) return [];
+  const [source, shift] = line.length > MAX_HIGHLIGHTED_LINE_CHARS ? [text, 0] : [line, offset];
   const ranges: SearchRange[] = [];
-  for (const match of text.matchAll(matcher)) {
-    if (match[0].length === 0) continue;
-    ranges.push({ start: match.index, end: match.index + match[0].length });
+  for (const match of source.matchAll(matcher)) {
+    const start = Math.max(0, match.index - shift);
+    const end = Math.min(text.length, match.index + match[0].length - shift);
+    if (start >= end) continue;
+    ranges.push({ start, end });
     if (ranges.length === MAX_HIGHLIGHTS_PER_LINE) break;
   }
   return ranges;
 }
 
 function MatchedLine(props: { readonly text: string; readonly matcher: RegExp | undefined }) {
+  const { text } = visibleLine(props.text);
   const ranges = matchRanges(props.text, props.matcher);
-  if (ranges.length === 0) return props.text;
-  return splitSearchText(props.text, ranges).map((part) =>
+  if (ranges.length === 0) return text;
+  return splitSearchText(text, ranges).map((part) =>
     part.highlighted ? (
       <mark key={part.start} className="rounded-xs bg-warning/20 text-foreground">
         {part.text}
@@ -91,12 +104,37 @@ export function FileSearchResults(props: {
   readonly workspaceRoot: string | undefined;
 }) {
   const gt = useGT();
-  const matcher = patternMatcher(props.pattern, props.results);
+  // Formatting can give config.py and demo/config.py the same label in a workspace named demo.
+  // Show the original file names only for groups whose labels collide.
+  const labelCounts = new Map<string, number>();
+  const groups = groupFileSearchResults(props.results).map((group) => {
+    const label = formatWorkspaceRelativePath(group.fileName, props.workspaceRoot);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    return { ...group, label };
+  });
+  const displayPath = (group: (typeof groups)[number]) =>
+    labelCounts.get(group.label) === 1 ? group.label : group.fileName;
+  if (props.results.every((result) => result.line === undefined && !result.preview?.trim())) {
+    return (
+      <ul className={cn("list-none", resultsClassName)}>
+        {groups.map((group) => (
+          <li key={group.fileName} className="wrap-anywhere">
+            <FileToolResultPath path={displayPath(group)} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  const matcher = patternMatcher(
+    props.pattern,
+    props.results.flatMap((result) => (result.line === undefined ? [] : [result.preview ?? ""])),
+  );
   return (
     <div
       className={cn("divide-y divide-border/60", fileToolResultFrameClassName, resultsClassName)}
     >
-      {groupFileSearchResults(props.results).map((group) => {
+      {groups.map((group) => {
         const lines = group.results.filter((result) => result.line !== undefined);
         const notes = group.results.flatMap((result) =>
           result.line === undefined && result.preview?.trim() ? [result.preview.trimEnd()] : [],
@@ -110,15 +148,16 @@ export function FileSearchResults(props: {
         return (
           <section key={group.fileName} className="min-w-0 px-2.5 py-1.5">
             <div className="flex min-w-0 items-baseline gap-2">
-              <FileToolResultPath
-                path={formatWorkspaceRelativePath(group.fileName, props.workspaceRoot)}
-                className="min-w-0 truncate"
-              />
+              <FileToolResultPath path={displayPath(group)} className="min-w-0 truncate" />
               {lines.length > 1 ? (
                 <span className="shrink-0 text-muted-foreground/60 tabular-nums">
-                  {gt("{count, plural, one {{count} match} other {{count} matches}}", {
-                    count: lines.length,
-                  })}
+                  {gt`${plural(
+                    { count: lines.length },
+                    {
+                      one: gtPart`${{ count: lines.length }} match`,
+                      other: gtPart`${{ count: lines.length }} matches`,
+                    },
+                  )}`}
                 </span>
               ) : null}
               {inlineNote ? (
@@ -135,7 +174,7 @@ export function FileSearchResults(props: {
                       {result.line}
                     </span>
                     <span className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">
-                      <MatchedLine text={result.preview?.trim() ?? ""} matcher={matcher} />
+                      <MatchedLine text={result.preview ?? ""} matcher={matcher} />
                     </span>
                   </div>
                 ))}

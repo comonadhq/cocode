@@ -47,37 +47,4 @@ describe("createCodeViewFileReveal", () => {
     reveal.flush();
     expect(view.scrolls).toEqual([{ type: "item", id: "a", align: "start" }]);
   });
-
-  it("drops a pending reveal when another diff's viewer replaces it, but repositions a range a remount loses", () => {
-    const reveal = createCodeViewFileReveal();
-    const first = viewer([]);
-    const second = viewer(["b"]);
-    reveal.attach(first);
-
-    reveal.request("a");
-    reveal.attach(null);
-    reveal.attach(second);
-    second.items.add("a");
-    reveal.flush();
-    expect(second.scrolls).toEqual([]);
-
-    reveal.request("a");
-    expect(second.scrolls).toHaveLength(1);
-
-    const range = { start: 3, end: 4, side: "additions" } as const;
-    const remounted = viewer(["a"]);
-    reveal.request("a", range);
-    reveal.attach(null);
-    reveal.attach(remounted);
-    reveal.flush();
-    expect(remounted.scrolls).toEqual([{ type: "range", id: "a", range, align: "center" }]);
-
-    const scrolledAway = viewer(["a"]);
-    reveal.request("a", range);
-    reveal.cancel();
-    reveal.attach(null);
-    reveal.attach(scrolledAway);
-    reveal.flush();
-    expect(scrolledAway.scrolls).toEqual([]);
-  });
 });

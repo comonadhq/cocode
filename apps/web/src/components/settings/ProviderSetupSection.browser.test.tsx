@@ -121,14 +121,14 @@ function section(options: SectionOptions = {}) {
     <ProviderSetupSection
       environmentId={environmentId}
       environmentLabel="Remote Google device"
-      displayName="Antigravity"
-      managedRuntime
       instanceId={instanceId}
       provider={options.provider ?? provider}
       binaryPath={options.binaryPath}
       enabled={options.enabled ?? true}
       readOnly={options.readOnly ?? false}
       onEnable={vi.fn()}
+      displayName="Antigravity"
+      managedRuntime
     />
   );
 }

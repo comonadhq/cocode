@@ -1,22 +1,25 @@
-import type { SpeechPcm16 } from "@cocode/shared/speech";
+import { translatableMessage } from "@cocode/client-runtime/errors";
+import { msg } from "gt-react-native";
+
 import {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type VoiceTranscriber,
 } from "@cocode/client-runtime/voice-input";
+import type { SpeechPcm } from "@cocode/shared/speech";
 
 export function createEnvironmentTranscriber(input: {
   readonly canSend: () => boolean;
   readonly prepare: (signal: AbortSignal) => Promise<string>;
   readonly decode: (uri: string) => Promise<Uint8Array>;
-  readonly upload: (pcm: SpeechPcm16, signal: AbortSignal) => Promise<string>;
+  readonly upload: (pcm: SpeechPcm, signal: AbortSignal) => Promise<string>;
 }): VoiceTranscriber {
   function check(signal: AbortSignal) {
     throwIfVoiceTranscriptionAborted(signal);
     if (!input.canSend()) {
       throw new VoiceTranscriptionError({
         code: "cancelled",
-        message: "Your transcription choice changed.",
+        ...translatableMessage(msg("Your transcription choice changed.")),
       });
     }
   }
@@ -46,7 +49,7 @@ export function createEnvironmentTranscriber(input: {
           if (!decoded.length || decoded.length % 2) {
             throw new VoiceTranscriptionError({
               code: "transcription-failed",
-              message: "This recording couldn’t be read. Try recording again.",
+              ...translatableMessage(msg("This recording couldn’t be read. Try recording again.")),
             });
           }
           const text = await input.upload({ s16le: decoded }, signal);

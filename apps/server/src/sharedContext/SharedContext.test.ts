@@ -47,6 +47,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpServer, McpSchema } from "effect/ai";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -169,6 +171,40 @@ const projection = {
   visibleTurnItems: [],
   updatedAt: time,
 };
+const makeRelayLayer = (overrides: Partial<Relay.SharedContextRelayClient["Service"]>) =>
+  Layer.effect(
+    Relay.SharedContextRelayClient,
+    Effect.map(Relay.SharedContextRelayClient, (base) =>
+      Relay.SharedContextRelayClient.of({
+        ...base,
+        ...overrides,
+      }),
+    ),
+  ).pipe(
+    Layer.provide(Relay.layer),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-sc-test-" })),
+    Layer.provide(
+      Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
+    ),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+const makeProjectionStoreLayer = (
+  getThreadProjection: ProjectionStore.ProjectionStoreV2["Service"]["getThreadProjection"],
+) =>
+  Layer.effect(
+    ProjectionStore.ProjectionStoreV2,
+    Effect.map(ProjectionStore.ProjectionStoreV2, (base) =>
+      ProjectionStore.ProjectionStoreV2.of({
+        ...base,
+        getThreadProjection,
+      }),
+    ),
+  ).pipe(Layer.provide(ProjectionStore.layer));
+
 const serviceLayer = (
   lookup: Effect.Effect<BindingView, Relay.SharedContextRelayCallError>,
   readProjection = Effect.succeed(projection),
@@ -176,7 +212,7 @@ const serviceLayer = (
 ) =>
   Service.layer.pipe(
     Layer.provideMerge(
-      Layer.mock(Relay.SharedContextRelayClient)({
+      makeRelayLayer({
         connection: Effect.succeed(stamp),
         binding: () => lookup,
         ...(publish === undefined ? {} : { publish }),
@@ -194,9 +230,7 @@ const serviceLayer = (
     ),
     Layer.provideMerge(Store.layer),
     Layer.provide(Scanner.layer),
-    Layer.provide(
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadProjection: () => readProjection }),
-    ),
+    Layer.provide(makeProjectionStoreLayer(() => readProjection)),
     Layer.provideMerge(
       Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
         getEnvironmentId: Effect.succeed(environmentId),
@@ -1109,7 +1143,9 @@ it.effect(
       let readActiveDone: Deferred.Deferred<void> | null = null;
       let readDeliveryStarted: Deferred.Deferred<void> | null = null;
       let readDeliveryRelease: Deferred.Deferred<void> | null = null;
-      const makeFreshLayer = (relayImpl: Relay.SharedContextRelayClient["Service"]) => {
+      const makeFreshLayer = (
+        relayOverrides: Partial<Relay.SharedContextRelayClient["Service"]>,
+      ) => {
         const observedStoreLayer = Layer.effect(
           Store.SharedContextStore,
           Effect.gen(function* () {
@@ -1142,14 +1178,10 @@ it.effect(
           }),
         ).pipe(Layer.provide(Store.layer));
         return Service.layer.pipe(
-          Layer.provideMerge(Layer.succeed(Relay.SharedContextRelayClient, relayImpl)),
+          Layer.provideMerge(makeRelayLayer(relayOverrides)),
           Layer.provideMerge(observedStoreLayer),
           Layer.provide(Scanner.layer),
-          Layer.provide(
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getThreadProjection: () => Effect.succeed(projection),
-            }),
-          ),
+          Layer.provide(makeProjectionStoreLayer(() => Effect.succeed(projection))),
           Layer.provideMerge(
             Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
               getEnvironmentId: Effect.succeed(environmentId),
@@ -1169,7 +1201,7 @@ it.effect(
       let bindingStarted: Deferred.Deferred<void> | null = null;
       let bindingRelease: Deferred.Deferred<void> | null = null;
 
-      const relayMock = Relay.SharedContextRelayClient.of({
+      const relayOverrides: Partial<Relay.SharedContextRelayClient["Service"]> = {
         connection: Effect.sync(() => currentStamp),
         binding: () =>
           Effect.gen(function* () {
@@ -1263,12 +1295,9 @@ it.effect(
               ],
             });
           }),
-        stageChunk: () => Effect.die("Unexpected stageChunk"),
-        claim: () => Effect.die("Unexpected claim"),
-        renewClaim: () => Effect.die("Unexpected renewClaim"),
-      });
+      };
 
-      const layer1 = makeFreshLayer(relayMock);
+      const layer1 = makeFreshLayer(relayOverrides);
       yield* Effect.gen(function* () {
         yield* initialize;
         const service = yield* Service.SharedContext;
@@ -1478,7 +1507,7 @@ it.effect(
       }).pipe(Effect.provide(layer1));
 
       // Fresh instance over same SQLite file: binding stalls before observation, persisted observedHead (8 > 7) STILL withholds!
-      const layer2 = makeFreshLayer(relayMock);
+      const layer2 = makeFreshLayer(relayOverrides);
       yield* Effect.gen(function* () {
         const service = yield* Service.SharedContext;
         bindingStarted = yield* Deferred.make<void>();
@@ -1730,7 +1759,7 @@ it.effect(
     };
     const layer = Service.layer.pipe(
       Layer.provideMerge(
-        Layer.mock(Relay.SharedContextRelayClient)({
+        makeRelayLayer({
           connection: Effect.sync(() => currentStamp),
           binding: () =>
             bindingFailure === null
@@ -1755,11 +1784,7 @@ it.effect(
       ),
       Layer.provideMerge(Store.layer),
       Layer.provide(Scanner.layer),
-      Layer.provide(
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThreadProjection: () => Effect.succeed(projection),
-        }),
-      ),
+      Layer.provide(makeProjectionStoreLayer(() => Effect.succeed(projection))),
       Layer.provideMerge(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
@@ -1962,7 +1987,7 @@ it.effect(
     let currentBinding: BindingView = binding;
     const layer = Service.layer.pipe(
       Layer.provideMerge(
-        Layer.mock(Relay.SharedContextRelayClient)({
+        makeRelayLayer({
           connection: Effect.sync(() => currentStamp),
           binding: () => Effect.sync(() => currentBinding),
           pull: (request) =>
@@ -1979,11 +2004,7 @@ it.effect(
       ),
       Layer.provideMerge(Store.layer),
       Layer.provide(Scanner.layer),
-      Layer.provide(
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThreadProjection: () => Effect.succeed(projection),
-        }),
-      ),
+      Layer.provide(makeProjectionStoreLayer(() => Effect.succeed(projection))),
       Layer.provideMerge(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
@@ -2357,33 +2378,29 @@ it.effect(
         head: 5,
         headChangeId: "service-change-5",
       });
-      const mockRelay: Relay.SharedContextRelayClient["Service"] = {
-        connection: Effect.succeed(stamp),
-        binding: () =>
-          Effect.gen(function* () {
-            bindingCalls += 1;
-            const gate = bindingObserved;
-            if (gate !== null) {
-              bindingObserved = null;
-              yield* Deferred.succeed(gate, undefined);
-            }
-            return currentBinding;
-          }),
-        stageChunk: () => Effect.die("Unused stageChunk"),
-        publish: () => Effect.die("Unused publish"),
-        pull: () => Effect.die("Unused pull"),
-        snapshot: () => Effect.die("Unused snapshot"),
-        hydrate: () => {
-          hydrateCalls += 1;
-          return nextHydrateReply();
-        },
-        claim: () => Effect.die("Unused claim"),
-        renewClaim: () => Effect.die("Unused renewClaim"),
-      };
       const layer = Service.layer.pipe(
-        Layer.provideMerge(Layer.succeed(Relay.SharedContextRelayClient, mockRelay)),
+        Layer.provideMerge(
+          makeRelayLayer({
+            connection: Effect.succeed(stamp),
+            binding: () =>
+              Effect.gen(function* () {
+                bindingCalls += 1;
+                const gate = bindingObserved;
+                if (gate !== null) {
+                  bindingObserved = null;
+                  yield* Deferred.succeed(gate, undefined);
+                }
+                return currentBinding;
+              }),
+            hydrate: () => {
+              hydrateCalls += 1;
+              return nextHydrateReply();
+            },
+          }),
+        ),
         Layer.provideMerge(Store.layer),
         Layer.provideMerge(Workers.layerReconciliation),
+        Layer.provideMerge(makeProjectionStoreLayer(() => Effect.succeed(projection))),
         Layer.provideMerge(Sqlite.layerMemory),
         Layer.provideMerge(
           Layer.succeed(
@@ -2393,12 +2410,7 @@ it.effect(
             }),
           ),
         ),
-        Layer.provideMerge(
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getThreadProjection: () => Effect.succeed(projection),
-          }),
-        ),
-        Layer.provideMerge(Layer.mock(Scanner.ProviderArtifactScanner)({})),
+        Layer.provideMerge(Scanner.layer),
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       );
 

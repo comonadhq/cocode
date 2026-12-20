@@ -14,12 +14,18 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import packageJson from "../../package.json" with { type: "json" };
 import {
   generatedWindowsShimTarget,
+  isVersionExecutable,
   ownsVersionExecutable,
-  readPosixLauncher,
+  readPosixLauncherTarget,
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
-import { detectCliRunner, resolveCliCommand, resolveEntryPath } from "./invocation.ts";
+import {
+  detectCliRunner,
+  hostShellWord,
+  resolveCliCommand,
+  resolveEntryPath,
+} from "./invocation.ts";
 
 export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliInstallError", {
   reason: Schema.String,
@@ -43,7 +49,7 @@ const standaloneRuntime = Effect.gen(function* () {
   return Option.some({ executable, versionsDir, runtimeDir });
 });
 
-/** Installs the `cocode` command, replacing only a launcher owned by this installation. */
+/** Installs this runtime as the `cocode` command the way the install scripts do, replacing only our own launcher. */
 export const installCli = Effect.fn("cli.install.install")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -73,9 +79,38 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const link = path.join(binDir, name);
   const failed = (reason: string) => (cause: unknown) => new CliInstallError({ reason, cause });
 
+  // Resolve fully so a link through a symlinked CoCode home still counts as ours; a dangling one
+  // (a pruned version) falls back to its own text.
+  const realVersionsDir = yield* fs
+    .realPath(versionsDir)
+    .pipe(Effect.orElseSucceed(() => versionsDir));
   const current = windows
-    ? yield* fs.readFileString(link).pipe(Effect.map(generatedWindowsShimTarget), Effect.option)
-    : Option.fromUndefinedOr((yield* readPosixLauncher(link))?.executable);
+    ? yield* fs.readFileString(link).pipe(
+        Effect.map(generatedWindowsShimTarget),
+        Effect.flatMap((target) =>
+          target === undefined
+            ? Effect.undefined
+            : fs.realPath(target).pipe(Effect.orElseSucceed(() => target)),
+        ),
+        Effect.option,
+      )
+    : yield* fs.readLink(link).pipe(
+        Effect.flatMap((target) =>
+          fs.realPath(link).pipe(Effect.orElseSucceed(() => path.resolve(binDir, target))),
+        ),
+        // Not a link: the script this command and the install scripts write.
+        Effect.catch(() =>
+          readPosixLauncherTarget(link).pipe(
+            Effect.flatMap((target) =>
+              target === undefined
+                ? Effect.undefined
+                : fs.realPath(target).pipe(Effect.orElseSucceed(() => target)),
+            ),
+          ),
+        ),
+        Effect.option,
+        Effect.map(Option.filter((target) => target !== undefined)),
+      );
   // A dangling symlink is occupied too: writing the shim would follow it.
   const occupied =
     Option.isSome(current) ||
@@ -87,6 +122,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
       Option.isSome(current) &&
       current.value !== undefined &&
       ((yield* ownsVersionExecutable(versionsDir, current.value)) ||
+        isVersionExecutable(path, realVersionsDir, current.value) ||
         // This home's desktop launcher, which install.sh also replaces.
         current.value === path.join(path.dirname(runtimeDir), "bin", name))
     )
@@ -185,8 +221,12 @@ const reportInstalled = Effect.fn("cli.install.report")(function* (
 ) {
   yield* Console.log(`Installed cocode ${packageJson.version} at ${installed.link}.`);
   if (installed.shadowedBy !== undefined) {
+    const platform = yield* HostProcess.Platform;
+    // Command Prompt and PowerShell share no quoted form, so Windows keeps the bare path.
+    const launcher =
+      platform === "win32" ? installed.link : hostShellWord(platform, installed.link);
     return yield* Console.log(
-      `Another cocode at ${installed.shadowedBy} runs first, so run ${installed.link} to use this one.`,
+      `Another cocode at ${installed.shadowedBy} runs first, so run ${launcher} to use this one.`,
     );
   }
   if (installed.onPath) return yield* Console.log("Run `cocode` to get started.");
@@ -222,6 +262,7 @@ const SKIPPED_ARGUMENTS = new Set([
   "--completions",
   // Scripts and machine-readable output; a prompt would stall them or corrupt their output.
   "--json",
+  "--token-only",
   "--yes",
   "-y",
 ]);
@@ -252,8 +293,8 @@ const isForegroundPs = (output: string) => {
 };
 
 /**
- * A background job (`npx @comonad/cocode serve &`) that reads the terminal is stopped by the
- * shell, so only the terminal's foreground process group may prompt. Unknown counts as background.
+ * A background job (`npx @comonad/cocode serve &`) that reads the terminal is stopped by the shell, so only
+ * the terminal's foreground process group may prompt. Unknown counts as background.
  */
 export const inTerminalForeground = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

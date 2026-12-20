@@ -1,11 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { secondTick } from "@cocode/client-runtime/clock";
-import { type VcsActionState, type VcsActionTarget } from "@cocode/client-runtime/state/vcs";
+import {
+  vcsActionLabelText,
+  type VcsActionState,
+  type VcsActionTarget,
+} from "@cocode/client-runtime/state/vcs";
 import type { ScopedThreadRef } from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
+import { msg, useMessages } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 
+import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { vcsActionManager } from "./vcs";
 
@@ -101,11 +107,15 @@ const EMPTY_PROGRESS: GitActionProgress = {
   description: null,
 };
 
-function formatElapsedSeconds(ms: number | null, nowMs: number): string | null {
+function formatElapsedSeconds(
+  ms: number | null,
+  nowMs: number,
+  resolve: MessageResolver,
+): string | null {
   if (ms === null) return null;
   const elapsed = Math.max(0, Math.floor((nowMs - ms) / 1000));
   if (elapsed < 2) return null;
-  return `Running for ${elapsed}s`;
+  return resolve(msg`Running for ${{ elapsed: String(elapsed) }}s`);
 }
 
 /** Checkout progress and the selected thread's own Git result. */
@@ -131,6 +141,7 @@ export function useGitActionProgress(
   const result = useAtomValue(gitActionResultsAtom, (results) =>
     resultKey === null ? undefined : results.get(resultKey)?.notification,
   );
+  const resolve = useMessages();
 
   // Only a running action shows elapsed time, so only it subscribes to the second tick.
   const nowMs = useSyncExternalStore(
@@ -141,10 +152,14 @@ export function useGitActionProgress(
   if (actionState.isRunning) {
     const description =
       actionState.lastOutputLine ??
-      formatElapsedSeconds(actionState.hookStartedAtMs ?? actionState.phaseStartedAtMs, nowMs);
+      formatElapsedSeconds(
+        actionState.hookStartedAtMs ?? actionState.phaseStartedAtMs,
+        nowMs,
+        resolve,
+      );
     return {
       phase: "running",
-      label: actionState.currentLabel,
+      label: vcsActionLabelText(actionState, resolve),
       description,
     };
   }

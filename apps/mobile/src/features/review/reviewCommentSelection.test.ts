@@ -1,29 +1,31 @@
-import { pullRequestComposerContext } from "../../lib/composerContext";
-import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
 import {
-  ReviewCommentContextRecord,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+  ReviewCommentContextRecord,
 } from "@cocode/contracts";
-import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
+import { isUserAuthoredReviewComment } from "@cocode/shared/reviewCommentFormat";
 
 import { buildNativeSourceCommentData } from "../files/nativeSourceFileAdapter";
 import {
-  deriveReviewDiffBottomInset,
-  formatReviewSelectedRangeLabel,
-  getReviewCommentSelection,
   REVIEW_SELECTION_BAR_CLEARANCE_GAP,
   REVIEW_SELECTION_BAR_MIN_HEIGHT,
+  deriveReviewDiffBottomInset,
+  formatReviewCommentContext,
+  getReviewCommentSelection,
   reviewCommentSelectionScope,
-  reviewCommentComposerDraft,
   reviewSelectionBarBottomOffset,
   selectReviewCommentSelection,
   setReviewCommentTarget,
   parseReviewCommentMessageSegments,
+  reviewCommentComposerDraft,
   parseReviewInlineComments,
   type ReviewCommentTarget,
 } from "./reviewCommentSelection";
+
+const isReviewCommentRecord = Schema.is(ReviewCommentContextRecord);
 
 function makeTarget(): ReviewCommentTarget {
   return {
@@ -39,6 +41,8 @@ function makeTarget(): ReviewCommentTarget {
         change: "delete",
         oldLineNumber: 7,
         newLineNumber: null,
+        oldPosition: 7,
+        newPosition: 7,
         content: "const retryLimit = 2;",
         additionTokenIndex: null,
         deletionTokenIndex: 0,
@@ -50,6 +54,8 @@ function makeTarget(): ReviewCommentTarget {
         change: "add",
         oldLineNumber: null,
         newLineNumber: 7,
+        oldPosition: 8,
+        newPosition: 7,
         content: "const retryLimit = 4;",
         additionTokenIndex: 0,
         deletionTokenIndex: null,
@@ -59,46 +65,7 @@ function makeTarget(): ReviewCommentTarget {
   };
 }
 
-const isReviewCommentRecord = Schema.is(ReviewCommentContextRecord);
-
-const legacyComment = (text: string) =>
-  [
-    '<review_comment sectionId="section-1" sectionTitle="Working tree" filePath="apps/demo/src/main.ts" startIndex="0" endIndex="1" rangeLabel="7">',
-    text,
-    "```diff",
-    "@@ -7,1 +7,1 @@",
-    "-const retryLimit = 2;",
-    "+const retryLimit = 4;",
-    "```",
-    "</review_comment>",
-  ].join("\n");
-
 describe("review comment serialization", () => {
-  it("[control:sync-fix-49822-mobile] identifies user text in legacy PR selections and local records", () => {
-    const draft = reviewCommentComposerDraft(makeTarget(), "Keep $x^2$ literal");
-    const [local] = parseReviewInlineComments(draft.text, { version: 1, records: draft.records });
-    const [legacy] = parseReviewCommentMessageSegments(
-      legacyComment("Keep $x^2$ literal").replace("section-1", "pull-request:42"),
-    );
-    const summary = pullRequestComposerContext(
-      {
-        number: 42,
-        title: "Fix $x^2$",
-        url: "https://github.com/owner/project/pull/42",
-        headBranch: "math",
-        baseBranch: "main",
-        state: "open",
-        isDraft: false,
-      },
-      "pr-42",
-    );
-    expect(isUserAuthoredReviewComment(summary)).toBe(false);
-    expect(local && isUserAuthoredReviewComment(local)).toBe(true);
-    expect(legacy?.kind === "review-comment" && isUserAuthoredReviewComment(legacy.comment)).toBe(
-      true,
-    );
-  });
-
   it("reads an added review comment after the composer upgrades it to a context chip", () => {
     const upgraded = reviewCommentComposerDraft(makeTarget(), "Please keep this configurable.");
     const comments = parseReviewInlineComments(upgraded.text, {
@@ -108,7 +75,7 @@ describe("review comment serialization", () => {
 
     expect(comments).toEqual([
       {
-        id: upgraded.records[0]?.contextId,
+        id: upgraded.records[0]!.contextId,
         sectionId: "section-1",
         sectionTitle: "Working tree",
         filePath: "apps/demo/src/main.ts",
@@ -123,9 +90,11 @@ describe("review comment serialization", () => {
   });
 
   it("keeps legacy comments and counts a typed comment only while its chip is present", () => {
-    const upgraded = reviewCommentComposerDraft(makeTarget(), "Typed comment");
+    const upgraded = upgradeLegacyContextMessage(
+      formatReviewCommentContext(makeTarget(), "Typed comment"),
+    );
     const context = { version: 1, records: upgraded.records } as const;
-    const legacy = legacyComment("Legacy comment");
+    const legacy = formatReviewCommentContext(makeTarget(), "Legacy comment");
     const comments = parseReviewInlineComments(
       `${legacy}\n${upgraded.text}\n${upgraded.text}`,
       context,
@@ -142,7 +111,7 @@ describe("review comment serialization", () => {
   });
 
   it("splits chat text into review comment segments", () => {
-    const serialized = `Before\n${legacyComment("Please keep this configurable.")}\nAfter`;
+    const serialized = `Before\n${formatReviewCommentContext(makeTarget(), "Please keep this configurable.")}\nAfter`;
     const segments = parseReviewCommentMessageSegments(serialized);
 
     expect(segments).toHaveLength(3);
@@ -158,6 +127,30 @@ describe("review comment serialization", () => {
       }),
     );
     expect(segments[2]).toEqual(expect.objectContaining({ kind: "text", text: "\nAfter" }));
+  });
+
+  it("parses a review block after prose that mentions the tag", () => {
+    const review =
+      '<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">note</review_comment>';
+    const longPath = `<review_comment sectionId="s" filePath="${"x".repeat(2049)}" startIndex="1" endIndex="1">`;
+    for (const mention of ["<review_comment>", "<review_comment", longPath]) {
+      const text = `Handle ${mention} tags:\n\n${review}`;
+      expect(parseReviewCommentMessageSegments(text)).toMatchObject([
+        { kind: "text", text: `Handle ${mention} tags:\n\n` },
+        { kind: "review-comment", comment: { filePath: "f.ts", text: "note" } },
+      ]);
+      expect(parseReviewInlineComments(text)).toMatchObject([{ filePath: "f.ts", text: "note" }]);
+    }
+  });
+
+  it("keeps inline triple backticks in a legacy review comment note", () => {
+    const text =
+      '<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">\nUse ```ts``` here\n```diff\n+x\n```\n</review_comment>';
+    const comment = { text: "Use ```ts``` here", diff: "+x", fenceLanguage: "diff" };
+    expect(parseReviewCommentMessageSegments(text)).toMatchObject([
+      { kind: "review-comment", comment },
+    ]);
+    expect(parseReviewInlineComments(text)).toMatchObject([comment]);
   });
 
   it("parses source-language review comments created by the web file viewer", () => {
@@ -184,39 +177,29 @@ describe("review comment serialization", () => {
       }),
     );
   });
-});
 
-describe("review selected range label", () => {
-  it("falls back to line count when unified endpoints decrease across old and new numbers", () => {
-    expect(
-      formatReviewSelectedRangeLabel({
-        ...makeTarget(),
-        lines: [
-          {
-            kind: "line",
-            id: "line-1",
-            change: "context",
-            oldLineNumber: 10,
-            newLineNumber: 13,
-            content: "line 10 of the original file",
-            additionTokenIndex: null,
-            deletionTokenIndex: null,
-            comparison: null,
-          },
-          {
-            kind: "line",
-            id: "line-2",
-            change: "delete",
-            oldLineNumber: 11,
-            newLineNumber: null,
-            content: "line 11 of the original file",
-            additionTokenIndex: null,
-            deletionTokenIndex: 0,
-            comparison: null,
-          },
-        ],
-      }),
-    ).toBe("2 lines");
+  it("[control:sync-fix-49822-mobile] identifies user text in legacy PR selections and local records", () => {
+    const localDraft = reviewCommentComposerDraft(makeTarget(), "Keep $x^2$ literal");
+    const prSelectionTarget: ReviewCommentTarget = {
+      ...makeTarget(),
+      sectionId: "pull-request:42",
+      sectionTitle: "PR #42 review",
+    };
+    const [legacyPrSegment] = parseReviewCommentMessageSegments(
+      formatReviewCommentContext(prSelectionTarget, "Keep $x^2$ literal"),
+    );
+    const [localComment] = parseReviewInlineComments(localDraft.text, {
+      version: 1,
+      records: localDraft.records,
+    });
+    expect(localComment).toBeDefined();
+    if (localComment !== undefined) {
+      expect(isUserAuthoredReviewComment(localComment)).toBe(true);
+    }
+    expect(legacyPrSegment?.kind).toBe("review-comment");
+    if (legacyPrSegment?.kind === "review-comment") {
+      expect(isUserAuthoredReviewComment(legacyPrSegment.comment)).toBe(true);
+    }
   });
 
   it("[control:sync-quote-52099] quotes only the selected source lines with or without a note", () => {
@@ -280,14 +263,15 @@ describe("review selected range label", () => {
 
 describe("review comment selection store", () => {
   const changes = { id: "git:branch-range", content: "hash-1" };
-  const scope = reviewCommentSelectionScope(1, "env:thread", changes)!;
+  const scope = reviewCommentSelectionScope(1, "env:thread", changes);
   const otherScope = reviewCommentSelectionScope(1, "env:thread", {
     id: "turn:2",
     content: "diff",
-  })!;
+  });
   const target = makeTarget();
 
   it("reads as empty from another thread or section", () => {
+    if (!scope || !otherScope) throw new Error("Expected scopes");
     setReviewCommentTarget(scope, target);
 
     expect(selectReviewCommentSelection(getReviewCommentSelection(), scope).target).toBe(target);
@@ -297,10 +281,9 @@ describe("review comment selection store", () => {
 
   it("[control:s5-ios-review-range-bar] reserves the full covered selection bar band while active and restores default inset immediately on clear even after delayed layout measurements", () => {
     const faceIdSafeBottom = 34;
-    const defaultInset = faceIdSafeBottom + 8; // 42pt
-    const expectedOffset = reviewSelectionBarBottomOffset(faceIdSafeBottom); // 52pt
+    const defaultInset = faceIdSafeBottom + 8;
+    const expectedOffset = reviewSelectionBarBottomOffset(faceIdSafeBottom);
 
-    // Inactive -> default inset unchanged.
     expect(
       deriveReviewDiffBottomInset({
         defaultBottomInset: defaultInset,
@@ -310,7 +293,6 @@ describe("review comment selection store", () => {
       }),
     ).toBe(defaultInset);
 
-    // Active before first layout -> reserves offset + min bar height + gap (covers top of pill).
     expect(
       deriveReviewDiffBottomInset({
         defaultBottomInset: defaultInset,
@@ -320,7 +302,6 @@ describe("review comment selection store", () => {
       }),
     ).toBe(expectedOffset + REVIEW_SELECTION_BAR_MIN_HEIGHT + REVIEW_SELECTION_BAR_CLEARANCE_GAP);
 
-    // Active at AX5 where bar grows to 86pt -> reserves offset + 86 + gap.
     expect(
       deriveReviewDiffBottomInset({
         defaultBottomInset: defaultInset,
@@ -330,7 +311,6 @@ describe("review comment selection store", () => {
       }),
     ).toBe(expectedOffset + 86 + REVIEW_SELECTION_BAR_CLEARANCE_GAP);
 
-    // Delayed layout callback arrives after selection clears -> still returns exact defaultInset.
     expect(
       deriveReviewDiffBottomInset({
         defaultBottomInset: defaultInset,
@@ -340,7 +320,6 @@ describe("review comment selection store", () => {
       }),
     ).toBe(defaultInset);
 
-    // Small iPhone with 0 bottom safe area still applies minimum bottom offset (10 + 18 = 28pt).
     expect(
       deriveReviewDiffBottomInset({
         defaultBottomInset: 8,

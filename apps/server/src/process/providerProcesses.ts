@@ -1,10 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the SDK's synchronous spawn callback must record ownership before releasing the child.
+// oxlint-disable effecttsgo/node-builtin-import -- the SDK's synchronous spawn callback must record ownership before releasing the child.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
+import * as PosixProcessTree from "@cocode/provider-acp/server/posixProcessTree";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -28,6 +28,7 @@ const OwnershipRecord = Schema.Struct({
 });
 const decodeRecord = Schema.decodeUnknownSync(Schema.fromJsonString(OwnershipRecord));
 
+// A concurrent exit can remove the record. Incomplete/unknown records never authorize a signal.
 const readRecord = (recordPath: string) => {
   try {
     return decodeRecord(NodeFS.readFileSync(recordPath, "utf8"));
@@ -50,11 +51,10 @@ const make = Effect.gen(function* () {
   const directory = NodePath.join(stateDir, "provider-processes");
   const hostname = NodeOS.hostname();
   const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const controller = AcpSessionRuntime.makePosixProcessTreeController(platform);
+  const controller = PosixProcessTree.makePosixProcessTreeController(platform);
   const identity = (pid: number) => {
     const observed = controller.identity(pid);
-    if (observed === undefined || AcpSessionRuntime.posixProcessIsZombie(observed))
-      return undefined;
+    if (observed === undefined || PosixProcessTree.posixProcessIsZombie(observed)) return undefined;
     return { ...observed, startTime: `${boot}:${observed.startTime}` };
   };
   const matches = (expected: typeof ProcessIdentity.Type) =>
@@ -86,10 +86,14 @@ const make = Effect.gen(function* () {
     NodeFS.renameSync(pendingPath, recordPath);
     return () => NodeFS.rmSync(recordPath, { force: true });
   };
+  // Publish the server identity even before its first provider. Another server
+  // using this home must not stop the shared systemd slice while we are alive.
   const forgetOwner = writeRecord([]);
   yield* Effect.addFinalizer(() => Effect.sync(forgetOwner));
   let hasOtherLiveOwner = false;
 
+  // Only immutable per-launch records are shared between server instances. A
+  // live owner's records belong to that server, even when it uses this home.
   for (const file of NodeFS.readdirSync(directory)) {
     if (!file.endsWith(".json")) continue;
     const recordPath = NodePath.join(directory, file);
@@ -103,12 +107,17 @@ const make = Effect.gen(function* () {
     let survived = false;
     for (const survivor of record.processes) {
       if (survivor.pid === process.pid || !matches(survivor)) continue;
+      // Never infer ownership from argv, executable names, or group membership.
+      // As in the ACP controller, starttime blocks reuse between observations.
+      // Node has no pidfd_send_signal, so the final read-to-signal race remains.
       kill(survivor);
       for (let attempt = 0; matches(survivor) && !survived; attempt++) {
         survived = attempt === 100;
         if (!survived) yield* Effect.sleep("10 millis");
       }
     }
+    // Like a failed slice stop, an unkillable CLI must not keep the server down;
+    // its record stays so the next start retries.
     if (survived) {
       yield* Effect.logWarning("Could not stop a provider left by a previous server", { file });
       continue;
@@ -128,6 +137,8 @@ const make = Effect.gen(function* () {
       if (provider === undefined || !isOwnedParent(provider.ppid)) {
         throw new Error("Cannot identify spawned provider");
       }
+      // A rename keeps startup from seeing a partial write. The child is gated
+      // until this returns, so an abrupt death cannot leave an unrecorded CLI.
       return writeRecord([{ pid, startTime: provider.startTime, pgid: provider.pgid }]);
     },
   };

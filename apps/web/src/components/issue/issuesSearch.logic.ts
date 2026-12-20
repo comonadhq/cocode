@@ -1,12 +1,11 @@
 import { pullRequestFilterProjects } from "@cocode/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
 import {
-  EnvironmentId,
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
+  type EnvironmentId,
   type IssueListInput,
-  ProjectId,
+  type ProjectId,
 } from "@cocode/contracts";
-
 import type { IssueListTarget } from "@cocode/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";
@@ -16,7 +15,7 @@ import type { IssuesSearch } from "./IssuesPage";
 const bounded = (value: unknown): string | undefined => {
   const text = typeof value === "number" ? String(value) : value;
   const trimmed = typeof text === "string" ? text.trim() : "";
-  return boundIssueFilterText(trimmed) || undefined;
+  return trimmed ? boundIssueFilterText(trimmed) || undefined : undefined;
 };
 
 const labels = (raw: unknown): ReadonlyArray<string> | undefined => {
@@ -29,7 +28,7 @@ const projectPairs = (raw: unknown): IssuesSearch["hideProjects"] => {
     const environmentId = Array.isArray(pair) ? bounded(pair[0]) : undefined;
     const projectId = Array.isArray(pair) ? bounded(pair[1]) : undefined;
     return environmentId && projectId
-      ? [[EnvironmentId.make(environmentId), ProjectId.make(projectId)] as const]
+      ? [[environmentId as EnvironmentId, projectId as ProjectId] as const]
       : [];
   });
   return pairs.length === 0 ? undefined : pairs.slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);
@@ -37,28 +36,23 @@ const projectPairs = (raw: unknown): IssuesSearch["hideProjects"] => {
 
 // Every optional key is an own key, even when undefined: the router lays these over the parent
 // route's unvalidated search, where a key left out would keep its raw value.
-export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch => {
-  const environmentId = bounded(raw.selectedEnvironmentId);
-  const projectId = bounded(raw.selectedProjectId);
-  return {
-    who:
-      raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
-    status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
-    hideProjects: projectPairs(raw.hideProjects),
-    host: bounded(raw.host),
-    q: bounded(raw.q),
-    label: labels(raw.label),
-    assignee: bounded(raw.assignee),
-    order: raw.order === "created" ? "created" : undefined,
-    selectedEnvironmentId:
-      environmentId === undefined ? undefined : EnvironmentId.make(environmentId),
-    selectedProjectId: projectId === undefined ? undefined : ProjectId.make(projectId),
-    selectedHost: bounded(raw.selectedHost),
-    tracker: bounded(raw.tracker),
-    scope: bounded(raw.scope),
-    key: bounded(raw.key),
-  };
-};
+export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch => ({
+  who:
+    raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
+  status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
+  hideProjects: projectPairs(raw.hideProjects),
+  host: bounded(raw.host),
+  q: bounded(raw.q),
+  label: labels(raw.label),
+  assignee: bounded(raw.assignee),
+  order: raw.order === "created" ? "created" : undefined,
+  selectedEnvironmentId: bounded(raw.selectedEnvironmentId) as EnvironmentId | undefined,
+  selectedProjectId: bounded(raw.selectedProjectId) as ProjectId | undefined,
+  selectedHost: bounded(raw.selectedHost),
+  tracker: bounded(raw.tracker),
+  scope: bounded(raw.scope),
+  key: bounded(raw.key),
+});
 
 /**
  * One choice per project: projects on one repository can read different Linear teams. Scratch
@@ -91,6 +85,7 @@ export function issueListTargets(
   hidden: IssuesSearch["hideProjects"],
   input: IssueListInput,
 ): ReadonlyArray<IssueListTarget> {
+  if (!hidden?.length) return environmentIds.map((environmentId) => ({ environmentId, input }));
   const keys = issueProjectKeys(hidden);
   return environmentIds.flatMap((environmentId) => {
     const own = projects.filter((project) => project.environmentId === environmentId);
@@ -98,7 +93,7 @@ export function issueListTargets(
     const excludeProjectIds = (
       own.length > 0
         ? own.filter((project) => keys.has(projectKey(project))).map((project) => project.id)
-        : (hidden ?? [])
+        : hidden
             .filter(([environment]) => environment === environmentId)
             .map(([, projectId]) => projectId)
     ).slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);

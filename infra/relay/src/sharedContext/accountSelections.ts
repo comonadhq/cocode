@@ -1361,10 +1361,7 @@ export const make = Effect.fn("AccountSelections.make")(function* (
           .orderBy(Sources.rangeFirst, Sources.sourceUnitId)
           .pipe(Effect.mapError(failed("select-topic-snapshot-support")));
         if (rows.length === 0) return false;
-        const parsedSources: StoredSource[] = [];
-        for (const row of rows) {
-          parsedSources.push(yield* parseSourceRow(row));
-        }
+        const parsedSources = yield* Effect.forEach(rows, parseSourceRow);
         const unchecked = parsedSources
           .map((s) => s.manifest.sourceUnitId)
           .filter((id) => !suppressedCache.has(id));

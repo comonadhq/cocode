@@ -35,6 +35,8 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type IssueSetStateInput,
+  type IssueSummariesInput,
+  type IssueSummary,
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
@@ -95,6 +97,11 @@ const interactive =
   <I, A>(call: (input: I) => Effect.Effect<A, IssueError>) =>
   (input: I) =>
     call(input).pipe(Effect.provideService(SourceControlRateLimit.Interactive, true));
+
+const traced =
+  <I, A>(operation: string, call: (input: I) => Effect.Effect<A, IssueError>) =>
+  (input: I) =>
+    call(input).pipe(Effect.withSpan(`IssueService.${operation}`));
 
 /** A tracker may fail with no detail; the wire errors carry a non-empty one. */
 export function trackerDetail(error: IssueTrackerError): string {
@@ -202,6 +209,9 @@ export class IssueService extends Context.Service<
   IssueService,
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly summaries: (
+      input: IssueSummariesInput,
+    ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
@@ -296,16 +306,12 @@ const make = Effect.gen(function* () {
   ) =>
     (project.repositoryIdentity != null
       ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities.resolve(project.workspaceRoot)
+      : repositoryIdentities.resolve(project.workspaceRoot).pipe(Effect.orElseSucceed(() => null))
     ).pipe(
-      Effect.flatMap((repositoryIdentity) =>
-        resolveStandaloneBindings(binding).pipe(
-          Effect.map((standalone) => [
-            ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
-          ]),
-        ),
-      ),
+      Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
+        ...standalone,
+        ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+      ]),
     );
 
   const listProjects = (filter: {
@@ -677,6 +683,20 @@ const make = Effect.gen(function* () {
     capabilities: project.api.capabilities,
   });
 
+  const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
+    const project = yield* requireProject(input);
+    const read = project.api.getIssueSummaries;
+    if (!read) return yield* unsupported("summaries", "reading linked issues together");
+    const { tracker, host, scope } = project;
+    const items = yield* read({
+      cwd: project.project.workspaceRoot,
+      host,
+      scope,
+      keys: input.keys,
+    }).pipe(Effect.mapError(toIssueError("summaries")));
+    return items.map((item) => ({ ...item, tracker, host, scope }));
+  });
+
   const detail: IssueService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
       Effect.tap((project) =>
@@ -970,7 +990,9 @@ const make = Effect.gen(function* () {
     const repositoryIdentity =
       shell.value.repositoryIdentity != null
         ? shell.value.repositoryIdentity
-        : yield* repositoryIdentities.resolve(shell.value.workspaceRoot);
+        : yield* repositoryIdentities
+            .resolve(shell.value.workspaceRoot)
+            .pipe(Effect.orElseSucceed(() => null));
     const gitDefault = sourceControlDefinitions.newIssueDefault(repositoryIdentity);
     if (gitDefault.kind === "none") {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
@@ -1018,7 +1040,6 @@ const make = Effect.gen(function* () {
           : yield* listProjects({ host, authority });
       if (gitHost === null && standalone === null) {
         for (const project of supported) {
-          if (project.host !== authority) continue;
           gitHost = sourceControlDefinitions.parseIssueUrl(
             url,
             SourceControlProviderKind.make(project.tracker),
@@ -1180,16 +1201,17 @@ const make = Effect.gen(function* () {
 
   return IssueService.of({
     list,
-    detail,
-    linkMetadata,
-    comments,
-    templates,
-    candidates: interactive(candidates),
-    create: interactive(create),
-    comment: interactive(comment),
-    update: interactive(update),
-    setState: interactive(setState),
-    react: interactive(react),
+    summaries,
+    detail: traced("detail", detail),
+    linkMetadata: traced("linkMetadata", linkMetadata),
+    comments: traced("comments", comments),
+    templates: traced("templates", templates),
+    candidates: interactive(traced("candidates", candidates)),
+    create: interactive(traced("create", create)),
+    comment: interactive(traced("comment", comment)),
+    update: interactive(traced("update", update)),
+    setState: interactive(traced("setState", setState)),
+    react: interactive(traced("react", react)),
     projectScope,
     newIssueScope,
     resolveUrl,

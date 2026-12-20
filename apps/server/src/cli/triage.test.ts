@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the CLI with isolated executable fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the CLI with isolated executable fixtures.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
@@ -8,60 +9,128 @@ import * as NodeURL from "node:url";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
-import { vi, expect } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import { matchAgentAnswer, pickAgent, runInteractiveSession } from "./triage.ts";
 
-vi.mock("node:child_process", { spy: true });
+it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "[control:sync-fix-49940] cancels the owned triage agent and waits for its exit",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* Effect.acquireRelease(
+          Effect.promise(async () =>
+            NodeFSP.realpath(
+              await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cocode-triage-cancel-")),
+            ),
+          ),
+          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+        );
+        const events = yield* Queue.unbounded<string>();
+        const server = yield* Effect.acquireRelease(
+          Effect.promise(
+            () =>
+              new Promise<{ readonly server: NodeNet.Server; readonly port: number }>(
+                (resolve, reject) => {
+                  const s = NodeNet.createServer((socket) => {
+                    let buffer = "";
+                    socket.on("data", (chunk) => {
+                      buffer += chunk.toString();
+                      const lines = buffer.split("\n");
+                      buffer = lines.pop() ?? "";
+                      for (const line of lines) {
+                        if (line.length > 0) Queue.offerUnsafe(events, line);
+                      }
+                    });
+                  });
+                  s.once("error", reject);
+                  s.listen(0, "127.0.0.1", () => {
+                    const address = s.address();
+                    if (address === null || typeof address === "string") {
+                      reject(new Error("Expected TCP address"));
+                      return;
+                    }
+                    resolve({ server: s, port: address.port });
+                  });
+                },
+              ),
+          ),
+          ({ server: s }) =>
+            Effect.promise(() => new Promise<void>((done) => s.close(() => done()))),
+        );
 
-it.effect("[control:sync-fix-49940] cancels the owned triage agent and waits for its exit", () =>
-  Effect.gen(function* () {
-    const platforms: NodeJS.Platform[] = ["linux", "win32"];
-    for (const platform of platforms) {
-      const child = Object.assign(new NodeChildProcess.ChildProcess(), { pid: 123 });
-      const signals: string[] = [];
-      const tasks: string[][] = [];
-      using _kill = vi.spyOn(child, "kill").mockImplementation((signal = "SIGTERM") => {
-        signals.push(String(signal));
-        if (signal === "SIGKILL") queueMicrotask(() => child.emit("exit", null, signal));
-        return true;
-      });
-      using _spawn = vi.spyOn(NodeChildProcess, "spawn").mockImplementation((command, args) => {
-        if (command === "agent") return child;
-        const task = new NodeChildProcess.ChildProcess();
-        tasks.push([command, ...(Array.isArray(args) ? args : [])]);
-        queueMicrotask(() => {
-          task.emit("exit", 0, null);
-          child.emit("exit", null, "SIGTERM");
+        const agentPath = NodePath.join(root, "agent.mjs");
+        yield* Effect.promise(async () => {
+          await NodeFSP.writeFile(
+            agentPath,
+            [
+              `#!${process.execPath}`,
+              'import * as net from "node:net";',
+              `const socket = net.connect(${server.port}, "127.0.0.1", () => {`,
+              "  socket.write(`ready:${process.pid}\\n`);",
+              "});",
+              'process.on("SIGTERM", () => {',
+              '  socket.write("SIGTERM\\n");',
+              "});",
+              "setInterval(() => {}, 60_000);",
+            ].join("\n"),
+            { mode: 0o755 },
+          );
+          const taskkillPath = NodePath.join(root, "win\\System32\\taskkill.exe");
+          await NodeFSP.writeFile(
+            taskkillPath,
+            [
+              `#!${process.execPath}`,
+              'const net = require("node:net");',
+              "const args = process.argv.slice(2);",
+              `const socket = net.connect(${server.port}, "127.0.0.1", () => {`,
+              "  socket.end(`taskkill:${JSON.stringify(args)}\\n`, () => {",
+              '    const pidIndex = args.indexOf("/PID");',
+              '    if (pidIndex >= 0) process.kill(Number(args[pidIndex + 1]), "SIGKILL");',
+              "    process.exit(0);",
+              "  });",
+              "});",
+            ].join("\n"),
+            { mode: 0o755 },
+          );
         });
-        return task;
-      });
-      const session = yield* runInteractiveSession({
-        command: "agent",
-        args: [],
-        cwd: "/workspace",
-        shell: platform === "win32",
-      }).pipe(
-        Effect.provideService(HostProcess.Platform, platform),
-        Effect.provideService(HostProcess.Environment, { SystemRoot: "C:\\Windows" }),
-        Effect.forkChild({ startImmediately: true }),
-      );
-      const stop = yield* Effect.forkChild(Fiber.interrupt(session), { startImmediately: true });
-      if (platform === "linux") {
-        assert.deepEqual(signals, ["SIGTERM"]);
-        yield* TestClock.adjust("3 seconds");
-      }
-      yield* Fiber.join(stop);
-      assert.deepEqual(signals, platform === "linux" ? ["SIGTERM", "SIGKILL"] : []);
-      assert.deepEqual(
-        tasks,
-        platform === "win32"
-          ? [["C:\\Windows\\System32\\taskkill.exe", "/PID", "123", "/T", "/F"]]
-          : [],
-      );
-    }
-  }),
+
+        const platforms: NodeJS.Platform[] = ["linux", "win32"];
+        for (const platform of platforms) {
+          const session = yield* runInteractiveSession({
+            command: agentPath,
+            args: [],
+            cwd: root,
+            shell: false,
+          }).pipe(
+            Effect.provideService(HostProcess.Platform, platform),
+            Effect.provideService(HostProcess.Environment, {
+              SystemRoot: NodePath.join(root, "win"),
+            }),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const readyLine = yield* Queue.take(events);
+          assert.isTrue(readyLine.startsWith("ready:"));
+          const childPid = readyLine.slice("ready:".length);
+          const stop = yield* Effect.forkChild(Fiber.interrupt(session), {
+            startImmediately: true,
+          });
+          if (platform === "linux") {
+            assert.equal(yield* Queue.take(events), "SIGTERM");
+            yield* TestClock.adjust("3 seconds");
+          } else {
+            const taskkillLine = yield* Queue.take(events);
+            assert.equal(
+              taskkillLine,
+              `taskkill:${JSON.stringify(["/PID", childPid, "/T", "/F"])}`,
+            );
+          }
+          yield* Fiber.join(stop);
+        }
+      }),
+    ),
 );
 
 const cliPath = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));

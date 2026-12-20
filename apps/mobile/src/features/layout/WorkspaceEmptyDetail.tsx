@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +16,7 @@ export function WorkspaceEmptyDetail(props: {
   readonly onStartNewTask?: () => void;
   readonly onAddConnection?: () => void;
 }) {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
@@ -39,12 +41,12 @@ export function WorkspaceEmptyDetail(props: {
         {props.onAddConnection ? (
           <View className="w-full max-w-[430px]">
             <EmptyState
-              title="No environments connected"
-              detail="Add an environment to load projects and start coding sessions."
+              title={gt`No environments connected`}
+              detail={gt`Add an environment to load projects and start coding sessions.`}
               variant="plain"
               action={
                 <FloatingActionButton
-                  label="Add environment"
+                  label={gt`Add environment`}
                   icon="plus"
                   variant="extended"
                   tone="primary"
@@ -63,23 +65,23 @@ export function WorkspaceEmptyDetail(props: {
             />
             <Text className="text-center text-xl font-cocode-bold">
               {settings
-                ? "Select a setting"
+                ? gt`Select a setting`
                 : pullRequests
-                  ? "Select a pull request"
+                  ? gt`Select a pull request`
                   : issues
-                    ? "Select an issue"
-                    : "Select a thread"}
+                    ? gt`Select an issue`
+                    : gt`Select a thread`}
             </Text>
             <Text className="text-center text-base text-foreground-muted">
               {settings
-                ? "Choose a page from the sidebar."
+                ? gt`Choose a page from the sidebar.`
                 : pullRequests
-                  ? "Choose a pull request from the sidebar to review it."
+                  ? gt`Choose a pull request from the sidebar to review it.`
                   : issues
-                    ? "Choose an issue from the sidebar to read it."
+                    ? gt`Choose an issue from the sidebar to read it.`
                     : Platform.OS === "android"
-                      ? "Choose a thread from the sidebar or start a new thread."
-                      : "Choose a thread from the sidebar or start a new task."}
+                      ? gt`Choose a thread from the sidebar or start a new thread.`
+                      : gt`Choose a thread from the sidebar or start a new task.`}
             </Text>
             {props.onStartNewTask && !pullRequests && !issues && !settings ? (
               Platform.OS === "android" ? (
@@ -91,7 +93,7 @@ export function WorkspaceEmptyDetail(props: {
                   onPress={props.onStartNewTask}
                 >
                   <Text className="text-base font-cocode-bold text-primary-foreground">
-                    New thread
+                    <T>New thread</T>
                   </Text>
                 </Pressable>
               )

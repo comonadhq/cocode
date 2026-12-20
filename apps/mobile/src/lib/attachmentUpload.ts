@@ -1,14 +1,13 @@
+import { ConnectionTransientError } from "@cocode/client-runtime/connection";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
-import {
-  createAttachmentUploadRegistry,
-  type AttachmentUploadLease,
-} from "@cocode/client-runtime/state/attachment-uploads";
 import {
   isAssetAttachmentNotFoundFailure,
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload,
 } from "@cocode/client-runtime/state/attachments";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { msg } from "gt-react-native";
+import { translatableDetail, translatableError } from "@cocode/client-runtime/errors";
 import type {
   ChatFileAttachment,
   ChatImageAttachment,
@@ -19,6 +18,7 @@ import {
   AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "@cocode/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { appAtomRegistry } from "../state/atom-registry";
@@ -28,10 +28,6 @@ import { environmentSession, readEnvironmentScope } from "../state/session";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
 import {
-  composerAttachmentFileIdentity,
-  type ComposerAttachmentUploadRequest,
-} from "./composerAttachmentUploadQueue";
-import {
   isComposerImageAttachment,
   isFileBackedComposerAttachment,
   type DraftComposerAttachment,
@@ -39,6 +35,10 @@ import {
 } from "./composerImages";
 import { imageMimeType } from "@cocode/shared/image";
 import { uuidv4 } from "./uuid";
+import {
+  attachmentUploadError,
+  type AttachmentUploadError,
+} from "@cocode/client-runtime/state/attachment-uploads";
 
 export type UploadedMobileAttachment =
   | UploadChatImageAttachment
@@ -139,7 +139,9 @@ function supportedImageWireMimeType(
   const mimeType = PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES.find(
     (type) => type === attachment.mimeType.toLowerCase() || type === inferred,
   );
-  if (!mimeType) throw new Error(`Unsupported image type for '${attachment.name}'.`);
+  if (!mimeType) {
+    throw translatableError(msg`Unsupported image type for '${{ name: attachment.name }}'.`);
+  }
   return mimeType;
 }
 
@@ -205,17 +207,21 @@ async function composerImageAttachmentDataUrl(
   }
 }
 
+const UPLOAD_STALL_CHECK_MS = 10_000;
+const RETRYABLE_UPLOAD_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
 async function uploadFileBytes(
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
   url: string,
   signal: AbortSignal,
   onProgress?: (progress: number) => void,
+  onTransportFailure?: () => void,
 ): Promise<void> {
-  const { File, Paths, UploadType } = await import("expo-file-system");
-  if (signal.aborted) throw new Error("Upload cancelled.");
+  const { File, FileMode, Paths, UploadType } = await import("expo-file-system");
+  if (signal.aborted) return;
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-    throw new Error("This connection cannot upload attachments.");
+    throw translatableError(msg("This connection cannot upload attachments."));
   }
   const fileUri = attachment.fileUri;
   const inlineDataUrl = attachment.type === "image" ? attachment.dataUrl : undefined;
@@ -233,28 +239,62 @@ async function uploadFileBytes(
         encoding: "base64",
       });
     }
-    if (signal.aborted) throw new Error("Upload cancelled.");
+    if (signal.aborted) return;
     requireUploadAccess(environmentId);
-    const result = await file.upload(url, {
-      httpMethod: "POST",
-      uploadType: UploadType.BINARY_CONTENT,
-      // Composer uploads are ephemeral JS-owned transfers; foreground avoids iOS background session setup.
-      sessionType: "foreground",
-      headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
-      signal,
-      ...(onProgress
-        ? {
-            // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
-            onProgress: ({ bytesSent, totalBytes }) => {
-              if (signal.aborted) return;
-              const total = Number(totalBytes);
-              if (total > 0) onProgress(Number(bytesSent) / total);
-            },
-          }
-        : {}),
-    });
+    // Native uploads to an origin that stopped accepting connections can hang without rejecting.
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const armStallCheck = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        onTransportFailure?.();
+        armStallCheck();
+      }, UPLOAD_STALL_CHECK_MS);
+    };
+    armStallCheck();
+    let result: Awaited<ReturnType<typeof file.upload>>;
+    try {
+      result = await file.upload(url, {
+        httpMethod: "POST",
+        uploadType: UploadType.BINARY_CONTENT,
+        // Composer uploads are ephemeral JS-owned transfers; foreground avoids iOS background session setup.
+        sessionType: "foreground",
+        headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
+        signal,
+        // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
+        onProgress: ({ bytesSent, totalBytes }) => {
+          if (signal.aborted) return;
+          armStallCheck();
+          const total = Number(totalBytes);
+          if (total > 0) onProgress?.(Number(bytesSent) / total);
+        },
+      });
+    } catch (cause) {
+      if (signal.aborted || !file.exists) throw cause;
+      // A file that exists but cannot be read fails the same way on every attempt.
+      try {
+        file.open(FileMode.ReadOnly).close();
+      } catch {
+        throw cause;
+      }
+      onTransportFailure?.();
+      // Expo reports network failures in localized text. Keep the send at the head of the outbox.
+      throw new ConnectionTransientError({
+        reason: "transport",
+        detail: cause instanceof Error ? cause.message : String(cause),
+      });
+    } finally {
+      clearTimeout(stallTimer);
+    }
     if (result.status < 200 || result.status >= 300) {
-      throw new Error(`Upload failed for '${attachment.name}' (${result.status}).`);
+      const detail = msg`Upload failed for '${{ name: attachment.name }}' (${{ status: String(result.status) }}).`;
+      if (RETRYABLE_UPLOAD_STATUSES.has(result.status)) {
+        throw new ConnectionTransientError({
+          reason: "remote-unavailable",
+          httpStatus: result.status,
+          ...translatableDetail(detail),
+        });
+      }
+      throw translatableError(detail);
     }
   } finally {
     if (fileUri === undefined && file.exists) file.delete();
@@ -263,184 +303,171 @@ async function uploadFileBytes(
 
 function requireUploadAccess(environmentId: EnvironmentId): void {
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-    throw new Error("This connection cannot upload attachments.");
+    throw translatableError(msg("This connection cannot upload attachments."));
   }
 }
 
-const nativeAttachmentUploads = createAttachmentUploadRegistry<
-  ComposerAttachmentUploadRequest,
-  string
->({
-  environmentId: (request) => request.environmentId,
-  identity: ({ attachment }) => composerAttachmentFileIdentity(attachment),
-  concurrencyPerEnvironment: 3,
-  releaseUnused: ({ environmentId }, attachmentId) =>
-    releaseCreatedUploadsQuietly(environmentId, [attachmentId]),
-  transfer: async ({ environmentId, attachment }, signal, onProgress) => {
-    if (signal.aborted) throw new Error("Upload cancelled.");
-    requireUploadAccess(environmentId);
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener("abort", abort, { once: true });
-    let minted: string | null = null;
-    try {
-      const result = await runAttachmentUploadCycle({
-        registry: appAtomRegistry,
-        createUploadUrl: attachmentEnvironment.createUploadUrl,
-        remove: attachmentEnvironment.remove,
-        environmentId,
-        upload: attachmentUploadInput(attachment),
-        resolveUploadUrl: (relativeUrl) => {
-          requireUploadAccess(environmentId);
-          const connection = appAtomRegistry.get(
-            environmentSession.preparedConnectionValueAtom(environmentId),
-          );
-          return Option.isNone(connection)
-            ? null
-            : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
-        },
-        transport: (url) => ({
-          done: uploadFileBytes(environmentId, attachment, url, controller.signal, onProgress),
-          abort,
-        }),
-        onMinted: (attachmentId) => {
-          if (controller.signal.aborted) return "cancel";
-          minted = attachmentId;
-          return "continue";
-        },
-      });
-      if (result.status === "uploaded") return result.attachmentId;
-      throw result.status === "failed" && result.error !== undefined
-        ? result.error
-        : new Error(`Upload failed for '${attachment.name}'.`);
-    } catch (error) {
-      if (minted !== null) await releaseCreatedUploadsQuietly(environmentId, [minted]);
-      throw error;
-    } finally {
-      signal.removeEventListener("abort", abort);
+/**
+ * Uploads one attachment and returns its uploaded id, reusing an earlier upload the server
+ * still has. Interrupting it aborts the native transfer and deletes the pending upload it minted;
+ * a failed transfer deletes it too.
+ */
+export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(function* (
+  environmentId: EnvironmentId,
+  attachment: DraftComposerAttachment,
+  onProgress?: (progress: number) => void,
+) {
+  yield* Effect.try({
+    try: () => requireUploadAccess(environmentId),
+    catch: attachmentUploadError,
+  });
+  if (
+    attachment.uploadEnvironmentId === environmentId &&
+    attachment.uploadedAttachmentId !== undefined
+  ) {
+    const verification = yield* verifyPersistedAttachmentUpload({
+      registry: appAtomRegistry,
+      createAssetUrl: assetEnvironment.createUrl,
+      environmentId,
+      attachmentId: attachment.uploadedAttachmentId,
+    });
+    if (verification.status === "failed") {
+      return yield* attachmentUploadError(verification.error);
     }
-  },
+    if (verification.status === "verified") return attachment.uploadedAttachmentId;
+  }
+  yield* Effect.try({
+    try: () => requireUploadAccess(environmentId),
+    catch: attachmentUploadError,
+  });
+  if (
+    Option.isNone(
+      appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+    )
+  ) {
+    return yield* attachmentUploadError(
+      translatableError(msg("The environment is not connected.")),
+    );
+  }
+  const checkHttpOrigin = () => {
+    void runAtomCommand(appAtomRegistry, attachmentEnvironment.checkHttpOrigin, environmentId, {
+      reportFailure: false,
+      reportDefect: false,
+    });
+  };
+  const result = yield* runAttachmentUploadCycle({
+    registry: appAtomRegistry,
+    createUploadUrl: attachmentEnvironment.createUploadUrl,
+    remove: attachmentEnvironment.remove,
+    environmentId,
+    upload: attachmentUploadInput(attachment),
+    // Resolve at transfer time; reconnects may change the base URL.
+    resolveUploadUrl: (relativeUrl) => {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return null;
+      const connection = appAtomRegistry.get(
+        environmentSession.preparedConnectionValueAtom(environmentId),
+      );
+      return Option.isNone(connection)
+        ? null
+        : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
+    },
+    transport: (url) =>
+      Effect.tryPromise({
+        try: (signal) =>
+          uploadFileBytes(environmentId, attachment, url, signal, onProgress, checkHttpOrigin),
+        catch: attachmentUploadError,
+      }),
+  });
+  if (result.status === "uploaded") return result.attachmentId;
+  if (result.attachmentId !== null) {
+    yield* Effect.promise(() =>
+      releaseCreatedUploadsQuietly(environmentId, [result.attachmentId!]),
+    );
+  }
+  return yield* attachmentUploadError(
+    result.step === "resolve-url" &&
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+      ? translatableError(msg("This connection cannot upload attachments."))
+      : result.error instanceof Error
+        ? result.error
+        : translatableError(msg`Upload failed for '${{ name: attachment.name }}'.`),
+  );
 });
 
-/** persistUploadedReferences runs only for new uploaded ids; save them to their owner so crash retries reuse bytes. */
-export async function prepareTurnAttachments(input: {
+/**
+ * Turns a message's attachments into wire references. `uploadAttachment` is the shared upload
+ * registry, so a send joins an upload the composer already started; interrupting this stops
+ * waiting without cancelling that shared upload. persistUploadedReferences runs only for new
+ * uploaded ids; save them to their owner so crash retries reuse bytes.
+ */
+export const prepareTurnAttachments = Effect.fn("prepareTurnAttachments")(function* (input: {
   readonly environmentId: EnvironmentId;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly supportsImageUploads?: boolean;
-  readonly signal?: AbortSignal;
-  readonly onUploadProgress?: (attachmentId: string, progress: number) => void;
+  readonly uploadAttachment: (
+    attachment: DraftComposerAttachment,
+  ) => Effect.Effect<string, AttachmentUploadError>;
   readonly persistUploadedReferences?: (
     draftAttachments: ReadonlyArray<DraftComposerAttachment>,
-  ) => Promise<"persisted" | "abandon">;
-}): Promise<PrepareTurnAttachmentsResult> {
+  ) => Effect.Effect<"persisted" | "abandon">;
+}) {
   const { environmentId } = input;
-  if (input.signal?.aborted) return { status: "abandoned" };
+  const inlineImages = (attachments: ReadonlyArray<DraftComposerAttachment>) =>
+    Effect.tryPromise({
+      try: () =>
+        toUploadChatImageAttachments(
+          attachments.filter(
+            (attachment): attachment is DraftComposerImageAttachment => attachment.type === "image",
+          ),
+        ),
+      catch: attachmentUploadError,
+    });
   const files = input.attachments.filter((attachment) => attachment.type === "file");
-  const ready = (
-    attachments: ReadonlyArray<UploadedMobileAttachment>,
-    pendingAttachmentIds: ReadonlyArray<string>,
-    draftAttachments: ReadonlyArray<DraftComposerAttachment>,
-  ): PreparedTurnAttachments => ({
-    status: "ready",
-    attachments,
-    draftAttachments,
-    pendingAttachmentIds,
-  });
-
   if (input.attachments.length === 0 || (files.length === 0 && !input.supportsImageUploads)) {
-    try {
-      const imageAttachments = await toUploadChatImageAttachments(
-        input.attachments.filter((attachment) => attachment.type === "image"),
-      );
-      if (input.signal?.aborted) return { status: "abandoned" };
-      return ready(imageAttachments, [], input.attachments);
-    } catch (error) {
-      if (input.signal?.aborted) return { status: "abandoned" };
-      throw error;
-    }
+    const imageAttachments = yield* inlineImages(input.attachments);
+    return {
+      status: "ready",
+      attachments: imageAttachments,
+      draftAttachments: input.attachments,
+      pendingAttachmentIds: [],
+    } satisfies PreparedTurnAttachments as PrepareTurnAttachmentsResult;
   }
 
-  requireUploadAccess(environmentId);
-
-  const connection = appAtomRegistry.get(
-    environmentSession.preparedConnectionValueAtom(environmentId),
-  );
-  if (Option.isNone(connection)) {
-    throw new Error("The environment is not connected.");
-  }
-
+  yield* Effect.try({
+    try: () => requireUploadAccess(environmentId),
+    catch: attachmentUploadError,
+  });
   const uploadedAttachments: UploadedMobileAttachment[] = [];
   const pendingAttachmentIds: string[] = [];
-  const leases: AttachmentUploadLease<string>[] = [];
-  const cancellation = Promise.withResolvers<never>();
-  void cancellation.promise.catch(() => undefined);
-  const abort = () => {
-    for (const lease of leases) void lease.release();
-    cancellation.reject(new Error("Upload cancelled."));
-  };
-  input.signal?.addEventListener("abort", abort, { once: true });
-  try {
-    for (const attachment of input.attachments) {
-      if (input.signal?.aborted) return { status: "abandoned" };
-      requireUploadAccess(environmentId);
-      if (attachment.type === "image" && !input.supportsImageUploads) {
-        uploadedAttachments.push(...(await toUploadChatImageAttachments([attachment])));
-        continue;
-      }
-
-      if (
-        attachment.uploadEnvironmentId === environmentId &&
-        attachment.uploadedAttachmentId !== undefined
-      ) {
-        const verification = await verifyPersistedAttachmentUpload({
-          registry: appAtomRegistry,
-          createAssetUrl: assetEnvironment.createUrl,
-          environmentId,
-          attachmentId: attachment.uploadedAttachmentId,
-        });
-        if (verification.status === "failed") {
-          throw verification.error;
-        }
-        if (verification.status === "verified") {
-          pendingAttachmentIds.push(attachment.uploadedAttachmentId);
-          uploadedAttachments.push(uploadedReference(attachment, attachment.uploadedAttachmentId));
-          continue;
-        }
-      }
-
-      const lease = nativeAttachmentUploads.hold({ environmentId, attachment }, (progress) => {
-        if (!input.signal?.aborted) input.onUploadProgress?.(attachment.id, progress);
-      });
-      leases.push(lease);
-      const attachmentId = await Promise.race([lease.result, cancellation.promise]);
-      pendingAttachmentIds.push(attachmentId);
-      uploadedAttachments.push(uploadedReference(attachment, attachmentId));
+  for (const attachment of input.attachments) {
+    if (attachment.type === "image" && !input.supportsImageUploads) {
+      uploadedAttachments.push(...(yield* inlineImages([attachment])));
+      continue;
     }
-
-    if (input.signal?.aborted) return { status: "abandoned" };
-    requireUploadAccess(environmentId);
-
-    const draftAttachments = withUploadedMobileAttachmentReferences({
-      environmentId,
-      attachments: input.attachments,
-      uploadedAttachments,
-    });
-    const referencesChanged = draftAttachments.some(
-      (attachment, index) => attachment !== input.attachments[index],
-    );
-    if (referencesChanged && input.persistUploadedReferences) {
-      if ((await input.persistUploadedReferences(draftAttachments)) === "abandon") {
-        return { status: "abandoned" };
-      }
-      if (input.signal?.aborted) return { status: "abandoned" };
-    }
-    for (const lease of leases) lease.retain();
-    return ready(uploadedAttachments, pendingAttachmentIds, draftAttachments);
-  } catch (error) {
-    if (input.signal?.aborted) return { status: "abandoned" };
-    throw error;
-  } finally {
-    input.signal?.removeEventListener("abort", abort);
-    await Promise.all(leases.map((lease) => lease.release()));
+    const uploadedId = yield* input.uploadAttachment(attachment);
+    pendingAttachmentIds.push(uploadedId);
+    uploadedAttachments.push(uploadedReference(attachment, uploadedId));
   }
-}
+
+  const draftAttachments = withUploadedMobileAttachmentReferences({
+    environmentId,
+    attachments: input.attachments,
+    uploadedAttachments,
+  });
+  const referencesChanged = draftAttachments.some(
+    (attachment, index) => attachment !== input.attachments[index],
+  );
+  if (
+    referencesChanged &&
+    input.persistUploadedReferences &&
+    (yield* input.persistUploadedReferences(draftAttachments)) === "abandon"
+  ) {
+    return { status: "abandoned" } as PrepareTurnAttachmentsResult;
+  }
+  return {
+    status: "ready",
+    attachments: uploadedAttachments,
+    draftAttachments,
+    pendingAttachmentIds,
+  } satisfies PreparedTurnAttachments as PrepareTurnAttachmentsResult;
+});

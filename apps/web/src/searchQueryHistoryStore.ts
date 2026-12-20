@@ -1,8 +1,8 @@
+import { create } from "zustand";
 import {
   readSearchQueryHistory,
   rememberSearchQuery,
 } from "@cocode/client-runtime/search-query-history";
-import { create } from "zustand";
 
 import { subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 
@@ -29,9 +29,7 @@ function persistQueries(queries: ReadonlyArray<string>) {
     const raw = JSON.stringify({ state: { queries }, version: 0 });
     window.localStorage.setItem(STORAGE_KEY, raw);
     lastStoredValue = raw;
-  } catch {
-    // Keep the in-memory history when the browser denies storage access.
-  }
+  } catch {}
 }
 
 export const useSearchQueryHistoryStore = create<{

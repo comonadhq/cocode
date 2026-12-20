@@ -1,4 +1,15 @@
-import type { ThreadContextRecord, UserInputQuestion } from "@cocode/contracts";
+import type {
+  PreviewAnnotationContextRecord,
+  PreviewAnnotationPayload,
+  ReviewCommentContextRecord,
+  ThreadContextRecord,
+  UserInputQuestion,
+} from "@cocode/contracts";
+import {
+  projectComposerContextForProvider,
+  replaceComposerContextReferences,
+} from "@cocode/shared/composerContextReferences";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
 import {
   buildPendingUserInputAnswers,
   normalizeSelectedOptionValues,
@@ -7,38 +18,51 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@cocode/client-runtime/state/pending-user-input";
 
-import { collectInlineContextIds } from "./lib/composerContextReferences";
-import { buildMessageContext, type BoundComposerAttachment } from "./lib/composerContextRecords";
+import { collectInlineContextIds } from "@cocode/client-runtime/composer-editor/inline-context-references";
+import {
+  previewAnnotationContextRecord,
+  reviewCommentContextRecord,
+} from "./lib/composerContextRecords";
+import type { ReviewCommentContext } from "./reviewCommentContext";
 
-type AnswerDraftContext = Partial<
-  Pick<
-    Parameters<typeof buildMessageContext>[0],
-    | "reviewComments"
-    | "previewAnnotations"
-    | "threadContexts"
-    | "terminalContexts"
-    | "environmentContexts"
-  >
->;
+type AnswerContextRecord =
+  | ThreadContextRecord
+  | ReviewCommentContextRecord
+  | PreviewAnnotationContextRecord;
 
+// Diff comments and preview annotations land in the thread draft even when their chip is in an answer.
 export function answerContextRecords(
-  question: AnswerDraftContext | null | undefined,
-  thread: Pick<AnswerDraftContext, "reviewComments" | "previewAnnotations"> | null | undefined,
-  attachments: ReadonlyArray<BoundComposerAttachment>,
+  questionDraft: { threadContexts: ReadonlyArray<ThreadContextRecord> } | null | undefined,
+  threadDraft:
+    | {
+        reviewComments: ReadonlyArray<ReviewCommentContext>;
+        previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+      }
+    | null
+    | undefined,
+): AnswerContextRecord[] {
+  return [
+    ...(questionDraft?.threadContexts ?? []),
+    ...(threadDraft?.reviewComments ?? []).map(reviewCommentContextRecord),
+    ...(threadDraft?.previewAnnotations ?? []).map((annotation) =>
+      previewAnnotationContextRecord(annotation),
+    ),
+  ];
+}
+
+export function projectPendingUserInputAnswer(
+  answer: unknown,
+  records: ReadonlyArray<AnswerContextRecord>,
 ) {
-  return (
-    buildMessageContext({
-      reviewComments: [...(thread?.reviewComments ?? []), ...(question?.reviewComments ?? [])],
-      previewAnnotations: [
-        ...(thread?.previewAnnotations ?? []),
-        ...(question?.previewAnnotations ?? []),
-      ],
-      terminalContexts: question?.terminalContexts ?? [],
-      threadContexts: question?.threadContexts ?? [],
-      environmentContexts: question?.environmentContexts ?? [],
-      attachments,
-    })?.records ?? []
-  );
+  if (typeof answer !== "string" || records.length === 0) return answer;
+  const recordsById = new Map(records.map((record) => [record.contextId, record]));
+  return replaceComposerContextReferences(answer, (reference) => {
+    const record = recordsById.get(reference.contextId);
+    if (record?.kind !== reference.kind) return reference.source;
+    return record.kind === "thread"
+      ? formatThreadLink(record, reference.label)
+      : projectComposerContextForProvider({ text: reference.source, records: [record] });
+  });
 }
 
 // Question drafts retain deleted chip records for undo; only transfer referenced records.
@@ -80,6 +104,11 @@ export function carryDisplacedCustomAnswerIntoPrompt(
   return `${prompt.trimEnd()}${DISPLACED_ANSWER_SEPARATOR}${displaced}`;
 }
 
+/**
+ * Takes set-aside answer text back out of the thread draft once it is the answer again.
+ * `laterDisplaced` is what was set aside after it, in order: together they locate this copy,
+ * so equal text inside another answer or the user's own draft is never the one removed.
+ */
 export function withdrawDisplacedCustomAnswerFromPrompt(
   prompt: string,
   displaced: string,

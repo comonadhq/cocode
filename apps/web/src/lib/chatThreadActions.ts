@@ -66,13 +66,16 @@ export function hasExplicitComposerModelSelection(
 export function threadHasStarted(
   thread: Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime"> | null | undefined,
 ): boolean {
-  return (
-    thread != null && (thread.latestRun != null || thread.itemCount > 0 || thread.runtime != null)
-  );
+  return Boolean(thread && (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime));
 }
 
+/**
+ * A draft is seeded from sticky state, project defaults, prompt links, or a carried selection.
+ * That seed is what an unstarted thread sends; once the thread has started, its own selection
+ * wins unless the user picked a model or traits for it.
+ */
 export function draftModelSelectionApplies(
-  draft: { readonly modelSelectionExplicit?: boolean | undefined } | null | undefined,
+  draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit"> | null | undefined,
   threadStarted: boolean,
 ): boolean {
   return !threadStarted || draft?.modelSelectionExplicit === true;

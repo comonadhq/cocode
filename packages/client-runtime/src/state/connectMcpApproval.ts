@@ -1,3 +1,9 @@
+/**
+ * The hosted app's side of an agent sign-in on a CoCode Connect environment: it reads the request
+ * and sends the decision with the owner's own Connect session there, so no code is needed.
+ */
+import { msg } from "gt-i18n";
+import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import type {
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
@@ -16,18 +22,26 @@ import * as ManagedRelay from "../relay/managedRelay.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { createRuntimeCommand } from "./runtime.ts";
 
+const REQUEST_TIMEOUT_MS = 10_000;
+
+/** The environment cannot be reached through CoCode Connect with this account. */
 export class ConnectMcpApprovalUnavailableError extends Schema.TaggedError<ConnectMcpApprovalUnavailableError>()(
   "ConnectMcpApprovalUnavailableError",
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not reach that environment through CoCode Connect with this account.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Could not reach that environment through CoCode Connect with this account.")];
   }
 }
 
-type ConnectMcpApprovalAnswer =
+export type ConnectMcpApprovalAnswer =
   | { readonly kind: "details"; readonly details: AuthMcpApprovalDetails }
   | { readonly kind: "redirect"; readonly url: string }
+  /** The environment refused the request, with a message for the user. */
   | { readonly kind: "refused"; readonly message: string };
 
 export type ConnectMcpApprovalCall =
@@ -44,13 +58,17 @@ const answerFrom = (
 const refused = (error: { readonly message: string }) =>
   Effect.succeed<ConnectMcpApprovalAnswer>({ kind: "refused", message: error.message });
 
+/**
+ * Sends one approval call to `environmentId` with this account's CoCode Connect session. Its
+ * address comes from the relay, which only grants access to the environment's owner.
+ */
 const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval")(
   function* (input: {
     readonly environmentId: EnvironmentId;
     readonly call: ConnectMcpApprovalCall;
   }) {
     const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-    let authorized = yield* remote.authorizeDpopHttp({
+    const authorized = yield* remote.authorizeDpopHttp({
       expectedEnvironmentId: input.environmentId,
     });
     const common = {
@@ -64,22 +82,20 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
         }),
       },
       signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
+      // A token for an unsaved environment is not cached, so reuse this one until it is rejected.
       remoteAuthorization: Option.some(
         RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
           ...remote,
-          authorizeDpopHttp: Effect.fn("clientRuntime.state.connectMcpApproval.authorize")(
-            function* (request) {
-              if (request.rejectedAccessToken !== undefined) {
-                authorized = yield* remote.authorizeDpopHttp(request);
-              }
-              return authorized;
-            },
-          ),
+          // Untraced: the relay authorization it may call owns the span.
+          authorizeDpopHttp: Effect.fnUntraced(function* (request) {
+            if (request.rejectedAccessToken === undefined) return authorized;
+            return yield* remote.authorizeDpopHttp(request);
+          }),
         }),
       ),
       group: "mcpOAuth",
       method: "POST",
-      timeoutMs: 10_000,
+      timeoutMs: REQUEST_TIMEOUT_MS,
     } as const;
     const loadApproval = Effect.fn("clientRuntime.state.connectMcpApproval.load")(
       (payload: AuthMcpAuthorizationRequest) =>
@@ -90,6 +106,7 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
             client
               .approval({ headers, payload })
               .pipe(Effect.map(answerFrom), Effect.catchTags({ AuthMcpApprovalError: refused })),
+          // The owner's session can always approve; no CSRF token means a stale credential.
           isUnauthorizedResponse: (answer) =>
             answer.kind === "details" && answer.details.csrfToken === undefined,
         }),
@@ -105,10 +122,18 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
               client.decision({ headers, payload: call.payload }).pipe(
                 Effect.map(answerFrom),
                 Effect.catchTags({
-                  AuthMcpApprovalError: (error) =>
-                    call.payload.decision._tag === "browser-session"
-                      ? loadApproval(call.payload.authorization)
-                      : refused(error),
+                  AuthMcpApprovalError: (error) => {
+                    const decision = call.payload.decision;
+                    if (decision._tag !== "browser-session") return refused(error);
+                    return loadApproval(call.payload.authorization).pipe(
+                      Effect.map((refreshed) =>
+                        refreshed.kind === "details" &&
+                        refreshed.details.csrfToken !== decision.csrfToken
+                          ? refreshed
+                          : ({ kind: "refused", message: error.message } as const),
+                      ),
+                    );
+                  },
                 }),
               ),
           });

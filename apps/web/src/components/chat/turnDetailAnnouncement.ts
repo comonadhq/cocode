@@ -1,5 +1,8 @@
 import type { RunId, ScreenReaderAnnouncements } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
+import { workEntryFileAction } from "@cocode/client-runtime/work-log/presentation";
+import { searchToolLabelParts } from "@cocode/shared/toolActivity";
+import { type M, mSource, msg } from "gt-react";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
 import {
@@ -11,41 +14,73 @@ import { markdownPlainText } from "./timelineMinimapItems";
 
 export interface TurnMessage {
   readonly id: string;
+  /** Markdown. */
   readonly text: string;
+  /** The agent stopped writing it and went on working. A turn's closing reply never is. */
   readonly finished: boolean;
+  /** It arrived after the entry the caller last saw, unlike history loaded above it. */
   readonly fresh: boolean;
 }
 
 export interface TurnDetail {
+  /** The step the agent is on, or null when its newest output is not a step. */
   readonly activity: string | null;
+  /** The agent's messages in the latest turn, oldest first. */
   readonly messages: ReadonlyArray<TurnMessage>;
+  /** The thread's newest entry. */
   readonly tailId: string | null;
 }
 
 export const NO_TURN_DETAIL: TurnDetail = { activity: null, messages: [], tailId: null };
 
 const ACTIVITY_MAX_LENGTH = 120;
+// Parsing is synchronous, and nobody listens to a longer message through a live region.
 const MESSAGE_MAX_LENGTH = 2_000;
+const announcementGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** Up to `maxLength` code points of `text` without splitting combining marks, or null when it fits. */
+/** Up to `maxLength` code points of `text` without splitting a grapheme, or null when it fits. */
 function cutText(text: string, maxLength: number): string | null {
   if (text.length <= maxLength) return null;
-  const characters = Array.from(text);
-  if (characters.length <= maxLength) return null;
-  let end = maxLength;
-  while (end > 0 && /\p{M}/u.test(characters[end] ?? "")) end -= 1;
-  return characters.slice(0, end).join("");
+  let length = 0;
+  for (const { segment, index } of announcementGraphemes.segment(text)) {
+    length += [...segment].length;
+    if (length > maxLength) return text.slice(0, index);
+  }
+  return null;
 }
 
-function withVerb(work: WorkLogEntry, label: string) {
-  if (work.itemType === "file_change") return `Editing ${label}`;
+// The app builds these labels as a whole "Searched ..." sentence: a web search from its search
+// parts, a file search without a provider title from its parts or as "Searched files".
+function appLabelledSearch(work: WorkLogEntry): boolean {
+  const data = work.toolData;
+  const record =
+    data !== null && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : undefined;
+  if (work.itemType === "file_search") {
+    return typeof record?.title !== "string" || record.title.trim() === "";
+  }
+  const { query, glob, target } = searchToolLabelParts(record);
+  return Boolean(query || glob || target);
+}
+
+// On screen these labels are a path or a query beside an icon.
+function withVerb(work: WorkLogEntry, label: string, m: M) {
+  if (work.itemType === "file_change" && !workEntryFileAction(work))
+    return m(msg`Editing ${{ label }}`);
   if (work.itemType !== "file_search" && work.itemType !== "web_search") return label;
+  if (appLabelledSearch(work)) return label;
+  // Labels that did not come from the search parts are provider text, which stays English.
   if (/^search(?:ed|ing)?\s/i.test(label)) return label;
-  return `${work.itemType === "web_search" ? "Searching the web for" : "Searching for"} ${label}`;
+  return work.itemType === "web_search"
+    ? m(msg`Searching the web for ${{ label }}`)
+    : m(msg`Searching for ${{ label }}`);
 }
 
 type MessageEntry = Extract<TimelineEntry, { kind: "message" }>;
 
+// A steer starts a new attempt in the same run. The reply it cut off also stops streaming,
+// so only one that completed before the steer finished; see completeSupersededReplyEntryIds.
 function completedBeforeSuperseded(entry: MessageEntry) {
   const item = entry.projectedItem?.item;
   const supersededAt = entry.attempt?.completedAt ?? null;
@@ -62,26 +97,35 @@ function stepLabel(
   work: WorkLogEntry,
   workspaceRoot: string | undefined,
   windowsHost: boolean,
+  m: M,
 ): string | null {
-  if (work.itemType === "reasoning") return "Thinking";
+  // Reasoning text is never read out.
+  if (work.itemType === "reasoning") return m(msg("Thinking"));
   const status = work.toolLifecycleStatus;
   if (status === "failed" || status === "declined" || status === "stopped") return null;
-  const label = liveWorkEntryLabel(work, workspaceRoot, true, windowsHost)
+  const label = liveWorkEntryLabel(work, workspaceRoot, true, m, windowsHost)
     .replace(/\s+/g, " ")
     .trim();
   if (label === "") return null;
-  const spoken = withVerb(work, label);
+  const spoken = withVerb(work, label, m);
   const cut = cutText(spoken, ACTIVITY_MAX_LENGTH);
-  return cut === null ? spoken : `${cut}…`;
+  return cut === null ? spoken : `${cut.trimEnd()}…`;
 }
 
+/**
+ * What a screen reader can be told about the latest turn beyond its status.
+ * It reads the thread's entries before "Tool calls in chat" hides any, so what
+ * is spoken follows the announcement setting alone.
+ */
 export function turnDetail(
   entries: ReadonlyArray<TimelineEntry>,
   workspaceRoot: string | undefined,
   knownTailId: string | null,
   windowsHost = false,
+  m: M = mSource,
 ): TurnDetail {
   const messages: TurnMessage[] = [];
+  // Runs and attempts the agent kept working in after the entry being looked at.
   const continuedRunIds = new Set<RunId | null>();
   const continuedAttemptIds = new Set<string>();
   const markContinued = (entry: TimelineEntry, runId: RunId | null) => {
@@ -102,13 +146,16 @@ export function turnDetail(
         activity ??= work.toolLifecycleStatus === "inProgress" ? work.label : null;
         continue;
       }
+      // Notices, todo lists and checkpoints sit beside the turn's steps without being one.
       if (work.tone !== "tool" && work.itemType !== "reasoning") continue;
       markContinued(entry, work.runId ?? null);
+      // A request is spoken as the thread's status; once answered, the step it was for goes on.
       if (work.itemType === "approval_request" || work.itemType === "user_input_request") continue;
-      if (activity === undefined) activity = stepLabel(work, workspaceRoot, windowsHost);
+      if (activity === undefined) activity = stepLabel(work, workspaceRoot, windowsHost, m);
       continue;
     }
     if (entry.kind === "message" && entry.message.role !== "assistant") continue;
+    // A reply, plan or rendered page is newer than any step before it.
     activity ??= null;
     const runId = timelineEntryRunId(entry);
     if (entry.kind === "message") {
@@ -126,6 +173,7 @@ export function turnDetail(
     }
     markContinued(entry, runId);
   }
+  // Nothing is known to be new when the entry last seen is gone, or there was none.
   let tailKnown = !fresh;
   if (knownTailId !== null) {
     for (; !tailKnown && index >= 0; index -= 1) tailKnown = entries[index]!.id === knownTailId;
@@ -147,25 +195,34 @@ export interface TurnDetailSnapshot extends TurnDetail {
 
 export interface TurnDetailMemory {
   readonly activity: string | null;
+  /** Each message seen in the turn, and whether it was already finished then. */
   readonly messages: ReadonlyMap<string, boolean>;
   readonly tailId: string | null;
 }
 
+/** The heading every agent message has in the timeline. */
 const MESSAGE_AUTHOR = "CoCode";
 
+/**
+ * Decides which of the turn's messages and steps a screen reader hears next.
+ * The first snapshot of a thread is a silent baseline, like its status.
+ */
 export function nextTurnDetailAnnouncement(
   previous: TurnDetailMemory | null,
   next: TurnDetailSnapshot,
+  m: M = mSource,
 ): {
   readonly memory: TurnDetailMemory;
   readonly messages: ReadonlyArray<string>;
   readonly activity: string | null;
 } {
   const memory: TurnDetailMemory = {
+    // A step is spoken again after a pause for an approval or a question.
     activity: next.status === "working" ? next.activity : null,
     messages: new Map(next.messages.map((message) => [message.id, message.finished])),
     tailId: next.tailId,
   };
+  // A turn that already ended is history, however late its entries arrive.
   if (previous === null || next.level === "status" || next.status === "idle") {
     return { memory, messages: [], activity: null };
   }
@@ -182,7 +239,7 @@ export function nextTurnDetailAnnouncement(
         const cut = cutText(message.text, MESSAGE_MAX_LENGTH);
         return cut === null
           ? markdownPlainText(message.text)
-          : `${markdownPlainText(cut)} More in the thread.`;
+          : m(msg`${{ text: markdownPlainText(cut) }} More in the thread.`);
       })
       .filter((text) => text !== "")
       .map((text) => `${MESSAGE_AUTHOR}: ${text}`),

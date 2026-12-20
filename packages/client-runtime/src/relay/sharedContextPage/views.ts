@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import { buildAttention, buildHistory, buildSummary } from "./account.ts";
 import { buildDayDream, buildEnvironments, buildImports } from "./environments.ts";
@@ -31,18 +32,18 @@ interface ViewDescriptor {
 
 export const PAGE_VIEWS = {
   overview: {
-    title: "Overview and memories",
+    title: msg("Overview and memories"),
     explainer: "What shared context holds now and what needs your review.",
     sections: ["summary", "attention", "records"],
   },
   sources: {
-    title: "Sources and Day dream",
+    title: msg("Sources and Day dream"),
     explainer:
       "Which projects and folders feed shared context, and how Day dream turns them into memories.",
     sections: ["projects", "imports", "dayDream"],
   },
   devices: {
-    title: "Devices and sync",
+    title: msg("Devices and sync"),
     explainer: "Which environments keep a copy, where context goes, and what you deleted.",
     sections: ["environments", "destinations", "history"],
   },

@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@cocode/contracts";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from "../../../../../testkit/OrchestratorScenario.ts";
 import { cancelledTurnItemWork } from "../../../RestartBackgroundNote.ts";
 import {
   assertBaseProjection,
@@ -11,7 +11,7 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   backgroundNotifications,
   projectionFor,
-} from "../shared.ts";
+} from "../../../../../testkit/fixtures/shared.ts";
 import { GROK_MONITOR_PROMPT, GROK_MONITOR_TICKS } from "./input.ts";
 
 // Monitor ticks report in_progress with exit_code 0; only _x.ai/task_completed ends them.

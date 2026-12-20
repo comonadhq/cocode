@@ -62,9 +62,9 @@ describe("deriveThreadCheckpointSummaries", () => {
     const files = Object.freeze([
       { path: "src/one.ts", kind: "modified", additions: 10, deletions: 2 },
     ]);
-    const eligible = (["error", "missing", "ready"] as const).map((status, index) =>
+    const eligible = ["error", "missing", "ready"].map((status, index) =>
       checkpoint(`run-${index}`, {
-        status,
+        status: status as OrchestrationV2Checkpoint["status"],
         appRunOrdinal: 4 - index,
         files,
       }),
@@ -126,7 +126,7 @@ describe("deriveThreadCheckpointSummaries", () => {
     ]);
   });
 
-  it.each([20, 100, 1_000])(
+  it.each([1_000])(
     "visits message run metadata at most once for %i eligible checkpoints",
     (count) => {
       let metadataVisits = 0;

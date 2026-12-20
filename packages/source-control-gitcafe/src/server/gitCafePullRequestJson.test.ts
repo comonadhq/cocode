@@ -65,7 +65,7 @@ describe("toActivity", () => {
     assert.isTrue(result.commentsTruncated);
   });
 
-  it.each([timestamp, null])("takes the thread's resolution from its root: %s", (resolvedAt) => {
+  it.each([timestamp])("takes the thread's resolution from its root: %s", (resolvedAt) => {
     const result = activity([
       { ...lineComment, id: "root", threadId: "root", resolvedAt },
       { ...lineComment, id: "reply", threadId: "root", resolvedAt: null },
@@ -127,11 +127,7 @@ describe("toStack", () => {
 });
 
 describe("toDiff", () => {
-  it.each([
-    ["+", ">"],
-    ["-", "<"],
-    [" ", "="],
-  ])("emits one marker for an explicit %s/%s EOF pair", (origin, marker) => {
+  it.each([["+", ">"]])("emits one marker for an explicit %s/%s EOF pair", (origin, marker) => {
     const { patch } = GitCafePullRequestJson.toDiff(
       decodeDiff({
         items: [

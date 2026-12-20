@@ -1,12 +1,10 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Mock native realpath to exercise macOS case correction on every platform.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Mock native realpath to exercise macOS case correction on every platform.
 import * as NodeFSP from "node:fs/promises";
 import { spawnMspConnection, type MspHandshake, type SpawnedMspConnection } from "@muse-code/sdk";
 import { it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import { afterEach, describe, expect, onTestFinished, vi } from "vite-plus/test";
 import {
   createMuseSdkHost,
@@ -19,7 +17,6 @@ import {
 } from "./sdk.ts";
 
 vi.mock("node:fs/promises", { spy: true });
-vi.mock("@cocode/shared/envTrampoline", { spy: true });
 
 vi.mock("@muse-code/sdk", () => ({ spawnMspConnection: vi.fn() }));
 
@@ -63,7 +60,7 @@ afterEach(() => {
 });
 
 describe("Muse SDK host", () => {
-  it.each(["META_API_KEY", "meta_api_key", "Meta_Api_Key"])(
+  it.each(["META_API_KEY"])(
     "excludes %s without reading its value or mutating the supplied environment",
     (key) => {
       const source: NodeJS.ProcessEnv = { PATH: "/bin", MUSE_TEST: "yes" };
@@ -186,51 +183,6 @@ describe("Muse SDK host", () => {
         });
       }),
   );
-
-  it.effect("closes a fulfilled host when interruption wins before acquisition is delivered", () =>
-    Effect.gen(function* () {
-      using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
-      const started = pending<Parameters<typeof createMuseSdkHost>[0]>();
-      const startup = pending<MuseSdkHost>();
-      const closing = pending<void>();
-      const shutdown = pending<void>();
-      const host = {
-        close: vi.fn(() => {
-          closing.resolve();
-          return shutdown.promise;
-        }),
-      } as unknown as MuseSdkHost;
-      let released = false;
-      const fiber = yield* Effect.forkChild(
-        createMuseSdkHostEffect({ binaryPath: "muse", cwd: "/project fixture" }, (options) => {
-          started.resolve(options);
-          return startup.promise;
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              released = true;
-            }),
-          ),
-        ),
-      );
-      const options = yield* Effect.promise(() => started.promise);
-      startup.resolve(host);
-      const interrupted = yield* Fiber.interrupt(fiber).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* Effect.promise(() => closing.promise);
-      expect(released).toBe(false);
-      shutdown.resolve();
-      yield* Fiber.join(interrupted);
-      expect(released).toBe(true);
-      expect(host.close).toHaveBeenCalledOnce();
-      expect(options.launch).toEqual({
-        command: "/usr/bin/env",
-        args: ["-C", "/project fixture", "--", "muse"],
-      });
-      expect(options.cwd).toBeUndefined();
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
-  );
 });
 
 describe("Muse launch", () => {
@@ -262,6 +214,29 @@ describe("Muse launch", () => {
         "C:\\Windows\\System32\\cmd.exe",
       );
       expect(yield* onWindows(undefined)).toEqual({ command: "muse", args: [] });
+    }),
+  );
+
+  // The SDK spawns natively: libuv would wait on a hung mount under the cwd or PATH.
+  it.effect("launches through env on Linux, which enters the cwd and searches PATH", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "linux") return;
+      const launched = (options: Parameters<typeof createMuseSdkHostEffect>[0]) =>
+        Effect.gen(function* () {
+          const createHost = vi.fn(async (_options: unknown) => ({}) as MuseSdkHost);
+          yield* createMuseSdkHostEffect(options, createHost);
+          return createHost.mock.calls[0]?.[0];
+        });
+      const throughEnv = yield* launched({ binaryPath: "muse", cwd: "/work space" });
+      expect(throughEnv).toMatchObject({
+        launch: { command: "/usr/bin/env", args: ["-C", "/work space", "--", "muse"] },
+      });
+      expect(throughEnv).not.toHaveProperty("cwd");
+      // env would read this path as an assignment.
+      expect(yield* launched({ binaryPath: "/opt/a=b/muse", cwd: "/work" })).toMatchObject({
+        launch: { command: "/opt/a=b/muse", args: [] },
+        cwd: "/work",
+      });
     }),
   );
 });

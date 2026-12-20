@@ -1,12 +1,13 @@
 import { isLinkedThreadWorking, linkedThreadFailure } from "@cocode/client-runtime/linked-thread";
 import type { ScopedThreadRef } from "@cocode/contracts";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { EyeIcon, PlugIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { SubagentPaneHeader } from "./SideThreadPane";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type LinkedThreadSurface, linkedThreadTitle } from "../../linkedThreadSurface";
-import { useEnvironment } from "../../state/environments";
+import { useEnvironmentLabel } from "../../state/environments";
 import {
   linkedThreadItemSource,
   useConnectLinkedEnvironment,
@@ -40,6 +41,7 @@ function LinkedThreadComposer(props: {
   readonly notice?: ComposerBannerStackItem | null;
 }) {
   const { label, via } = props;
+  const gt = useGT();
   return (
     <div className="chat-composer-lane flex shrink-0 flex-col gap-1 pt-1.5 pb-4 sm:pt-2 sm:pb-5">
       {props.notice ? <ComposerBannerStack items={[props.notice]} detached /> : null}
@@ -49,10 +51,14 @@ function LinkedThreadComposer(props: {
             <ReadOnlyComposerBar actions={props.action}>
               <ReadOnlyComposerLead>
                 <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 truncate font-medium text-foreground">Read-only</span>
+                <span className="min-w-0 truncate font-medium text-foreground">
+                  <T>Read-only</T>
+                </span>
               </ReadOnlyComposerLead>
               <ReadOnlyComposerStatus role="status">
-                {props.working ? `On ${label} via ${via} · Working` : `On ${label} via ${via}`}
+                {props.working
+                  ? gt`On ${{ label }} via ${{ via }} · Working`
+                  : gt`On ${{ label }} via ${{ via }}`}
               </ReadOnlyComposerStatus>
             </ReadOnlyComposerBar>
           </div>
@@ -61,6 +67,9 @@ function LinkedThreadComposer(props: {
     </div>
   );
 }
+
+/** Environments an unasked connect was tried for; a failed one waits for the button after that. */
+const autoConnectTried = new Set<string>();
 
 const NO_ATTACHMENT_URLS: ReadonlyMap<string, string> = new Map();
 const noAttachmentUrls = () => NO_ATTACHMENT_URLS;
@@ -79,9 +88,13 @@ export function LinkedThread(props: {
   readonly visible: boolean;
   /** What sits above the timeline on the main screen; a tab already names the thread. */
   readonly renderHeader?: (title: string) => ReactNode;
+  /** Connect once without being asked; what it cannot do alone is left to the button. */
+  readonly autoConnect?: boolean;
 }) {
   const { surface, panelRef } = props;
-  const via = useEnvironment(surface.viaEnvironmentId)?.label ?? "this environment";
+  const gt = useGT();
+  const m = useMessages();
+  const via = useEnvironmentLabel(surface.viaEnvironmentId) ?? gt`this environment`;
   const { view, error, retry } = useLinkedThreadView(panelRef, surface, props.visible);
   const [turnItemSource] = useState(() => linkedThreadItemSource(surface));
   const label = surface.label;
@@ -89,13 +102,20 @@ export function LinkedThread(props: {
   const connection = useConnectLinkedEnvironment(panelRef, surface);
   const connectState = connection.state;
   const connecting = connectState.phase === "connecting";
+  const autoConnect = useEffectEvent(() => {
+    if (props.autoConnect !== true || autoConnectTried.has(surface.environmentId)) return;
+    autoConnectTried.add(surface.environmentId);
+    void connection.connect({ unasked: true });
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pairing starts a network exchange with another machine, once when a moved thread opens
+  useEffect(() => autoConnect(), []);
   const connect = async () => {
     const outcome = await connection.connect();
     if (outcome.type === "connected") {
       toastManager.add({
         type: "success",
-        title: `Connected to ${label}`,
-        description: "This device is paired with it and can use its threads.",
+        title: gt`Connected to ${{ label }}`,
+        description: gt`This device is paired with it and can use its threads.`,
       });
     }
   };
@@ -105,31 +125,30 @@ export function LinkedThread(props: {
           id: "connecting",
           variant: "info",
           icon: <Spinner size="sm" />,
-          title: `Connecting to ${label}…`,
+          title: gt`Connecting to ${{ label }}…`,
         }
       : connectState.phase === "unreachable"
         ? {
             id: "unreachable",
             variant: "warning",
             icon: <PlugIcon />,
-            title: `${connectState.label} is not reachable from this device`,
-            description:
-              "Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.",
+            title: gt`${{ label: connectState.label }} is not reachable from this device`,
+            description: gt`Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.`,
           }
         : connectState.phase === "manual"
           ? {
               id: "manual",
               variant: "info",
               icon: <PlugIcon />,
-              title: `${connectState.prefill.label} needs a pairing code`,
-              description: "Create one on it, then add it to this device as an environment.",
+              title: gt`${{ label: connectState.prefill.label }} needs a pairing code`,
+              description: gt`Create one on it, then add it to this device as an environment.`,
               actions: (
                 <Button
                   size="xs"
                   variant="ghost"
                   onClick={() => connection.addWithCode(connectState.prefill)}
                 >
-                  Enter code
+                  <T>Enter code</T>
                 </Button>
               ),
             }
@@ -137,21 +156,23 @@ export function LinkedThread(props: {
   const connectAction = (
     <Button size="sm" variant="outline" disabled={connecting} onClick={() => void connect()}>
       <PlugIcon aria-hidden />
-      <span className="@max-[320px]/composer-surface:sr-only">Connect to interact</span>
+      <span className="@max-[320px]/composer-surface:sr-only">
+        <T>Connect to interact</T>
+      </span>
     </Button>
   );
-  const failure = error === null ? null : linkedThreadFailure(error, { via, label });
+  const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
   const retryAction = failure?.retryable ? (
     <AlertAction>
       <Button size="sm" variant="outline" onClick={retry}>
-        Try again
+        <T>Try again</T>
       </Button>
     </AlertAction>
   ) : null;
   // A file or visual lives on the linked environment, which this client has no way to ask.
   const renderHtmlRender = useStableCallback(() => (
     <p className="chat-content-lane text-xs text-muted-foreground">
-      {`Open this thread on ${label} to see this visual.`}
+      {gt`Open this thread on ${{ label }} to see this visual.`}
     </p>
   ));
   const working = projection !== null && isLinkedThreadWorking(projection);
@@ -161,7 +182,7 @@ export function LinkedThread(props: {
       : {
           hasMoreHistory: true,
           loading: view.history.loading,
-          error: view.history.failed ? "Could not load earlier turns. Try again." : null,
+          error: view.history.failed ? gt`Could not load earlier turns. Try again.` : null,
           onLoadEarlier: view.loadEarlier,
         };
   return (
@@ -173,7 +194,7 @@ export function LinkedThread(props: {
       {props.renderHeader?.(
         linkedThreadTitle(
           { title: projection?.thread.title || surface.title },
-          `Thread on ${label}`,
+          gt`Thread on ${{ label }}`,
         ),
       )}
       {projection === null ? (
@@ -183,7 +204,9 @@ export function LinkedThread(props: {
               {failure === null ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner size="sm" />
-                  Reading from {label}…
+                  <T>
+                    Reading from <Var>{label}</Var>…
+                  </T>
                 </div>
               ) : (
                 <Alert variant="error">
@@ -222,7 +245,7 @@ export function LinkedThread(props: {
                     <Alert variant="warning">
                       <AlertTitle>{failure.title}</AlertTitle>
                       <AlertDescription>
-                        {failure.detail} Showing what was read before.
+                        {failure.detail} <T>Showing what was read before.</T>
                       </AlertDescription>
                       {retryAction}
                     </Alert>
@@ -265,7 +288,9 @@ export function LinkedThreadPane(props: {
             onClose={props.onClose}
             trailing={
               <span className="shrink-0 text-2xs text-muted-foreground">
-                on {props.surface.label}
+                <T>
+                  on <Var>{props.surface.label}</Var>
+                </T>
               </span>
             }
           />

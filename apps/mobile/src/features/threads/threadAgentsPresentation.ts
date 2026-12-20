@@ -11,8 +11,15 @@ import {
   type SubagentWorkflowGroup,
 } from "@cocode/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@cocode/client-runtime/state/thread-execution";
-import type { OrchestrationV2Subagent, ServerProvider } from "@cocode/contracts";
+import {
+  orchestrationV2SubagentDisplayStatus,
+  type OrchestrationV2Subagent,
+  type ServerProvider,
+} from "@cocode/contracts";
 import { resolveSelectableModel } from "@cocode/shared/model";
+import { mSource, msg } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 export type SubagentRowTone = "working" | "completed" | "failed" | "stopped";
 
@@ -27,11 +34,14 @@ export interface SubagentRowPresentation {
   readonly runsOn: string | null;
 }
 
-function rowTitle(subagent: Pick<OrchestrationV2Subagent, "title" | "prompt">): string {
+function rowTitle(
+  subagent: Pick<OrchestrationV2Subagent, "title" | "prompt">,
+  resolve: MessageResolver,
+): string {
   const title = subagent.title?.trim();
   if (title) return formatSubagentDisplayTitle(title);
   const prompt = subagent.prompt.trim();
-  if (prompt.length === 0) return "Subagent";
+  if (prompt.length === 0) return resolve(msg("Subagent"));
   return promptTitle(prompt);
 }
 
@@ -42,38 +52,49 @@ function rowTone(status: OrchestrationV2Subagent["status"]): SubagentRowTone {
   return "stopped";
 }
 
-function rowStatusLabel(status: OrchestrationV2Subagent["status"]): string {
+function rowStatusLabel(
+  status: OrchestrationV2Subagent["status"],
+  resolve: MessageResolver,
+): string {
   switch (status) {
     case "pending":
     case "running":
-      return "Working";
+      return resolve(msg({ context: "agent status" })`Working`);
     case "waiting":
-      return "Waiting";
+      return resolve(msg({ context: "agent status" })`Waiting`);
     case "idle":
-      return "Idle";
+      return resolve(msg({ context: "agent status" })`Idle`);
     case "completed":
-      return "Completed";
+      return resolve(msg({ context: "agent status" })`Completed`);
     case "failed":
-      return "Failed";
+      return resolve(msg({ context: "agent status" })`Failed`);
     case "cancelled":
-      return "Cancelled";
+      return resolve(msg({ context: "agent status" })`Cancelled`);
     case "interrupted":
-      return "Interrupted";
+      return resolve(msg({ context: "agent status" })`Interrupted`);
   }
 }
 
 export function resolveSubagentRowPresentation(
   subagent: Pick<
     OrchestrationV2Subagent,
-    "title" | "prompt" | "status" | "progress" | "result" | "childThreadId" | "remoteChild"
+    | "title"
+    | "prompt"
+    | "status"
+    | "parked"
+    | "progress"
+    | "result"
+    | "childThreadId"
+    | "remoteChild"
   >,
   canOpenRemote = false,
+  resolve: MessageResolver = mSource,
 ): SubagentRowPresentation {
   const live = isActiveSubagentStatus(subagent.status);
   return {
-    title: rowTitle(subagent),
+    title: rowTitle(subagent, resolve),
     detail: subagentCardPreview(subagent),
-    statusLabel: rowStatusLabel(subagent.status),
+    statusLabel: rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:
@@ -101,7 +122,10 @@ function railTone(members: ReadonlyArray<RuntimeSubagent>): WorkflowRailTone {
   return members.every((member) => member.status === "completed") ? "completed" : "stopped";
 }
 
-export function workflowRail(group: SubagentWorkflowGroup): ReadonlyArray<WorkflowRailItem> {
+export function workflowRail(
+  group: SubagentWorkflowGroup,
+  resolve: MessageResolver = mSource,
+): ReadonlyArray<WorkflowRailItem> {
   const items = group.phases.map((phase) => ({
     key: String(phase.index),
     title: phase.title,
@@ -110,7 +134,10 @@ export function workflowRail(group: SubagentWorkflowGroup): ReadonlyArray<Workfl
   if (group.unphasedMembers.length > 0) {
     items.push({
       key: "unphased",
-      title: items.length === 0 ? "Agents" : "Other",
+      title:
+        items.length === 0
+          ? resolve(msg("Agents"))
+          : resolve(msg({ context: "group of agents outside any workflow phase" })`Other`),
       members: group.unphasedMembers,
     });
   }
@@ -146,9 +173,10 @@ function capitalize(value: string): string {
 export function workflowMemberMetadata(
   member: Pick<RuntimeSubagent, "model" | "effort" | "speed">,
   provider: Pick<ServerProvider, "driver" | "models"> | undefined,
+  resolve: MessageResolver = mSource,
 ) {
   const model = member.model?.trim()
-    ? resolveSubagentMetadata({ model: member.model, provider }).modelLabel
+    ? resolveSubagentMetadata({ model: member.model, provider }, resolve).modelLabel
     : null;
   const slug = provider
     ? resolveSelectableModel(provider.driver, member.model, provider.models)
@@ -177,25 +205,4 @@ export function workflowMemberDetail(
     detail: subagentCardPreview(member),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
-}
-
-export interface AgentNode<Row> {
-  readonly row: Row;
-  readonly children: AgentNode<Row>[];
-}
-
-export function nestAgentRows<Row extends { readonly depth: number }>(rows: ReadonlyArray<Row>) {
-  const roots: AgentNode<Row>[] = [];
-  const path: AgentNode<Row>[] = [];
-  for (const row of rows) {
-    const node: AgentNode<Row> = { row, children: [] };
-    let parent = path.at(-1);
-    while (parent && parent.row.depth >= row.depth) {
-      path.pop();
-      parent = path.at(-1);
-    }
-    (parent?.children ?? roots).push(node);
-    path.push(node);
-  }
-  return roots;
 }

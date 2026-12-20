@@ -1,50 +1,100 @@
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem cannot create a FIFO.
+import * as NodeChildProcess from "node:child_process";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type ProjectTrackedFolder } from "@cocode/contracts";
+import { EventId, ProjectId, type ProjectTrackedFolder } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import * as WorkspaceFolders from "./WorkspaceFolders.ts";
+
+const isWithin = (path: Path.Path, root: string, target: string) => {
+  const relative = path.relative(root, target);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+};
 
 const projectId = ProjectId.make("project:workspace-folders");
 
 const layerFor = (project?: {
   readonly workspaceRoot: string;
   readonly trackedFolders: ReadonlyArray<ProjectTrackedFolder>;
-}) =>
-  WorkspaceFolders.layer.pipe(
-    Layer.provide(
-      Layer.mock(ProjectStore.ProjectStoreV2)({
-        get: () =>
-          project === undefined
-            ? Effect.succeedNone
-            : Effect.succeedSome({
-                projectId,
-                title: "Project",
-                hasCustomTitle: false,
-                defaultModelSelection: null,
-                defaultThreadEnvMode: null,
-                autoPull: false,
-                faviconPath: null,
-                projectIcon: null,
-                scripts: [],
-                pinnedAt: null,
-                archivedAt: null,
-                createdAt: "2026-06-21T00:00:00.000Z",
-                updatedAt: "2026-06-21T00:00:00.000Z",
-                deletedAt: null,
-                ...project,
-              }),
-      }),
+}) => {
+  const sqlite = SqlitePersistence.layerMemory;
+  const projectStore = Layer.effectDiscard(
+    Effect.gen(function* () {
+      if (project === undefined) return;
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      yield* projects.apply({
+        aggregateKind: "project",
+        aggregateId: projectId,
+        sequence: 1,
+        eventId: EventId.make("event-workspace-folders-project"),
+        type: "project.created",
+        occurredAt: "2026-06-21T00:00:00.000Z",
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          projectId,
+          title: "Project",
+          workspaceRoot: project.workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          trackedFolders: project.trackedFolders,
+          createdAt: "2026-06-21T00:00:00.000Z",
+          updatedAt: "2026-06-21T00:00:00.000Z",
+        },
+      });
+    }),
+  ).pipe(Layer.provideMerge(ProjectStore.layer), Layer.provide(sqlite));
+  return WorkspaceFolders.layer.pipe(
+    Layer.provide(projectStore),
+    Layer.provideMerge(TaskFolderStore.layer.pipe(Layer.provide(sqlite))),
+    Layer.provideMerge(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "cocode-workspace-folders-" }),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
     ),
-    Layer.provideMerge(TaskFolderStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
   );
+};
+
+/** A real repository at `folder` with one initial commit. */
+const gitRepository = Effect.fnUntraced(function* (folder: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const run = (...args: ReadonlyArray<string>) =>
+    git.execute({ operation: "workspace-folders-test", cwd: folder, args });
+  yield* fileSystem.makeDirectory(folder, { recursive: true });
+  yield* run("init", "-b", "main");
+  yield* run(
+    "-c",
+    "user.name=Workspace folders",
+    "-c",
+    "user.email=workspace-folders@example.test",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "initial",
+  );
+});
 
 // Resolved, so a symlinked temp directory does not show up as a second spelling of each path.
 const makeTempDir = Effect.gen(function* () {
@@ -55,6 +105,113 @@ const makeTempDir = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
+  it.effect("keeps sibling repositories when an entry vanishes during a directory listing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeTempDir;
+      const wrapper = path.join(root, "src");
+      const repo = path.join(wrapper, "api");
+      yield* fs.makeDirectory(path.join(repo, ".git"), { recursive: true });
+      for (const folder of [root, wrapper]) {
+        const found = yield* WorkspaceFolders.discoverFolders(root).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            readDirectoryEntries: (directory) =>
+              directory === folder
+                ? fs.lstat(path.join(directory, "vanished")).pipe(Effect.as([]))
+                : fs.readDirectoryEntries(directory),
+          }),
+        );
+        assert.deepEqual(
+          found.map((entry) => entry.path),
+          [repo],
+        );
+      }
+    }),
+  );
+
+  // A headless macOS service waits about 5 s in open() for each TCC-protected folder in `~`, then
+  // gets EPERM. Each wait holds one of libuv's 4 threads, which every other fs call queues behind.
+  it.effect("does not hold every libuv thread on folders whose listing stalls", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* makeTempDir;
+      const protectedFolders = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"];
+      for (const name of protectedFolders) {
+        yield* fs.makeDirectory(path.join(home, name));
+      }
+      yield* fs.makeDirectory(path.join(home, "code", "api", ".git"), { recursive: true });
+      const isProtected = (target: string) =>
+        protectedFolders.some((name) => isWithin(path, path.join(home, name), target));
+      const denied = (method: string, target: string) =>
+        PlatformError.systemError({
+          _tag: "PermissionDenied",
+          module: "FileSystem",
+          method,
+          pathOrDescriptor: target,
+        });
+      const firstStall = yield* Deferred.make<void>();
+      let inFlight = 0;
+      let peak = 0;
+      const discovery = yield* WorkspaceFolders.discoverFolders(home).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          stat: (target) =>
+            isProtected(target) ? Effect.fail(denied("stat", target)) : fs.stat(target),
+          readDirectoryEntries: (directory) =>
+            isProtected(directory)
+              ? Effect.gen(function* () {
+                  inFlight += 1;
+                  peak = Math.max(peak, inFlight);
+                  yield* Deferred.succeed(firstStall, undefined);
+                  yield* Effect.sleep("5 seconds");
+                  inFlight -= 1;
+                  return yield* denied("readDirectoryEntries", directory);
+                })
+              : fs.readDirectoryEntries(directory),
+        }),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(firstStall);
+      yield* TestClock.adjust("1 minute");
+      const found = yield* Fiber.join(discovery);
+      assert.deepEqual(
+        found.map((entry) => entry.path),
+        [path.join(home, "code", "api")],
+      );
+      assert.isBelow(peak, 4);
+    }),
+  );
+
+  it.effect("skips Git probes under regular files at both discovery depths", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeTempDir;
+      const repo = path.join(root, "src", "api");
+      yield* fs.makeDirectory(path.join(repo, ".git"), { recursive: true });
+      const files = [path.join(root, "README"), path.join(root, "src", "main.ts")];
+      for (const file of files) yield* fs.writeFileString(file, "");
+      const probes = new Set<string>();
+      const found = yield* WorkspaceFolders.discoverFolders(root).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          stat: (target) => {
+            probes.add(target);
+            return fs.stat(target);
+          },
+        }),
+      );
+      assert.deepEqual(
+        found.map((folder) => folder.path),
+        [repo],
+      );
+      for (const file of files) assert.isFalse(probes.has(path.join(file, ".git")));
+    }),
+  );
+
   it.effect(
     "[control:sync-text-50765] scans child repositories and the folders a code-workspace file lists",
     () =>
@@ -64,6 +221,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         const tmp = yield* makeTempDir;
         const root = path.join(tmp, "wrapper");
         const outside = path.join(tmp, "outside");
+        // Labels are cut at 128 UTF-16 units; an emoji or flag across the cut is left out whole.
         const cut = `${"a".repeat(127)}🚀`;
         const fits = `${"b".repeat(126)}🚀`;
         const flag = `${"c".repeat(126)}🇩🇪`;
@@ -90,6 +248,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
           "src/svc/.git",
           "tree",
           ".hidden/.git",
+          ".cache/inner/.git",
           "node_modules/.git",
           "../outside/.git",
         ]) {
@@ -131,6 +290,19 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
             "",
           ].join("\n"),
         );
+        // Workspace files sorted first that list no folders do not hide the valid one.
+        yield* fileSystem.writeFileString(
+          path.join(root, "old.code-workspace"),
+          "{ this file is incomplete",
+        );
+        yield* fileSystem.writeFileString(
+          path.join(root, "settings.code-workspace"),
+          '{ "settings": {} }',
+        );
+        // A FIFO with no writer is skipped instead of blocking the scan.
+        if (!(yield* HostProcess.isWindows)) {
+          NodeChildProcess.execFileSync("mkfifo", [path.join(root, "pipe.code-workspace")]);
+        }
         yield* fileSystem.writeFileString(
           path.join(root, "team.code-workspace"),
           `{
@@ -176,6 +348,13 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
             },
             { path: outside, name: "outside", isGitRepository: true, source: "code-workspace" },
             { path: path.join(root, padded), name: "🚀", isGitRepository: true, source: "child" },
+            // A dot-folder that owns its `.git` is a repository; one without is not looked inside.
+            {
+              path: path.join(root, ".hidden"),
+              name: ".hidden",
+              isGitRepository: true,
+              source: "child",
+            },
             {
               path: path.join(root, cut),
               name: "a".repeat(127),
@@ -237,6 +416,31 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       for (const folder of ["src/api/.git", "src/notes", "docs/.git", "vendor/big/.git", "tree"]) {
         yield* fileSystem.makeDirectory(path.join(workspaceRoot, folder), { recursive: true });
       }
+      // A separate Git directory owns its history even though the checkout's .git is a file.
+      const checkout = path.join(workspaceRoot, "separate");
+      const gitDir = path.join(tmp, "metadata");
+      yield* fileSystem.makeDirectory(checkout);
+      for (const entry of ["objects", "refs"]) {
+        yield* fileSystem.makeDirectory(path.join(gitDir, entry), { recursive: true });
+      }
+      yield* fileSystem.writeFileString(path.join(gitDir, "HEAD"), "ref: refs/heads/main\n");
+      yield* fileSystem.writeFileString(path.join(gitDir, "config"), "[core]\n\tbare = false\n");
+      yield* fileSystem.writeFileString(
+        path.join(checkout, ".git"),
+        `gitdir: ${path.relative(checkout, gitDir)}\n`,
+      );
+      // A submodule's owning Git project may sit above the selected CoCode project.
+      const submodule = path.join(workspaceRoot, "submodule");
+      yield* fileSystem.makeDirectory(submodule);
+      yield* fileSystem.makeDirectory(path.join(tmp, ".git"));
+      yield* fileSystem.writeFileString(
+        path.join(tmp, ".gitmodules"),
+        '[submodule "submodule"]\n\tpath = wrapper/submodule\n',
+      );
+      yield* fileSystem.writeFileString(
+        path.join(submodule, ".git"),
+        `gitdir: ${path.relative(submodule, gitDir)}\n`,
+      );
       // A worktree of `docs` follows that repository, even when a workspace file lists it.
       yield* fileSystem.writeFileString(
         path.join(workspaceRoot, "tree", ".git"),
@@ -266,6 +470,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         );
         assert.deepEqual(yield* listed, [
           ["docs", path.join(workspaceRoot, "docs")],
+          ["separate", checkout],
           ["api", repository("api")],
           ["Outside", outside],
         ]);
@@ -273,6 +478,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         yield* fileSystem.remove(repository("api"), { recursive: true });
         assert.deepEqual(yield* listed, [
           ["docs", path.join(workspaceRoot, "docs")],
+          ["separate", checkout],
           ["web", repository("web")],
           ["Outside", outside],
         ]);
@@ -280,41 +486,27 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
     }),
   );
 
-  it.effect("does not walk a project's folders when cocode.json ignores the whole project", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceRoot = yield* makeTempDir;
-      for (const folder of ["api/.git", "src/web/.git", "notes"]) {
-        yield* fileSystem.makeDirectory(path.join(workspaceRoot, folder), { recursive: true });
-      }
-      yield* fileSystem.writeFileString(
-        path.join(workspaceRoot, "cocode.json"),
-        JSON.stringify({ ignoreRepositories: ["."] }),
-      );
-      const probed: Array<string> = [];
-      const counting = FileSystem.FileSystem.of({
-        ...fileSystem,
-        readDirectory: (target, options) => {
-          probed.push(target);
-          return fileSystem.readDirectory(target, options);
-        },
-        stat: (target) => {
-          probed.push(target);
-          return fileSystem.stat(target);
-        },
-      });
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "skips a FIFO cocode.json or .gitmodules instead of blocking discovery",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeTempDir;
+        yield* fileSystem.makeDirectory(path.join(workspaceRoot, "api", ".git"), {
+          recursive: true,
+        });
+        for (const name of ["cocode.json", ".gitmodules"]) {
+          NodeChildProcess.execFileSync("mkfifo", [path.join(workspaceRoot, name)]);
+        }
 
-      const found = yield* WorkspaceFolders.discoverFolders(workspaceRoot).pipe(
-        Effect.provideService(FileSystem.FileSystem, counting),
-      );
+        const found = yield* WorkspaceFolders.discoverFolders(workspaceRoot);
 
-      assert.deepEqual(found, []);
-      assert.deepEqual(
-        probed.filter((target) => target !== workspaceRoot),
-        [],
-      );
-    }),
+        assert.deepEqual(
+          found.map((folder) => folder.path),
+          [path.join(workspaceRoot, "api")],
+        );
+      }),
   );
 
   it.effect(
@@ -326,6 +518,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         const workspaceRoot = yield* makeTempDir;
         yield* fileSystem.writeFileString(path.join(workspaceRoot, "mix.exs"), "");
         yield* fileSystem.writeFileString(path.join(workspaceRoot, ".gitignore"), "/deps/\n");
+        // `mix deps.get` clones `{:heroicons, github: ...}` here, with its own history.
         for (const folder of [".git", "deps/heroicons/.git", "code/.git"]) {
           yield* fileSystem.makeDirectory(path.join(workspaceRoot, folder), { recursive: true });
         }
@@ -372,7 +565,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
           '[submodule "deep"]\n\tPATH = deep\n',
         );
       }
-      for (const directory of [inside.path, path.join(repository.path, ".git"), shared]) {
+      for (const directory of [inside.path, shared]) {
         yield* fileSystem.makeDirectory(directory, { recursive: true });
       }
       yield* fileSystem.symlink(shared, linked.path);
@@ -382,6 +575,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       yield* fileSystem.symlink(path.join(tmp, "elsewhere"), path.join(workspaceRoot, "ext"));
 
       yield* Effect.gen(function* () {
+        yield* gitRepository(repository.path);
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
         assert.deepEqual(yield* workspaceFolders.list({ projectId }), {
           folders: [
@@ -441,6 +635,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       );
     }),
   );
+
   it.effect("gives a task folder thread its worktrees, never the checkouts they came from", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -487,6 +682,8 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
             },
           ],
         };
+        // A lookup on the empty table first, so the write has to clear what it learned.
+        assert.isNull(yield* taskFolders.findContaining(path.join(taskRoot, "app")));
         yield* taskFolders.put(taskFolder);
         const expected = {
           folders: [

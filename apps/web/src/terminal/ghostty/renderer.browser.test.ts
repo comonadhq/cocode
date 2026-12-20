@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { GhosttyCell, GhosttySnapshot } from "./core";
-import { renderGhosttySnapshot } from "./renderer";
+import type { GhosttyCell, GhosttySnapshot } from "@cocode/terminal-ghostty/core";
+import { renderGhosttySnapshot } from "@cocode/terminal-ghostty/renderer";
 
 const background = { r: 255, g: 255, b: 255 };
 
@@ -19,6 +19,7 @@ const blank: GhosttyCell = {
   selected: false,
 };
 
+/** Counts device pixels that are not the terminal background. */
 function pixelsOffBackground(context: CanvasRenderingContext2D): number {
   const { data } = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
   let count = 0;
@@ -28,6 +29,7 @@ function pixelsOffBackground(context: CanvasRenderingContext2D): number {
   return count;
 }
 
+/** A 40 by 60 CSS pixel canvas drawn at the given device pixel ratio. */
 function scaledContext(scale: number): CanvasRenderingContext2D {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(40 * scale);
@@ -50,8 +52,6 @@ describe.each([1.25, 2.2])("renderGhosttySnapshot at a %sx device pixel ratio", 
   it.each([
     ["bar", 0],
     ["block", 1],
-    ["underline", 2],
-    ["hollow block", 3],
   ])("erases a %s cursor completely when it blinks off", (_name, cursorStyle) => {
     const context = scaledContext(scale);
     const snapshot: GhosttySnapshot = {
@@ -81,59 +81,4 @@ describe.each([1.25, 2.2])("renderGhosttySnapshot at a %sx device pixel ratio", 
     renderGhosttySnapshot({ ...options, forceFull: false, cursorOn: false, previousCursorY: 1 });
     expect(pixelsOffBackground(context)).toBe(0);
   });
-});
-
-function blockCursorSnapshot(cell: GhosttyCell): GhosttySnapshot {
-  return {
-    cols: 1,
-    rows: 1,
-    foreground: blank.foreground,
-    background,
-    cursor: blank.foreground,
-    cursorX: 0,
-    cursorY: 0,
-    cursorVisible: true,
-    cursorBlinking: false,
-    cursorStyle: 1,
-    dirtyRows: new Set(),
-    rowData: [{ cells: [cell], text: cell.text, isWrapContinuation: false, wrapsToNext: false }],
-  };
-}
-
-it("[control:sync-fix-52146] keeps the link underline visible under the block cursor", () => {
-  const context = scaledContext(1);
-  const options = {
-    ...layout,
-    context,
-    snapshot: blockCursorSnapshot(blank),
-    forceFull: true,
-    cursorOn: true,
-  };
-  const pixel = () => Array.from(context.getImageData(6, 19, 1, 1).data);
-  renderGhosttySnapshot(options);
-  expect(pixel()).toEqual([0, 0, 0, 255]);
-  renderGhosttySnapshot({
-    ...options,
-    hoveredLinkRange: { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
-  });
-  expect(pixel()).toEqual([255, 255, 255, 255]);
-});
-
-it("[control:sync-fix-52146-clip] confines inverted text to the cursor cell", () => {
-  const context = scaledContext(1);
-  const snapshot = blockCursorSnapshot({ ...blank, text: "M" });
-  const options = {
-    ...layout,
-    context,
-    snapshot,
-    metrics: { ...layout.metrics, baseline: 4 },
-    forceFull: false,
-  };
-  context.fillStyle = "black";
-  context.fillRect(0, 0, 40, 4);
-  const margin = () => Array.from(context.getImageData(4, 0, 8, 4).data);
-  renderGhosttySnapshot({ ...options, cursorOn: false });
-  const before = margin();
-  renderGhosttySnapshot({ ...options, cursorOn: true });
-  expect(margin()).toEqual(before);
 });

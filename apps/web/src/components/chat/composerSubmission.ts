@@ -1,5 +1,8 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@cocode/contracts";
 import { expandAssistantCitationsForProvider } from "@cocode/shared/assistantCitations";
+import { mSource, getLocale, msg, plural, part } from "gt-react";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 type ComposerSubmitEvent = { preventDefault: () => void };
 
@@ -9,7 +12,11 @@ type ComposerSubmissionInput = {
   submissionTarget: "provider-turn" | "pending-user-input";
 };
 
-export function getComposerPromptLengthValidationMessage(prompt: string): string | null {
+export function getComposerPromptLengthValidationMessage(
+  prompt: string,
+  resolve: MessageResolver = mSource,
+  locale: string = getLocale(),
+): string | null {
   const normalizedPrompt = prompt.trim();
   const inputLength = Math.max(
     normalizedPrompt.length,
@@ -18,18 +25,28 @@ export function getComposerPromptLengthValidationMessage(prompt: string): string
   const excessCharacters = inputLength - PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
   if (excessCharacters <= 0) return null;
 
-  const characterLabel = excessCharacters === 1 ? "character" : "characters";
-  return `Prompt is ${excessCharacters.toLocaleString("en-US")} ${characterLabel} over the ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")}-character limit. Shorten or split it before sending.`;
+  return resolve(
+    msg`${plural(
+      { count: excessCharacters },
+      {
+        one: part`Prompt is ${{ excess: excessCharacters.toLocaleString(locale) }} character over the ${{ limit: PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString(locale) }}-character limit. Shorten or split it before sending.`,
+        other: part`Prompt is ${{ excess: excessCharacters.toLocaleString(locale) }} characters over the ${{ limit: PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString(locale) }}-character limit. Shorten or split it before sending.`,
+      },
+    )}`,
+  );
 }
 
 export function getComposerSubmissionValidationMessage(
   options: ComposerSubmissionInput,
+  resolve: MessageResolver = mSource,
 ): string | null {
   return options.submissionTarget === "provider-turn"
-    ? getComposerPromptLengthValidationMessage(options.providerInput ?? options.prompt)
+    ? getComposerPromptLengthValidationMessage(options.providerInput ?? options.prompt, resolve)
     : null;
 }
 
+// Answering a question responds to the open request instead of starting a provider turn, so
+// provider and turn-send state must not block it. Its own attachments and connection still do.
 export function isComposerSubmissionBlocked(input: {
   submissionTarget: ComposerSubmissionInput["submissionTarget"];
   noProviderAvailable: boolean;
@@ -44,11 +61,12 @@ export function isComposerSubmissionBlocked(input: {
 
 export function submitComposerDraft(
   options: ComposerSubmissionInput & {
+    resolve?: MessageResolver;
     event: ComposerSubmitEvent | undefined;
     onSend: (event?: ComposerSubmitEvent) => boolean | void;
   },
 ): { validationMessage: string | null; didDispatch: boolean } {
-  const validationMessage = getComposerSubmissionValidationMessage(options);
+  const validationMessage = getComposerSubmissionValidationMessage(options, options.resolve);
   if (validationMessage) {
     options.event?.preventDefault();
     return { validationMessage, didDispatch: false };

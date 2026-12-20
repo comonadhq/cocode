@@ -1,6 +1,11 @@
 import { makeAggregateState } from "./agentActivityAggregate.ts";
-import type { RelayAgentActivityState, RelayDeliveryResult } from "@cocode/contracts/relay";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type {
+  RelayAgentActivityState,
+  RelayAgentAwarenessPreferences,
+} from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
+import { and, eq } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -8,31 +13,32 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { FetchHttpClient } from "effect/http";
 
 import * as RelayConfiguration from "../Config.ts";
+import * as RelayDb from "../db.ts";
+import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import {
+  relayEnvironmentLinks,
+  relayLiveActivities,
+  relayMobileDevices,
+} from "../persistence/schema.ts";
+import * as WebCrypto from "../WebCrypto.ts";
+import * as AgentActivityPublisher from "./AgentActivityPublisher.ts";
+import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as ApnsClient from "./ApnsClient.ts";
-import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
+import * as ApnsDeliveries from "./ApnsDeliveries.ts";
 import * as ApnsDeliveryQueue from "./ApnsDeliveryQueue.ts";
+import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
 import * as DeliveryAttempts from "./DeliveryAttempts.ts";
+import * as FcmAssertionSigner from "./FcmAssertionSigner.ts";
+import * as FcmClient from "./FcmClient.ts";
+import * as FcmDeliveries from "./FcmDeliveries.ts";
+import * as FcmDeliveryQueueSender from "./FcmDeliveryQueueSender.ts";
+import * as LiveActivities from "./LiveActivities.ts";
 import type { SignedApnsDeliveryJob } from "./apnsDeliveryJobs.ts";
 
-import * as AgentActivityRows from "./AgentActivityRows.ts";
-import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
-import * as LiveActivities from "./LiveActivities.ts";
-import * as AgentActivityPublisher from "./AgentActivityPublisher.ts";
-import * as FcmDeliveries from "./FcmDeliveries.ts";
-import * as ApnsDeliveries from "./ApnsDeliveries.ts";
-
-const layerPublisher = AgentActivityPublisher.layer.pipe(
-  Layer.provide(
-    Layer.succeed(FcmDeliveries.FcmDeliveries, {
-      enqueue: () => Effect.succeed(null),
-      process: () => Effect.void,
-    }),
-  ),
-);
-
 const state: RelayAgentActivityState = {
-  environmentId: "env" as RelayAgentActivityState["environmentId"],
-  threadId: "thread" as RelayAgentActivityState["threadId"],
+  environmentId: EnvironmentId.make("env"),
+  threadId: ThreadId.make("thread"),
   projectTitle: "Project",
   threadTitle: "Thread",
   modelTitle: "gpt-5.4",
@@ -42,133 +48,204 @@ const state: RelayAgentActivityState = {
   deepLink: "/threads/env/thread",
 };
 
-function target(deviceId: string): LiveActivities.TargetRow {
-  return {
-    user_id: "dev:julius",
-    device_id: deviceId,
-    platform: "ios",
-    ios_major_version: 18,
-    app_version: "1.0.0",
-    bundle_id: null,
-    aps_environment: null,
-    push_token: null,
-    push_to_start_token: "start-token",
-    preferences_json: "{}",
-    activity_push_token: null,
-    remote_start_queued_at: null,
-    remote_started_at: null,
-    ended_at: null,
-    last_aggregate_json: null,
-    last_live_activity_delivery_at: null,
-  };
-}
+const enabledPreferences: RelayAgentAwarenessPreferences = {
+  liveActivitiesEnabled: true,
+  notificationsEnabled: true,
+  notifyOnApproval: true,
+  notifyOnInput: true,
+  notifyOnCompletion: true,
+  notifyOnFailure: true,
+};
 
-function makeLiveActivities(
-  overrides: Partial<LiveActivities.LiveActivities["Service"]> = {},
-): LiveActivities.LiveActivities["Service"] {
-  return {
-    register: () => Effect.void,
-    listTargets: () => Effect.succeed([]),
-    listIdleArmedTargets: () => Effect.succeed([]),
-    markDelivery: () => Effect.void,
+const baseConfig = RelayConfiguration.RelayConfiguration.of({
+  relayIssuer: "https://relay.example.test",
+  apns: {
+    environment: "sandbox",
+    teamId: "team-id",
+    keyId: "key-id",
+    privateKey: Redacted.make("apns-private-key"),
+    bundleId: "com.cocode.cocode.dev",
+  },
+  fcmServiceAccount: Redacted.make("test-fcm-service-account"),
+  apnsDeliveryJobSigningSecret: Redacted.make("job-signing-secret"),
+  supabaseIssuer: "https://test.supabase.co/auth/v1",
+  supabaseJwksUrl: "https://test.supabase.co/auth/v1/.well-known/jwks.json",
+  allowedUserIds: new Set(),
+  hostedAppUrl: "https://app.example.test",
+  cloudMintPrivateKey: Redacted.make("cloud-private-key"),
+  cloudMintPublicKey: "cloud-public-key",
+  managedEndpointBaseDomain: undefined,
+  managedEndpointNamespace: undefined,
+});
 
-    invalidateDeliveryToken: () => Effect.void,
-    ...overrides,
-  };
-}
+function makePublisherHarness(options?: {
+  readonly onListForUser?: () => void;
+  readonly onAppleSendForTarget?: (
+    input: Parameters<ApnsDeliveries.ApnsDeliveries["Service"]["sendForTarget"]>[0],
+  ) => void;
+}) {
+  const queuedApnsJobs: Array<SignedApnsDeliveryJob> = [];
+  const queuedFcmJobs: Array<FcmDeliveries.FcmDeliveryJob> = [];
 
-function makeAgentActivityRows(
-  overrides: Partial<AgentActivityRows.AgentActivityRows["Service"]> = {},
-): AgentActivityRows.AgentActivityRows["Service"] {
-  return {
-    upsert: () => Effect.void,
-    remove: () => Effect.void,
-    pruneTerminal: () => Effect.void,
-    listForUser: () => Effect.succeed([state]),
-    getForUserThread: () => Effect.succeed(state),
-    ...overrides,
-  };
-}
+  const externalBoundaries = Layer.mergeAll(
+    RelayConfiguration.layer(baseConfig),
+    NodeCryptoLayer.layer,
+    FetchHttpClient.layer,
+    Layer.succeed(WebCrypto.WebCrypto, { subtle: globalThis.crypto.subtle }),
+    Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
+      send: (job) =>
+        Effect.sync(() => {
+          queuedApnsJobs.push(job);
+        }),
+    }),
+    Layer.succeed(FcmDeliveryQueueSender.FcmDeliveryQueueSender, {
+      send: (job) =>
+        Effect.sync(() => {
+          queuedFcmJobs.push(job);
+        }),
+    }),
+  );
 
-function makeEnvironmentLinks(
-  overrides: Partial<EnvironmentLinks.EnvironmentLinks["Service"]> = {},
-): EnvironmentLinks.EnvironmentLinks["Service"] {
-  return {
-    upsert: () => Effect.void,
-    listDeliveryUsersForEnvironment: () =>
-      Effect.succeed([
-        {
-          userId: "dev:julius",
-          notificationsEnabled: true,
-          liveActivitiesEnabled: true,
-        },
-      ]),
-    listForUser: () => Effect.succeed([]),
-    getForUser: () => Effect.succeed(null),
-    findActiveManagedForEnvironment: () => Effect.succeed([]),
-    updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
-    setHoldWebhooksWhileOffline: () => Effect.void,
-    revokeForUser: () => Effect.succeed(false),
-    ...overrides,
-  };
-}
+  const activityRowsLayer = options?.onListForUser
+    ? Layer.effect(
+        AgentActivityRows.AgentActivityRows,
+        Effect.map(AgentActivityRows.AgentActivityRows, (real) => ({
+          ...real,
+          listForUser: (input) =>
+            Effect.sync(() => {
+              options.onListForUser?.();
+            }).pipe(Effect.andThen(real.listForUser(input))),
+        })),
+      ).pipe(Layer.provide(AgentActivityRows.layer))
+    : AgentActivityRows.layer;
 
-function makeApnsDeliveries(
-  overrides: Partial<ApnsDeliveries.ApnsDeliveries["Service"]> = {},
-): ApnsDeliveries.ApnsDeliveries["Service"] {
-  return {
-    processBatch: () => Effect.void,
-    sendForTarget: () => Effect.succeed(null),
-    sendLiveActivity: () =>
-      Effect.succeed({
-        deviceId: "device",
-        kind: "live_activity_start",
-        ok: true,
-        apnsStatus: 200,
-        apnsReason: null,
-        apnsId: "apns-id",
-      }),
-    sendPushNotification: () =>
-      Effect.succeed({
-        deviceId: "device",
-        kind: "push_notification",
-        ok: true,
-        apnsStatus: 200,
-        apnsReason: null,
-        apnsId: "apns-id",
-      }),
-    processSignedJob: () =>
-      Effect.succeed({
-        deviceId: "device",
-        kind: "live_activity_start",
-        ok: true,
-        apnsStatus: 200,
-        apnsReason: null,
-        apnsId: "apns-id",
-      }),
-    ...overrides,
-  };
+  const storageLayers = Layer.mergeAll(
+    activityRowsLayer,
+    EnvironmentLinks.layer,
+    LiveActivities.layer,
+    DeliveryAttempts.layer,
+  ).pipe(Layer.provideMerge(PgliteRelayDb.layerMigrated), Layer.provideMerge(externalBoundaries));
+
+  const realApnsDeliveriesLayer = ApnsDeliveries.layer.pipe(
+    Layer.provide(ApnsClient.layer.pipe(Layer.provide(ApnsProviderTokens.layer))),
+    Layer.provide(ApnsDeliveryQueue.layer),
+    Layer.provideMerge(storageLayers),
+  );
+
+  const apnsDeliveriesLayer = options?.onAppleSendForTarget
+    ? Layer.effect(
+        ApnsDeliveries.ApnsDeliveries,
+        Effect.map(ApnsDeliveries.ApnsDeliveries, (real) => ({
+          ...real,
+          sendForTarget: (input) =>
+            Effect.sync(() => {
+              options.onAppleSendForTarget?.(input);
+            }).pipe(Effect.andThen(real.sendForTarget(input))),
+        })),
+      ).pipe(Layer.provide(realApnsDeliveriesLayer))
+    : realApnsDeliveriesLayer;
+
+  const fcmDeliveriesLayer = FcmDeliveries.layer.pipe(
+    Layer.provide(FcmClient.layer.pipe(Layer.provide(FcmAssertionSigner.layer))),
+    Layer.provideMerge(storageLayers),
+  );
+
+  const layer = AgentActivityPublisher.layer.pipe(
+    Layer.provideMerge(storageLayers),
+    Layer.provide(Layer.merge(apnsDeliveriesLayer, fcmDeliveriesLayer)),
+  );
+
+  return { queuedApnsJobs, queuedFcmJobs, layer };
 }
 
 describe("AgentActivityPublisher", () => {
   it.effect.each([
     { name: "Android only", ios: null, activityReads: 0 },
-    { name: "Android and idle iOS", ios: target("ios"), activityReads: 0 },
+    {
+      name: "Android and idle iOS",
+      ios: { deviceId: "ios", activityToken: null },
+      activityReads: 0,
+    },
     {
       name: "Android and running iOS",
-      ios: { ...target("ios"), activity_push_token: "activity-token" },
+      ios: { deviceId: "ios", activityToken: "activity-token" },
       activityReads: 1,
     },
   ])("[control:relay-live] reads activity for $name", ({ ios, activityReads }) => {
-    const android = { ...target("android"), platform: "android" as const, ios_major_version: null };
-    const fcmCalls: Array<Parameters<FcmDeliveries.FcmDeliveries["Service"]["enqueue"]>[0]> = [];
     const appleDeliveries: Array<{
       readonly deviceId: string;
       readonly activeCount: number | null;
       readonly state: RelayAgentActivityState | null | undefined;
     }> = [];
     let listed = 0;
+    const harness = makePublisherHarness({
+      onListForUser: () => {
+        listed += 1;
+      },
+      onAppleSendForTarget: (input) => {
+        appleDeliveries.push({
+          deviceId: input.target.device_id,
+          activeCount: input.aggregate?.activeCount ?? null,
+          state: input.state,
+        });
+      },
+    });
     return Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const now = "1970-01-01T00:00:00.000Z";
+      yield* db.insert(relayEnvironmentLinks).values({
+        userId: "dev:julius",
+        environmentId: state.environmentId,
+        environmentPublicKey: "key",
+        endpointHttpBaseUrl: "https://env.example.test/",
+        endpointWsBaseUrl: "wss://env.example.test/ws",
+        endpointProviderKind: "manual",
+        notificationsEnabled: true,
+        liveActivitiesEnabled: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      yield* db.insert(relayMobileDevices).values([
+        {
+          userId: "dev:julius",
+          deviceId: "android",
+          platform: "android",
+          iosMajorVersion: null,
+          appVersion: "1.0.0",
+          pushToken: "fcm-token",
+          pushToStartToken: null,
+          preferencesJson: enabledPreferences,
+          createdAt: now,
+          updatedAt: now,
+        },
+        ...(ios === null
+          ? []
+          : [
+              {
+                userId: "dev:julius",
+                deviceId: ios.deviceId,
+                platform: "ios" as const,
+                iosMajorVersion: 18,
+                appVersion: "1.0.0",
+                pushToken: null,
+                pushToStartToken: "start-token",
+                preferencesJson: enabledPreferences,
+                createdAt: now,
+                updatedAt: now,
+              },
+            ]),
+      ]);
+      if (ios !== null && ios.activityToken !== null) {
+        yield* db.insert(relayLiveActivities).values({
+          userId: "dev:julius",
+          deviceId: ios.deviceId,
+          activityPushToken: ios.activityToken,
+          remoteStartedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
       const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
       yield* publisher.publish({
         environmentId: state.environmentId,
@@ -178,138 +255,107 @@ describe("AgentActivityPublisher", () => {
       });
       expect(listed).toBe(activityReads);
       yield* publisher.replayForLiveActivityRegistration({
-        userId: android.user_id,
-        deviceId: android.device_id,
+        userId: "dev:julius",
+        deviceId: "android",
       });
-      expect(fcmCalls).toEqual([
-        { target: android, state },
-        { target: android, state: null, replay: true },
+      expect(harness.queuedFcmJobs).toMatchObject([
+        { userId: "dev:julius", deviceId: "android", token: "fcm-token", state },
+        {
+          userId: "dev:julius",
+          deviceId: "android",
+          token: "fcm-token",
+          state: null,
+          replay: true,
+        },
       ]);
       expect(appleDeliveries).toEqual(
-        ios === null
-          ? []
-          : [{ deviceId: ios.device_id, activeCount: activityReads || null, state }],
+        ios === null ? [] : [{ deviceId: ios.deviceId, activeCount: activityReads || null, state }],
       );
-    }).pipe(
-      Effect.provide(
-        AgentActivityPublisher.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(
-                AgentActivityRows.AgentActivityRows,
-                makeAgentActivityRows({
-                  listForUser: () =>
-                    Effect.sync(() => {
-                      listed += 1;
-                      return [state];
-                    }),
-                }),
-              ),
-              Layer.succeed(EnvironmentLinks.EnvironmentLinks, makeEnvironmentLinks()),
-              Layer.succeed(
-                LiveActivities.LiveActivities,
-                makeLiveActivities({
-                  listTargets: () => Effect.succeed(ios === null ? [android] : [android, ios]),
-                }),
-              ),
-              Layer.succeed(
-                ApnsDeliveries.ApnsDeliveries,
-                makeApnsDeliveries({
-                  sendForTarget: (input) =>
-                    Effect.sync(() => {
-                      appleDeliveries.push({
-                        deviceId: input.target.device_id,
-                        activeCount: input.aggregate?.activeCount ?? null,
-                        state: input.state,
-                      });
-                      return null;
-                    }),
-                }),
-              ),
-              Layer.succeed(FcmDeliveries.FcmDeliveries, {
-                enqueue: (input) =>
-                  Effect.sync(() => {
-                    fcmCalls.push(input);
-                    return null;
-                  }),
-                process: () => Effect.void,
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(harness.layer));
   });
 
   it.effect("replays the latest aggregate when a Live Activity token registers", () => {
-    const registeredTarget: LiveActivities.TargetRow = {
-      ...target("device-1"),
-      push_to_start_token: null,
-      activity_push_token: "activity-token",
-      remote_start_queued_at: null,
-      remote_started_at: "1970-01-01T00:00:01.000Z",
-    };
-    const sent: Array<Parameters<ApnsDeliveries.ApnsDeliveries["Service"]["sendForTarget"]>[0]> =
-      [];
-    const deliveryResult: RelayDeliveryResult = {
-      deviceId: "device-1",
-      kind: "live_activity_update",
-      ok: true,
-      apnsStatus: null,
-      apnsReason: null,
-      apnsId: "queued",
-    };
-
+    const harness = makePublisherHarness();
     return Effect.gen(function* () {
-      const result = yield* Effect.gen(function* () {
-        const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
-        return yield* publisher.replayForLiveActivityRegistration({
+      const db = yield* RelayDb.RelayDb;
+      const rows = yield* AgentActivityRows.AgentActivityRows;
+      const now = "1970-01-01T00:00:00.000Z";
+      yield* db.insert(relayEnvironmentLinks).values({
+        userId: "dev:julius",
+        environmentId: state.environmentId,
+        environmentPublicKey: "environment-public-key",
+        endpointHttpBaseUrl: "https://env.example.test/",
+        endpointWsBaseUrl: "wss://env.example.test/ws",
+        endpointProviderKind: "manual",
+        notificationsEnabled: true,
+        liveActivitiesEnabled: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      yield* rows.upsert({ environmentPublicKey: "environment-public-key", state });
+      yield* db.insert(relayMobileDevices).values([
+        {
           userId: "dev:julius",
           deviceId: "device-1",
-        });
-      }).pipe(
-        Effect.provide(
-          layerPublisher.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
-                Layer.succeed(EnvironmentLinks.EnvironmentLinks, makeEnvironmentLinks()),
-                Layer.succeed(
-                  LiveActivities.LiveActivities,
-                  makeLiveActivities({
-                    listTargets: () => Effect.succeed([registeredTarget, target("device-2")]),
-                  }),
-                ),
-                Layer.succeed(
-                  ApnsDeliveries.ApnsDeliveries,
-                  makeApnsDeliveries({
-                    sendForTarget: (input) =>
-                      Effect.sync(() => {
-                        sent.push(input);
-                        return deliveryResult;
-                      }),
-                  }),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(result).toEqual(deliveryResult);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]?.target.device_id).toBe("device-1");
-      expect(sent[0]?.aggregate).toMatchObject({
-        activeCount: 1,
-        activities: [
-          {
-            environmentId: state.environmentId,
-            threadId: state.threadId,
-            status: "Working",
-          },
-        ],
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: null,
+          pushToStartToken: null,
+          preferencesJson: enabledPreferences,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          userId: "dev:julius",
+          deviceId: "device-2",
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: null,
+          pushToStartToken: "start-token",
+          preferencesJson: enabledPreferences,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+      yield* db.insert(relayLiveActivities).values({
+        userId: "dev:julius",
+        deviceId: "device-1",
+        activityPushToken: "activity-token",
+        remoteStartedAt: "1970-01-01T00:00:01.000Z",
+        createdAt: now,
+        updatedAt: now,
       });
-    });
+
+      const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
+      const result = yield* publisher.replayForLiveActivityRegistration({
+        userId: "dev:julius",
+        deviceId: "device-1",
+      });
+
+      expect(result).toMatchObject({
+        deviceId: "device-1",
+        kind: "live_activity_update",
+        ok: true,
+        queued: true,
+      });
+      expect(harness.queuedApnsJobs).toHaveLength(1);
+      expect(harness.queuedApnsJobs[0]?.payload).toMatchObject({
+        kind: "live_activity_update",
+        target: { deviceId: "device-1", token: "activity-token" },
+        aggregate: {
+          activeCount: 1,
+          activities: [
+            {
+              environmentId: state.environmentId,
+              threadId: state.threadId,
+              status: "Working",
+            },
+          ],
+        },
+      });
+    }).pipe(Effect.provide(harness.layer));
   });
 
   it.effect.each([
@@ -319,92 +365,41 @@ describe("AgentActivityPublisher", () => {
     "queues $phase notifications for notification-only links and respects link opt-out",
     ({ phase, pushToStartToken, body }) => {
       const publishedState: RelayAgentActivityState = { ...state, phase };
-      const queuedJobs: Array<SignedApnsDeliveryJob> = [];
-      let notificationsEnabled = true;
-      let liveActivitiesEnabled = false;
-      const dependencies = Layer.mergeAll(
-        Layer.succeed(
-          AgentActivityRows.AgentActivityRows,
-          makeAgentActivityRows({
-            listForUser: () =>
-              liveActivitiesEnabled
-                ? Effect.succeed([publishedState])
-                : Effect.die("Notification-only delivery must not read rows"),
-          }),
-        ),
-        Layer.succeed(
-          EnvironmentLinks.EnvironmentLinks,
-          makeEnvironmentLinks({
-            listDeliveryUsersForEnvironment: () =>
-              Effect.succeed([
-                { userId: "dev:julius", notificationsEnabled, liveActivitiesEnabled },
-              ]),
-          }),
-        ),
-        Layer.succeed(
-          LiveActivities.LiveActivities,
-          makeLiveActivities({
-            listTargets: () =>
-              Effect.succeed([
-                {
-                  ...target("device-1"),
-                  push_token: "apns-device-token",
-                  push_to_start_token: pushToStartToken,
-                  preferences_json: JSON.stringify({
-                    liveActivitiesEnabled: true,
-                    notificationsEnabled: true,
-                    notifyOnApproval: true,
-                    notifyOnInput: true,
-                    notifyOnCompletion: true,
-                    notifyOnFailure: true,
-                  }),
-                },
-              ]),
-          }),
-        ),
-        Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
-          send: (job) =>
-            Effect.sync(() => {
-              queuedJobs.push(job);
-            }),
-        }),
-        Layer.succeed(DeliveryAttempts.DeliveryAttempts, {
-          pruneExpired: Effect.succeed(0),
-          claimSourceJob: () => Effect.succeed("claimed" as const),
-          completeSourceJob: () => Effect.void,
-        }),
-        RelayConfiguration.layer({
-          relayIssuer: "https://relay.example.test",
-          apns: {
-            environment: "sandbox",
-            teamId: "team-id",
-            keyId: "key-id",
-            privateKey: Redacted.make("unused-key"),
-            bundleId: "com.cocode.cocode.dev",
-          },
-          apnsDeliveryJobSigningSecret: Redacted.make("job-signing-secret"),
-          supabaseIssuer: "https://test.supabase.co/auth/v1",
-          supabaseJwksUrl: "https://test.supabase.co/auth/v1/.well-known/jwks.json",
-          allowedUserIds: new Set(),
-          hostedAppUrl: "https://app.example.test",
-          cloudMintPrivateKey: Redacted.make("cloud-private-key"),
-          cloudMintPublicKey: "cloud-public-key",
-          managedEndpointBaseDomain: undefined,
-          managedEndpointNamespace: undefined,
-        }),
-      );
-      const deliveriesLayer = ApnsDeliveries.layer.pipe(
-        Layer.provide(NodeCryptoLayer.layerMac),
-        Layer.provide(
-          ApnsClient.layer.pipe(
-            Layer.provide(ApnsProviderTokens.layer),
-            Layer.provide(FetchHttpClient.layer),
-          ),
-        ),
-        Layer.provide(ApnsDeliveryQueue.layer.pipe(Layer.provide(NodeCryptoLayer.layer))),
-      );
+      let listForUserCalls = 0;
+      const harness = makePublisherHarness({
+        onListForUser: () => {
+          listForUserCalls += 1;
+        },
+      });
 
       return Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const now = "1970-01-01T00:00:00.000Z";
+        yield* db.insert(relayEnvironmentLinks).values({
+          userId: "dev:julius",
+          environmentId: state.environmentId,
+          environmentPublicKey: "environment-public-key",
+          endpointHttpBaseUrl: "https://env.example.test/",
+          endpointWsBaseUrl: "wss://env.example.test/ws",
+          endpointProviderKind: "manual",
+          notificationsEnabled: true,
+          liveActivitiesEnabled: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* db.insert(relayMobileDevices).values({
+          userId: "dev:julius",
+          deviceId: "device-1",
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: "apns-device-token",
+          pushToStartToken,
+          preferencesJson: enabledPreferences,
+          createdAt: now,
+          updatedAt: now,
+        });
+
         const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
         const publish = () =>
           publisher.publish({
@@ -416,19 +411,23 @@ describe("AgentActivityPublisher", () => {
         expect((yield* publish()).deliveries).toMatchObject([
           { deviceId: "device-1", kind: "push_notification", queued: true },
         ]);
-        expect(queuedJobs.map((job) => job.payload)).toMatchObject([
+        expect(listForUserCalls).toBe(0);
+        expect(harness.queuedApnsJobs.map((job) => job.payload)).toMatchObject([
           { kind: "push_notification", notification: { body, threadId: state.threadId } },
         ]);
 
-        notificationsEnabled = false;
-        liveActivitiesEnabled = true;
+        yield* db
+          .update(relayEnvironmentLinks)
+          .set({ notificationsEnabled: false, liveActivitiesEnabled: true })
+          .where(
+            and(
+              eq(relayEnvironmentLinks.userId, "dev:julius"),
+              eq(relayEnvironmentLinks.environmentId, state.environmentId),
+            ),
+          );
         expect((yield* publish()).deliveries).toEqual([]);
-        expect(queuedJobs).toHaveLength(1);
-      }).pipe(
-        Effect.provide(
-          layerPublisher.pipe(Layer.provide(deliveriesLayer), Layer.provide(dependencies)),
-        ),
-      );
+        expect(harness.queuedApnsJobs).toHaveLength(1);
+      }).pipe(Effect.provide(harness.layer));
     },
   );
 });

@@ -87,12 +87,14 @@ export function tokenizeCode(code: string, language: string): TokenizedCode {
   };
 }
 
+/** Shell commands also color the scripts they embed, such as heredocs and `python -c`. */
 export function highlightCommand(
   code: string,
   language: "shellscript" | "powershell",
   scheme: HighlightScheme,
 ): HighlightedLines {
   const tokenize = (text: string, lang: string) => {
+    // A missing grammar keeps the shell colors, as on web.
     if (highlightLanguageId(lang) === 0) throw new Error(`No grammar for ${lang}`);
     return withOffsets(text, highlightCode(text, lang, scheme));
   };

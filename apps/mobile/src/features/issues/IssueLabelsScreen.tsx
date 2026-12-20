@@ -10,7 +10,8 @@ import {
 } from "@cocode/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@cocode/client-runtime/pull-request-selection";
 import type { IssueLabelCandidate } from "@cocode/contracts";
-import { useEffect, useState } from "react";
+import { useMessages, msg, useGT } from "gt-react-native";
+import { useEffectEvent, useEffect, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { issueEnvironment, refreshIssueLists } from "../../state/issues";
@@ -24,6 +25,9 @@ import { issueLabelPicksFamily } from "./issuePicks";
 import { issueCommandError, useIssueAccess } from "./issuePresentation";
 
 export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
+  const m = useMessages();
+  const readMessages = useEffectEvent(() => m);
+  const gt = useGT();
   const navigation = useNavigation();
   const target = issueTarget(route.params);
   const detail = useEnvironmentQuery(issueEnvironment.detail(target)).data;
@@ -60,18 +64,18 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
         const sent = { ...current, written: labels };
         setStored(sent);
         void update({ ...target, input: { ...target.input, labels } }).then((response) => {
-          const failure = issueCommandError(response);
+          const failure = issueCommandError(response, readMessages());
           if (failure === null) return refreshIssueLists(target.environmentId);
           // Picks made after this write was sent are kept.
           setStored((latest) => issuePicksAfterFailedWrite(latest, sent));
-          Dialog.alert("Couldn't change labels", failure);
+          Dialog.alert(readMessages()(msg("Couldn't change labels")), failure);
         });
       }),
     [navigation, detail, draft, current, setStored, update, target],
   );
   return (
     <IssueCandidatesSheet
-      title="Labels"
+      title={gt`Labels`}
       noun="labels"
       query={query}
       onQueryChange={setQuery}
@@ -86,7 +90,7 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
       allowed={allowed}
       notice={
         detail && !allowed
-          ? (access?.blocked ?? "Changing labels needs triage access on this tracker.")
+          ? (access?.blocked ?? gt`Changing labels needs triage access on this tracker.`)
           : null
       }
       pending={result.isPending && !result.data}

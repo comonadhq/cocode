@@ -13,6 +13,7 @@ import {
   type RecordId,
   type SuppressionId,
 } from "@cocode/contracts/sharedContext";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, memo, useRef } from "react";
 
@@ -72,11 +73,12 @@ export const SharedContextViewTabs = memo(function SharedContextViewTabs({
   readonly activeView: SharedContextPage.PageView;
   readonly onSelectView: (view: SharedContextPage.PageView) => void;
 }) {
+  const gt = useGT();
   const activeDescriptor = SharedContextPage.PAGE_VIEWS[activeView];
   return (
     <div className="space-y-1.5 px-3 sm:px-4">
       <ToggleGroup
-        aria-label="Shared context views"
+        aria-label={gt`Shared context views`}
         value={[activeView]}
         onValueChange={(value) => {
           const next = tabs.find((tab) => value.includes(tab.view))?.view;
@@ -484,15 +486,23 @@ function BatchToolbar<Key extends string>({
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-foreground">
-          {selectedCount} selected{atCap ? ` (max ${BATCH_CONTROL_ITEM_LIMIT})` : ""}
+          {atCap ? (
+            <T>
+              <Var>{selectedCount}</Var> selected (max <Var>{BATCH_CONTROL_ITEM_LIMIT}</Var>)
+            </T>
+          ) : (
+            <T>
+              <Var>{selectedCount}</Var> selected
+            </T>
+          )}
         </span>
         {selectedCount < maxSelectable ? (
           <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onSelectAll}>
-            Select all
+            <T>Select all</T>
           </Button>
         ) : null}
         <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onClear}>
-          Clear
+          <T>Clear</T>
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -535,6 +545,7 @@ const RequestRowView = memo(function RequestRowView({
   readonly batchBusy?: boolean;
   readonly onToggle?: ((id: ControlRequestId) => void) | undefined;
 }) {
+  const gt = useGT();
   return (
     <SharedContextRow
       title={
@@ -543,7 +554,7 @@ const RequestRowView = memo(function RequestRowView({
             <Checkbox
               checked={selected}
               disabled={locked || batchBusy}
-              aria-label={`Select request: ${request.title}`}
+              aria-label={gt`Select request: ${{ title: request.title }}`}
               onCheckedChange={() => onToggle?.(request.key)}
             />
             <span>{request.title}</span>
@@ -604,6 +615,7 @@ export const AttentionSection = memo(function AttentionSection({
   readonly onReview: (filter: SharedContextPage.RecordFilter) => void;
   readonly batch?: SectionBatchProps<ControlRequestId> | undefined;
 }) {
+  const gt = useGT();
   const review = attention.review;
   const showSelectAll =
     batch !== undefined &&
@@ -619,16 +631,16 @@ export const AttentionSection = memo(function AttentionSection({
           <Button
             size="xs"
             variant="ghost-muted"
-            aria-label="Select all requests"
+            aria-label={gt`Select all requests`}
             disabled={batch.busy}
             onClick={batch.onSelectAll}
           >
-            Select all
+            <T>Select all</T>
           </Button>
         ) : undefined
       }
     >
-      {batch === undefined ? null : <BatchToolbar label="Selected requests" batch={batch} />}
+      {batch === undefined ? null : <BatchToolbar label={gt`Selected requests`} batch={batch} />}
       {attention.requests.map((request) => {
         const key = `request:${request.key}`;
         const selectable =
@@ -685,6 +697,7 @@ const RecordRowView = memo(function RecordRowView({
   readonly batchBusy?: boolean;
   readonly onToggle?: ((id: RecordId) => void) | undefined;
 }) {
+  const gt = useGT();
   const last = row.decisions.length - 1;
   return (
     <SharedContextRow
@@ -695,7 +708,7 @@ const RecordRowView = memo(function RecordRowView({
             <Checkbox
               checked={selected}
               disabled={locked || batchBusy}
-              aria-label={`Select: ${row.text}`}
+              aria-label={gt`Select: ${{ text: row.text }}`}
               onCheckedChange={() => onToggle?.(row.key)}
             />
           ) : null}
@@ -772,6 +785,7 @@ export const RecordsSection = memo(function RecordsSection({
     | ((entry: SharedContextAccount.PendingBatchEntry, opener: HTMLElement | null) => void)
     | undefined;
 }) {
+  const gt = useGT();
   const pending = selected !== records.filter;
   const failed = pending && failure !== null && !failure.retrying ? failure : null;
   const loading = pending && failed === null;
@@ -825,7 +839,7 @@ export const RecordsSection = memo(function RecordsSection({
         </ToggleGroup>
         {showSelectAll ? (
           <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onSelectAll}>
-            Select all
+            <T>Select all</T>
           </Button>
         ) : null}
       </div>
@@ -834,13 +848,13 @@ export const RecordsSection = memo(function RecordsSection({
             <SharedContextRow
               key={entry.idempotencyKey}
               role="status"
-              title="Unconfirmed batch action"
+              title={gt`Unconfirmed batch action`}
               description={
                 !(batch?.enabled ?? false)
-                  ? "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+                  ? gt`An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again.`
                   : entry.unresolvedDowngrade
-                    ? "Batch actions are available again. Retry to confirm the earlier outcome."
-                    : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
+                    ? gt`Batch actions are available again. Retry to confirm the earlier outcome.`
+                    : gt`An earlier batch action did not receive a reply. Retry to confirm or finish it.`
               }
               control={
                 batch?.enabled ? (
@@ -850,7 +864,7 @@ export const RecordsSection = memo(function RecordsSection({
                     disabled={batch.busy}
                     onClick={(event) => onRetryPendingBatch?.(entry, event.currentTarget)}
                   >
-                    Retry batch
+                    <T>Retry batch</T>
                   </Button>
                 ) : null
               }
@@ -858,7 +872,7 @@ export const RecordsSection = memo(function RecordsSection({
           ))
         : null}
       {batch === undefined || records.list.kind !== "loaded" || failed !== null ? null : (
-        <BatchToolbar label="Selected records" batch={batch} />
+        <BatchToolbar label={gt`Selected records`} batch={batch} />
       )}
       {records.list.kind !== "loaded" ? (
         <ListLoadRow list={records.list} onRetry={onRetry} />
@@ -1637,6 +1651,7 @@ export const HistorySection = memo(function HistorySection({
   readonly onSuppressionsPage: (after: SuppressionId | null) => void;
   readonly onRetrySuppressions: () => void;
 }) {
+  const gt = useGT();
   const showPaged = suppressionPagesSupported && suppressionsOpen;
   const shownSuppressions = showPaged ? (pagedSuppressions ?? []) : history.suppressions;
   const showOlderButton = suppressionPagesSupported && !suppressionsOpen && omittedSuppressions > 0;
@@ -1665,7 +1680,7 @@ export const HistorySection = memo(function HistorySection({
       ) : (
         <>
           {showPaged && shownSuppressions.length === 0 ? (
-            <SharedContextRow title="No forgotten memories on this page." />
+            <SharedContextRow title={gt`No forgotten memories on this page.`} />
           ) : (
             shownSuppressions.map((row) => {
               const key = `suppression:${row.key}`;
@@ -1682,10 +1697,16 @@ export const HistorySection = memo(function HistorySection({
           )}
           {showOlderButton ? (
             <SharedContextRow
-              title={`${omittedSuppressions} older forgotten ${omittedSuppressions === 1 ? "memory is" : "memories are"} not shown.`}
+              title={gt`${plural(
+                { count: omittedSuppressions },
+                {
+                  one: part`${{ count: omittedSuppressions }} older forgotten memory is not shown.`,
+                  other: part`${{ count: omittedSuppressions }} older forgotten memories are not shown.`,
+                },
+              )}`}
               control={
                 <Button size="xs" variant="outline" onClick={onShowOlderSuppressions}>
-                  Show older suppressions
+                  <T>Show older suppressions</T>
                 </Button>
               }
             />

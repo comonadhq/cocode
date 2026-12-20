@@ -11,6 +11,7 @@ interface ActivityState {
   readonly handleEvent: () => void;
 }
 
+// One entry per window: a thread pop-out is its own window with its own focus.
 const states = new WeakMap<Window, ActivityState>();
 
 function readActivity(view: Window, previous: DocumentActivity): DocumentActivity {
@@ -38,6 +39,7 @@ function activityState(view: Window): ActivityState {
   return state;
 }
 
+/** Whether the user is looking at `view`: the tab is visible and the window has focus. */
 export function getDocumentActivity(view?: Window): DocumentActivity {
   if (typeof document === "undefined") return ALWAYS_ACTIVE;
   const target = view ?? window;
@@ -47,6 +49,7 @@ export function getDocumentActivity(view?: Window): DocumentActivity {
   return state.snapshot;
 }
 
+/** One visibilitychange/focus/blur listener set per window, shared by every subscriber. */
 export function subscribeDocumentActivity(listener: () => void, view?: Window): () => void {
   if (typeof document === "undefined") return () => {};
   const target = view ?? window;

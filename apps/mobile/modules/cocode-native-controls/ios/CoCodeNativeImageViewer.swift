@@ -2,266 +2,255 @@ import ImageIO
 import Photos
 import UIKit
 
-@MainActor
-final class CoCodeNativeImageViewer {
+/// Full-screen image gallery modelled on Messages. It opens at once from the tapped thumbnail's
+/// own pixels and sharpens when the original arrives, so a slow or failed load never holds it back.
+final class CoCodeNativeImageViewer: NSObject {
   let identifier: String
-  private(set) weak var presenter: UIViewController?
+  private let completion: (Error?) -> Void
+  private let onFinish: () -> Void
   private weak var sources: CoCodePresentationSources?
   private let sourceIdentifiers: [String]
-  private let onFinish: () -> Void
-  private var controller: CoCodeImageViewerController?
-  private let titles: [String]
-  private var urls: [URL?]
-  private var originals: [Int: URL] = [:]
-  private var requests: [Int: Task<Void, Never>] = [:]
+  private var titles: [String] = []
+  private var urls: [URL?] = []
+  /// The original bytes on disk, kept for sharing.
+  private var files: [URL?] = []
+  private var placeholders: [UIImage?] = []
+  private var loads: [Int: Task<Void, Never>] = [:]
   private var decodes: [Int: Task<Void, Never>] = [:]
+  /// The last queued decode; each one waits for it, so one original decodes at a time.
+  private var decodeQueue: Task<Void, Never>?
+  /// Pages showing their decoded original; only the current page and its neighbours keep one.
   private var decoded: Set<Int> = []
-  private let decoder = CoCodeImageDecoder()
-  private var failed: Set<Int> = []
-  private var unavailable: Set<Int> = []
-  private var currentIndex: Int
+  private var currentIndex = 0
+  private var controller: CoCodeImageViewerController?
   private var finished = false
 
   init(identifier: String, sources: CoCodePresentationSources, sourceIdentifiers: [String],
-       urls: [URL?], titles: [String], selectedIndex: Int, presenter: UIViewController,
-       onFinish: @escaping () -> Void) {
+       onFinish: @escaping () -> Void, completion: @escaping (Error?) -> Void) {
     self.identifier = identifier
     self.sources = sources
     self.sourceIdentifiers = sourceIdentifiers
+    self.onFinish = onFinish
+    self.completion = completion
+    super.init()
+  }
+
+  func present(urls: [URL?], titles: [String], selectedIndex: Int, from presenter: UIViewController) {
     self.urls = urls
     self.titles = titles
-    self.currentIndex = selectedIndex
-    self.presenter = presenter
-    self.onFinish = onFinish
-  }
-
-  func present(from presenter: UIViewController) {
-    guard !finished else { return }
-    let viewer = CoCodeImageViewerController(titles: titles, selectedIndex: currentIndex)
-    viewer.sourceView = { [weak self] index in self?.thumbnailView(index) }
-    viewer.original = { [weak self] index in self?.originals[index] }
-    viewer.onRetry = { [weak self] index in
-      self?.failed.remove(index)
-      self?.prepareOriginals()
-    }
-    viewer.onPageChange = { [weak self] index in self?.select(index) }
+    files = Array(repeating: nil, count: urls.count)
+    currentIndex = selectedIndex
+    let viewer = CoCodeImageViewerController(titles: titles, selectedIndex: selectedIndex)
+    viewer.sourceView = { [weak self] index in self?.sourceView(index) }
+    viewer.fileForPage = { [weak self] index in self?.file(at: index) }
+    viewer.onRetry = { [weak self] index in self?.load(index, retry: true) }
     viewer.onDismissed = { [weak self] in self?.finish() }
-    viewer.overrideUserInterfaceStyle = presenter.traitCollection.userInterfaceStyle
+    viewer.onPageChange = { [weak self] index in self?.show(page: index) }
     controller = viewer
     viewer.loadViewIfNeeded()
-    select(currentIndex)
-    presenter.present(viewer, animated: false) { [weak viewer] in viewer?.reveal() }
+    placeholders = urls.indices.map { sourceView($0).flatMap(Self.thumbnail(of:)) }
+    for (index, placeholder) in placeholders.enumerated() {
+      if let placeholder { viewer.setImage(placeholder, at: index, full: false) }
+    }
+    presenter.present(CoCodeImageViewerNavigation(viewer: viewer), animated: false) { viewer.animateIn() }
+    for index in urls.indices { load(index, retry: false) }
   }
 
+  /// Delivers a URL that was still resolving when the gallery opened, or nil when it never will.
   func update(index: Int, url: URL?) {
     guard !finished, urls.indices.contains(index), urls[index] == nil else { return }
-    urls[index] = url
-    if url == nil {
-      unavailable.insert(index)
-      controller?.showFailure(index, canRetry: false)
-    } else {
-      unavailable.remove(index)
-      prepareOriginals()
+    guard let url else {
+      controller?.setFailed(at: index, retryable: false)
+      return
     }
+    urls[index] = url
+    load(index, retry: false)
   }
 
   func dismiss() {
-    if let controller { controller.close() } else { finish() }
+    guard !finished else { return }
+    guard let controller else { finish(); return }
+    controller.close()
   }
 
-  func finishImmediately(afterDismissal: (() -> Void)? = nil) {
-    let complete = { [self] in
-      finish()
-      afterDismissal?()
-    }
-    guard let controller, controller.presentingViewController != nil else {
-      complete()
-      return
-    }
-    if controller.isBeingDismissed, let transition = controller.transitionCoordinator,
-      transition.animate(alongsideTransition: nil, completion: { _ in complete() }) {
-      return
-    }
-    controller.dismiss(animated: false, completion: complete)
+  /// Ends at once, for a new viewer that must open while this one is still animating away.
+  func finishImmediately() {
+    guard !finished else { return }
+    controller?.presentingViewController?.dismiss(animated: false)
+    finish()
   }
 
-  private func thumbnailView(_ index: Int) -> UIView? {
-    guard let view = sources?.view(for: sourceIdentifiers[index]), let window = view.window,
-      window.bounds.intersects(view.convert(view.bounds, to: window)) else { return nil }
-    return view
+  private func file(at index: Int) -> URL? {
+    files.indices.contains(index) ? files[index] : nil
   }
 
-  private func isNear(_ index: Int) -> Bool { abs(index - currentIndex) <= 1 }
-
-  private func select(_ index: Int) {
-    let previouslyVisible = [currentIndex - 1, currentIndex, currentIndex + 1]
-    currentIndex = index
-    for page in previouslyVisible where urls.indices.contains(page) && !isNear(page) {
-      decodes[page]?.cancel()
-      decoded.remove(page)
-      controller?.release(page)
-    }
-    let order = [index, index - 1, index + 1]
-    for page in order where urls.indices.contains(page) {
-      if !decoded.contains(page), let view = thumbnailView(page), let thumbnail = Self.thumbnail(view) {
-        controller?.showImage(thumbnail, index: page, original: false)
-      }
-      if unavailable.contains(page) || failed.contains(page) {
-        controller?.showFailure(page, canRetry: failed.contains(page))
-      } else if !decoded.contains(page) {
-        controller?.showLoading(page)
-        decode(page)
-      }
-    }
-    prepareOriginals()
+  private func sourceView(_ index: Int) -> UIView? {
+    guard sourceIdentifiers.indices.contains(index), !sourceIdentifiers[index].isEmpty else { return nil }
+    return sources?.view(for: sourceIdentifiers[index])
   }
 
-  private func prepareOriginals() {
-    guard !finished, controller != nil else { return }
-    let nearby = [currentIndex, currentIndex - 1, currentIndex + 1].filter { urls.indices.contains($0) }
-    for index in nearby + urls.indices.filter({ !isNear($0) }) {
-      guard requests.count < 3 else { break }
-      if requests[index] == nil, originals[index] == nil, !failed.contains(index), let url = urls[index] {
-        prepareOriginal(index, url: url)
-      }
-    }
-  }
-
-  private func prepareOriginal(_ index: Int, url: URL) {
-    if isNear(index) { controller?.showLoading(index) }
+  private func load(_ index: Int, retry: Bool) {
+    guard !finished, urls.indices.contains(index), let url = urls[index], loads[index] == nil else { return }
+    if retry { controller?.setLoading(at: index) }
     let title = titles[index]
-    requests[index] = Task { @MainActor [self] in
-      defer {
-        requests[index] = nil
-        prepareOriginals()
-      }
+    loads[index] = Task { @MainActor [self] in
+      defer { loads[index] = nil }
       do {
         let file = try await CoCodeNativeFilePresentation.prepareFile(url: url, title: title)
         guard !finished, !Task.isCancelled else { Self.remove(file); return }
-        originals[index] = file
-        decode(index)
+        if let previous = files[index] { Self.remove(previous) }
+        files[index] = file
+        decoded.remove(index)
+        if isNearCurrent(index) { decode(index) }
       } catch {
         guard !finished, !Task.isCancelled else { return }
-        failed.insert(index)
-        controller?.showFailure(index, canRetry: true)
+        controller?.setFailed(at: index, retryable: true)
       }
     }
   }
 
+  /// Every original downloads up front, but a decoded one costs far more memory than its file,
+  /// so only pages next to the current one decode, and pages further away fall back to their thumbnail.
+  private func show(page index: Int) {
+    currentIndex = index
+    for other in decoded where !isNearCurrent(other) {
+      decoded.remove(other)
+      controller?.release(at: other, placeholder: placeholders[other])
+    }
+    // Queued decodes for pages paged past are skipped before they start.
+    for (other, task) in decodes where !isNearCurrent(other) { task.cancel() }
+    for near in files.indices where isNearCurrent(near) { decode(near) }
+  }
+
+  private func isNearCurrent(_ index: Int) -> Bool { abs(index - currentIndex) <= 1 }
+
   private func decode(_ index: Int) {
-    guard !finished, isNear(index), !decoded.contains(index),
-      decodes[index] == nil, let file = originals[index] else { return }
-    decodes[index] = Task { @MainActor [self] in
+    guard !finished, let file = file(at: index), !decoded.contains(index), decodes[index] == nil else { return }
+    let source = sourceView(index)
+    let previous = decodeQueue
+    let task = Task { @MainActor [self] in
+      await previous?.value
+      var settled = false
       defer {
         decodes[index] = nil
-        if Task.isCancelled { decode(index) }
+        // Paged away and back while this run waited: it was cancelled, so the page asks again.
+        if !settled, !finished, isNearCurrent(index), !decoded.contains(index) { decode(index) }
       }
-      guard !finished, !Task.isCancelled, isNear(index) else { return }
-      let image: UIImage?
-      if file.pathExtension.lowercased() == "svg" {
-        image = thumbnailView(index).flatMap { Self.snapshot($0, enlarged: true) }
-          ?? controller?.thumbnail(index)
-      } else {
-        image = await decoder.decode(file)
+      guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
+      // ImageIO reads SVG poorly or not at all; the thumbnail is vector, so redraw it at full-screen size.
+      let isSVG = file.pathExtension.lowercased() == "svg"
+      let image = isSVG ? nil : await Task.detached(priority: .userInitiated) { Self.decode(file) }.value
+      guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
+      if isSVG {
+        // The open transition hides the thumbnail, which draws blank until it is back.
+        await controller?.untilRevealed()
+        guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
       }
-      guard !finished, !Task.isCancelled, isNear(index) else { return }
-      if let image {
+      settled = true
+      if let image = image ?? (isSVG ? source.flatMap(Self.render(_:)) : nil) {
         decoded.insert(index)
-        controller?.showImage(image, index: index, original: true)
+        controller?.setImage(image, at: index, full: true)
       } else {
-        originals[index] = nil
-        Self.remove(file)
-        failed.insert(index)
-        controller?.showFailure(index, canRetry: true)
+        // A corrupt download or an SVG whose thumbnail is scrolled away; retrying downloads it again.
+        // A file that is not an image must not reach Share.
+        if !isSVG {
+          Self.remove(file)
+          files[index] = nil
+        }
+        controller?.setFailed(at: index, retryable: true)
       }
     }
+    decodes[index] = task
+    decodeQueue = task
   }
 
   private func finish() {
     guard !finished else { return }
     finished = true
-    for request in requests.values { request.cancel() }
-    requests.removeAll()
+    for task in loads.values { task.cancel() }
+    loads.removeAll()
     for task in decodes.values { task.cancel() }
     decodes.removeAll()
-    for file in originals.values { Self.remove(file) }
-    originals.removeAll()
+    decodeQueue = nil
+    for file in files.compactMap({ $0 }) { Self.remove(file) }
+    files.removeAll()
     controller = nil
+    DispatchQueue.main.async { [completion] in completion(nil) }
+    // After queueing the completion, so a new presentation JS starts on seeing this lands behind it.
     onFinish()
   }
 
-  nonisolated private static func remove(_ file: URL) {
+  private static func remove(_ file: URL) {
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
   }
 
-  private static func thumbnail(_ view: UIView) -> UIImage? {
-    var views = [view]
-    var largest: (image: UIImage, area: CGFloat)?
-    while let candidate = views.popLast() {
-      views.append(contentsOf: candidate.subviews)
-      guard let image = (candidate as? UIImageView)?.image else { continue }
+  /// The decoded image a thumbnail already shows, uncropped, or a snapshot of a view that draws one.
+  /// The largest image view wins, so an overlaid icon is never mistaken for the picture.
+  private static func thumbnail(of view: UIView) -> UIImage? {
+    var queue = [view]
+    var best: (image: UIImage, area: CGFloat)?
+    while let candidate = queue.popLast() {
+      queue.append(contentsOf: candidate.subviews)
+      guard let image = (candidate as? UIImageView)?.image, image.size.width > 0, image.size.height > 0 else { continue }
       let area = candidate.bounds.width * candidate.bounds.height
-      if area > (largest?.area ?? 0) { largest = (image, area) }
+      if area > best?.area ?? 0 { best = (image, area) }
     }
-    if let largest, largest.area >= view.bounds.width * view.bounds.height / 2 {
-      return largest.image
-    }
-    return snapshot(view, enlarged: false)
+    if let best, best.area >= view.bounds.width * view.bounds.height / 2 { return best.image }
+    return snapshot(view, scale: view.window?.screen.scale ?? 2)
   }
 
-  private static func snapshot(_ view: UIView, enlarged: Bool) -> UIImage? {
-    guard view.bounds.width > 1, view.bounds.height > 1, let window = view.window else { return nil }
+  private static func render(_ view: UIView) -> UIImage? {
+    let screen = view.window?.screen.bounds.size ?? CGSize(width: 1024, height: 1024)
+    let fit = min(screen.width / max(view.bounds.width, 1), screen.height / max(view.bounds.height, 1))
+    // The thumbnail was shown again after the open transition, in a frame not yet on screen.
+    return snapshot(view, scale: max(1, fit) * (view.window?.screen.scale ?? 2), afterScreenUpdates: true)
+  }
+
+  private static func snapshot(_ view: UIView, scale: CGFloat, afterScreenUpdates: Bool = false) -> UIImage? {
+    guard view.bounds.width > 1, view.bounds.height > 1, view.window != nil else { return nil }
     let format = UIGraphicsImageRendererFormat()
-    let scale = window.traitCollection.displayScale
-    let fit = min(window.bounds.width / view.bounds.width, window.bounds.height / view.bounds.height)
-    format.scale = enlarged ? min(max(1, fit) * scale, 4_096 / max(view.bounds.width, view.bounds.height)) : scale
+    format.scale = scale
+    format.opaque = false
     return UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { _ in
-      view.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
+      view.drawHierarchy(in: view.bounds, afterScreenUpdates: afterScreenUpdates)
     }
   }
 
-}
-
-private actor CoCodeImageDecoder {
-  func decode(_ file: URL) -> UIImage? {
-    guard !Task.isCancelled, let source = CGImageSourceCreateWithURL(file as CFURL, nil)
-    else { return nil }
+  /// Decodes off the main thread at no more than zooming needs, and keeps GIFs animated.
+  nonisolated private static func decode(_ file: URL) -> UIImage? {
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(source)
     guard count > 0 else { return nil }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: 4_096,
+      kCGImageSourceThumbnailMaxPixelSize: 4096,
     ]
-    var frameOptions = options
-    frameOptions[kCGImageSourceThumbnailMaxPixelSize] = 1_024
-    if count > 1, let first = CGImageSourceCreateThumbnailAtIndex(source, 0, frameOptions as CFDictionary),
-      count <= (16 * 1_024 * 1_024) / max(1, first.bytesPerRow * first.height) {
-      let budget = 16 * 1_024 * 1_024
-      var decodedBytes = first.bytesPerRow * first.height
-      var frames = [(UIImage(cgImage: first), Self.frameDuration(source, 0))]
+    var animationOptions = options
+    animationOptions[kCGImageSourceThumbnailMaxPixelSize] = 1024
+    animationOptions[kCGImageSourceShouldCacheImmediately] = nil
+    // Every frame stays decoded while it plays, so an animation over this budget shows its first frame.
+    if count > 1, let first = CGImageSourceCreateThumbnailAtIndex(source, 0, animationOptions as CFDictionary),
+      first.bytesPerRow * first.height * count <= animationByteBudget {
+      var frames: [(image: UIImage, delay: Double)] = [(UIImage(cgImage: first), frameDuration(source, 0))]
       for index in 1..<count {
-        if Task.isCancelled { return nil }
-        guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, frameOptions as CFDictionary) else {
-          continue
-        }
-        decodedBytes += frame.bytesPerRow * frame.height
-        guard decodedBytes <= budget else { return UIImage(cgImage: first) }
-        frames.append((UIImage(cgImage: frame), Self.frameDuration(source, index)))
+        guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, animationOptions as CFDictionary) else { continue }
+        frames.append((UIImage(cgImage: frame), frameDuration(source, index)))
       }
-      if frames.count > 1 {
-        let tick = max(0.02, frames.reduce(0) { $0 + $1.1 } / 1_000)
-        let timeline = frames.flatMap { image, delay in
-          Array(repeating: image, count: max(1, Int((delay / tick).rounded())))
-        }
-        return UIImage.animatedImage(with: timeline, duration: Double(timeline.count) * tick)
+      // UIKit plays frames evenly, so each frame repeats once per tick of its delay; the repeats share
+      // one bitmap. The tick grows with the animation's length to keep the timeline near 1,000 entries.
+      let total = frames.reduce(0) { $0 + $1.delay }
+      let tick = max(0.02, total / 1_000)
+      let timeline = frames.flatMap { frame in
+        Array(repeating: frame.image, count: max(1, Int((frame.delay / tick).rounded())))
       }
+      if frames.count > 1 { return UIImage.animatedImage(with: timeline, duration: Double(timeline.count) * tick) }
     }
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
   }
 
-  private static func frameDuration(_ source: CGImageSource, _ index: Int) -> Double {
+  nonisolated private static func frameDuration(_ source: CGImageSource, _ index: Int) -> Double {
     let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
     let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
     let png = properties?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
@@ -270,10 +259,19 @@ private actor CoCodeImageDecoder {
       ?? png?[kCGImagePropertyAPNGUnclampedDelayTime] as? Double
       ?? png?[kCGImagePropertyAPNGDelayTime] as? Double
       ?? 0.1
-    return delay.isFinite && delay >= 0.011 ? delay : 0.1
+    // Browsers treat near-zero delays as 0.1s.
+    return delay < 0.011 ? 0.1 : delay
   }
 }
 
+private let animationByteBudget = 64 * 1024 * 1024
+
+private extension Array {
+  subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+/// One zoomable page. Its content never exceeds its bounds at the fitted zoom, so a vertical
+/// drag has nothing to scroll and always reaches the dismiss gesture.
 private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
   let scroll = UIScrollView()
   let imageView = UIImageView()
@@ -297,11 +295,10 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     addSubview(scroll)
     imageView.contentMode = .scaleAspectFill
     imageView.clipsToBounds = true
-    imageView.isAccessibilityElement = false
+    imageView.isAccessibilityElement = true
     imageView.accessibilityTraits = .image
     scroll.addSubview(imageView)
-    spinner.color = .secondaryLabel
-    spinner.accessibilityLabel = "Loading image"
+    spinner.color = .white
     spinner.hidesWhenStopped = true
     addSubview(spinner)
     configureFailure()
@@ -312,11 +309,11 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
 
   private func configureFailure() {
     let icon = UIImageView(image: UIImage(systemName: "exclamationmark.triangle"))
-    icon.tintColor = .secondaryLabel
+    icon.tintColor = UIColor(white: 1, alpha: 0.8)
     icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .regular)
     let label = UILabel()
-    label.text = "Image unavailable"
-    label.textColor = .secondaryLabel
+    label.text = "This image could not be loaded."
+    label.textColor = UIColor(white: 1, alpha: 0.8)
     label.font = .preferredFont(forTextStyle: .subheadline)
     label.adjustsFontForContentSizeCategory = true
     label.textAlignment = .center
@@ -324,7 +321,8 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     var configuration = UIButton.Configuration.gray()
     configuration.title = "Try Again"
     configuration.cornerStyle = .capsule
-    configuration.baseForegroundColor = .label
+    configuration.baseForegroundColor = .white
+    configuration.baseBackgroundColor = UIColor(white: 1, alpha: 0.18)
     let retry = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.onRetry?() })
     failure.axis = .vertical
     failure.alignment = .center
@@ -340,30 +338,29 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     guard full || !isFull else { return }
     let previous = imageView.image?.size
     imageView.image = image
-    imageView.isAccessibilityElement = true
     isFull = full
     stopLoading()
     failure.isHidden = true
     let ratio = { (size: CGSize) in size.width / max(size.height, 1) }
+    // A sharper copy of the same picture keeps the reader's zoom; a different shape starts over.
     if previous == nil || abs(ratio(previous ?? .zero) - ratio(image.size)) > 0.01 { laidOutSize = .zero }
     setNeedsLayout()
   }
 
-  func releaseImage() {
+  /// Gives back a far-away page's decoded original, keeping the thumbnail until it returns.
+  func release(to placeholder: UIImage?) {
+    guard isFull else { return }
     isFull = false
-    imageView.image = nil
-    imageView.isAccessibilityElement = false
-    resetZoom(animated: false)
+    imageView.image = placeholder
     laidOutSize = .zero
-    failure.isHidden = true
-    stopLoading()
     setNeedsLayout()
+    setLoading()
   }
 
   func setLoading() {
     failure.isHidden = true
     imageView.alpha = 1
-    guard !isFull, imageView.image == nil, spinnerDelay == nil else { return }
+    guard imageView.image == nil, spinnerDelay == nil else { return }
     let work = DispatchWorkItem { [weak self] in self?.spinner.startAnimating() }
     spinnerDelay = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
@@ -374,6 +371,7 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     guard !isFull else { return }
     failure.arrangedSubviews.last?.isHidden = !retryable
     failure.isHidden = false
+    // A thumbnail stays visible behind the message, dimmed.
     imageView.alpha = imageView.image == nil ? 1 : 0.35
   }
 
@@ -392,13 +390,12 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     super.layoutSubviews()
     scroll.frame = bounds
     spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
-    let width = max(0, min(bounds.width - 48, 320))
+    let width = min(bounds.width - 48, 320)
     let height = failure.systemLayoutSizeFitting(CGSize(width: width, height: 0),
                                                  withHorizontalFittingPriority: .required,
                                                  verticalFittingPriority: .fittingSizeLevel).height
     failure.frame = CGRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
-    guard bounds.width > 0, bounds.height > 0, bounds.size != laidOutSize,
-      let size = imageView.image?.size, size.width > 0, size.height > 0 else { return }
+    guard bounds.size != laidOutSize, let size = imageView.image?.size, size.width > 0, size.height > 0 else { return }
     laidOutSize = bounds.size
     let fit = min(bounds.width / size.width, bounds.height / size.height)
     scroll.minimumZoomScale = 1
@@ -406,13 +403,15 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     imageView.transform = .identity
     imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
     scroll.contentSize = imageView.frame.size
+    // Enough to fill the screen and then some, or to see the original's pixels.
     let fill = max(bounds.width / imageView.frame.width, bounds.height / imageView.frame.height)
-    let pixels = 1 / fit / (window?.traitCollection.displayScale ?? 2)
+    let pixels = 1 / fit / (window?.screen.scale ?? 2)
     scroll.maximumZoomScale = max(3, fill * 1.5, pixels)
     centerImage()
   }
 
-  func imageFrame(in view: UIView) -> CGRect {
+  /// The fitted frame of the image, for the opening transition.
+  func fittedFrame(in view: UIView) -> CGRect {
     layoutIfNeeded()
     return imageView.convert(imageView.bounds, to: view)
   }
@@ -429,7 +428,7 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
 
   func toggleZoom(at point: CGPoint) {
     if isZoomed { resetZoom(animated: true); return }
-    guard imageView.image != nil, imageView.bounds.width > 0, imageView.bounds.height > 0 else { return }
+    guard imageView.image != nil else { return }
     let location = convert(point, to: imageView)
     let fill = max(scroll.bounds.width / imageView.bounds.width, scroll.bounds.height / imageView.bounds.height)
     let scale = min(scroll.maximumZoomScale, fill > 1.2 ? fill : 2.5)
@@ -440,409 +439,501 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
   }
 }
 
-private final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-  var sourceView: (Int) -> UIView? = { _ in nil }
-  var original: (Int) -> URL? = { _ in nil }
-  var onRetry: (Int) -> Void = { _ in }
-  var onPageChange: (Int) -> Void = { _ in }
-  var onDismissed: () -> Void = {}
-
-  private let titles: [String]
-  private var index: Int
-  private let backdrop = UIView()
-  private let pager = UIScrollView()
-  private let titleLabel = UILabel()
-  private let pageLabel = UILabel()
-  private var controls: [UIView] = []
-  private var pages: [CoCodeImageViewerPage] = []
-  private var laidOutSize = CGSize.zero
-  private var layingOut = false
-  private var closing = false
-  private var closeRequested = false
-  private lazy var closeButton = button("xmark", label: "Close image preview") { [weak self] in self?.close() }
-  private lazy var previousButton = button("chevron.left", label: "Previous image") { [weak self] in self?.previousPage() }
-  private lazy var nextButton = button("chevron.right", label: "Next image") { [weak self] in self?.nextPage() }
-  private lazy var actionsButton = button("ellipsis", label: "Image actions") {}
-  private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(dragToClose(_:)))
-
-  init(titles: [String], selectedIndex: Int) {
-    self.titles = titles
-    index = selectedIndex
-    super.init(nibName: nil, bundle: nil)
+/// System bars, so UIKit places Close, the title, Save and Share: at the top and bottom of an iPhone,
+/// and in the side bar of an unfolded iPhone Duo.
+private final class CoCodeImageViewerNavigation: UINavigationController {
+  init(viewer: CoCodeImageViewerController) {
+    super.init(rootViewController: viewer)
     modalPresentationStyle = .overFullScreen
     modalPresentationCapturesStatusBarAppearance = true
+    overrideUserInterfaceStyle = .dark
+    view.backgroundColor = .clear
+    if #unavailable(iOS 26.0) {
+      // Before iOS 26 bars at the scroll edge are transparent; iOS 26 gives them its edge blur instead.
+      let bar = UINavigationBarAppearance()
+      bar.configureWithDefaultBackground()
+      navigationBar.scrollEdgeAppearance = bar
+      navigationBar.compactScrollEdgeAppearance = bar
+      let tools = UIToolbarAppearance()
+      tools.configureWithDefaultBackground()
+      toolbar.scrollEdgeAppearance = tools
+      toolbar.compactScrollEdgeAppearance = tools
+    }
+    setNavigationBarHidden(true, animated: false)
+    setToolbarHidden(true, animated: false)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
+  override var childForStatusBarHidden: UIViewController? { topViewController }
+  override var childForStatusBarStyle: UIViewController? { topViewController }
+  override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
+}
+
+final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+  var sourceView: (Int) -> UIView? = { _ in nil }
+  var fileForPage: (Int) -> URL? = { _ in nil }
+  var onRetry: (Int) -> Void = { _ in }
+  var onPageChange: (Int) -> Void = { _ in }
+  var onDismissed: () -> Void = {}
+
+  private let titles: [String]
+  private var currentIndex: Int
+  private let backdrop = UIView()
+  private let pager = UIScrollView()
+  private var pages: [CoCodeImageViewerPage] = []
+  private let titleLabel = UILabel()
+  private let counterLabel = UILabel()
+  private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+  private var chromeHidden = false
+  private var chromeHiddenBeforeDrag = false
+  private var dragAnchor = CGPoint.zero
+  private var transitioning = true
+  private var closeRequested = false
+  private var closing = false
+  private var revealed = false
+  private var revealWaiters: [CheckedContinuation<Void, Never>] = []
+  private var laidOutSize = CGSize.zero
+  private var isLayingOut = false
+  private lazy var saveItem = UIBarButtonItem(
+    title: "Save to Photos", image: UIImage(systemName: "square.and.arrow.down"),
+    primaryAction: UIAction { [weak self] _ in self?.save() })
+  private lazy var shareItem = UIBarButtonItem(
+    systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.share() })
+  private static let pageGap: CGFloat = 20
+
+  init(titles: [String], selectedIndex: Int) {
+    self.titles = titles
+    currentIndex = selectedIndex
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  override var prefersStatusBarHidden: Bool { chromeHidden }
+  override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+  override var prefersHomeIndicatorAutoHidden: Bool { chromeHidden }
+  override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.accessibilityViewIsModal = true
-    backdrop.backgroundColor = .systemBackground
-    backdrop.translatesAutoresizingMaskIntoConstraints = false
+    view.backgroundColor = .clear
+    backdrop.backgroundColor = .black
+    backdrop.alpha = 0
     view.addSubview(backdrop)
-
-    let galleryIcon = UIImageView(image: UIImage(systemName: "photo.on.rectangle.angled"))
-    galleryIcon.tintColor = .secondaryLabel
-    galleryIcon.contentMode = .scaleAspectFit
-    galleryIcon.setContentHuggingPriority(.required, for: .horizontal)
-    titleLabel.font = .preferredFont(forTextStyle: .headline)
-    titleLabel.adjustsFontForContentSizeCategory = true
-    titleLabel.accessibilityTraits = .header
-    pageLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-    pageLabel.textColor = .secondaryLabel
-    pageLabel.textAlignment = .center
-    pageLabel.setContentHuggingPriority(.required, for: .horizontal)
-
-    let header = row([galleryIcon, titleLabel, closeButton])
-    let counter = row([previousButton, pageLabel, nextButton])
-    counter.backgroundColor = .secondarySystemBackground
-    counter.layer.cornerRadius = 22
-    counter.spacing = 0
-    counter.setContentHuggingPriority(.required, for: .horizontal)
-    let footer = row([UIView(), counter, actionsButton])
-    actionsButton.showsMenuAsPrimaryAction = true
-    actionsButton.menu = UIMenu(children: [
-      UIAction(title: "Share original", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
-        self?.share()
-      },
-      UIAction(title: "Save to Photos", image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in
-        self?.save()
-      },
-    ])
-
-    pager.translatesAutoresizingMaskIntoConstraints = false
-    pager.delegate = self
     pager.isPagingEnabled = true
     pager.showsHorizontalScrollIndicator = false
     pager.showsVerticalScrollIndicator = false
     pager.contentInsetAdjustmentBehavior = .never
-    pager.isDirectionalLockEnabled = true
+    pager.alwaysBounceVertical = false
+    pager.delegate = self
+    pager.isHidden = true
     view.addSubview(pager)
-    view.addSubview(header)
-    view.addSubview(footer)
-    controls = [header, footer]
-    let safe = view.safeAreaLayoutGuide
-    NSLayoutConstraint.activate([
-      backdrop.topAnchor.constraint(equalTo: view.topAnchor),
-      backdrop.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      backdrop.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      backdrop.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
-      header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
-      header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-      footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
-      footer.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
-      footer.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-      pager.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
-      pager.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -6),
-      pager.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      pager.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-    ])
-    pages = titles.enumerated().map { page, title in
-      let image = CoCodeImageViewerPage(frame: .zero)
-      image.imageView.accessibilityLabel = title
-      image.accessibilityElementsHidden = page != index
-      image.onRetry = { [weak self] in self?.onRetry(page) }
-      pager.addSubview(image)
-      return image
+    for index in titles.indices {
+      let page = CoCodeImageViewerPage()
+      page.imageView.accessibilityLabel = titles[index]
+      page.onRetry = { [weak self] in self?.onRetry(index) }
+      page.scroll.panGestureRecognizer.require(toFail: dismissPan)
+      page.setLoading()
+      pages.append(page)
+      pager.addSubview(page)
     }
+    pager.panGestureRecognizer.require(toFail: dismissPan)
     dismissPan.delegate = self
     dismissPan.maximumNumberOfTouches = 1
-    pager.addGestureRecognizer(dismissPan)
-    pager.panGestureRecognizer.require(toFail: dismissPan)
-    let zoom = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
-    zoom.numberOfTapsRequired = 2
-    pager.addGestureRecognizer(zoom)
-    let toggle = UITapGestureRecognizer(target: self, action: #selector(toggleControls))
-    toggle.require(toFail: zoom)
-    toggle.delegate = self
-    pager.addGestureRecognizer(toggle)
-    updateControls()
+    view.addGestureRecognizer(dismissPan)
+    let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+    doubleTap.numberOfTapsRequired = 2
+    pager.addGestureRecognizer(doubleTap)
+    let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap))
+    singleTap.require(toFail: doubleTap)
+    pager.addGestureRecognizer(singleTap)
+    configureChrome()
+    updateTitle()
   }
 
-  private func row(_ views: [UIView]) -> UIStackView {
-    let row = UIStackView(arrangedSubviews: views)
-    row.translatesAutoresizingMaskIntoConstraints = false
-    row.alignment = .center
-    row.spacing = 8
-    return row
+  private func configureChrome() {
+    navigationItem.leftBarButtonItem = UIBarButtonItem(
+      systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.close() })
+    if #unavailable(iOS 26.0) {
+      // Before iOS 26 a navigation item has no subtitle, so the count sits under the title by hand.
+      titleLabel.font = .preferredFont(forTextStyle: .headline)
+      counterLabel.font = .preferredFont(forTextStyle: .caption1)
+      counterLabel.textColor = .secondaryLabel
+      for label in [titleLabel, counterLabel] {
+        label.textAlignment = .center
+        label.adjustsFontForContentSizeCategory = true
+        label.lineBreakMode = .byTruncatingMiddle
+      }
+      let titles = UIStackView(arrangedSubviews: [titleLabel, counterLabel])
+      titles.axis = .vertical
+      titles.alignment = .center
+      navigationItem.titleView = titles
+    }
+    toolbarItems = [.flexibleSpace(), saveItem, shareItem]
+    setContentScrollView(pager, for: .top)
+    setContentScrollView(pager, for: .bottom)
   }
 
-  private func button(_ icon: String, label: String, action: @escaping () -> Void) -> UIButton {
-    var configuration = UIButton.Configuration.plain()
-    configuration.image = UIImage(systemName: icon)
-    configuration.baseForegroundColor = .label
-    let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in action() })
-    button.accessibilityLabel = label
-    button.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    button.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    return button
+  /// Shows or hides the bars through UIKit, which also moves them out of an iPhone Duo's side bar.
+  private func setBarsVisible(_ visible: Bool) {
+    navigationController?.setNavigationBarHidden(!visible, animated: true)
+    navigationController?.setToolbarHidden(!visible, animated: true)
+  }
+
+  private func updateTitle() {
+    updateActions()
+    let title = titles[safe: currentIndex]
+    let counter = titles.count > 1 ? "\(currentIndex + 1) of \(titles.count)" : nil
+    navigationItem.title = title
+    if #available(iOS 26.0, *) { navigationItem.subtitle = counter }
+    titleLabel.text = title
+    counterLabel.text = counter
+    counterLabel.isHidden = counter == nil
   }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    let size = pager.bounds.size
-    guard size != laidOutSize else { return }
-    laidOutSize = size
-    layingOut = true
-    pager.contentSize = CGSize(width: size.width * CGFloat(pages.count), height: size.height)
-    for (page, image) in pages.enumerated() {
-      image.frame = CGRect(origin: CGPoint(x: CGFloat(page) * size.width, y: 0), size: size)
+    backdrop.frame = view.bounds
+    guard view.bounds.size != laidOutSize else { return }
+    laidOutSize = view.bounds.size
+    // Resizing the pager scrolls it; that must not move the reader to another page.
+    isLayingOut = true
+    defer { isLayingOut = false }
+    // Pages sit a gap apart, like Photos, so the pager is a gap wider than the screen.
+    let pageWidth = view.bounds.width + Self.pageGap
+    pager.frame = CGRect(x: -Self.pageGap / 2, y: 0, width: pageWidth, height: view.bounds.height)
+    for (index, page) in pages.enumerated() {
+      page.transform = .identity
+      page.frame = CGRect(x: CGFloat(index) * pageWidth + Self.pageGap / 2, y: 0,
+                          width: view.bounds.width, height: view.bounds.height)
     }
-    pager.setContentOffset(CGPoint(x: CGFloat(index) * size.width, y: 0), animated: false)
-    layingOut = false
+    pager.contentSize = CGSize(width: pageWidth * CGFloat(pages.count), height: view.bounds.height)
+    pager.contentOffset = CGPoint(x: CGFloat(currentIndex) * pageWidth, y: 0)
   }
 
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    becomeFirstResponder()
-    if closeRequested { DispatchQueue.main.async { [weak self] in self?.close() } }
+  func setImage(_ image: UIImage, at index: Int, full: Bool) {
+    guard let page = pages[safe: index] else { return }
+    page.setImage(image, full: full)
+    updateActions()
   }
 
-  override func viewDidDisappear(_ animated: Bool) {
-    super.viewDidDisappear(animated)
-    if isBeingDismissed || presentingViewController == nil { onDismissed() }
+  func setLoading(at index: Int) { pages[safe: index]?.setLoading() }
+
+  func release(at index: Int, placeholder: UIImage?) {
+    pages[safe: index]?.release(to: placeholder)
+    updateActions()
   }
 
-  func showImage(_ image: UIImage, index: Int, original: Bool) {
-    pages[index].setImage(image, full: original)
-    if index == self.index { updateControls() }
+  func setFailed(at index: Int, retryable: Bool) {
+    pages[safe: index]?.setFailed(retryable: retryable)
+    updateActions()
   }
 
-  func showLoading(_ index: Int) { pages[index].setLoading() }
-
-  func showFailure(_ index: Int, canRetry: Bool) {
-    pages[index].setFailed(retryable: canRetry)
+  /// Save and Share act on the original, so they wait until the current page shows it.
+  private func updateActions() {
+    let ready = pages[safe: currentIndex]?.isFull == true
+    saveItem.isEnabled = ready
+    shareItem.isEnabled = ready
   }
 
-  func release(_ index: Int) { pages[index].releaseImage() }
+  // MARK: Transitions
 
-  func thumbnail(_ index: Int) -> UIImage? { pages[index].image }
+  private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
-  private func updateControls() {
-    titleLabel.text = titles[index]
-    pageLabel.text = "\(index + 1) / \(pages.count)"
-    pageLabel.accessibilityLabel = "Image \(index + 1) of \(pages.count)"
-    previousButton.isEnabled = index > 0
-    nextButton.isEnabled = index + 1 < pages.count
-    actionsButton.isEnabled = pages[index].isFull && original(index) != nil
+  private func visibleSource(_ index: Int) -> UIView? {
+    guard !reduceMotion, let source = sourceView(index), source.window === view.window, !source.isHidden else { return nil }
+    let frame = source.convert(source.bounds, to: view)
+    guard frame.width > 1, frame.height > 1, view.bounds.intersects(frame) else { return nil }
+    return source
   }
 
-  func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    guard !layingOut, pager.bounds.width > 0 else { return }
-    let nextIndex = Int((scrollView.contentOffset.x / pager.bounds.width).rounded())
-    guard pages.indices.contains(nextIndex), nextIndex != index else { return }
-    pages[index].accessibilityElementsHidden = true
-    index = nextIndex
-    pages[index].accessibilityElementsHidden = false
-    onPageChange(index)
-    updateControls()
-  }
-
-  private func move(to next: Int) -> Bool {
-    guard pages.indices.contains(next), !closing else { return false }
-    pager.setContentOffset(
-      CGPoint(x: CGFloat(next) * pager.bounds.width, y: 0),
-      animated: !UIAccessibility.isReduceMotionEnabled && !UIAccessibility.isVoiceOverRunning
-    )
-    return true
-  }
-
-  func reveal() {
-    guard !UIAccessibility.isReduceMotionEnabled, !closing,
-      let image = pages[index].image, let source = sourceView(index)
-    else { return }
-    view.layoutIfNeeded()
-    let start = source.convert(source.bounds, to: view)
-    let end = pages[index].imageFrame(in: view)
-    guard !start.isEmpty, !end.isEmpty else { return }
-    let transition = transitionImage(image, frame: start)
-    backdrop.alpha = 0
-    pager.alpha = 0
-    UIView.animate(withDuration: 0.23, delay: 0, options: [.beginFromCurrentState]) {
-      transition.frame = end
-      transition.layer.cornerRadius = 0
-      self.backdrop.alpha = 1
-    } completion: { _ in
-      transition.removeFromSuperview()
-      if !self.closing { self.pager.alpha = 1 }
+  private static func cornerRadius(of view: UIView) -> CGFloat {
+    var queue = [view]
+    var depth = 0
+    while !queue.isEmpty, depth < 4 {
+      for candidate in queue where candidate.layer.cornerRadius > 0 { return candidate.layer.cornerRadius }
+      queue = queue.flatMap(\.subviews)
+      depth += 1
     }
+    return 0
   }
 
-  func close() {
-    closeRequested = true
-    guard !closing, !isBeingPresented else { return }
-    closing = true
-    guard !UIAccessibility.isReduceMotionEnabled,
-      let image = pages[index].image, let source = sourceView(index),
-      !pages[index].isZoomed else {
-      dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { self.onDismissed() }
-      return
-    }
-    let start = pages[index].imageFrame(in: view)
-    let end = source.convert(source.bounds, to: view)
-    guard !start.isEmpty, !end.isEmpty else {
-      dismiss(animated: true) { self.onDismissed() }
-      return
-    }
-    let transition = transitionImage(image, frame: start)
-    pager.alpha = 0
-    UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState]) {
-      transition.frame = end
-      transition.layer.cornerRadius = 10
-      self.backdrop.alpha = 0
-    } completion: { _ in
-      self.dismiss(animated: false) { self.onDismissed() }
-    }
-  }
-
-  private func transitionImage(_ image: UIImage, frame: CGRect) -> UIImageView {
+  private func makeTransitionView(_ image: UIImage, frame: CGRect) -> UIImageView {
     let transition = UIImageView(image: image)
     transition.contentMode = .scaleAspectFill
-    transition.frame = frame
-    transition.layer.cornerRadius = 10
     transition.clipsToBounds = true
-    transition.isUserInteractionEnabled = false
+    transition.frame = frame
     view.addSubview(transition)
     return transition
   }
 
+  /// Returns once the open transition has finished and the thumbnails are on screen again.
+  func untilRevealed() async {
+    guard !revealed else { return }
+    await withCheckedContinuation { revealWaiters.append($0) }
+  }
+
+  func animateIn() {
+    view.layoutIfNeeded()
+    let page = pages[currentIndex]
+    let reveal = { [weak self] in
+      guard let self else { return }
+      self.pager.isHidden = false
+      self.transitioning = false
+      self.revealed = true
+      for waiter in self.revealWaiters { waiter.resume() }
+      self.revealWaiters.removeAll()
+      self.setNeedsStatusBarAppearanceUpdate()
+      UIAccessibility.post(notification: .screenChanged, argument: page.imageView)
+      if self.closeRequested { self.close() }
+    }
+    guard let image = page.image, let source = visibleSource(currentIndex) else {
+      pager.isHidden = false
+      pager.alpha = 0
+      setBarsVisible(true)
+      UIView.animate(withDuration: reduceMotion ? 0.2 : 0.25, animations: {
+        self.backdrop.alpha = 1
+        self.pager.alpha = 1
+      }, completion: { _ in reveal() })
+      return
+    }
+    let transition = makeTransitionView(image, frame: source.convert(source.bounds, to: view))
+    transition.layer.cornerRadius = Self.cornerRadius(of: source)
+    let sourceAlpha = source.alpha
+    source.alpha = 0
+    let target = page.fittedFrame(in: view)
+    let animator = UIViewPropertyAnimator(duration: 0.42, dampingRatio: 0.86) {
+      transition.frame = target
+      transition.layer.cornerRadius = 0
+      self.backdrop.alpha = 1
+    }
+    setBarsVisible(true)
+    animator.addCompletion { _ in
+      source.alpha = sourceAlpha
+      transition.removeFromSuperview()
+      reveal()
+    }
+    animator.startAnimation()
+  }
+
+  /// Closes back into the current page's thumbnail, or away in the drag's direction when it is gone.
+  func close(velocity: CGPoint = .zero) {
+    closeRequested = true
+    guard !transitioning, !closing else { return }
+    closing = true
+    transitioning = true
+    setNeedsStatusBarAppearanceUpdate()
+    setBarsVisible(false)
+    let page = pages[currentIndex]
+    guard let image = page.image else {
+      UIView.animate(withDuration: 0.2, animations: { self.view.alpha = 0 }, completion: { _ in self.finishClose() })
+      return
+    }
+    let transition = makeTransitionView(image, frame: page.imageView.convert(page.imageView.bounds, to: view))
+    pager.isHidden = true
+    guard let source = visibleSource(currentIndex) else {
+      let direction: CGFloat = velocity.y < 0 ? -1 : 1
+      let animator = UIViewPropertyAnimator(duration: 0.3, curve: .easeIn) {
+        transition.center.y += direction * self.view.bounds.height
+        self.backdrop.alpha = 0
+        if self.reduceMotion { transition.alpha = 0 }
+      }
+      animator.addCompletion { _ in self.finishClose() }
+      animator.startAnimation()
+      return
+    }
+    let sourceAlpha = source.alpha
+    source.alpha = 0
+    let target = source.convert(source.bounds, to: view)
+    let radius = Self.cornerRadius(of: source)
+    let speed = hypot(velocity.x, velocity.y)
+    let distance = hypot(target.midX - transition.center.x, target.midY - transition.center.y)
+    let initial = distance > 0 ? CGVector(dx: velocity.x / distance, dy: velocity.y / distance) : .zero
+    let timing = UISpringTimingParameters(dampingRatio: 0.88, initialVelocity: speed > 0 ? initial : .zero)
+    let animator = UIViewPropertyAnimator(duration: 0.4, timingParameters: timing)
+    animator.addAnimations {
+      transition.frame = target
+      transition.layer.cornerRadius = radius
+      self.backdrop.alpha = 0
+    }
+    animator.addCompletion { _ in
+      source.alpha = sourceAlpha
+      self.finishClose()
+    }
+    animator.startAnimation()
+  }
+
+  private func finishClose() {
+    presentingViewController?.dismiss(animated: false) { [onDismissed] in onDismissed() }
+  }
+
+  // MARK: Gestures
+
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === dismissPan else { return true }
-    let velocity = dismissPan.velocity(in: pager)
-    return !closing && !pages[index].isZoomed && abs(velocity.y) > abs(velocity.x)
+    guard !transitioning, !pager.isDragging, !pager.isDecelerating,
+      let page = pages[safe: currentIndex], !page.isZoomed
+    else { return false }
+    let velocity = dismissPan.velocity(in: view)
+    return abs(velocity.y) > abs(velocity.x)
   }
 
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    var view = touch.view
-    while let current = view, current !== pager {
-      if current is UIControl { return false }
-      view = current.superview
-    }
-    return true
-  }
-
-  @objc private func toggleControls() {
-    guard !UIAccessibility.isVoiceOverRunning else { return }
-    let visible = controls.first?.alpha == 0
-    UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15) {
-      for control in self.controls {
-        control.alpha = visible ? 1 : 0
-      }
-    }
-  }
-
-  @objc private func dragToClose(_ gesture: UIPanGestureRecognizer) {
-    let offset = gesture.translation(in: view).y
+  @objc private func handleDismissPan(_ gesture: UIPanGestureRecognizer) {
+    let page = pages[currentIndex]
+    let translation = gesture.translation(in: view)
     switch gesture.state {
+    case .began:
+      chromeHiddenBeforeDrag = chromeHidden
+      dragAnchor = gesture.location(in: page)
+      setChromeHidden(true)
     case .changed:
-      if !UIAccessibility.isReduceMotionEnabled {
-        pager.transform = CGAffineTransform(translationX: 0, y: offset)
-        backdrop.alpha = max(0.35, 1 - abs(offset) / max(1, pager.bounds.height))
-      }
-    case .ended where abs(offset) > 88 || abs(gesture.velocity(in: view).y) > 720:
-      close()
+      // Shrink around the finger, as Photos does, so the touched spot stays under it.
+      let progress = min(1, abs(translation.y) / (view.bounds.height / 2))
+      let scale = 1 - 0.3 * progress
+      let offset = CGPoint(x: dragAnchor.x - page.bounds.midX, y: dragAnchor.y - page.bounds.midY)
+      page.transform = CGAffineTransform(translationX: translation.x + (1 - scale) * offset.x,
+                                         y: translation.y + (1 - scale) * offset.y).scaledBy(x: scale, y: scale)
+      backdrop.alpha = 1 - progress
     case .ended, .cancelled, .failed:
-      UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18) {
-        self.pager.transform = .identity
-        self.backdrop.alpha = 1
+      let velocity = gesture.velocity(in: view)
+      let flung = abs(velocity.y) > 800 && velocity.y * translation.y > 0
+      if gesture.state == .ended, flung || abs(translation.y) > 120 {
+        close(velocity: velocity)
+      } else {
+        UIViewPropertyAnimator(duration: 0.35, dampingRatio: 0.8) {
+          page.transform = .identity
+          self.backdrop.alpha = 1
+        }.startAnimation()
+        setChromeHidden(chromeHiddenBeforeDrag)
       }
-    default: break
+    default:
+      break
     }
   }
 
-  @objc private func doubleTap(_ gesture: UITapGestureRecognizer) {
-    pages[index].toggleZoom(at: gesture.location(in: pages[index]))
+  @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+    guard !transitioning, let page = pages[safe: currentIndex] else { return }
+    page.toggleZoom(at: gesture.location(in: page))
   }
 
-  private func copiedOriginal() throws -> URL? {
-    guard let file = original(index) else { return nil }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cocode-image-action-\(UUID().uuidString)")
-    let copy = directory.appendingPathComponent(file.lastPathComponent)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    do {
-      try FileManager.default.copyItem(at: file, to: copy)
-      return copy
-    } catch {
-      try? FileManager.default.removeItem(at: directory)
-      throw error
-    }
+  @objc private func handleSingleTap() {
+    guard !transitioning else { return }
+    setChromeHidden(!chromeHidden)
   }
 
-  private func share() {
-    do {
-      guard let copy = try copiedOriginal() else { return }
-      let sheet = UIActivityViewController(activityItems: [copy], applicationActivities: nil)
-      sheet.popoverPresentationController?.sourceView = actionsButton
-      sheet.popoverPresentationController?.sourceRect = actionsButton.bounds
-      sheet.completionWithItemsHandler = { _, _, _, _ in Self.removeActionFile(copy) }
-      present(sheet, animated: true)
-    } catch {
-      showActionError("Could not share image", error.localizedDescription)
-    }
+  private func setChromeHidden(_ hidden: Bool) {
+    guard chromeHidden != hidden else { return }
+    chromeHidden = hidden
+    setBarsVisible(!hidden)
+    UIView.animate(withDuration: 0.2) { self.setNeedsStatusBarAppearanceUpdate() }
+    setNeedsUpdateOfHomeIndicatorAutoHidden()
   }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    guard scrollView === pager, !transitioning, !isLayingOut, pager.bounds.width > 0 else { return }
+    let index = Int((pager.contentOffset.x / pager.bounds.width).rounded())
+    guard pages.indices.contains(index), index != currentIndex else { return }
+    pages[currentIndex].resetZoom(animated: false)
+    currentIndex = index
+    updateTitle()
+    onPageChange(index)
+  }
+
+  private func scroll(to index: Int) {
+    guard pages.indices.contains(index), !transitioning else { return }
+    pager.setContentOffset(CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0), animated: !reduceMotion)
+  }
+
+  // MARK: Share, keyboard and accessibility
 
   private func save() {
-    do {
-      guard let original = original(index), let image = pages[index].image else { return }
-      let copy = original.pathExtension.lowercased() == "svg" ? nil : try copiedOriginal()
-      PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-        guard status == .authorized || status == .limited else {
-          if let copy { Self.removeActionFile(copy) }
-          DispatchQueue.main.async {
-            self?.showActionError("Could not save image", "Allow CoCode to add photos in Settings.")
-          }
-          return
-        }
-        PHPhotoLibrary.shared().performChanges {
-          if let copy {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: copy, options: nil)
-          } else {
-            PHAssetChangeRequest.creationRequestForAsset(from: image)
-          }
-        } completionHandler: { saved, error in
-          if let copy { Self.removeActionFile(copy) }
-          DispatchQueue.main.async {
-            if saved {
-              UINotificationFeedbackGenerator().notificationOccurred(.success)
-              UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
-            } else {
-              self?.showActionError("Could not save image", error?.localizedDescription ?? "Try again.")
-            }
-          }
-        }
+    let image = pages[currentIndex].isFull ? pages[currentIndex].image : nil
+    // Original bytes keep the format and metadata; an SVG only has its rendered image. The copy
+    // belongs to this save, since closing the viewer deletes its files before Photos may read them.
+    let original = fileForPage(currentIndex).flatMap { file -> URL? in
+      guard file.pathExtension.lowercased() != "svg", let source = CGImageSourceCreateWithURL(file as CFURL, nil), CGImageSourceGetCount(source) > 0 else { return nil }
+      let copy = FileManager.default.temporaryDirectory.appendingPathComponent("cocode-save-\(UUID().uuidString)")
+        .appendingPathComponent(file.lastPathComponent)
+      do {
+        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: file, to: copy)
+        return copy
+      } catch {
+        return nil
       }
-    } catch {
-      showActionError("Could not save image", error.localizedDescription)
+    }
+    guard original != nil || image != nil else { return }
+    let cleanUp = { if let original { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) } }
+    PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+      guard status == .authorized || status == .limited else {
+        cleanUp()
+        DispatchQueue.main.async { self?.showSaveError("Allow CoCode to add photos in Settings.") }
+        return
+      }
+      PHPhotoLibrary.shared().performChanges({
+        if let original {
+          PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: original, options: nil)
+        } else if let image {
+          PHAssetChangeRequest.creationRequestForAsset(from: image)
+        }
+      }, completionHandler: { saved, error in
+        cleanUp()
+        DispatchQueue.main.async {
+          if saved {
+            self?.confirmSaved()
+          } else {
+            self?.showSaveError(error?.localizedDescription ?? "Photos could not save this image.")
+          }
+        }
+      })
     }
   }
 
-  nonisolated private static func removeActionFile(_ file: URL) {
-    try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+  private func confirmSaved() {
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
+    saveItem.image = UIImage(systemName: "checkmark")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+      self?.saveItem.image = UIImage(systemName: "square.and.arrow.down")
+    }
   }
 
-  private func showActionError(_ title: String, _ message: String) {
-    guard !closing, viewIfLoaded?.window != nil else { return }
-    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+  private func showSaveError(_ message: String) {
+    let alert = UIAlertController(title: "Could not save image", message: message, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default))
     present(alert, animated: true)
   }
 
+  private func share() {
+    let page = pages[currentIndex]
+    let item: Any? = fileForPage(currentIndex) ?? (page.isFull ? page.image : nil)
+    guard let item else { return }
+    let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+    sheet.popoverPresentationController?.sourceItem = shareItem
+    present(sheet, animated: true)
+  }
+
   override var canBecomeFirstResponder: Bool { true }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    becomeFirstResponder()
+  }
 
   override var keyCommands: [UIKeyCommand]? {
     [
-      UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(closeWithKeyboard)),
-      UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(previousPage)),
-      UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(nextPage)),
+      UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscape)),
+      UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(handlePrevious)),
+      UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(handleNext)),
     ]
   }
 
-  @objc private func closeWithKeyboard() { close() }
-  @objc private func previousPage() { _ = move(to: index - 1) }
-  @objc private func nextPage() { _ = move(to: index + 1) }
+  @objc private func handleEscape() { close() }
+  @objc private func handlePrevious() { scroll(to: currentIndex - 1) }
+  @objc private func handleNext() { scroll(to: currentIndex + 1) }
 
   override func accessibilityPerformEscape() -> Bool {
     close()
@@ -850,13 +941,12 @@ private final class CoCodeImageViewerController: UIViewController, UIScrollViewD
   }
 
   override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-    let moved: Bool
     switch direction {
-    case .left: moved = move(to: index + 1)
-    case .right: moved = move(to: index - 1)
+    case .left: scroll(to: currentIndex + 1)
+    case .right: scroll(to: currentIndex - 1)
     default: return false
     }
-    if moved { UIAccessibility.post(notification: .pageScrolled, argument: pageLabel.accessibilityLabel) }
-    return moved
+    UIAccessibility.post(notification: .pageScrolled, argument: counterLabel.text)
+    return true
   }
 }

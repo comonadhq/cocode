@@ -1,9 +1,14 @@
 const ROW = "[data-sidebar-row]";
 
+/** Ref callback for a sidebar list; installs its keyboard navigation and returns its cleanup. */
 export function attachSidebarTree(element: HTMLElement | null) {
   return element ? installSidebarTree(element) : undefined;
 }
 
+/**
+ * Arrow keys move focus between rows without opening them, as in VS Code's list commands.
+ * Rows stay ordinary buttons in the Tab order so screen readers can browse the list.
+ */
 export function installSidebarTree(root: HTMLElement) {
   let focusedId: string | undefined;
   let focusedParent: string | undefined;
@@ -51,6 +56,7 @@ export function installSidebarTree(root: HTMLElement) {
       rows.find((row) => row.dataset.sidebarRow === focusedId) ??
       rows.find((row) => row.dataset.sidebarRow === focusedParent) ??
       rows[Math.min(Math.max(focusedIndex, 0), rows.length - 1)];
+    // A settled row moves to the bottom shelf; scrolling after it fights the route reveal.
     target?.focus({ preventScroll: true });
   };
 
@@ -149,6 +155,8 @@ export function installSidebarTree(root: HTMLElement) {
     // Like VS Code's list, suppress keydown and open on release. Reuse the row's
     // selection-aware handler, including its Electron native menu route.
     row.dispatchEvent(
+      // A PointerEvent, as Chromium sends, keeps button -1 (a MouseEvent clamps it to 0),
+      // which contextMenuSourceOf reads as a keyboard-opened menu.
       new PointerEvent("contextmenu", {
         bubbles: true,
         cancelable: true,

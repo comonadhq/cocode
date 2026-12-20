@@ -8,32 +8,23 @@ import * as Semaphore from "effect/Semaphore";
 export class ThreadCommandExecutor extends Context.Service<
   ThreadCommandExecutor,
   KeyedLock.KeyedLock<ThreadId> & {
+    /**
+     * One thread deletion plans and commits at a time: each decides what its deleted fork
+     * sources keep for the forks still alive. A fork takes it too, as it can add to what is kept.
+     * Take it before any thread lock.
+     */
     readonly withDeletionLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-    readonly withAttachmentLocks: <A, E, R>(
-      ids: ReadonlyArray<string>,
-      effect: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E, R>;
   }
 >()("cocode/orchestration-v2/ThreadCommandExecutor") {}
 
 export const make = Effect.gen(function* () {
-  const threads = yield* KeyedLock.make<ThreadId>();
   const deletion = yield* Semaphore.make(1);
-  const attachments = yield* KeyedLock.make<string>();
   return ThreadCommandExecutor.of({
-    ...threads,
+    ...(yield* KeyedLock.make<ThreadId>()),
     withDeletionLock: Effect.fn("ThreadCommandExecutor.withDeletionLock")(function* <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) {
       return yield* deletion.withPermit(effect);
-    }),
-    withAttachmentLocks: Effect.fn("ThreadCommandExecutor.withAttachmentLocks")(function* <A, E, R>(
-      ids: ReadonlyArray<string>,
-      effect: Effect.Effect<A, E, R>,
-    ) {
-      return yield* Array.from(new Set(ids))
-        .sort()
-        .reduceRight((locked, id) => attachments.withLock(id, locked), effect);
     }),
   });
 });

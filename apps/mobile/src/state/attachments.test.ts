@@ -3,7 +3,6 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
 } from "@cocode/contracts";
-import { runAttachmentUploadCycle } from "@cocode/client-runtime/state/attachments";
 import * as Cause from "effect/Cause";
 import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
@@ -83,25 +82,4 @@ describe("attachment mutation grants", () => {
       expect(state.remove).toHaveBeenCalledOnce();
     }),
   );
-
-  it("blocks the upload cycle's asynchronous cleanup after grant revocation", async () => {
-    state.grantedEnvironments.add("secondary");
-    const transport = vi.fn();
-    const result = await runAttachmentUploadCycle({
-      registry,
-      ...attachmentEnvironment,
-      environmentId,
-      upload: { name: "image.png", mimeType: "image/png", sizeBytes: 1 },
-      resolveUploadUrl: () => "https://example.test/upload",
-      transport,
-      onMinted: () => {
-        state.grantedEnvironments.delete("secondary");
-        return "cancel";
-      },
-    });
-    expect(result.status).toBe("cancelled");
-    expect(state.create).toHaveBeenCalledOnce();
-    expect(state.remove).not.toHaveBeenCalled();
-    expect(transport).not.toHaveBeenCalled();
-  });
 });

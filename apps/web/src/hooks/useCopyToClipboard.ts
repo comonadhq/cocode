@@ -1,20 +1,60 @@
 import * as React from "react";
+import { markedTextEnglish, type MarkedText, Marked } from "@cocode/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextClipboardHtml,
 } from "@cocode/shared/composerContextClipboard";
+import { msg, type Msg } from "gt-react";
+
 import { useStableCallback } from "./useStableCallback";
-import { focusedClipboard, focusedThreadPopout } from "../threadPopoutStore";
+import { focusedClipboard } from "../threadPopoutStore";
+
+/** `msg()` sentences, resolved when the error is shown, so users read whole ones. */
+export interface ClipboardTarget {
+  /** An English noun for logs. */
+  readonly target: string;
+  /** Shown when the clipboard API is missing. */
+  readonly unavailableMessage: string | Msg;
+  /** Shown when the browser rejects the copy or read. */
+  readonly failureMessage: string | Msg;
+}
+
+/** Copying something the user named, such as a file: its name goes into the sentences as is. */
+export function namedClipboardTarget(name: string): ClipboardTarget {
+  return {
+    target: name,
+    unavailableMessage: msg`Clipboard API is unavailable while copying ${{ target: name }}.`,
+    failureMessage: msg`Failed to copy ${{ target: name }} to the clipboard.`,
+  };
+}
+
+const DEFAULT_CLIPBOARD_TARGET = "text";
+
+function clipboardTargetFields(
+  target: ClipboardTarget | undefined,
+  failure: "unavailable" | "failure",
+) {
+  if (target === undefined) return { target: DEFAULT_CLIPBOARD_TARGET };
+  return {
+    target: target.target,
+    displayMessage: failure === "unavailable" ? target.unavailableMessage : target.failureMessage,
+  };
+}
 
 export class ClipboardApiUnavailableError extends Schema.TaggedError<ClipboardApiUnavailableError>()(
   "ClipboardApiUnavailableError",
   {
     target: Schema.String,
+    displayMessage: Schema.optional(Marked),
   },
 ) {
   override get message(): string {
-    return `Clipboard API is unavailable while copying ${this.target}.`;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [this.displayMessage ?? msg("Clipboard API is unavailable while copying text.")];
   }
 }
 
@@ -22,11 +62,16 @@ export class ClipboardWriteError extends Schema.TaggedError<ClipboardWriteError>
   "ClipboardWriteError",
   {
     target: Schema.String,
+    displayMessage: Schema.optional(Marked),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to copy ${this.target} to the clipboard.`;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [this.displayMessage ?? msg("Failed to copy text to the clipboard.")];
   }
 }
 
@@ -34,10 +79,15 @@ export class ClipboardReadUnavailableError extends Schema.TaggedError<ClipboardR
   "ClipboardReadUnavailableError",
   {
     target: Schema.String,
+    displayMessage: Schema.optional(Marked),
   },
 ) {
   override get message(): string {
-    return `Clipboard API is unavailable while reading ${this.target}.`;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [this.displayMessage ?? msg("Clipboard API is unavailable while reading text.")];
   }
 }
 
@@ -45,11 +95,16 @@ export class ClipboardReadError extends Schema.TaggedError<ClipboardReadError>()
   "ClipboardReadError",
   {
     target: Schema.String,
+    displayMessage: Schema.optional(Marked),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to read ${this.target} from the clipboard.`;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [this.displayMessage ?? msg("Failed to read text from the clipboard.")];
   }
 }
 
@@ -58,10 +113,9 @@ function writeTextWithExecCommand(
   extraFlavors?: Readonly<Record<string, string>>,
   requireHtml = false,
 ): boolean {
-  const doc = focusedThreadPopout()?.window.document ?? globalThis.document;
-  if (typeof doc?.execCommand !== "function") return false;
+  if (typeof document === "undefined" || typeof document.execCommand !== "function") return false;
 
-  const textarea = doc.createElement("textarea");
+  const textarea = document.createElement("textarea");
   textarea.value = value;
   textarea.setAttribute("readonly", "");
   textarea.setAttribute("aria-hidden", "true");
@@ -71,7 +125,7 @@ function writeTextWithExecCommand(
   textarea.style.opacity = "0";
   textarea.style.fontSize = "16px";
 
-  const previouslyFocused = doc.activeElement;
+  const previouslyFocused = document.activeElement;
   let copiedHtml = false;
   const copy = (event: ClipboardEvent) => {
     if (!extraFlavors || !event.clipboardData) return;
@@ -81,13 +135,13 @@ function writeTextWithExecCommand(
     event.preventDefault();
     copiedHtml = Boolean(extraFlavors["text/html"]);
   };
-  doc.body.appendChild(textarea);
+  document.body.appendChild(textarea);
   textarea.addEventListener("copy", copy);
   try {
     textarea.focus({ preventScroll: true });
     textarea.select();
     textarea.setSelectionRange(0, value.length);
-    return doc.execCommand("copy") && (!requireHtml || copiedHtml);
+    return document.execCommand("copy") && (!requireHtml || copiedHtml);
   } catch {
     return false;
   } finally {
@@ -102,14 +156,12 @@ function writeTextWithExecCommand(
 
 export async function writeTextToClipboard(
   value: string,
-  target = "text",
+  target?: ClipboardTarget,
   extraFlavors?: Readonly<Record<string, string>>,
   options?: { requireHtml?: boolean },
 ) {
   if (typeof window === "undefined") {
-    throw new ClipboardApiUnavailableError({
-      target,
-    });
+    throw new ClipboardApiUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
 
   if (!value) return false;
@@ -129,18 +181,15 @@ export async function writeTextToClipboard(
       ),
     };
 
-  const clipboard = typeof navigator === "undefined" ? undefined : focusedClipboard();
-  if (!clipboard?.writeText) {
+  if (typeof navigator === "undefined" || !focusedClipboard()?.writeText) {
     if (writeTextWithExecCommand(value, extraFlavors, options?.requireHtml)) return true;
-    throw new ClipboardApiUnavailableError({
-      target,
-    });
+    throw new ClipboardApiUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
 
   try {
-    if (extraFlavors && typeof ClipboardItem !== "undefined" && clipboard.write) {
+    if (extraFlavors && typeof ClipboardItem !== "undefined" && focusedClipboard().write) {
       try {
-        await clipboard.write([
+        await focusedClipboard().write([
           new ClipboardItem({
             "text/plain": new Blob([value], { type: "text/plain" }),
             ...Object.fromEntries(
@@ -157,7 +206,7 @@ export async function writeTextToClipboard(
         const html = extraFlavors["text/html"];
         if (html) {
           try {
-            await clipboard.write([
+            await focusedClipboard().write([
               new ClipboardItem({
                 "text/plain": new Blob([value], { type: "text/plain" }),
                 "text/html": new Blob([html], { type: "text/html" }),
@@ -172,64 +221,65 @@ export async function writeTextToClipboard(
       if (writeTextWithExecCommand(value, extraFlavors, true)) return true;
       throw new Error("HTML clipboard writing is unavailable or was rejected");
     }
-    await clipboard.writeText(value);
+    await focusedClipboard().writeText(value);
     return true;
   } catch (cause) {
-    throw new ClipboardWriteError({
-      target,
-      cause,
-    });
+    if (!options?.requireHtml && writeTextWithExecCommand(value, extraFlavors)) {
+      return true;
+    }
+    throw new ClipboardWriteError({ ...clipboardTargetFields(target, "failure"), cause });
   }
 }
 
 /** Takes a factory so the write starts inside the click while the PNG is still being made. */
 export async function writePngToClipboard(
   png: () => Promise<Blob>,
-  target = "image",
+  target?: ClipboardTarget,
 ): Promise<boolean> {
-  const clipboard = typeof navigator === "undefined" ? undefined : focusedClipboard();
-  if (!clipboard?.write || typeof ClipboardItem === "undefined") {
-    throw new ClipboardApiUnavailableError({ target });
+  if (
+    typeof navigator === "undefined" ||
+    !focusedClipboard()?.write ||
+    typeof ClipboardItem === "undefined"
+  ) {
+    throw new ClipboardApiUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
   try {
     const image = png();
     // The clipboard can refuse before it reads the image; its rejection then reports the copy.
     void image.catch(() => undefined);
     // Safari rejects a clipboard write that starts after an await, so hand it the promise.
-    await clipboard.write([new ClipboardItem({ "image/png": image })]);
+    await focusedClipboard().write([new ClipboardItem({ "image/png": image })]);
     return true;
   } catch (cause) {
-    throw new ClipboardWriteError({ target, cause });
+    throw new ClipboardWriteError({ ...clipboardTargetFields(target, "failure"), cause });
   }
 }
 
-export async function readTextFromClipboard(target = "text"): Promise<string> {
-  const clipboard = typeof navigator === "undefined" ? undefined : focusedClipboard();
-  if (typeof window === "undefined" || !clipboard?.readText) {
-    throw new ClipboardReadUnavailableError({
-      target,
-    });
+export async function readTextFromClipboard(target?: ClipboardTarget): Promise<string> {
+  if (
+    typeof window === "undefined" ||
+    typeof navigator === "undefined" ||
+    !focusedClipboard()?.readText
+  ) {
+    throw new ClipboardReadUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
 
   try {
-    return await clipboard.readText();
+    return await focusedClipboard().readText();
   } catch (cause) {
-    throw new ClipboardReadError({
-      target,
-      cause,
-    });
+    throw new ClipboardReadError({ ...clipboardTargetFields(target, "failure"), cause });
   }
 }
 
 export function useCopyToClipboard<TContext = void>({
   timeout = 2000,
-  target = "text",
+  target,
   onCopy,
   onError,
   extraFlavors,
 }: {
   timeout?: number;
-  target?: string;
+  target?: ClipboardTarget;
   onCopy?: (ctx: TContext) => void;
   onError?: (error: Error, ctx: TContext) => void;
   extraFlavors?: Readonly<Record<string, string>>;

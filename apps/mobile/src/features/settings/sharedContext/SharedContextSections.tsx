@@ -1,7 +1,6 @@
 import {
   SharedContextAccountCache,
   SharedContextPage,
-  SharedContextPanel,
   type SharedContextAccount,
   type SharedContextBatch,
   type SharedContextFlow,
@@ -14,6 +13,7 @@ import {
   type RecordId,
   type SuppressionId,
 } from "@cocode/contracts/sharedContext";
+import { part, plural, T, useGT, Var } from "gt-react-native";
 import { memo, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -352,6 +352,7 @@ function BatchBarRow<Key extends string>(props: {
   readonly onAction: (action: SharedContextBatch.BatchToolbarAction<Key>) => void;
 }) {
   const { batch, separated, disabled } = props;
+  const gt = useGT();
   const maxSelectable = Math.min(batch.selectableCount, BATCH_CONTROL_ITEM_LIMIT);
   const atCap =
     batch.selectedCount >= BATCH_CONTROL_ITEM_LIMIT &&
@@ -361,28 +362,42 @@ function BatchBarRow<Key extends string>(props: {
       <View className="flex-row flex-wrap items-center justify-between gap-2">
         {batch.selecting ? (
           <AppText textRole="footnote" className="font-cocode-medium text-foreground">
-            {batch.selectedCount} selected{atCap ? ` (max ${BATCH_CONTROL_ITEM_LIMIT})` : ""}
+            {atCap ? (
+              <T>
+                <Var>{batch.selectedCount}</Var> selected (max <Var>{BATCH_CONTROL_ITEM_LIMIT}</Var>
+                )
+              </T>
+            ) : (
+              <T>
+                <Var>{batch.selectedCount}</Var> selected
+              </T>
+            )}
           </AppText>
         ) : (
           <AppText textRole="footnote" className="text-foreground-muted">
-            Swipe rows or select in bulk
+            <T>Swipe rows or select in bulk</T>
           </AppText>
         )}
         <View className="flex-row flex-wrap items-center gap-2">
           {!batch.selecting || batch.selectedCount < maxSelectable ? (
             <ControlPill
               variant="pill"
-              label="Select all"
+              label={gt`Select all`}
               disabled={disabled}
               onPress={props.onSelectAll}
             />
           ) : null}
           {batch.selecting && batch.selectedCount > 0 ? (
-            <ControlPill variant="pill" label="Clear" disabled={disabled} onPress={props.onClear} />
+            <ControlPill
+              variant="pill"
+              label={gt`Clear`}
+              disabled={disabled}
+              onPress={props.onClear}
+            />
           ) : null}
           <ControlPill
             variant="pill"
-            label={batch.selecting ? "Done" : "Select"}
+            label={batch.selecting ? gt`Done` : gt`Select`}
             disabled={disabled}
             onPress={props.onToggleMode}
           />
@@ -434,6 +449,7 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
     selected = false,
     callbacks,
   } = props;
+  const gt = useGT();
   const separated = !isFirst;
   const rowKey = itemRowKey(item);
   const fire = (intent: SharedContextFlow.Intent) => {
@@ -473,18 +489,18 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
         <DetailRow
           live
           separated={separated}
-          title="Unconfirmed batch action"
+          title={gt`Unconfirmed batch action`}
           description={
             !item.canRetry
-              ? "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+              ? gt`An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again.`
               : item.entry.unresolvedDowngrade
-                ? "Batch actions are available again. Retry to confirm the earlier outcome."
-                : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
+                ? gt`Batch actions are available again. Retry to confirm the earlier outcome.`
+                : gt`An earlier batch action did not receive a reply. Retry to confirm or finish it.`
           }
         >
           {item.canRetry ? (
             <Button
-              label="Retry batch"
+              label={gt`Retry batch`}
               disabled={disabled}
               onPress={() => callbacks.onRetryPendingBatch(item.entry)}
             />
@@ -561,7 +577,7 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
               <SelectionCheck
                 selected={selected}
                 disabled={disabled}
-                accessibilityLabel={`Select request: ${item.request.title}`}
+                accessibilityLabel={gt`Select request: ${{ title: item.request.title }}`}
                 onPress={() => callbacks.onToggleRequest(item.request.key)}
               />
             ) : undefined
@@ -678,7 +694,7 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
               <SelectionCheck
                 selected={selected}
                 disabled={disabled}
-                accessibilityLabel={`Select: ${item.row.text}`}
+                accessibilityLabel={gt`Select: ${{ text: item.row.text }}`}
                 onPress={() => callbacks.onToggleRecord(item.row.key)}
               />
             ) : undefined
@@ -891,12 +907,12 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
         <View className={separated ? "border-t border-border-subtle" : undefined}>
           <RowPressable
             accessibilityRole="button"
-            accessibilityLabel="Import approvals"
+            accessibilityLabel={gt`Import approvals`}
             accessibilityState={{ expanded: item.open }}
             onPress={callbacks.onToggleImports}
             className="bg-grouped-card"
           >
-            <ListRowLayout label="Import approvals" accessory={<Chevron open={item.open} />} />
+            <ListRowLayout label={gt`Import approvals`} accessory={<Chevron open={item.open} />} />
           </RowPressable>
         </View>
       );
@@ -1125,11 +1141,17 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
       content = (
         <DetailRow
           separated={separated}
-          title={`${SharedContextPanel.plural(item.omittedCount, "older forgotten memory is", "older forgotten memories are")} not shown.`}
+          title={gt`${plural(
+            { count: item.omittedCount },
+            {
+              one: part`${{ count: item.omittedCount }} older forgotten memory is not shown.`,
+              other: part`${{ count: item.omittedCount }} older forgotten memories are not shown.`,
+            },
+          )}`}
         >
           <ControlPill
             variant="pill"
-            label="Show older suppressions"
+            label={gt`Show older suppressions`}
             onPress={callbacks.onShowOlderSuppressions}
           />
         </DetailRow>

@@ -1,5 +1,4 @@
 import type { ServerDirectEndpoint } from "@cocode/contracts";
-import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   buildTailscaleHttpsBaseUrl,
   probeTailscaleHttpsEndpoint,
@@ -18,6 +17,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { formatHostForUrl, isTailnetHost, isWildcardHost } from "@cocode/shared/hostClassification";
 
 import * as ServerConfig from "../config.ts";
@@ -56,34 +56,36 @@ const isTailscaleInterface = (
   entries.some((entry) => entry.family === "IPv6" && isTailnetHost(entry.address));
 
 export function resolveBoundEndpoints(input: {
+  readonly platform: NodeJS.Platform;
   readonly host: string | undefined;
   readonly port: number;
   readonly interfaces: NetworkInterfacesMap;
-  readonly platform: NodeJS.Platform;
   /** A cloud VM's private network is its provider's, which no client shares. */
   readonly onCloudVm?: boolean;
   readonly isolatedBridges?: ReadonlySet<string>;
 }): ReadonlyArray<ServerDirectEndpoint> {
-  const { host, platform } = input;
-  if (host === undefined || isLoopbackHost(host)) return [];
+  if (isLoopbackHost(input.host)) return [];
   const tailscaleAddresses = new Set(
     Object.entries(input.interfaces).flatMap(([name, entries = []]) =>
       isTailscaleInterface(name, entries) ? entries.map((entry) => entry.address) : [],
     ),
   );
-  const addresses = isWildcardHost(host)
+  const addresses = isWildcardHost(input.host)
     ? Object.entries(input.interfaces)
         .flatMap(([name, entries]) =>
-          isVirtualInterface(name, platform) || input.isolatedBridges?.has(name)
+          isVirtualInterface(name, input.platform) || input.isolatedBridges?.has(name)
             ? []
             : (entries ?? []),
         )
         .filter(
           (entry) =>
-            !entry.internal && entry.family === "IPv4" && isAdvertisableAddress(entry.address),
+            !entry.internal &&
+            entry.family === "IPv4" &&
+            isAdvertisableAddress(entry.address) &&
+            !(input.platform === "win32" && WINDOWS_HOST_ADAPTER_MAC.test(entry.mac)),
         )
         .map((entry) => entry.address)
-    : [host].filter(
+    : [input.host!].filter(
         (address) =>
           isAdvertisableAddress(address) || (NodeNet.isIPv6(address) && isTailnetHost(address)),
       );
@@ -102,39 +104,40 @@ const SYSFS_NET = "/sys/class/net";
  * under any name. A host bridge like `br0` enslaves the NIC, directly or
  * through a bond or VLAN, and stays listed.
  */
-export const readIsolatedLinuxBridges = Effect.fn("DirectEndpoints.readIsolatedLinuxBridges")(
-  function* (names: ReadonlyArray<string>, root = SYSFS_NET) {
-    const fs = yield* FileSystem.FileSystem;
-    const exists = (path: string) => fs.exists(path).pipe(Effect.orElseSucceed(() => false));
-    const list = (path: string) =>
-      fs.readDirectory(path).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-    const reachesHardware: (name: string, depth: number) => Effect.Effect<boolean> =
-      Effect.fnUntraced(function* (name: string, depth: number) {
-        if (yield* exists(`${root}/${name}/device`)) return true;
-        if (depth === 0) return false;
-        const lowers = (yield* list(`${root}/${name}`)).flatMap((entry) =>
-          entry.startsWith("lower_") ? [entry.slice("lower_".length)] : [],
-        );
-        for (const lower of lowers) {
-          if (yield* reachesHardware(lower, depth - 1)) return true;
-        }
-        return false;
-      });
-    const isolated = new Set<string>();
-    for (const name of names) {
-      if (!(yield* exists(`${root}/${name}/bridge`))) continue;
-      let uplinked = false;
-      for (const port of yield* list(`${root}/${name}/brif`)) {
-        if (yield* reachesHardware(port, 3)) {
-          uplinked = true;
-          break;
-        }
+const readIsolatedLinuxBridges = Effect.fn("DirectEndpoints.readIsolatedLinuxBridges")(function* (
+  names: ReadonlyArray<string>,
+  root = SYSFS_NET,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const exists = (path: string) => fs.exists(path).pipe(Effect.orElseSucceed(() => false));
+  const list = (path: string) =>
+    fs.readDirectory(path).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const reachesHardware: (name: string, depth: number) => Effect.Effect<boolean> =
+    Effect.fnUntraced(function* (name: string, depth: number) {
+      if (yield* exists(`${root}/${name}/device`)) return true;
+      if (depth === 0) return false;
+      const lowers = (yield* list(`${root}/${name}`)).flatMap((entry) =>
+        entry.startsWith("lower_") ? [entry.slice("lower_".length)] : [],
+      );
+      for (const lower of lowers) {
+        if (yield* reachesHardware(lower, depth - 1)) return true;
       }
-      if (!uplinked) isolated.add(name);
+      return false;
+    });
+  const isolated = new Set<string>();
+  for (const name of names) {
+    if (!(yield* exists(`${root}/${name}/bridge`))) continue;
+    let uplinked = false;
+    for (const port of yield* list(`${root}/${name}/brif`)) {
+      if (yield* reachesHardware(port, 3)) {
+        uplinked = true;
+        break;
+      }
     }
-    return isolated;
-  },
-);
+    if (!uplinked) isolated.add(name);
+  }
+  return isolated;
+});
 
 /**
  * AWS, GCP, Azure, DigitalOcean, Hetzner, Linode, Vultr, and Oracle all serve
@@ -165,11 +168,12 @@ const probeCloudMetadata = Effect.callback<boolean>((resume) => {
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const platform = yield* HostProcess.Platform;
   const config = yield* ServerConfig.ServerConfig;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
+  const platform = yield* HostProcess.Platform;
   const fileSystem = yield* FileSystem.FileSystem;
+  const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   // Only the service default listens on every interface without being asked,
   // so only it checks once whether it runs in a cloud. The check starts now so
@@ -188,7 +192,7 @@ export const make = Effect.gen(function* () {
   const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
     const isCloudVm = yield* onCloudVm;
     const captureSeq = ++boundCaptureSeq;
-    const interfaces = NodeOS.networkInterfaces();
+    const interfaces = networkInterfaces();
     const isolatedBridges =
       platform === "linux" && isWildcardHost(config.host)
         ? yield* readIsolatedLinuxBridges(Object.keys(interfaces)).pipe(
@@ -204,15 +208,13 @@ export const make = Effect.gen(function* () {
       ...(isolatedBridges === undefined ? {} : { isolatedBridges }),
     });
     const servedUrl = yield* Ref.get(servedEndpoint);
+    // Order by interface capture time so a slower bridge check cannot regress a newer sample.
     const endpoints =
       latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
         ? latestBoundCapture.endpoints
         : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
     return Option.isSome(servedUrl)
-      ? [
-          ...endpoints,
-          { kind: "tailnet", httpBaseUrl: servedUrl.value } satisfies ServerDirectEndpoint,
-        ]
+      ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
       : endpoints;
   });
 
@@ -252,6 +254,11 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(DirectEndpoints, make);
 
+/**
+ * Starts one full discovery in the caller's scope for a config subscription.
+ * `initial` feeds the first snapshot: the settled result, else whichever of it
+ * and a fresh bound scan ends first. `settled` delivers the full result later.
+ */
 export const startDiscovery = Effect.fn("DirectEndpoints.startDiscovery")(function* (
   service: DirectEndpoints["Service"],
 ) {

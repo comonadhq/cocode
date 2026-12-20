@@ -1,3 +1,5 @@
+import { ServerConfig } from "../../config.ts";
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import type { CodexSettings } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -54,6 +56,7 @@ function readCodexTokenUsage(value: unknown): CodexTokenUsage | null {
   return isCodexTokenUsage(usage) ? usage : null;
 }
 
+// Every move of the baseline dates it, so an older snapshot re-emitted later is never a rewind.
 function dateCodexBaseline(state: CodexScanState, timestampMs: number) {
   state.latestCumulativeAtMs = Math.max(state.latestCumulativeAtMs ?? timestampMs, timestampMs);
 }
@@ -74,6 +77,7 @@ function advanceCodexUsage(previous: CodexTokenUsage | null, last: CodexTokenUsa
 
 const CodexSpeed = Schema.Literals(["standard", "fast", "ultrafast"]);
 
+// What a request is billed as is fixed when it is read, not when a later snapshot reconciles it.
 const CodexUnreportedRequest = Schema.Struct({
   timestampMs: Schema.Finite,
   model: Schema.String,
@@ -115,6 +119,8 @@ function unreportedRequests(
   );
 }
 
+// A rewound snapshot vouches only for the request it reports, so the anonymous requests read before
+// it can be neither billed nor ruled out as that request's prefix.
 function discardedRequests(
   pending: readonly CodexUnreportedRequest[] | undefined,
   last: CodexTokenUsage,
@@ -135,6 +141,7 @@ export const CodexScanState = Schema.Struct({
   sessionId: Schema.mutableKey(Schema.String),
   lastUsageSignature: Schema.mutableKey(Schema.NullOr(Schema.String)),
   lastCumulativeUsage: Schema.mutableKey(Schema.NullOr(CodexTokenUsage)),
+  // Optional so scan states cached before these fields existed stay valid.
   sequenceStartSignature: Schema.mutableKey(Schema.optionalKey(Schema.String)),
   latestCumulativeAtMs: Schema.mutableKey(Schema.optionalKey(Schema.Finite)),
   // `token_usage_record` usage since the last cumulative snapshot, one entry per record.
@@ -198,6 +205,10 @@ function isForkCopy(state: CodexScanState, timestampMs: number): boolean {
   return false;
 }
 
+/**
+ * Identified request-ledger entries report spending independently of context snapshots.
+ * Legacy snapshots validate request deltas against cumulative counters.
+ */
 export function parseCodexLine(line: string, state: CodexScanState): readonly UsageRecord[] {
   let parsed: unknown;
   try {
@@ -247,6 +258,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     return [];
   }
 
+  // Request ledgers include spending that context snapshots can omit.
   if (record["type"] === "token_usage_record") {
     const timestampMs = parseTimestampMs(record["timestamp"]);
     const usage = readCodexTokenUsage(payloadRecord["usage"]);
@@ -357,9 +369,14 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     // Only the same event is a replay; a later request can restart with identical counters.
     if (restarted && sequenceStart === state.sequenceStartSignature) {
       state.lastCumulativeUsage = previous;
+      // The retained baseline keeps its own age; one of unknown age must not take the replay's.
       if (latestCumulativeAtMs === undefined) delete state.latestCumulativeAtMs;
       return [];
     }
+    // Forks and paginated continuations can inherit totals without copying a counter snapshot, and
+    // a later request can continue from an earlier snapshot; a re-emitted old snapshot is not later.
+    // Only bill the latest request, and require the unseen prefix to be valid usage too. A baseline
+    // of unknown age (a scan state cached before every move dated it) cannot order the snapshot.
     const lowered =
       previous !== null && CODEX_USAGE_FIELDS.some((key) => cumulative[key] < previous[key]);
     const rewound =
@@ -373,6 +390,8 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     if (!restarted && !reconciled) {
       const bridged = unreportedRequests(previous, cumulative, last, pending);
       if (bridged === null) {
+        // A rejected snapshot from before the baseline's time is a replay, not the next baseline.
+        // At the baseline's own time only lower counters are one; zeroed counters still rebase.
         const replayed =
           latestCumulativeAtMs !== undefined &&
           (timestampMs < latestCumulativeAtMs ||
@@ -508,7 +527,7 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
 
 export const codexUsageReader: ProviderUsageReader<
   CodexSettings,
-  Path.Path | CodexUsageHistory.CodexUsageHistory
+  Path.Path | CodexUsageHistory.CodexUsageHistory | ServerConfig
 > = {
   kind: "transcripts",
   provider: "codex",
@@ -540,7 +559,11 @@ export const codexUsageReader: ProviderUsageReader<
     }
     return speeds;
   }),
-  directories: Effect.fn("codexUsageReader.directories")(function* ({ config, environment }) {
+  directories: Effect.fn("codexUsageReader.directories")(function* ({
+    instanceId,
+    config,
+    environment,
+  }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const environmentHome = environment.CODEX_HOME?.trim();
@@ -549,6 +572,16 @@ export const codexUsageReader: ProviderUsageReader<
         ? { ...config, homePath: environmentHome }
         : config,
     );
-    return [{ dir: path.resolve(layout.sharedHomePath, "sessions") }];
+    const sessionsDir = path.resolve(layout.sharedHomePath, "sessions");
+    return [
+      {
+        dir: sessionsDir,
+        transcriptDirs: [
+          sessionsDir,
+          path.resolve(layout.sharedHomePath, "archived_sessions"),
+          CodexSampleUsage.instanceDirectory(path, (yield* ServerConfig).stateDir, instanceId),
+        ],
+      },
+    ];
   }),
 };

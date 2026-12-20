@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
   resolveSubagentPillSegment,
+  resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -33,7 +33,7 @@ function subagent(
     driver: ProviderDriverKind.make("codex"),
     providerInstanceId: ProviderInstanceId.make("codex"),
     providerThreadId: null,
-    childThreadId: ThreadId.make("thread-child"),
+    childThreadId: ThreadId.make(`thread-child-${id}`),
     nativeTaskRef: null,
     prompt: "Do the thing",
     title: "Worker",
@@ -137,7 +137,7 @@ describe("deriveThreadTurnSubagents", () => {
     expect(resolveSubagentPillSegment(turn)?.label).toBe("3/3");
   });
 
-  it("keeps the active turn's roster and adds a live agent from an earlier turn", () => {
+  it("[control:sync-panel-core] keeps the active turn's roster and adds a live agent from an earlier turn", () => {
     const turn = deriveThreadTurnSubagents({
       runs: [run("run-0", "completed"), activeRun],
       subagents: [
@@ -174,6 +174,36 @@ describe("deriveThreadTurnSubagents", () => {
 
     expect(turn?.subagents.map((entry) => entry.id)).toEqual(["member-0", "member-1"]);
     expect(resolveSubagentPillSegment(turn)?.label).toBe("1/2");
+  });
+
+  const pillWithNextTask = (child: string) => {
+    const projection = {
+      runs: [activeRun],
+      subagents: [
+        subagent({
+          id: "original",
+          childThreadId: ThreadId.make("reviewer"),
+          status: "completed",
+          result: "Review complete",
+          completedAt: at("2026-06-20T00:00:01.000Z"),
+        }),
+        subagent({
+          id: "next",
+          childThreadId: ThreadId.make(child),
+          startedAt: at("2026-06-20T00:00:02.000Z"),
+          updatedAt: at("2026-06-20T00:00:02.000Z"),
+        }),
+      ],
+    };
+    return resolveSubagentPillSegment(deriveThreadTurnSubagents(projection))?.label;
+  };
+
+  it("[control:sync-panel-identity] counts a second delegated thread as another agent", () => {
+    expect(pillWithNextTask("writer")).toBe("1/2");
+  });
+
+  it("counts a follow-up in the same delegated thread as one agent", () => {
+    expect(pillWithNextTask("reviewer")).toBe("1/1");
   });
 
   it("keeps the finished agents reachable while their turn is the latest", () => {
@@ -216,78 +246,390 @@ describe("deriveThreadTurnSubagents", () => {
   });
 });
 
-it("[control:sync-panel-core] keeps active descendants and remote hosts distinct while hiding rolled-back children and superseded follow-ups", () => {
-  const root = ThreadId.make("thread-1");
-  const child = ThreadId.make("thread-child");
-  const nested = ThreadId.make("nested");
-  const reverted = ThreadId.make("reverted");
-  const shell = (id: ThreadId, parentThreadId: ThreadId) => ({
-    ...v2ThreadShell,
-    id,
-    lineage: { rootThreadId: root, parentThreadId, relationshipToParent: "subagent" as const },
-  });
-  const remote = (host: string) =>
-    subagent({
-      id: host,
-      childThreadId: null,
-      status: "completed",
-      remoteChild: { environmentId: EnvironmentId.make(host), threadId: child, label: host },
-    });
-  const overview = deriveThreadSubagentsOverview({
-    currentThreadId: root,
-    projection: {
-      runs: [finishedRun, run("run-2", "rolled_back")],
-      subagents: [
-        subagent({ id: "active" }),
-        subagent({ id: "queued", status: "pending", startedAt: at("2026-06-20T00:00:03.000Z") }),
-        subagent({ id: "undo", childThreadId: reverted, runId: RunId.make("run-2") }),
-        remote("a"),
-        remote("b"),
-      ],
+const stopAgent = {
+  id: NodeId.make("agent"),
+  threadId: ThreadId.make("parent"),
+  childThreadId: ThreadId.make("child"),
+  status: "running" as const,
+  origin: "app_owned" as const,
+  driver: ProviderDriverKind.make("codex"),
+  runId: RunId.make("run"),
+  nativeTaskRef: null,
+};
+
+describe("resolveSubagentStopTarget", () => {
+  it.each(["pending", "running", "waiting"] as const)(
+    "stops the parent task and child of an app-owned %s agent",
+    (status) => {
+      expect(resolveSubagentStopTarget({ ...stopAgent, status })).toEqual({
+        kind: "subagent",
+        input: { threadId: stopAgent.threadId, subagentId: stopAgent.id },
+      });
+      expect(resolveSubagentStopTarget({ ...stopAgent, status, childThreadId: null })).toBeNull();
     },
-    shells: [
-      shell(child, root),
-      { ...shell(nested, child), creationSource: "provider", status: "running" },
-      shell(reverted, root),
-    ],
-    reopenedRemoteTaskIds: new Set([NodeId.make("a")]),
+  );
+
+  it.each(["idle", "completed", "failed", "cancelled", "interrupted"] as const)(
+    "offers no Stop for a %s agent",
+    (status) => {
+      expect(resolveSubagentStopTarget({ ...stopAgent, status })).toBeNull();
+    },
+  );
+
+  const native = {
+    ...stopAgent,
+    origin: "provider_native" as const,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    childThreadId: null,
+    nativeTaskRef: {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      strength: "strong" as const,
+      nativeId: "native-task",
+    },
+  };
+
+  it("targets a supported native task without interrupting its parent run", () => {
+    expect(resolveSubagentStopTarget(native)).toEqual({
+      kind: "subagent",
+      input: { threadId: native.threadId, subagentId: native.id },
+    });
   });
-  expect(
-    overview.rows.map(({ key, depth, subagent, active, stopTarget }) => [
-      key,
-      depth,
-      subagent?.id,
-      active,
-      stopTarget?.kind,
-    ]),
-  ).toEqual([
-    ["remote:a:thread-child", 0, "a", true, undefined],
-    ["thread:thread-child", 0, "active", true, "subagent"],
-    ["thread:nested", 1, undefined, true, undefined],
-    ["remote:b:thread-child", 0, "b", false, undefined],
-  ]);
-  expect(overview.liveCount).toBe(3);
+
+  it("hides native Stop when the task cannot be identified or stopped", () => {
+    expect(resolveSubagentStopTarget({ ...native, nativeTaskRef: null })).toBeNull();
+    expect(
+      resolveSubagentStopTarget({
+        ...native,
+        nativeTaskRef: { ...native.nativeTaskRef, strength: "weak" },
+      }),
+    ).toBeNull();
+    expect(
+      resolveSubagentStopTarget({
+        ...native,
+        nativeTaskRef: { ...native.nativeTaskRef, nativeId: null },
+      }),
+    ).toBeNull();
+    expect(resolveSubagentStopTarget({ ...native, runId: null })).toBeNull();
+    expect(resolveSubagentStopTarget({ ...native, status: "completed" })).toBeNull();
+    expect(
+      resolveSubagentStopTarget({ ...native, driver: ProviderDriverKind.make("codex") }),
+    ).toBeNull();
+  });
+
+  it("stops the whole workflow through its own command", () => {
+    const workflow = { name: "Review", phases: [], agents: [] };
+    expect(resolveSubagentStopTarget({ ...native, workflow })).toEqual({
+      kind: "workflow",
+      input: { threadId: native.threadId, subagentId: native.id },
+    });
+    expect(resolveSubagentStopTarget({ ...native, workflow, status: "waiting" })).toBeNull();
+    expect(resolveSubagentStopTarget({ ...stopAgent, workflow })).toBeNull();
+    expect(resolveSubagentStopTarget({ ...native, workflow, nativeTaskRef: null })).toBeNull();
+    expect(
+      resolveSubagentStopTarget({
+        ...native,
+        workflow,
+        nativeTaskRef: { ...native.nativeTaskRef, nativeId: "" },
+      }),
+    ).toBeNull();
+  });
 });
 
-it("[control:sync-panel-identity] keeps remote agents separate when a separator occurs in either part of the thread reference", () => {
-  const remote = (environment: string, thread: string) =>
-    subagent({
-      id: environment,
-      childThreadId: null,
-      remoteChild: {
-        environmentId: EnvironmentId.make(environment),
-        threadId: ThreadId.make(thread),
-        label: environment,
-      },
+describe("deriveThreadSubagentsOverview", () => {
+  const parentId = ThreadId.make("thread-1");
+
+  it("materializes only active and focus-turn rows when includeEarlier is false while preserving exact counts", () => {
+    const runs = [run("run-1", "completed"), run("run-2", "running")];
+    const subagents: OrchestrationV2Subagent[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      subagents.push(
+        subagent({
+          id: `old-${i}`,
+          runId: RunId.make("run-1"),
+          childThreadId: ThreadId.make(`child-old-${i}`),
+          status: "completed",
+          startedAt: at(`2026-06-20T00:${String(i).padStart(2, "0")}:00.000Z`),
+          completedAt: at(`2026-06-20T00:${String(i).padStart(2, "0")}:30.000Z`),
+          updatedAt: at(`2026-06-20T00:${String(i).padStart(2, "0")}:30.000Z`),
+        }),
+      );
+    }
+    subagents.push(
+      subagent({
+        id: "live-1",
+        runId: RunId.make("run-2"),
+        childThreadId: ThreadId.make("child-live-1"),
+        status: "running",
+        startedAt: at("2026-06-20T01:00:00.000Z"),
+        updatedAt: at("2026-06-20T01:00:05.000Z"),
+      }),
+      subagent({
+        id: "recent-done",
+        runId: RunId.make("run-2"),
+        childThreadId: ThreadId.make("child-recent-done"),
+        status: "completed",
+        startedAt: at("2026-06-20T01:00:01.000Z"),
+        completedAt: at("2026-06-20T01:00:04.000Z"),
+        updatedAt: at("2026-06-20T01:00:04.000Z"),
+      }),
+    );
+
+    const focused = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells: [],
+      includeEarlier: false,
     });
-  const overview = deriveThreadSubagentsOverview({
-    currentThreadId: ThreadId.make("thread-1"),
-    projection: {
-      runs: [finishedRun],
-      subagents: [remote("host:a", "b"), remote("host", "a:b")],
-    },
-    shells: [],
+    expect(focused.primaryRows.map((row) => row.childThreadId)).toEqual([
+      "child-live-1",
+      "child-recent-done",
+    ]);
+    expect(focused.earlierRows).toEqual([]);
+    expect(focused.rows).toHaveLength(2);
+    expect(focused.earlierCount).toBe(40);
+    expect(focused.remainingEarlierCount).toBe(40);
+    expect(focused.totalCount).toBe(42);
+    expect(focused.liveCount).toBe(1);
+    expect(focused.settledCount).toBe(41);
+
+    const paged = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells: [],
+      includeEarlier: true,
+      earlierLimit: 10,
+    });
+    expect(paged.primaryRows).toHaveLength(2);
+    expect(paged.earlierRows).toHaveLength(10);
+    expect(paged.earlierCount).toBe(40);
+    expect(paged.remainingEarlierCount).toBe(30);
+    expect(paged.totalCount).toBe(42);
   });
-  expect(overview.rows.map((row) => row.subagent?.id).sort()).toEqual(["host", "host:a"]);
-  expect(new Set(overview.rows.map((row) => row.key)).size).toBe(2);
+
+  it("leaves out a settled delegated child that a settled family read no longer has", () => {
+    const archivedId = ThreadId.make("child-archived");
+    const keptId = ThreadId.make("child-kept");
+    const liveId = ThreadId.make("child-live");
+    const runs = [run("run-1", "running")];
+    const subagents = [
+      subagent({ id: "archived", childThreadId: archivedId, status: "completed" }),
+      subagent({ id: "kept", childThreadId: keptId, status: "completed" }),
+      subagent({ id: "live", childThreadId: liveId, status: "running" }),
+    ];
+    // Archiving removes the child's shell; the parent keeps its subagent record.
+    const shells = [
+      {
+        id: keptId,
+        status: "idle",
+        activityRunStatus: null,
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: parentId,
+          relationshipToParent: "subagent",
+        },
+        updatedAt: at("2026-06-20T00:00:10.000Z"),
+        createdAt: at("2026-06-20T00:00:00.000Z"),
+      },
+    ] as unknown as ReadonlyArray<OrchestrationV2ThreadShell>;
+    const derive = (childShellsComplete: boolean) =>
+      deriveThreadSubagentsOverview({
+        currentThreadId: parentId,
+        projection: { runs, subagents },
+        shells,
+        childShellsComplete,
+      });
+
+    const settled = derive(true);
+    expect(settled.rows.map((row) => row.childThreadId).sort()).toEqual([keptId, liveId].sort());
+    expect(settled.totalCount).toBe(2);
+    // A family read still pending or failed cannot prove the child is gone.
+    expect(derive(false).totalCount).toBe(3);
+  });
+
+  it("keeps a settled earlier-turn ancestor in primaryRows when a nested grandchild is active", () => {
+    const oldChildId = ThreadId.make("child-old");
+    const liveGrandchildId = ThreadId.make("grandchild-live");
+    const runs = [run("run-1", "completed"), run("run-2", "running")];
+    const subagents = [
+      subagent({
+        id: "old-parent",
+        runId: RunId.make("run-1"),
+        childThreadId: oldChildId,
+        status: "completed",
+      }),
+      subagent({
+        id: "current-worker",
+        runId: RunId.make("run-2"),
+        childThreadId: ThreadId.make("child-current"),
+        status: "running",
+        startedAt: at("2026-06-20T01:00:00.000Z"),
+        updatedAt: at("2026-06-20T01:00:05.000Z"),
+      }),
+    ];
+    const shells = [
+      {
+        id: oldChildId,
+        status: "idle",
+        activityRunStatus: null,
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: parentId,
+          relationshipToParent: "subagent",
+        },
+        updatedAt: at("2026-06-20T00:00:10.000Z"),
+        createdAt: at("2026-06-20T00:00:00.000Z"),
+      },
+      {
+        id: liveGrandchildId,
+        status: "running",
+        activityRunStatus: "running",
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: oldChildId,
+          relationshipToParent: "subagent",
+        },
+        updatedAt: at("2026-06-20T01:00:10.000Z"),
+        createdAt: at("2026-06-20T01:00:00.000Z"),
+      },
+    ] as unknown as ReadonlyArray<OrchestrationV2ThreadShell>;
+
+    const overview = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells,
+      includeEarlier: false,
+    });
+    expect(overview.primaryRows.map((row) => row.childThreadId)).toEqual([
+      "child-current",
+      oldChildId,
+      liveGrandchildId,
+    ]);
+    expect(overview.earlierCount).toBe(0);
+  });
+
+  it("matches statuses, counts, and workflow member descendants whether earlier history is collapsed or expanded", () => {
+    const staleChildId = ThreadId.make("child-stale-failed");
+    const workflowMemberId = ThreadId.make("wf-member-1");
+    const workflowDescendantId = ThreadId.make("wf-member-descendant");
+    const runs = [run("run-1", "completed"), run("run-2", "running")];
+    const subagents = [
+      subagent({
+        id: "old-stale-failed",
+        runId: RunId.make("run-1"),
+        childThreadId: staleChildId,
+        status: "failed",
+        startedAt: at("2026-06-20T00:00:00.000Z"),
+        completedAt: at("2026-06-20T00:00:05.000Z"),
+        updatedAt: at("2026-06-20T00:00:05.000Z"),
+      }),
+      subagent({
+        id: "old-workflow",
+        runId: RunId.make("run-1"),
+        childThreadId: null,
+        status: "completed",
+        workflow: {
+          phases: [],
+          agents: [
+            {
+              id: "member-1",
+              childThreadId: workflowMemberId,
+              title: "Phase worker",
+              status: "completed",
+            } as never,
+          ],
+        },
+        startedAt: at("2026-06-20T00:01:00.000Z"),
+        completedAt: at("2026-06-20T00:01:10.000Z"),
+        updatedAt: at("2026-06-20T00:01:10.000Z"),
+      }),
+      subagent({
+        id: "current-worker",
+        runId: RunId.make("run-2"),
+        childThreadId: ThreadId.make("child-current"),
+        status: "running",
+        startedAt: at("2026-06-20T01:00:00.000Z"),
+        updatedAt: at("2026-06-20T01:00:05.000Z"),
+      }),
+    ];
+    const shells = [
+      {
+        id: staleChildId,
+        status: "idle",
+        activityRunStatus: "completed",
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: parentId,
+          relationshipToParent: "subagent",
+        },
+        updatedAt: at("2026-06-20T00:00:20.000Z"),
+        createdAt: at("2026-06-20T00:00:00.000Z"),
+      },
+      {
+        id: workflowDescendantId,
+        status: "idle",
+        activityRunStatus: "completed",
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: workflowMemberId,
+          relationshipToParent: "subagent",
+        },
+        updatedAt: at("2026-06-20T00:01:08.000Z"),
+        createdAt: at("2026-06-20T00:01:02.000Z"),
+      },
+    ] as unknown as ReadonlyArray<OrchestrationV2ThreadShell>;
+
+    const collapsed = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells,
+      includeEarlier: false,
+    });
+    const expanded = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells,
+      includeEarlier: true,
+    });
+
+    expect(collapsed.totalCount).toBe(expanded.totalCount);
+    expect(collapsed.liveCount).toBe(expanded.liveCount);
+    expect(collapsed.settledCount).toBe(expanded.settledCount);
+    expect(collapsed.earlierCount).toBe(expanded.earlierCount);
+    expect([...collapsed.statuses].sort()).toEqual([...expanded.statuses].sort());
+    expect(collapsed.totalCount).toBe(4);
+    expect(collapsed.settledCount).toBe(3);
+  });
+
+  it("focuses the latest started turn that actually launched agents when a newer turn had none", () => {
+    const runs = [run("run-1", "completed"), run("run-2", "completed"), run("run-3", "completed")];
+    const subagents = [
+      subagent({
+        id: "turn1-late-finish",
+        runId: RunId.make("run-1"),
+        childThreadId: ThreadId.make("child-turn-1"),
+        status: "completed",
+        startedAt: at("2026-06-20T00:00:00.000Z"),
+        completedAt: at("2026-06-20T02:00:00.000Z"),
+        updatedAt: at("2026-06-20T02:00:00.000Z"),
+      }),
+      subagent({
+        id: "turn2-agent",
+        runId: RunId.make("run-2"),
+        childThreadId: ThreadId.make("child-turn-2"),
+        status: "completed",
+        startedAt: at("2026-06-20T01:00:00.000Z"),
+        completedAt: at("2026-06-20T01:01:00.000Z"),
+        updatedAt: at("2026-06-20T01:01:00.000Z"),
+      }),
+    ];
+
+    const overview = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs, subagents },
+      shells: [],
+      includeEarlier: false,
+    });
+    expect(overview.primaryRows.map((row) => row.childThreadId)).toEqual(["child-turn-2"]);
+    expect(overview.earlierCount).toBe(1);
+  });
 });

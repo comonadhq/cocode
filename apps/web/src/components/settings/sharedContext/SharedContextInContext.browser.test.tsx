@@ -1,6 +1,10 @@
 import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@cocode/client-runtime/connection";
+import {
   ManagedRelay,
-  SharedContextAccount,
   SharedContextPage,
   createManagedRelaySession,
   managedRelaySessionAtom,
@@ -11,7 +15,15 @@ import type {
   EnvironmentThreadShell,
 } from "@cocode/client-runtime/state/models";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
+  AuthStandardClientScopes,
+  EnvironmentId,
+  ProjectId,
+  ServerConfig,
+  ThreadId,
+} from "@cocode/contracts";
 import {
   AccountId,
   AccountOverview,
@@ -28,143 +40,288 @@ import {
 } from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, fakeTimers, render } from "../../../../test/render";
-import {
-  applyLocalDeletionNoticeToConfirmMessage,
-  queryLocalDeletionDisclosure,
-  showLocalDeletionToast,
-} from "../../../cloud/localDeletionDisclosure";
-import type { sharedContextLocal } from "../../../cloud/sharedContextState";
-import { appAtomRegistry } from "../../../rpc/atomRegistry";
+
+vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay.example.test");
+
+const [
+  { act, fakeTimers, render },
+  {
+    applyLocalDeletionNoticeToConfirmMessage,
+    queryLocalDeletionDisclosure,
+    showLocalDeletionToast,
+  },
+  { sharedContextAccount, sharedContextLocal },
+  { environmentCatalog },
+  { connectionAtomRuntime },
+  { runtime },
+  { appAtomRegistry },
+  { serverEnvironment },
+  { environmentSession },
+  { environmentShell },
+  { environmentThreadShells },
+  { useCommandPaletteSharedContextItems },
+  { toastManager },
+  { SharedContextActionHost },
+  { SharedContextEnvironmentSummary },
+  { SharedContextProjectSection },
+  { SharedContextThreadControls },
+  { clearSharedContextAction },
+  { currentSharedContextSessionKey },
+] = await Promise.all([
+  import("../../../../test/render"),
+  import("../../../cloud/localDeletionDisclosure"),
+  import("../../../cloud/sharedContextState"),
+  import("../../../connection/catalog"),
+  import("../../../connection/runtime"),
+  import("../../../lib/runtime"),
+  import("../../../rpc/atomRegistry"),
+  import("../../../state/server"),
+  import("../../../state/session"),
+  import("../../../state/shell"),
+  import("../../../state/threads"),
+  import("../../CommandPaletteSharedContextItems"),
+  import("../../ui/toast"),
+  import("./SharedContextActionHost"),
+  import("./SharedContextEnvironmentSummary"),
+  import("./SharedContextProjectSection"),
+  import("./SharedContextThreadControls"),
+  import("./sharedContextActionState"),
+  import("./sharedContextFocus"),
+]);
 import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping";
-import { useCommandPaletteSharedContextItems } from "../../CommandPaletteSharedContextItems";
-import { toastManager } from "../../ui/toast";
-import { SharedContextActionHost } from "./SharedContextActionHost";
-import { SharedContextEnvironmentSummary } from "./SharedContextEnvironmentSummary";
-import { SharedContextProjectSection } from "./SharedContextProjectSection";
-import { SharedContextThreadControls } from "./SharedContextThreadControls";
-import { clearSharedContextAction } from "./sharedContextActionState";
-import { currentSharedContextSessionKey } from "./sharedContextFocus";
 
 type RelayClient = ManagedRelay.ManagedRelayClient["Service"];
 type StatusRun = (typeof sharedContextLocal)["status"]["run"];
 type RemoveHeldRun = (typeof sharedContextLocal)["removeHeld"]["run"];
 type OverviewInput = typeof AccountOverview.Encoded;
 
-const harness = await vi.hoisted(async () => {
-  const EffectMod = await import("effect/Effect");
-  const { Atom: AtomMod } = await import("effect/reactivity");
-  const state: {
-    sharedContextQuery: RelayClient["sharedContextQuery"];
-    sharedContextControl: RelayClient["sharedContextControl"];
-    status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
-    removeHeld: (input: Parameters<RemoveHeldRun>[1]) => ReturnType<RemoveHeldRun>;
-    environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
-    projects: ReadonlyArray<EnvironmentProject>;
-    threadShellAtom: Atom.Writable<EnvironmentThreadShell | null>;
-    manager: SharedContextAccount.SharedContextAccountManager | undefined;
-    pageAtomCalls: number;
-  } = {
-    sharedContextQuery: () => EffectMod.die("unconfigured sharedContextQuery"),
-    sharedContextControl: () => EffectMod.die("unconfigured sharedContextControl"),
-    status: () => EffectMod.never,
-    removeHeld: () => EffectMod.void,
-    environments: [],
-    projects: [],
-    threadShellAtom: AtomMod.make<EnvironmentThreadShell | null>(null).pipe(AtomMod.keepAlive),
-    manager: undefined,
-    pageAtomCalls: 0,
-  };
-  return state;
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+const realRelay = await runtime.runPromise(ManagedRelay.ManagedRelayClient);
+
+const harness: {
+  sharedContextQuery: RelayClient["sharedContextQuery"];
+  sharedContextControl: RelayClient["sharedContextControl"];
+  status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
+  removeHeld: (input: Parameters<RemoveHeldRun>[1]) => ReturnType<RemoveHeldRun>;
+  threadShellAtom: Atom.Writable<EnvironmentThreadShell | null>;
+  pageAtomCalls: number;
+} = {
+  sharedContextQuery: () => Effect.die("unconfigured sharedContextQuery"),
+  sharedContextControl: () => Effect.die("unconfigured sharedContextControl"),
+  status: () => Effect.never,
+  removeHeld: () => Effect.void,
+  threadShellAtom: Atom.make<EnvironmentThreadShell | null>(null).pipe(Atom.keepAlive),
+  pageAtomCalls: 0,
+};
+
+const originalPageAtom = sharedContextAccount.pageAtom.bind(sharedContextAccount);
+vi.spyOn(realRelay, "sharedContextQuery").mockImplementation((input) =>
+  harness.sharedContextQuery(input),
+);
+vi.spyOn(realRelay, "sharedContextControl").mockImplementation((input) =>
+  harness.sharedContextControl(input),
+);
+if (realRelay.querySuppressions !== undefined) {
+  vi.spyOn(realRelay, "querySuppressions").mockImplementation(() =>
+    Effect.die("in-context controls must never query suppressions"),
+  );
+}
+vi.spyOn(realRelay, "listEnvironments").mockImplementation(() => Effect.succeed([]));
+vi.spyOn(sharedContextAccount, "pageAtom").mockImplementation((options) => {
+  harness.pageAtomCalls += 1;
+  return originalPageAtom(options);
 });
+vi.spyOn(sharedContextLocal.status, "run").mockImplementation((_registry, input) =>
+  harness.status(input),
+);
+vi.spyOn(sharedContextLocal.removeHeld, "run").mockImplementation((_registry, input) =>
+  harness.removeHeld(input),
+);
+vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockImplementation(
+  () => harness.threadShellAtom,
+);
 
-vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const { ManagedRelay: RelayMod, SharedContextAccount: AccountMod } =
-    await import("@cocode/client-runtime/relay");
-  const EffectMod = await import("effect/Effect");
-  const LayerMod = await import("effect/Layer");
-  const SecureRandomMod = await import("effect/crypto/SecureRandom");
-  const { Atom: AtomMod } = await import("effect/reactivity");
+let activeRegistry: AtomRegistry.AtomRegistry = AtomRegistry.make();
+let activeCleanup: DisposableStack | null = null;
 
-  let randomSeq = 0;
-  const relayService = RelayMod.ManagedRelayClient.of({
-    relayUrl: "https://relay.example.test",
-    sharedContextQuery: (input) => harness.sharedContextQuery(input),
-    sharedContextControl: (input) => harness.sharedContextControl(input),
-    querySuppressions: () => EffectMod.die("in-context controls must never query suppressions"),
-    listEnvironments: () => EffectMod.die("unused"),
-    listDevices: () => EffectMod.die("unused"),
-    listHostRequests: () => EffectMod.die("unused"),
-    approveHostRequest: () => EffectMod.die("unused"),
-    rejectHostRequest: () => EffectMod.die("unused"),
-    createEnvironmentLinkChallenge: () => EffectMod.die("unused"),
-    linkEnvironment: () => EffectMod.die("unused"),
-    unlinkEnvironment: () => EffectMod.die("unused"),
-    getEnvironmentStatus: () => EffectMod.die("unused"),
-    connectEnvironment: () => EffectMod.die("unused"),
-    registerDevice: () => EffectMod.die("unused"),
-    unregisterDevice: () => EffectMod.die("unused"),
-    registerLiveActivity: () => EffectMod.die("unused"),
-    getAgentActivitySnapshot: () => EffectMod.die("unused"),
-    resetTokenCache: EffectMod.void,
+vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => activeRegistry.get(atom));
+vi.spyOn(appAtomRegistry, "set").mockImplementation((atom, value) =>
+  activeRegistry.set(atom, value),
+);
+vi.spyOn(appAtomRegistry, "update").mockImplementation((atom, f) => activeRegistry.update(atom, f));
+vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => activeRegistry.refresh(atom));
+vi.spyOn(appAtomRegistry, "subscribe").mockImplementation((atom, listener, options) =>
+  activeRegistry.subscribe(atom, listener, options),
+);
+vi.spyOn(appAtomRegistry, "mount").mockImplementation((atom) => activeRegistry.mount(atom));
+
+function makeEnvironmentConfig(access: SharedContextFlow.EnvironmentAccess) {
+  return decodeServerConfig({
+    environment: {
+      environmentId: access.environmentId,
+      label: access.name,
+      platform: { os: "darwin", arch: "arm64" },
+      serverVersion: "1.0.0",
+      orchestrationProtocolVersion: 2,
+      capabilities: {},
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: ["one-time-token"],
+      sessionMethods: ["browser-session-cookie"],
+      sessionCookieName: "cocode_session",
+    },
+    cwd: "/work/cocode",
+    keybindingsConfigPath: "/work/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/work/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: {},
   });
-  const manager = AccountMod.createSharedContextAccountManager(
-    AtomMod.runtime(
-      LayerMod.mergeAll(
-        LayerMod.succeed(RelayMod.ManagedRelayClient, relayService),
-        LayerMod.succeed(
-          SecureRandomMod.SecureRandom,
-          SecureRandomMod.make((size) => new Uint8Array(size).fill(++randomSeq)),
-        ),
+}
+
+function createSeededRegistry(
+  environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>,
+  projects: ReadonlyArray<EnvironmentProject>,
+) {
+  const stack = new DisposableStack();
+  const skip = { skipInitialRun: true } as const;
+  const entries = new Map<EnvironmentId, ConnectionCatalogEntry>();
+  type RegistryInitialValue = NonNullable<
+    Parameters<typeof AtomRegistry.make>[0]
+  >["initialValues"] extends Iterable<infer Entry> | undefined
+    ? Entry
+    : never;
+  const initialValues: Array<RegistryInitialValue> = [
+    Atom.initialValue(connectionAtomRuntime, AsyncResult.success(Context.empty()) as never, skip),
+    Atom.initialValue(environmentCatalog.networkStatusAtom, AsyncResult.success("online"), skip),
+  ];
+  const toMount: Array<Atom.Atom<unknown>> = [];
+
+  for (const access of environments) {
+    const target = new PrimaryConnectionTarget({
+      environmentId: access.environmentId,
+      label: access.name,
+      httpBaseUrl: `http://${access.environmentId}.local:12345`,
+      wsBaseUrl: `ws://${access.environmentId}.local:12345/ws`,
+    });
+    entries.set(access.environmentId, { target, profile: Option.none(), enabled: true });
+    const config = makeEnvironmentConfig(access);
+    const scopes = AuthStandardClientScopes.filter(
+      (scope) =>
+        (access.canWriteSettings || scope !== AuthSettingsWriteScope) &&
+        (access.canReadFiles || scope !== AuthFilesystemReadScope),
+    );
+    const envProjects = projects
+      .filter((project) => project.environmentId === access.environmentId)
+      .map(({ environmentId: _envId, ...shell }) => ({
+        ...shell,
+        repositoryIdentity: shell.repositoryIdentity ?? null,
+      }));
+    const stateAtom = environmentCatalog.stateAtom(access.environmentId);
+    const configAtom = serverEnvironment.configProjection({
+      environmentId: access.environmentId,
+      input: {},
+    });
+    const initialConfigAtom = environmentSession.initialConfigAtom(access.environmentId);
+    const sessionAtom = environmentSession.sessionStateAtom(access.environmentId);
+    const shellAtom = environmentShell.stateAtom(access.environmentId);
+
+    initialValues.push(
+      Atom.initialValue(
+        stateAtom,
+        AsyncResult.success({
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          phase: access.connected ? "connected" : "offline",
+        }),
+        skip,
       ),
+      Atom.initialValue(
+        configAtom,
+        AsyncResult.success({
+          config,
+          latestEvent: { version: 1, type: "snapshot", config },
+          source: "live",
+        }),
+        skip,
+      ),
+      Atom.initialValue(initialConfigAtom, AsyncResult.success(Option.some(config)), skip),
+      Atom.initialValue(
+        environmentSession.preparedConnectionAtom(access.environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        environmentSession.transportSessionAtom(access.environmentId),
+        AsyncResult.success(Option.none()),
+        skip,
+      ),
+      Atom.initialValue(
+        sessionAtom,
+        AsyncResult.success({
+          authenticated: true,
+          scopes: [...scopes],
+          auth: config.auth,
+          sessionMethod: "browser-session-cookie",
+          expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+        }),
+        skip,
+      ),
+      Atom.initialValue(
+        shellAtom,
+        AsyncResult.success({
+          status: "live",
+          snapshot: Option.some({
+            schemaVersion: 1,
+            snapshotSequence: 1,
+            projects: envProjects,
+            threads: [],
+            archivedThreads: [],
+          }),
+          error: Option.none(),
+          generation: 1,
+          removedAt: new Map(),
+        }),
+        skip,
+      ),
+    );
+    toMount.push(stateAtom, configAtom, initialConfigAtom, sessionAtom, shellAtom);
+  }
+
+  initialValues.push(
+    Atom.initialValue(
+      environmentCatalog.catalogAtom,
+      AsyncResult.success({ isReady: true, entries }),
+      skip,
     ),
   );
-  harness.manager = manager;
-  const wrappedManager: SharedContextAccount.SharedContextAccountManager = {
-    ...manager,
-    pageAtom: (options) => {
-      harness.pageAtomCalls += 1;
-      return manager.pageAtom(options);
-    },
-  };
-  return {
-    ...actual,
-    sharedContextAccount: wrappedManager,
-    sharedContextLocal: {
-      ...actual.sharedContextLocal,
-      status: {
-        ...actual.sharedContextLocal.status,
-        run: (_registry, input) => harness.status(input),
-      },
-      removeHeld: {
-        ...actual.sharedContextLocal.removeHeld,
-        run: (_registry, input) => harness.removeHeld(input),
-      },
-    },
-  };
-});
+  toMount.push(environmentCatalog.catalogAtom, environmentCatalog.networkStatusAtom);
 
-vi.mock(import("./useSharedContextEnvironments"), () => ({
-  useSharedContextEnvironments: () => harness.environments,
-}));
-
-vi.mock(import("../../../state/entities"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...actual,
-    useProjects: () => harness.projects,
-    useQuietThreadShell: () => useAtomValue(harness.threadShellAtom),
-  };
-});
+  const registry = AtomRegistry.make({ initialValues });
+  stack.defer(() => registry.dispose());
+  for (const atom of toMount) {
+    stack.defer(registry.mount(atom));
+  }
+  return { registry, stack };
+}
 
 const userToken = (sub: string) => {
   const encode = (value: unknown) =>
@@ -294,11 +451,13 @@ function setup(
     readonly overview?: Partial<OverviewInput>;
   } = {},
 ) {
+  activeCleanup?.dispose();
+  const created = createSeededRegistry([macbookAccess], [checkout]);
+  activeRegistry = created.registry;
+  activeCleanup = created.stack;
   SharedContextPage.clearFocus();
   clearSharedContextAction(undefined, appAtomRegistry);
   harness.pageAtomCalls = 0;
-  harness.environments = [macbookAccess];
-  harness.projects = [checkout];
   const accountId = options.accountId ?? "account-a";
   const session = createManagedRelaySession({
     accountId,
@@ -347,7 +506,7 @@ it("[control:sco-s2-guest-expiry-web] flips guest notice and default delivery at
   };
 
   await using _screen = await render(
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <RegistryContext.Provider value={activeRegistry}>
       <SharedContextThreadControls
         environmentId={macbook}
         threadId={threadA}
@@ -448,7 +607,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
   // Part 1: Capable relay — delivery & capture are independent, exclusion waits for confirmed local status.
   {
     await using _screen = await render(
-      <RegistryContext.Provider value={appAtomRegistry}>
+      <RegistryContext.Provider value={activeRegistry}>
         <SharedContextThreadControls
           environmentId={macbook}
           threadId={threadA}
@@ -524,7 +683,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
       revision: 6,
       excludedThreads: [{ environmentId: macbook, threadId: threadA, excludedAt: 5 }],
     };
-    harness.manager!.refresh(appAtomRegistry);
+    sharedContextAccount.refresh(appAtomRegistry);
     await vi.waitFor(() => expect(statusCalls).toHaveLength(2));
     statusGate.resolve(
       decodeStatus({
@@ -575,7 +734,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
     );
   {
     await using _screen = await render(
-      <RegistryContext.Provider value={appAtomRegistry}>
+      <RegistryContext.Provider value={activeRegistry}>
         <SharedContextThreadControls
           environmentId={macbook}
           threadId={threadA}
@@ -596,7 +755,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
   });
   {
     await using _screen = await render(
-      <RegistryContext.Provider value={appAtomRegistry}>
+      <RegistryContext.Provider value={activeRegistry}>
         <SharedContextThreadControls
           environmentId={macbook}
           threadId={threadA}
@@ -747,7 +906,7 @@ it("[control:sco-s2-localdelete-unknown-web] [control:sco-s2-localdelete-target-
   });
 
   await using _screen = await render(
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <RegistryContext.Provider value={activeRegistry}>
       <SharedContextActionHost />
     </RegistryContext.Provider>,
   );
@@ -818,7 +977,7 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
   }
 
   await using screen = await render(
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <RegistryContext.Provider value={activeRegistry}>
       <SharedContextActionHost />
       <SharedContextProjectSection members={[memberCheckout]} />
       <SharedContextEnvironmentSummary
@@ -861,7 +1020,7 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
   });
 
   // Palette command selected while another flow holds the shared busy lock waits for release instead of stalling permanently.
-  const externalToken = harness.manager!.beginBusy(appAtomRegistry, {
+  const externalToken = sharedContextAccount.beginBusy(appAtomRegistry, {
     kind: "row",
     key: "other:in-flight",
   });
@@ -869,7 +1028,7 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
   await userEvent.click(screen.getByRole("button", { name: /Add memory/ }));
   expect(page.getByRole("dialog", { name: "Add a memory" }).query()).toBeNull();
   await act(() => {
-    harness.manager!.endBusy(appAtomRegistry, externalToken!, { keepReloading: false });
+    sharedContextAccount.endBusy(appAtomRegistry, externalToken!, { keepReloading: false });
   });
   const addMemoryDialog = page.getByRole("dialog", { name: "Add a memory" });
   await expect.element(addMemoryDialog).toBeVisible();

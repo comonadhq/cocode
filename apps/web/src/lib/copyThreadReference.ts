@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { formatFilePathForClipboard } from "@cocode/client-runtime/media-actions";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
@@ -17,21 +18,25 @@ import {
   encodeComposerContextFragment,
 } from "@cocode/shared/composerContextClipboard";
 import { resolvePathLinkTarget } from "@cocode/shared/fileLinks";
+import { mSource, getMessages, msg, select } from "gt-react";
 
+import { changeRequestTermKind } from "../components/pullRequest/changeRequestTerm";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { DiffPanelSelection } from "../diffPanelStore";
-import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
+import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
+import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
 let activeCopyFeedbackToastId: ReturnType<typeof toastManager.add> | null = null;
 
-interface CopyReferenceOptions {
+export interface CopyReferenceOptions {
+  /** Show a brief confirmation toast naming what was copied (used for keyboard shortcuts and command palette). */
   readonly notifySuccess?: boolean;
 }
 
-type ActiveReferenceCopyKind =
+export type ActiveReferenceCopyKind =
   | "browser-url"
   | "pull-request"
   | "issue"
@@ -45,7 +50,7 @@ export interface ActiveReferenceCopyTarget {
   readonly value: string;
   readonly description: string;
   readonly fragment?: ComposerContextClipboardFragment;
-  readonly clipboardTarget: string;
+  readonly clipboardTarget: ClipboardTarget;
   readonly paletteTitle: string;
   readonly paletteSearchTerms: ReadonlyArray<string>;
   readonly successTitle: string;
@@ -70,35 +75,93 @@ export interface ResolveActiveReferenceCopyTargetInput {
   readonly hostedAppUrl?: string | undefined;
 }
 
-function pullRequestCopyTarget(url: string): ActiveReferenceCopyTarget {
+function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveReferenceCopyTarget {
   const terminology = (
     sourceControlClients.findByChangeRequestUrl(url) ?? sourceControlClients.get(undefined)
   ).changeRequest;
-
-  const { shortLabel } = terminology;
+  const term = changeRequestTermKind(terminology);
   return {
     kind: "pull-request",
     value: url,
     description: url,
-    clipboardTarget: `${terminology.singular} link`,
-    paletteTitle: `Copy ${shortLabel} link`,
+    clipboardTarget: {
+      target: `${terminology.singular} link`,
+      unavailableMessage: msg`Clipboard API is unavailable while copying ${select(
+        { term },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )} link.`,
+      failureMessage: msg`Failed to copy ${select(
+        { term },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )} link to the clipboard.`,
+    },
+    paletteTitle: resolve(
+      msg`Copy ${select(
+        { term },
+        {
+          mr: "MR",
+          cr: "change request",
+          other: "PR",
+        },
+      )} link`,
+    ),
     paletteSearchTerms: ["copy", "pull request", "pr", "mr", "link", "url", "reference"],
-    successTitle: `${shortLabel} link copied`,
-    failureTitle: `Failed to copy ${shortLabel} link`,
+    successTitle: resolve(
+      msg`${select(
+        { term },
+        {
+          mr: "MR",
+          cr: "Change request",
+          other: "PR",
+        },
+      )} link copied`,
+    ),
+    failureTitle: resolve(
+      msg`Failed to copy ${select(
+        { term },
+        {
+          mr: "MR",
+          cr: "change request",
+          other: "PR",
+        },
+      )} link`,
+    ),
   };
 }
 
-function threadCopyTarget(target: ThreadReferenceCopyTarget): ActiveReferenceCopyTarget {
+function threadCopyTarget(
+  target: ThreadReferenceCopyTarget,
+  resolve: MessageResolver,
+): ActiveReferenceCopyTarget {
   return {
-    ...target,
-    paletteTitle: "Copy thread",
+    kind: "thread",
+    value: target.value,
+    description: target.description,
+    ...(target.fragment === undefined ? {} : { fragment: target.fragment }),
+    clipboardTarget: {
+      target: target.clipboardTarget,
+      unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
+      failureMessage: msg("Failed to copy thread to the clipboard."),
+    },
+    paletteTitle: resolve(msg("Copy thread")),
     paletteSearchTerms: ["copy", "thread", "thread id", "link", "reference"],
+    successTitle: target.successTitle,
+    failureTitle: target.failureTitle,
   };
 }
 
 function filePathCopyTarget(
   relativePath: string,
   workspaceRoot: string | null | undefined,
+  resolve: MessageResolver,
 ): ActiveReferenceCopyTarget {
   const value = formatFilePathForClipboard(
     relativePath,
@@ -108,16 +171,26 @@ function filePathCopyTarget(
     kind: "file",
     value,
     description: value,
-    clipboardTarget: "file path",
-    paletteTitle: "Copy file path",
+    clipboardTarget: {
+      target: "file path",
+      unavailableMessage: msg("Clipboard API is unavailable while copying file path."),
+      failureMessage: msg("Failed to copy file path to the clipboard."),
+    },
+    paletteTitle: resolve(msg("Copy file path")),
     paletteSearchTerms: ["copy", "file", "path", "link", "reference"],
-    successTitle: "File path copied",
-    failureTitle: "Failed to copy file path",
+    successTitle: resolve(msg("File path copied")),
+    failureTitle: resolve(msg("Failed to copy file path")),
   };
 }
 
+/**
+ * Resolves what `thread.copyReference` (Cmd/Ctrl+Shift+C) should copy.
+ * An open right-panel surface with its own URL, path, commit, or thread takes priority;
+ * otherwise this falls back to the active thread's linked PR or thread link.
+ */
 export function resolveActiveReferenceCopyTarget(
   input: ResolveActiveReferenceCopyTargetInput,
+  resolve: MessageResolver = mSource,
 ): ActiveReferenceCopyTarget | null {
   const { activeSurface } = input;
   if (activeSurface !== null) {
@@ -129,31 +202,41 @@ export function resolveActiveReferenceCopyTarget(
             kind: "browser-url",
             value: url,
             description: url,
-            clipboardTarget: "browser URL",
-            paletteTitle: "Copy browser URL",
+            clipboardTarget: {
+              target: "browser URL",
+              unavailableMessage: msg("Clipboard API is unavailable while copying browser URL."),
+              failureMessage: msg("Failed to copy browser URL to the clipboard."),
+            },
+            paletteTitle: resolve(msg("Copy browser URL")),
             paletteSearchTerms: ["copy", "browser", "preview", "url", "link", "reference"],
-            successTitle: "Browser URL copied",
-            failureTitle: "Failed to copy browser URL",
+            successTitle: resolve(msg("Browser URL copied")),
+            failureTitle: resolve(msg("Failed to copy browser URL")),
           };
         }
         break;
       }
       case "pull-request": {
         const url = input.pullRequestUrl?.trim() ?? "";
-        return url.length > 0 ? pullRequestCopyTarget(url) : null;
+        // Wait while an open PR pane is still loading rather than copying another PR or the thread.
+        return url.length > 0 ? pullRequestCopyTarget(url, resolve) : null;
       }
       case "issue": {
         const url = input.issueUrl?.trim() ?? "";
+        // Wait while an open issue pane is still loading rather than copying the thread.
         if (url.length === 0) return null;
         return {
           kind: "issue",
           value: url,
           description: url,
-          clipboardTarget: "issue link",
-          paletteTitle: "Copy issue link",
+          clipboardTarget: {
+            target: "issue link",
+            unavailableMessage: msg("Clipboard API is unavailable while copying issue link."),
+            failureMessage: msg("Failed to copy issue link to the clipboard."),
+          },
+          paletteTitle: resolve(msg("Copy issue link")),
           paletteSearchTerms: ["copy", "issue", "link", "url", "reference"],
-          successTitle: "Issue link copied",
-          failureTitle: "Failed to copy issue link",
+          successTitle: resolve(msg("Issue link copied")),
+          failureTitle: resolve(msg("Failed to copy issue link")),
         };
       }
       case "file": {
@@ -161,7 +244,7 @@ export function resolveActiveReferenceCopyTarget(
           activeSurface.attachment === undefined &&
           activeSurface.relativePath.trim().length > 0
         ) {
-          return filePathCopyTarget(activeSurface.relativePath, input.workspaceRoot);
+          return filePathCopyTarget(activeSurface.relativePath, input.workspaceRoot, resolve);
         }
         break;
       }
@@ -173,11 +256,15 @@ export function resolveActiveReferenceCopyTarget(
             kind: "folder",
             value,
             description: value,
-            clipboardTarget: "folder path",
-            paletteTitle: "Copy folder path",
+            clipboardTarget: {
+              target: "folder path",
+              unavailableMessage: msg("Clipboard API is unavailable while copying folder path."),
+              failureMessage: msg("Failed to copy folder path to the clipboard."),
+            },
+            paletteTitle: resolve(msg("Copy folder path")),
             paletteSearchTerms: ["copy", "folder", "directory", "path", "files", "reference"],
-            successTitle: "Folder path copied",
-            failureTitle: "Failed to copy folder path",
+            successTitle: resolve(msg("Folder path copied")),
+            failureTitle: resolve(msg("Failed to copy folder path")),
           };
         }
         break;
@@ -189,18 +276,22 @@ export function resolveActiveReferenceCopyTarget(
           selection.filePath &&
           selection.filePath.trim().length > 0
         ) {
-          return filePathCopyTarget(selection.filePath, input.workspaceRoot);
+          return filePathCopyTarget(selection.filePath, input.workspaceRoot, resolve);
         }
         if (selection?.kind === "commit" && selection.sha.trim().length > 0) {
           return {
             kind: "commit",
             value: selection.sha,
             description: selection.sha,
-            clipboardTarget: "commit SHA",
-            paletteTitle: "Copy commit SHA",
+            clipboardTarget: {
+              target: "commit SHA",
+              unavailableMessage: msg("Clipboard API is unavailable while copying commit SHA."),
+              failureMessage: msg("Failed to copy commit SHA to the clipboard."),
+            },
+            paletteTitle: resolve(msg("Copy commit SHA")),
             paletteSearchTerms: ["copy", "commit", "sha", "hash", "diff", "reference"],
-            successTitle: "Commit SHA copied",
-            failureTitle: "Failed to copy commit SHA",
+            successTitle: resolve(msg("Commit SHA copied")),
+            failureTitle: resolve(msg("Failed to copy commit SHA")),
           };
         }
         break;
@@ -209,7 +300,8 @@ export function resolveActiveReferenceCopyTarget(
         if (input.panelEnvironmentId) {
           const ref = scopeThreadRef(input.panelEnvironmentId, activeSurface.threadId);
           return threadCopyTarget(
-            threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl),
+            threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl, resolve),
+            resolve,
           );
         }
         break;
@@ -217,32 +309,39 @@ export function resolveActiveReferenceCopyTarget(
       case "linked-thread": {
         const ref = scopeThreadRef(activeSurface.environmentId, activeSurface.threadId);
         const title = linkedThreadTitle(activeSurface, activeSurface.label);
-        return threadCopyTarget(threadChipCopyTarget(ref, title, input.hostedAppUrl));
+        return threadCopyTarget(
+          threadChipCopyTarget(ref, title, input.hostedAppUrl, resolve),
+          resolve,
+        );
       }
       case "pull-requests":
       case "subagents":
       case "device":
       case "terminal":
+      case "workflow-run":
         break;
-      default:
-        return activeSurface satisfies never;
     }
   }
 
   if (input.thread === null) return null;
-  const fallback = resolveThreadReferenceCopyTarget({
-    threadRef: input.thread.threadRef,
-    title: input.thread.title,
-    ...(input.thread.pullRequests === undefined ? {} : { pullRequests: input.thread.pullRequests }),
-    ...(input.thread.linkedPullRequestUrl === undefined
-      ? {}
-      : { linkedPullRequestUrl: input.thread.linkedPullRequestUrl }),
-    ...(input.hostedAppUrl === undefined ? {} : { hostedAppUrl: input.hostedAppUrl }),
-  });
+  const fallback = resolveThreadReferenceCopyTarget(
+    {
+      threadRef: input.thread.threadRef,
+      title: input.thread.title,
+      ...(input.thread.pullRequests === undefined
+        ? {}
+        : { pullRequests: input.thread.pullRequests }),
+      ...(input.thread.linkedPullRequestUrl === undefined
+        ? {}
+        : { linkedPullRequestUrl: input.thread.linkedPullRequestUrl }),
+      ...(input.hostedAppUrl === undefined ? {} : { hostedAppUrl: input.hostedAppUrl }),
+    },
+    resolve,
+  );
   if (fallback === null) return null;
   return fallback.kind === "pull-request"
-    ? pullRequestCopyTarget(fallback.value)
-    : threadCopyTarget(fallback);
+    ? pullRequestCopyTarget(fallback.value, resolve)
+    : threadCopyTarget(fallback, resolve);
 }
 
 function showCopySuccessToast(title: string, description: string): void {
@@ -259,8 +358,8 @@ function showCopySuccessToast(title: string, description: string): void {
   );
 }
 
-export async function copyThreadReference(
-  target: ActiveReferenceCopyTarget | ThreadReferenceCopyTarget,
+export async function copyActiveReference(
+  target: ActiveReferenceCopyTarget,
   options?: CopyReferenceOptions,
 ): Promise<void> {
   const fragment = target.fragment ? encodeComposerContextFragment(target.fragment) : null;
@@ -275,11 +374,51 @@ export async function copyThreadReference(
     }
   } catch (error) {
     console.error(error);
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",
         title: target.failureTitle,
-        description: error instanceof Error ? error.message : "An error occurred.",
+        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+      }),
+    );
+  }
+}
+
+export async function copyThreadReference(
+  target: ThreadReferenceCopyTarget,
+  options?: CopyReferenceOptions,
+): Promise<void> {
+  const fragment = target.fragment ? encodeComposerContextFragment(target.fragment) : null;
+  try {
+    const didCopy = await writeTextToClipboard(
+      target.value,
+      target.kind === "pull-request"
+        ? {
+            target: target.clipboardTarget,
+            unavailableMessage: msg(
+              "Clipboard API is unavailable while copying pull request link.",
+            ),
+            failureMessage: msg("Failed to copy pull request link to the clipboard."),
+          }
+        : {
+            target: target.clipboardTarget,
+            unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
+            failureMessage: msg("Failed to copy thread to the clipboard."),
+          },
+      fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
+    );
+    if (didCopy && options?.notifySuccess) {
+      showCopySuccessToast(target.successTitle, target.description);
+    }
+  } catch (error) {
+    console.error(error);
+    const m = await getMessages();
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: target.failureTitle,
+        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
       }),
     );
   }

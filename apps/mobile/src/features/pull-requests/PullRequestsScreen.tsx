@@ -4,10 +4,12 @@ import {
   applyPullRequestFilterChange,
   parsePullRequestQuery,
   pullRequestMenuFilters,
+  typedAuthorsConflict,
 } from "@cocode/client-runtime/pull-request-query";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
@@ -23,7 +25,7 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProjects } from "../../state/entities";
-import { environmentServerConfigsAtom } from "../../state/server";
+import { environmentPresentations } from "../../state/presentation";
 import { PullRequestListRow } from "./PullRequestListRow";
 import {
   PullRequestListFilters,
@@ -48,7 +50,10 @@ import {
   pullRequestProjectChoices,
 } from "./pullRequestList";
 import { useDebouncedValue } from "../../state/queries";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
@@ -99,10 +104,13 @@ export function PullRequestsScreen(
   } = {},
 ) {
   const navigation = useNavigation();
+  const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
+  const tab = useWorkspaceTabsSelector((state) => state.tabs.pullRequests)!;
   const { environments } = useWorkspaceState();
-  const configs = useAtomValue(environmentServerConfigsAtom);
+  // Without providers, so a provider status check does not re-render the list.
+  const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   // UIKit insets the list by its column's safe area, which this context can report as 0.
@@ -110,7 +118,6 @@ export function PullRequestsScreen(
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
   const listRef = useRef<LegendListRef>(null);
-  const tab = workspace.state.tabs.pullRequests;
   const [initialScrollOffset] = useState(() => workspace.getScrollOffset("pullRequests"));
   useSearchScrollRestoration(tab.searchMode, () => {
     void listRef.current?.scrollToOffset({
@@ -238,9 +245,7 @@ export function PullRequestsScreen(
     ),
     servesPullRequests: (id) => configs.get(id)?.environment.capabilities.pullRequests === true,
   });
-  const parsedQuery = parsePullRequestQuery(typedQuery);
   const filters = usePullRequestListFilters({
-    conflictingAuthors: parsedQuery.conflictingAuthors === true,
     environments: environments.map((item) => ({
       id: String(item.environmentId),
       label: item.environmentLabel,
@@ -249,14 +254,15 @@ export function PullRequestsScreen(
     onEnvironmentChange: listControls.setEnvironmentId,
     value: {
       ...controls,
-      filters: pullRequestMenuFilters(parsedQuery, controls.filters),
+      filters: pullRequestMenuFilters(parsePullRequestQuery(typedQuery).filters, controls.filters),
     },
-    onChange: (next, action) => {
+    hidesAuthor: typedAuthorsConflict(parsePullRequestQuery(typedQuery).filters),
+    onChange: (next, reset) => {
       const update = applyPullRequestFilterChange(
         typedQuery,
         controls.filters,
         next.filters,
-        action,
+        reset,
       );
       listControls.setControls(environmentId, { ...next, filters: update.filters });
       if (update.query !== typedQuery)
@@ -347,10 +353,9 @@ export function PullRequestsScreen(
                 <SavedViewsMenu
                   read={(preferences) => preferences.pullRequestSavedViews}
                   write={(pullRequestSavedViews) => ({ pullRequestSavedViews })}
-                  noun="pull request"
-                  shortNoun="PR"
+                  list="pullRequest"
                   suggestedName={
-                    controls.involvement === "reviewing" ? "PRs Requesting My Review" : ""
+                    controls.involvement === "reviewing" ? gt`PRs Requesting My Review` : ""
                   }
                   matches={pullRequestViewMatches}
                   scope={{
@@ -384,7 +389,7 @@ export function PullRequestsScreen(
                 {result.data.errors.map((error) => (
                   <PullRequestListError
                     key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || "Environment"}: ${error.message}`}
+                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
                   />
                 ))}
               </View>
@@ -396,15 +401,15 @@ export function PullRequestsScreen(
             <View className="items-center py-5">
               <AppActivityIndicator
                 colorClassName="accent-icon"
-                accessibilityLabel="Loading more pull requests"
+                accessibilityLabel={gt`Loading more pull requests`}
               />
             </View>
           ) : result.loadMoreError ? (
             <View className="items-center gap-2 px-8 py-4">
               <Text className="text-xs text-foreground-muted">{result.loadMoreError}</Text>
               <Button
-                label="Try again"
-                accessibilityLabel="Retry loading more pull requests"
+                label={gt`Try again`}
+                accessibilityLabel={gt`Retry loading more pull requests`}
                 onPress={() => void result.loadMore(true)}
               />
             </View>
@@ -412,8 +417,8 @@ export function PullRequestsScreen(
             // A filtered page can be too short to scroll, which leaves nothing to reach the end of.
             <View className="items-center py-4">
               <Button
-                label="Load more"
-                accessibilityLabel="Load more pull requests"
+                label={gt`Load more`}
+                accessibilityLabel={gt`Load more pull requests`}
                 onPress={() => void result.loadMore()}
               />
             </View>
@@ -429,22 +434,22 @@ export function PullRequestsScreen(
               <EmptyState
                 title={
                   result.error
-                    ? "Couldn't load pull requests"
+                    ? gt`Couldn't load pull requests`
                     : targets.length && connectedTargets.length === 0
-                      ? "Environment offline"
+                      ? gt`Environment offline`
                       : targets.length
                         ? query
-                          ? "No results"
-                          : "No matching pull requests"
-                        : "Connect an environment"
+                          ? gt`No results`
+                          : gt`No matching pull requests`
+                        : gt`Connect an environment`
                 }
                 detail={
                   result.error ??
                   (targets.length && connectedTargets.length === 0
-                    ? "Reconnect to load pull requests that aren't saved on this device."
+                    ? gt`Reconnect to load pull requests that aren't saved on this device.`
                     : targets.length
-                      ? "Pull requests from the selected environments' projects appear here."
-                      : "Add an environment in Settings to browse its pull requests.")
+                      ? gt`Pull requests from the selected environments' projects appear here.`
+                      : gt`Add an environment in Settings to browse its pull requests.`)
                 }
                 variant="plain"
               />

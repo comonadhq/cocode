@@ -1,3 +1,5 @@
+import { mSource, msg, type M } from "gt-react-native";
+
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 
 export type ConnectionCheckStatus = "ok" | "failed" | "skipped";
@@ -48,11 +50,11 @@ async function timedGet<T>(
   }
 }
 
-function describeFailure(error: unknown, timeoutMs: number): string {
+function describeFailure(error: unknown, timeoutMs: number, resolve: M = mSource): string {
   if (error instanceof Error && error.name === "AbortError") {
-    return `No response within ${Math.round(timeoutMs / 1000)} seconds.`;
+    return resolve(msg`No response within ${{ seconds: Math.round(timeoutMs / 1000) }} seconds.`);
   }
-  return "Could not reach it. Check your internet connection.";
+  return resolve(msg("Could not reach it. Check your internet connection."));
 }
 
 export async function checkSignIn(
@@ -60,10 +62,15 @@ export async function checkSignIn(
     ConnectionCheckInput,
     "supabaseUrl" | "supabasePublishableKey" | "fetch" | "timeoutMs"
   >,
+  resolve: M = mSource,
 ): Promise<ConnectionCheckResult> {
-  const base = { id: "sign-in", label: "Sign-in service" } as const;
+  const base = { id: "sign-in", label: resolve(msg("Sign-in service")) } as const;
   if (!input.supabaseUrl || !input.supabasePublishableKey) {
-    return { ...base, status: "skipped", detail: "This build has no sign-in service configured." };
+    return {
+      ...base,
+      status: "skipped",
+      detail: resolve(msg("This build has no sign-in service configured.")),
+    };
   }
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   try {
@@ -75,19 +82,24 @@ export async function checkSignIn(
       async (response) => response.status,
     );
     return status >= 200 && status < 300
-      ? { ...base, status: "ok", detail: "Reachable." }
-      : { ...base, status: "failed", detail: `Responded with HTTP ${status}.` };
+      ? { ...base, status: "ok", detail: resolve(msg("Reachable.")) }
+      : { ...base, status: "failed", detail: resolve(msg`Responded with HTTP ${{ status }}.`) };
   } catch (error) {
-    return { ...base, status: "failed", detail: describeFailure(error, timeoutMs) };
+    return { ...base, status: "failed", detail: describeFailure(error, timeoutMs, resolve) };
   }
 }
 
 export async function checkRelay(
   input: Pick<ConnectionCheckInput, "relayUrl" | "fetch" | "timeoutMs">,
+  resolve: M = mSource,
 ): Promise<ConnectionCheckResult> {
-  const base = { id: "relay", label: "CoCode Connect relay" } as const;
+  const base = { id: "relay", label: resolve(msg("CoCode Connect relay")) } as const;
   if (!input.relayUrl) {
-    return { ...base, status: "skipped", detail: "This build has no relay configured." };
+    return {
+      ...base,
+      status: "skipped",
+      detail: resolve(msg("This build has no relay configured.")),
+    };
   }
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   try {
@@ -108,69 +120,85 @@ export async function checkRelay(
         status: "failed",
         detail:
           response.status >= 500
-            ? `Relay is up but unhealthy (HTTP ${response.status}).`
-            : `Responded with HTTP ${response.status}.`,
+            ? resolve(msg`Relay is up but unhealthy (HTTP ${{ status: response.status }}).`)
+            : resolve(msg`Responded with HTTP ${{ status: response.status }}.`),
       };
     }
     const body = response.body;
     const healthy =
       typeof body === "object" && body !== null && (body as { ok?: unknown }).ok === true;
     return healthy
-      ? { ...base, status: "ok", detail: "Healthy." }
-      : { ...base, status: "failed", detail: "Responded, but not with a healthy status." };
+      ? { ...base, status: "ok", detail: resolve(msg("Healthy.")) }
+      : {
+          ...base,
+          status: "failed",
+          detail: resolve(msg("Responded, but not with a healthy status.")),
+        };
   } catch (error) {
-    return { ...base, status: "failed", detail: describeFailure(error, timeoutMs) };
+    return { ...base, status: "failed", detail: describeFailure(error, timeoutMs, resolve) };
   }
 }
 
-export function checkEnvironment(environment: ConnectedEnvironmentSummary): ConnectionCheckResult {
+export function checkEnvironment(
+  environment: ConnectedEnvironmentSummary,
+  resolve: M = mSource,
+): ConnectionCheckResult {
   const base = {
     id: `environment:${environment.environmentId}`,
     label: environment.environmentLabel,
   };
   if (!environment.isEnabled) {
-    return { ...base, status: "skipped", detail: "Turned off." };
+    return { ...base, status: "skipped", detail: resolve(msg("Turned off.")) };
   }
   switch (environment.connectionState) {
     case "connected":
-      return { ...base, status: "ok", detail: "Connected." };
+      return { ...base, status: "ok", detail: resolve(msg("Connected.")) };
     case "connecting":
     case "reconnecting":
-      return { ...base, status: "failed", detail: "Still connecting. Reconnect requested." };
+      return {
+        ...base,
+        status: "failed",
+        detail: resolve(msg("Still connecting. Reconnect requested.")),
+      };
     case "unsupported":
       return {
         ...base,
         status: "failed",
-        detail: "This server version isn't supported. Update it.",
+        detail: resolve(msg("This server version isn't supported. Update it.")),
       };
     default:
       return {
         ...base,
         status: "failed",
-        detail: environment.connectionError ?? "Not connected. Reconnect requested.",
+        detail: environment.connectionError ?? resolve(msg("Not connected. Reconnect requested.")),
       };
   }
 }
 
 export function checkEnvironments(
   environments: ReadonlyArray<ConnectedEnvironmentSummary>,
+  resolve: M = mSource,
 ): ReadonlyArray<ConnectionCheckResult> {
   if (environments.length === 0) {
     return [
       {
         id: "environment:none",
-        label: "Your servers",
+        label: resolve(msg("Your servers")),
         status: "failed",
-        detail: "No server is paired yet. Add one with the + button.",
+        detail: resolve(msg("No server is paired yet. Add one with the + button.")),
       },
     ];
   }
-  return environments.map(checkEnvironment);
+  return environments.map((environment) => checkEnvironment(environment, resolve));
 }
 
 export async function runConnectionCheck(
   input: ConnectionCheckInput,
+  resolve: M = mSource,
 ): Promise<ReadonlyArray<ConnectionCheckResult>> {
-  const [signIn, relay] = await Promise.all([checkSignIn(input), checkRelay(input)]);
-  return [signIn, relay, ...checkEnvironments(input.environments)];
+  const [signIn, relay] = await Promise.all([
+    checkSignIn(input, resolve),
+    checkRelay(input, resolve),
+  ]);
+  return [signIn, relay, ...checkEnvironments(input.environments, resolve)];
 }

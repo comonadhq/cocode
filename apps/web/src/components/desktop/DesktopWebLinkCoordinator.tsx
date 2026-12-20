@@ -1,3 +1,5 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+
 import { scopeProjectRef, scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -11,6 +13,7 @@ import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 import * as Stream from "effect/Stream";
+import { useMessages, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
@@ -80,7 +83,9 @@ function threadShowingBrowser(
 }
 
 export function DesktopWebLinkCoordinator() {
+  const m = useMessages();
   const router = useRouter();
+  const gt = useGT();
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
@@ -108,15 +113,15 @@ export function DesktopWebLinkCoordinator() {
 
   const reportFailure = (url: string, description = url) =>
     toastManager.add(
-      stackedThreadToast({ type: "error", title: "Could not open the link", description }),
+      stackedThreadToast({ type: "error", title: gt`Could not open the link`, description }),
     );
 
   const reportPairingFailure = (error: unknown) =>
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not add backend",
-        description: error instanceof Error ? error.message : "Failed to add backend.",
+        title: gt`Could not add backend`,
+        description: thrownErrorMessage(error, m) ?? gt`Failed to add backend.`,
       }),
     );
 
@@ -132,7 +137,7 @@ export function DesktopWebLinkCoordinator() {
       reportPairingFailure(error);
       return;
     }
-    const confirmed = (await requestConfirmDialog(`Add the backend at ${origin}?`)) ?? false;
+    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {
@@ -142,8 +147,8 @@ export function DesktopWebLinkCoordinator() {
     pairedUrlsRef.current.add(pairingUrl);
     toastManager.add({
       type: "success",
-      title: "Backend added",
-      description: "The environment is saved and will reconnect on app startup.",
+      title: gt`Backend added`,
+      description: gt`The environment is saved and will reconnect on app startup.`,
     });
   };
 
@@ -159,7 +164,7 @@ export function DesktopWebLinkCoordinator() {
       reportFailure(url);
       return null;
     }
-    const project = await openScratchProject(environmentId, "Could not open the link");
+    const project = await openScratchProject(environmentId, gt`Could not open the link`);
     if (!project) return null;
     const opened = await openThread(scopeProjectRef(project.environmentId, project.id));
     if (!opened) {
@@ -185,6 +190,7 @@ export function DesktopWebLinkCoordinator() {
       threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
       (await startThread(
         url,
+        // Files need this machine's environment; a webpage follows the thread on screen.
         isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
       ));
     if (threadRef === null) return;
@@ -206,7 +212,7 @@ export function DesktopWebLinkCoordinator() {
     }
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
-      reportFailure(url, error instanceof Error ? error.message : url);
+      reportFailure(url, thrownErrorMessage(error, m) ?? url);
     }
   });
 
@@ -218,6 +224,7 @@ export function DesktopWebLinkCoordinator() {
     }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
+      // router.navigate would reserialize the prompt query before history keeps it.
       router.history.push(appPath);
       return;
     }

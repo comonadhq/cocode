@@ -91,6 +91,7 @@ const resourceAttributes = Config.Record(
   Schema.StringFromUriComponent,
   Schema.StringFromUriComponent,
   RESOURCE_ATTRIBUTES,
+  { trim: true },
 ).pipe(
   Config.map((value): ResourceAttributes => ({ value })),
   Config.orElse(() =>
@@ -360,7 +361,9 @@ export const resolveSignalEndpoint = (
       // the desktop's own.
       const url = blankAsUnset(fallback.bootstrapUrl) ?? settingsUrl;
       if (url === undefined) return undefined;
-      return { url, export: cocode.export, source: url === settingsUrl ? "settings" : "bootstrap" };
+      if (url !== settingsUrl) return { url, export: cocode.export, source: "bootstrap" };
+      // A saved endpoint is not the operator's, so it does not get their COCODE_OTLP_HEADERS.
+      return { url, export: { ...cocode.export, headers: undefined }, source: "settings" };
     },
   });
 };

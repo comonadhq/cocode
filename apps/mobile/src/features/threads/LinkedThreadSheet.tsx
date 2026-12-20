@@ -1,10 +1,4 @@
 import {
-  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
-  transitionThreadHistoryAutoLoad,
-  type ThreadHistoryAutoLoadAction,
-  type ThreadHistoryAutoLoadState,
-} from "@cocode/client-runtime/state/threads";
-import {
   StackActions,
   useIsFocused,
   useNavigation,
@@ -21,16 +15,14 @@ import {
   turnItemDetailRevision,
   turnItemOutputText,
 } from "@cocode/client-runtime/work-log/item-detail";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadState,
+} from "@cocode/client-runtime/state/threads";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { T, useGT, useLocale, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
 import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -47,7 +39,7 @@ import {
   formatItemFullDetail,
   type ThreadFeedActivity,
   type ThreadFeedEntry,
-} from "../../lib/threadActivity";
+} from "@cocode/client-runtime/work-log/thread-feed";
 import { useConnectLinkedEnvironment, useLinkedThreadView } from "../../state/linkedThread";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
@@ -62,6 +54,7 @@ function ActivityRow(props: {
   readonly target: LinkedThreadTarget;
 }) {
   const { activity, target } = props;
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const row = activity.projectedItem;
   // The stream leaves long output out; an open row reads its item in full through the link.
@@ -95,7 +88,7 @@ function ActivityRow(props: {
             : null;
   const callText = call
     ? (call.command ??
-      call.args?.map(([key, value]) => `${key}: ${value}`).join("\n") ??
+      call.args?.map(({ key, text }) => `${key}: ${text}`).join("\n") ??
       call.argsText)
     : null;
   const body = !open
@@ -112,12 +105,12 @@ function ActivityRow(props: {
     : !activity.fetchesDetail
       ? turnItemOutputText(row.item)
       : fetchedItem
-        ? (turnItemOutputText(fetchedItem) ?? "No output.")
+        ? (turnItemOutputText(fetchedItem) ?? (call === null && body ? null : gt`No output.`))
         : fetched.error
-          ? `Couldn't load output: ${fetched.error}`
+          ? gt`Couldn't load output: ${{ error: fetched.error }}`
           : fetched.data
-            ? "Output is no longer available."
-            : "Loading output…";
+            ? gt`Output is no longer available.`
+            : gt`Loading output…`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -148,7 +141,7 @@ function ActivityRow(props: {
       ) : null}
       {open && fetched.error ? (
         <View className="mt-1.5 self-start">
-          <Button size="compact" tone="secondary" label="Try again" onPress={fetched.refresh} />
+          <Button size="compact" tone="secondary" label={gt`Try again`} onPress={fetched.refresh} />
         </View>
       ) : null}
     </Pressable>
@@ -195,6 +188,7 @@ function FailureCard(props: {
   readonly stale: boolean;
   readonly onRetry: () => void;
 }) {
+  const gt = useGT();
   return (
     <View
       accessibilityLiveRegion="polite"
@@ -205,11 +199,11 @@ function FailureCard(props: {
       </Text>
       <Text className="text-sm text-danger-foreground">
         {props.failure.detail}
-        {props.stale ? " Showing what was read before." : ""}
+        {props.stale ? ` ${gt`Showing what was read before.`}` : ""}
       </Text>
       {props.failure.retryable ? (
         <View className="mt-2 self-start">
-          <Button size="compact" tone="secondary" label="Try again" onPress={props.onRetry} />
+          <Button size="compact" tone="secondary" label={gt`Try again`} onPress={props.onRetry} />
         </View>
       ) : null}
     </View>
@@ -230,16 +224,19 @@ function LinkedThreadComposer(props: {
   readonly notice?: React.ReactNode;
 }) {
   const { label, via } = props;
+  const gt = useGT();
   return (
     <>
       {props.notice}
       <ReadOnlyComposerBar>
         <View accessible className="min-w-0 flex-1 gap-0.5">
           <Text numberOfLines={1} className="font-cocode-bold text-sm text-foreground">
-            Read-only
+            <T>Read-only</T>
           </Text>
           <Text numberOfLines={1} className="font-sans text-xs text-foreground-secondary">
-            {props.working ? `On ${label} via ${via} · Working` : `On ${label} via ${via}`}
+            {props.working
+              ? gt`On ${{ label }} via ${{ via }} · Working`
+              : gt`On ${{ label }} via ${{ via }}`}
           </Text>
         </View>
         {props.action}
@@ -253,6 +250,7 @@ const subscribeAppState = (onChange: () => void) => {
   return () => subscription.remove();
 };
 const appIsActive = () => AppState.currentState === "active";
+const nowTimestampMs = () => performance.now();
 
 /**
  * A linked environment's thread, read through the environment this app is connected to. The app
@@ -265,6 +263,9 @@ export function LinkedThreadView(props: {
   readonly presentation?: ThreadInspectorPresentation;
 }) {
   const { target } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
   const presentation = props.presentation ?? { onClose: () => navigation.goBack() };
   const inInspector = "onMaximize" in presentation;
@@ -272,14 +273,14 @@ export function LinkedThreadView(props: {
   const via =
     useEnvironments().environments.find(
       (environment) => environment.environmentId === target.viaEnvironmentId,
-    )?.label ?? "this environment";
+    )?.label ?? gt`this environment`;
   // The stream runs only while this screen is the one being looked at.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);
   const { view, error, retry } = useLinkedThreadView(target, focused && appActive);
   const projection = view?.thread.projection ?? null;
   const label = target.label;
-  const failure = error === null ? null : linkedThreadFailure(error, { via, label });
+  const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
   const [feedCache] = useState(() => createThreadFeedCache());
   const feed =
     projection === null
@@ -288,6 +289,8 @@ export function LinkedThreadView(props: {
           attempts: projection.attempts,
           nodes: projection.nodes,
           cache: feedCache,
+          resolve: m,
+          locale,
         });
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Follows new items only while the reader is already at the end.
@@ -295,72 +298,114 @@ export function LinkedThreadView(props: {
   const showHistoryError =
     view !== null && view.thread.historyCursor !== null && view.history.failed;
   const lastLayoutHadHistoryError = useRef(false);
-  const linkedThreadKey = JSON.stringify([
-    target.viaEnvironmentId,
-    target.environmentId,
-    target.threadId,
-  ]);
-  const historyKey = useRef(linkedThreadKey);
-  const historyState = useRef<ThreadHistoryAutoLoadState>(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE);
-  const scrollMetrics = useRef({ scrollOffset: 0, viewportSize: 0, contentSize: 0 });
-  const dragging = useRef(false);
-  const initialized = useRef(false);
-  const bottomInset = useRef(0);
-  const historyCursor = view?.thread.historyCursor ?? null;
-  const historyLoading = view?.history.loading ?? false;
-  const historySuppressed = !focused || !appActive;
-  const historyBoundary = useMemo(
-    () => ({
-      hasMoreHistory: historyCursor !== null,
-      loading: historyLoading,
-      error: showHistoryError ? "failed" : null,
-      leadingItemId: historyCursor,
-      suppressed: historySuppressed,
-    }),
-    [historyCursor, historyLoading, showHistoryError, historySuppressed],
+  const linkedThreadKey = `${target.viaEnvironmentId}:${target.environmentId}:${target.threadId}`;
+  const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
+    INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
-  const dispatchHistory = (type: ThreadHistoryAutoLoadAction, boundary = historyBoundary) => {
-    if (historyKey.current !== linkedThreadKey || !view || historyCursor === null) return;
-    const next = transitionThreadHistoryAutoLoad(historyState.current, {
+  const autoLoadKeyRef = useRef(linkedThreadKey);
+  const isDraggingRef = useRef(false);
+  const hasInitializedScrollRef = useRef(false);
+  const previousFeedStartIdRef = useRef<string | null>(null);
+  const previousHistoryCursorRef = useRef<string | null>(null);
+  const contentInsetsRef = useRef({ top: 0, bottom: 0 });
+  const autoLoadSettleFrameRef = useRef<number | null>(null);
+  const scrollMetricsRef = useRef({ scrollOffset: 0, viewportSize: 0, contentSize: 0 });
+  const cancelAutoLoadSettleFrame = () => {
+    if (autoLoadSettleFrameRef.current !== null) {
+      cancelAnimationFrame(autoLoadSettleFrameRef.current);
+      autoLoadSettleFrameRef.current = null;
+    }
+  };
+  const dispatchHistoryAutoLoad = (
+    type: "scroll" | "intent-up" | "sync" | "layout-settled",
+    metrics?: {
+      readonly scrollOffset: number;
+      readonly viewportSize: number;
+      readonly contentSize: number;
+    },
+  ) => {
+    if (view === null || projection === null) return;
+    if (view.thread.historyCursor === null && historyAutoLoadRef.current.phase === "idle") {
+      return;
+    }
+    const currentMetrics = metrics ?? scrollMetricsRef.current;
+    const next = transitionThreadHistoryAutoLoad(historyAutoLoadRef.current, {
       type,
       viewport: {
-        ...scrollMetrics.current,
-        timestampMs: performance.now(),
-        suppressed: boundary.suppressed || !initialized.current,
+        scrollOffset: currentMetrics.scrollOffset,
+        viewportSize: currentMetrics.viewportSize,
+        contentSize: currentMetrics.contentSize,
+        timestampMs: nowTimestampMs(),
+        suppressed: !hasInitializedScrollRef.current,
       },
-      boundary,
+      boundary: {
+        hasMoreHistory: view.thread.historyCursor !== null,
+        loading: view.history.loading,
+        error: showHistoryError ? "failed" : null,
+        leadingItemId: view.thread.historyCursor ?? feed[0]?.id ?? null,
+        gaps: [],
+      },
     });
-    historyState.current = next.state;
-    if (next.effect === "load") {
+    historyAutoLoadRef.current = next.state;
+    if (next.effect?.type === "load" && next.effect.target.kind === "top") {
       atEnd.current = false;
       view.loadEarlier();
     }
   };
-  const syncHistory = useEffectEvent(
-    (action: "sync" | "layout-settled", boundary: typeof historyBoundary) =>
-      dispatchHistory(action, boundary),
+  const dispatchSettledFromEffect = useEffectEvent(() => {
+    if (historyAutoLoadRef.current.phase === "settling") {
+      dispatchHistoryAutoLoad("layout-settled");
+    }
+  });
+  const syncLinkedHistoryEffect = useEffectEvent(
+    (snapshot: {
+      readonly threadKey: string;
+      readonly hasMoreHistory: boolean;
+      readonly loading: boolean;
+      readonly failed: boolean;
+      readonly leadingItemId: string | null;
+    }) => {
+      if (autoLoadKeyRef.current !== snapshot.threadKey) {
+        autoLoadKeyRef.current = snapshot.threadKey;
+        isDraggingRef.current = false;
+        hasInitializedScrollRef.current = false;
+        previousFeedStartIdRef.current = null;
+        previousHistoryCursorRef.current = null;
+        contentInsetsRef.current = { top: 0, bottom: 0 };
+        cancelAutoLoadSettleFrame();
+        atEnd.current = true;
+        scrollMetricsRef.current = { scrollOffset: 0, viewportSize: 0, contentSize: 0 };
+        historyAutoLoadRef.current = transitionThreadHistoryAutoLoad(historyAutoLoadRef.current, {
+          type: "reset",
+        }).state;
+      }
+      dispatchHistoryAutoLoad("sync");
+      if (historyAutoLoadRef.current.phase === "settling") {
+        cancelAutoLoadSettleFrame();
+        autoLoadSettleFrameRef.current = requestAnimationFrame(() => {
+          autoLoadSettleFrameRef.current = null;
+          dispatchSettledFromEffect();
+        });
+      } else {
+        cancelAutoLoadSettleFrame();
+      }
+    },
   );
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the native scroll view adjusts its offset after an earlier page arrives
-  useLayoutEffect(() => {
-    if (historyKey.current !== linkedThreadKey) {
-      historyKey.current = linkedThreadKey;
-      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
-      dragging.current = false;
-      initialized.current = false;
-      lastLayoutHadHistoryError.current = false;
-      atEnd.current = true;
-      bottomInset.current = 0;
-      scrollMetrics.current = { scrollOffset: 0, viewportSize: 0, contentSize: 0 };
-    }
-    if (historyCursor === null) {
-      historyState.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
-      return;
-    }
-    syncHistory("sync", historyBoundary);
-    if (historyState.current.phase !== "settling") return;
-    const frame = requestAnimationFrame(() => syncHistory("layout-settled", historyBoundary));
-    return () => cancelAnimationFrame(frame);
-  }, [linkedThreadKey, historyCursor, historyBoundary]);
+  const historyHasMore = view?.thread.historyCursor != null;
+  const historyLoading = view?.history.loading ?? false;
+  const historyLeadingItemId = view?.thread.historyCursor ?? feed[0]?.id ?? null;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with linked thread history changes
+  useEffect(
+    () =>
+      syncLinkedHistoryEffect({
+        threadKey: linkedThreadKey,
+        hasMoreHistory: historyHasMore,
+        loading: historyLoading,
+        failed: showHistoryError,
+        leadingItemId: historyLeadingItemId,
+      }),
+    [historyHasMore, historyLeadingItemId, historyLoading, linkedThreadKey, showHistoryError],
+  );
   const working = projection !== null && isLinkedThreadWorking(projection);
   const connection = useConnectLinkedEnvironment(target);
   const connectState = connection.state;
@@ -371,6 +416,10 @@ export function LinkedThreadView(props: {
     shown.current = true;
     return () => {
       shown.current = false;
+      if (autoLoadSettleFrameRef.current !== null) {
+        cancelAnimationFrame(autoLoadSettleFrameRef.current);
+        autoLoadSettleFrameRef.current = null;
+      }
     };
   }, []);
   const connect = async () => {
@@ -392,7 +441,7 @@ export function LinkedThreadView(props: {
     <View collapsable={false} className={inInspector ? "flex-1 bg-screen" : "flex-1 bg-sheet"}>
       <ThreadInspectorHeader
         {...presentation}
-        title={projection?.thread.title || target.title || `Thread on ${label}`}
+        title={projection?.thread.title || target.title || gt`Thread on ${{ label }}`}
       />
       <ScreenContent>
         <ScrollView
@@ -404,58 +453,101 @@ export function LinkedThreadView(props: {
           // An earlier page lands above what is being read without moving it.
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           scrollEventThrottle={16}
+          onLayout={({ nativeEvent }) => {
+            scrollMetricsRef.current = {
+              ...scrollMetricsRef.current,
+              viewportSize: Math.max(0, nativeEvent.layout.height - contentInsetsRef.current.top),
+            };
+          }}
           onScrollBeginDrag={() => {
-            dragging.current = true;
-            initialized.current = true;
+            isDraggingRef.current = true;
+            hasInitializedScrollRef.current = true;
           }}
           onScrollEndDrag={() => {
-            dragging.current = false;
+            isDraggingRef.current = false;
           }}
           onScroll={({ nativeEvent }) => {
-            const { contentOffset, contentSize, layoutMeasurement, contentInset } = nativeEvent;
-            const topInset = contentInset?.top ?? 0;
-            bottomInset.current = contentInset?.bottom ?? 0;
+            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+            const topInset = nativeEvent.contentInset?.top ?? 0;
+            const bottomInset = nativeEvent.contentInset?.bottom ?? 0;
+            contentInsetsRef.current = { top: topInset, bottom: bottomInset };
             const scrollOffset = contentOffset.y + topInset;
-            const scrollingUp =
-              dragging.current && scrollOffset < scrollMetrics.current.scrollOffset - 1;
-            scrollMetrics.current = {
+            const previousOffset = scrollMetricsRef.current.scrollOffset;
+            const scrollingUp = isDraggingRef.current && scrollOffset < previousOffset - 1;
+            const metrics = {
               scrollOffset,
               viewportSize: Math.max(0, layoutMeasurement.height - topInset),
-              contentSize: contentSize.height + bottomInset.current,
+              contentSize: contentSize.height + bottomInset,
             };
+            scrollMetricsRef.current = metrics;
             if (scrollingUp) {
               atEnd.current = false;
             } else if (
-              historyState.current.phase === "idle" ||
-              historyState.current.phase === "paused-error"
+              historyAutoLoadRef.current.phase === "idle" ||
+              historyAutoLoadRef.current.phase === "paused-error"
             ) {
               atEnd.current =
-                contentSize.height +
-                  bottomInset.current -
-                  layoutMeasurement.height -
-                  contentOffset.y <
-                80;
+                contentSize.height + bottomInset - layoutMeasurement.height - contentOffset.y < 80;
             }
-            dispatchHistory(dragging.current && scrollOffset < -1 ? "intent-up" : "scroll");
+            if (view?.thread.historyCursor == null && historyAutoLoadRef.current.phase === "idle") {
+              return;
+            }
+            dispatchHistoryAutoLoad(
+              isDraggingRef.current && scrollOffset < -1 ? "intent-up" : "scroll",
+              metrics,
+            );
           }}
-          onContentSizeChange={(_width, height) => {
-            scrollMetrics.current = {
-              ...scrollMetrics.current,
-              contentSize: height + bottomInset.current,
+          onContentSizeChange={(_contentWidth, contentHeight) => {
+            scrollMetricsRef.current = {
+              ...scrollMetricsRef.current,
+              contentSize: contentHeight + contentInsetsRef.current.bottom,
             };
+            if (view === null || projection === null) return;
+            const firstFeedId = feed[0]?.id ?? null;
+            const currentHistoryCursor = view.thread.historyCursor;
+            const historyPrepended =
+              (previousFeedStartIdRef.current !== null &&
+                firstFeedId !== null &&
+                firstFeedId !== previousFeedStartIdRef.current) ||
+              (previousHistoryCursorRef.current !== null &&
+                currentHistoryCursor !== previousHistoryCursorRef.current);
+            previousFeedStartIdRef.current = firstFeedId;
+            previousHistoryCursorRef.current = currentHistoryCursor;
+            // A page error can resize the top of a short feed whose reader is also near the end.
             const historyErrorChanged = lastLayoutHadHistoryError.current !== showHistoryError;
             lastLayoutHadHistoryError.current = showHistoryError;
-            if (atEnd.current && !historyErrorChanged && !historyLoading) {
+            if (historyAutoLoadRef.current.phase === "settling") {
+              cancelAutoLoadSettleFrame();
+              autoLoadSettleFrameRef.current = requestAnimationFrame(() => {
+                autoLoadSettleFrameRef.current = null;
+                if (historyAutoLoadRef.current.phase === "settling") {
+                  dispatchHistoryAutoLoad("layout-settled");
+                }
+              });
+            }
+            if (historyPrepended) {
+              atEnd.current = false;
+              hasInitializedScrollRef.current = true;
+              return;
+            }
+            if (
+              atEnd.current &&
+              !historyErrorChanged &&
+              (historyAutoLoadRef.current.phase === "idle" ||
+                historyAutoLoadRef.current.phase === "paused-error")
+            ) {
               scroll.current?.scrollToEnd({ animated: false });
             }
-            initialized.current = true;
+            hasInitializedScrollRef.current = true;
           }}
         >
           {view === null || projection === null ? (
             failure === null ? (
               <View className="flex-row items-center gap-2 pt-6">
                 <AppActivityIndicator size="small" />
-                <Text className="text-sm text-foreground-muted">Reading from {label}…</Text>
+                <Text className="text-sm text-foreground-muted">
+                  {gt`Reading from ${{ label }}…`}
+                </Text>
               </View>
             ) : (
               <FailureCard failure={failure} stale={false} onRetry={retry} />
@@ -467,7 +559,7 @@ export function LinkedThreadView(props: {
                   <Button
                     size="compact"
                     tone="text"
-                    label="Load earlier"
+                    label={gt`Load earlier`}
                     loading={view.history.loading}
                     disabled={view.history.loading}
                     onPress={() => {
@@ -481,13 +573,15 @@ export function LinkedThreadView(props: {
                       accessibilityRole="alert"
                       className="w-full text-center text-xs text-danger-foreground"
                     >
-                      Could not load earlier turns. Try again.
+                      {gt`Could not load earlier turns. Try again.`}
                     </Text>
                   ) : null}
                 </View>
               ) : null}
               {feed.length === 0 ? (
-                <Text className="text-sm text-foreground-muted">Nothing in this thread yet.</Text>
+                <Text className="text-sm text-foreground-muted">
+                  <T>Nothing in this thread yet.</T>
+                </Text>
               ) : null}
               {feed.map((entry) => (
                 <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
@@ -507,7 +601,7 @@ export function LinkedThreadView(props: {
             action={
               <Button
                 tone="secondary"
-                label="Connect to interact"
+                label={gt`Connect to interact`}
                 loading={connectState.phase === "connecting"}
                 onPress={() => void connect()}
               />
@@ -518,7 +612,7 @@ export function LinkedThreadView(props: {
                   accessibilityLiveRegion="polite"
                   className="px-2 text-xs text-foreground-muted"
                 >
-                  Connecting to {label}...
+                  {gt`Connecting to ${{ environment: label }}...`}
                 </Text>
               ) : connectState.phase === "unreachable" ? (
                 <View
@@ -526,11 +620,13 @@ export function LinkedThreadView(props: {
                   className="gap-1 rounded-2xl border border-danger-border bg-danger px-3.5 py-3"
                 >
                   <Text className="font-cocode-medium text-sm text-danger-foreground">
-                    {connectState.label} is not reachable from this device
+                    {gt`${{ label: connectState.label }} is not reachable from this device`}
                   </Text>
                   <Text className="text-sm text-danger-foreground">
-                    Join a network it is on, such as its Tailscale network, and try again. You can
-                    keep reading here.
+                    <T>
+                      Join a network it is on, such as its Tailscale network, and try again. You can
+                      keep reading here.
+                    </T>
                   </Text>
                 </View>
               ) : null

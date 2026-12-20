@@ -74,6 +74,7 @@ export interface RunFilter {
   readonly tag?: string | undefined;
   /** A subject's kind and key, or a web address matched as `cocode workflow list --subject` does. */
   readonly subject?: { readonly kind: string; readonly key: string } | string | undefined;
+  /** Only runs listed after the run with this id. */
   readonly before?: string | undefined;
   readonly limit?: number | undefined;
 }
@@ -504,6 +505,11 @@ export const withdraw = (options: {
     return runs.withdraw(options.run, options.name, options.reason);
   });
 
+/**
+ * Find runs by workflow, status, `keyPrefix`, `tag`, `subject` or open question `kind`. Newest
+ * first, `limit` (1 to 500, default 500) at most; pass the last run's `id` as `before` for the
+ * next page, and a shorter page is the last. Inside `step` or `onEnd` only: the answer changes.
+ */
 export const runs = (filter?: {
   readonly workflow?: WorkflowName;
   readonly status?: WorkflowRunStatus;
@@ -527,7 +533,7 @@ export const runs = (filter?: {
     ]);
     const limit = filter?.limit;
     if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= 500)) {
-      throw new Error("Enter a whole number from 1 to 500 for the run limit.");
+      throw new Error(`runs' \`limit\` is a whole number from 1 to 500, not ${String(limit)}.`);
     }
     const about =
       filter?.subject === undefined ? undefined : subjectReference("runs' subject", filter.subject);

@@ -44,6 +44,8 @@ function sessionStateAtomFor(environmentId: EnvironmentId | null) {
     : environmentSession.sessionStateAtom(environmentId);
 }
 
+// Both hooks select a boolean: every revalidation emits a new result, and most consumers are
+// list rows.
 export function useEnvironmentScope(
   environmentId: EnvironmentId | null,
   scope: AuthEnvironmentScope,
@@ -53,6 +55,7 @@ export function useEnvironmentScope(
   );
 }
 
+/** Unlike `!useEnvironmentScope`, stays false until the host has answered without the scope. */
 export function useEnvironmentScopeDenied(
   environmentId: EnvironmentId | null,
   scope: AuthEnvironmentScope,

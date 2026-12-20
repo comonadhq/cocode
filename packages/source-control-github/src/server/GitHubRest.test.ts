@@ -1,18 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- A real socket server verifies the HTTP wire format.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A real socket server verifies the HTTP wire format.
 import * as NodeHttp from "node:http";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The socket fixture owns its temporary directory.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The socket fixture owns its temporary directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Keep the native socket path within the temporary directory.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Keep the native socket path within the temporary directory.
 import * as NodePath from "node:path";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -30,11 +28,11 @@ import * as GitHubQuota from "./GitHubQuota.ts";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import type * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubHttpClient from "./GitHubHttpClient.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { PullRequestBatchesGraphQLGroup } from "./pullRequestBatches.graphql.ts";
 import { driver } from "./driver.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
   enabled: false,
@@ -167,7 +165,7 @@ describe("GitHubRest", () => {
           response.end();
           return;
         }
-        response.statusCode = 200;
+        response.statusCode = request.url === "/user/starred/acme/web" ? 204 : 200;
         response.setHeader("content-type", "application/json");
         response.end(
           JSON.stringify(
@@ -249,7 +247,6 @@ describe("GitHubRest", () => {
             NodeServices.layer,
             NodeCrypto.layer,
             SourceControlRateLimit.layer,
-            FeatureFlags.layer,
           ),
         ),
       );
@@ -356,6 +353,8 @@ describe("GitHubRest", () => {
         });
         expect(reference.number).toBe(7);
         expect(requests.at(-1)?.body).toContain("query PullRequestByNumber");
+        expect(yield* instance.isRepositoryStarred!("github.com", "acme/web")).toBe(true);
+        expect(requests.at(-1)?.path).toBe("/user/starred/acme/web");
         yield* Effect.promise(() => NodeFSP.unlink(socketPath));
         const error = yield* Effect.flip(
           rest.rest({ host: "github.com", operation: "user", path: "user" }),
@@ -373,52 +372,8 @@ describe("GitHubRest", () => {
     }),
   );
 
-  it.effect("[control:sync-fix-49935-socket] only GitHub requests wait for socket discovery", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const events: string[] = [];
-      const host = TestSourceControlHost.layer({
-        process: {
-          run: () =>
-            Effect.gen(function* () {
-              events.push("read");
-              yield* Deferred.succeed(started, undefined);
-              yield* Deferred.await(release);
-              events.push("configured");
-              return TestSourceControlHost.processOutput("");
-            }),
-        },
-      });
-      const fallback = Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) => {
-          events.push("request");
-          return Effect.succeed(HttpClientResponse.fromWeb(request, json({ login: "user" })));
-        }),
-      );
-      const app = Effect.gen(function* () {
-        const client = yield* HttpClient.HttpClient;
-        events.push("ready");
-        return yield* Effect.all(
-          [client.get("https://example.test/first"), client.get("https://example.test/second")],
-          { concurrency: "unbounded" },
-        );
-      }).pipe(
-        Effect.provide(GitHubHttpClient.layer.pipe(Layer.provide(Layer.merge(host, fallback)))),
-      );
-      const service = yield* app.pipe(Effect.forkChild);
-      yield* Deferred.await(started);
-      yield* TestClock.adjust(0);
-      expect(events.toSorted()).toEqual(["read", "ready"]);
-      yield* Deferred.succeed(release, undefined);
-      expect((yield* Fiber.join(service)).map((response) => response.status)).toEqual([200, 200]);
-      expect(events.slice(2)).toEqual(["configured", "request", "request"]);
-    }),
-  );
-
   it.effect.each(["", "unavailable"])(
-    "keeps the existing HTTP client when gh's socket is %s",
+    "[control:sync-fix-49935-socket] keeps the existing HTTP client when gh's socket is %s",
     (config) => {
       const requests: Array<HttpClientRequest.HttpClientRequest> = [];
       const fallback = Layer.succeed(

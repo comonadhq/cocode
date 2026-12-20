@@ -93,7 +93,7 @@ it("a slow link carries one frame per round trip, as it did before", () => {
   // One every 330 ms round trip from the first millisecond.
   expect(streamed.sent).toBe(546);
   link.idle(10_000);
-  expect(streamed.mostInFlight).toBe(1);
+  expect(link.stream(60_000).mostInFlight).toBe(1);
 });
 
 it("a link that gets slower goes back to one frame at a time once its acks say so", () => {

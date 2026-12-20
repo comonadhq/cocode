@@ -2,8 +2,8 @@ import type { ProjectFaviconTarget } from "@cocode/client-runtime/project-favico
 import {
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
-  projectFaviconResource,
 } from "@cocode/client-runtime/state/assets";
+import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -31,17 +31,17 @@ export const assetEnvironment = createAssetEnvironmentAtoms(
 );
 
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
+  runtime: connectionAtomRuntime,
   imageCache: projectFaviconCache,
-  createUrl: assetEnvironment.createUrl,
-  preparedConnection: environmentSession.preparedConnectionValueAtom,
   projectClones: environmentProjectClonesAtom,
 });
 
+/**
+ * Asks the server for a project's icon again. Choosing the icon path a project had before would
+ * otherwise reuse that path's cached URL, which says "missing" if the file did not exist then.
+ */
 export function refreshProjectFaviconUrl(target: ProjectFaviconTarget) {
-  appAtomRegistry.refresh(
-    assetEnvironment.createUrl({
-      environmentId: target.environmentId,
-      input: { resource: projectFaviconResource(target.cwd, target.faviconPath) },
-    }),
-  );
+  void runAtomCommand(appAtomRegistry, projectFaviconUrlAtom.refresh, target, {
+    reportFailure: false,
+  });
 }

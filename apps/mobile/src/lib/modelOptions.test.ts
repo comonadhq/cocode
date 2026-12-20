@@ -17,12 +17,38 @@ import {
   isModelSelectionUnavailable,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
-  resolveThreadModelSelection,
   resolveSelectableModelSelection,
+  resolveThreadModelSelection,
   type ModelOption,
 } from "./modelOptions";
 
 describe("mobile model options", () => {
+  it("reuses options for the same config and rebuilds them for a pushed one", () => {
+    const provider = {
+      instanceId: "codex",
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [{ slug: "gpt-6", name: "GPT-6", isCustom: false, capabilities: null }],
+    };
+    const config = { providers: [provider] } as unknown as ServerConfig;
+    const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+
+    const options = buildModelOptions(config, selection, undefined, null);
+    expect(buildModelOptions(config, { ...selection }, undefined, null)).toBe(options);
+    expect(buildModelOptions(config, null, undefined, null)).not.toBe(options);
+
+    const pushed = {
+      providers: [
+        { ...provider, models: [{ ...provider.models[0], slug: "gpt-7", name: "GPT-7" }] },
+      ],
+    } as unknown as ServerConfig;
+    expect(buildModelOptions(pushed, null, undefined, null).map((option) => option.label)).toEqual([
+      "GPT-7",
+    ]);
+  });
+
   it("distinguishes same-name OpenCode models without changing their routing", () => {
     const sources = [
       { id: "anthropic", label: "Anthropic" },
@@ -94,6 +120,25 @@ describe("mobile model options", () => {
     );
   });
 
+  it("names two accounts of one provider apart when the server gives both the driver's name", () => {
+    const config = {
+      providers: ["antigravity", "antigravity_2"].map((instanceId) => ({
+        instanceId,
+        driver: "antigravity",
+        displayName: "Antigravity",
+        enabled: true,
+        installed: true,
+        availability: "available",
+        auth: { status: "authenticated" },
+        models: [{ slug: "gemini", name: "Gemini", capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+    const groups = groupByProvider(buildModelOptions(config, null, undefined, null));
+
+    expect(groups.map((group) => group.providerLabel)).toEqual(["Antigravity", "Antigravity 2"]);
+    expect(groups.map((group) => group.models[0]?.providerBadge?.showBadge)).toEqual([true, true]);
+  });
+
   it("keeps accounts in the continuation group and excludes other providers", () => {
     const config = {
       providers: [
@@ -126,7 +171,7 @@ describe("mobile model options", () => {
       };
       const provider = {
         instanceId: selection.instanceId,
-        driver: ProviderDriverKind.make("antigravity"),
+        driver: "antigravity",
         displayName: "Google Work",
         enabled: state !== "disabled",
         installed: true,
@@ -382,20 +427,21 @@ describe("synchronized mobile model visibility", () => {
       model: "antigravity-default",
       options: [{ id: "thought_level", value: "high" }],
     };
-    const withHidden = (hiddenModels: ReadonlyArray<string>): ServerConfig => ({
-      ...config,
-      settings: {
-        ...config.settings,
-        providerModelPreferences: { [provider]: { hiddenModels, modelOrder: [] } },
-      },
-      providers: config.providers.map((entry) => ({
-        ...entry,
-        driver: ProviderDriverKind.make("antigravity"),
-        models: models.map((model) =>
-          model.slug === "first" ? { ...model, isDefault: true, aliases: [saved.model] } : model,
-        ),
-      })),
-    });
+    const withHidden = (hiddenModels: ReadonlyArray<string>) =>
+      ({
+        ...config,
+        settings: {
+          ...config.settings,
+          providerModelPreferences: { [provider]: { hiddenModels, modelOrder: [] } },
+        },
+        providers: config.providers.map((entry) => ({
+          ...entry,
+          driver: "antigravity",
+          models: models.map((model) =>
+            model.slug === "first" ? { ...model, isDefault: true, aliases: [saved.model] } : model,
+          ),
+        })),
+      }) as unknown as ServerConfig;
     const slugs = (config: ServerConfig, includeHidden = false) =>
       buildModelOptions(config, saved, provider, null, includeHidden).map((row) => row.slug);
 
@@ -444,5 +490,58 @@ describe("synchronized mobile model visibility", () => {
     expect(resolveThreadModelSelection(disabled, { ...thread, itemCount: 1 })).toBe(
       thread.modelSelection,
     );
+  });
+
+  describe("managed provider policy", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [{ slug: "gpt-5.6-sol", name: "GPT", isCustom: false, capabilities: null }],
+        },
+        {
+          instanceId: "claudeAgent",
+          driver: "claudeAgent",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            { slug: "claude-sonnet-5", name: "Sonnet", isCustom: false, capabilities: null },
+          ],
+        },
+      ],
+      managedPolicy: {
+        organization: "Example Corp",
+        lockedSettings: [],
+        limits: { providers: { allowedDrivers: [ProviderDriverKind.make("codex")] } },
+      },
+    } as unknown as ServerConfig;
+    const disallowed = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-sonnet-5",
+    };
+
+    it("leaves drivers the policy does not allow out of the picker", () => {
+      expect(
+        buildModelOptions(config, null, undefined, null).map((option) => option.providerKey),
+      ).toEqual(["codex"]);
+    });
+
+    it("marks a thread's selection on a disallowed driver unavailable with the policy reason", () => {
+      expect(
+        buildModelOptions(config, disallowed, undefined, null).find(
+          (option) => option.providerKey === "claudeAgent",
+        )?.isUnavailable,
+      ).toBe(true);
+      expect(isModelSelectionUnavailable(config, disallowed, null)).toBe(true);
+      expect(describeUnavailableModelSelection(config, disallowed, null)).toEqual({
+        title: "Provider not allowed",
+        detail: "Example Corp's policy does not allow the Claude provider. Choose another model.",
+      });
+    });
   });
 });

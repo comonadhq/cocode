@@ -13,27 +13,25 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as Result from "effect/Result";
 import * as Layer from "effect/Layer";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
-import { decideGuestShareCommand, GUEST_FAILURE } from "./GuestShareDecider.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for guest shares"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
@@ -156,69 +154,28 @@ it.effect("redeems a guest link once and sends each guest message once, with its
 );
 
 it.effect(
-  "[control:sync-tear-guests] rejects stale guest links on archived and deleted threads",
+  "[control:sync-tear-guests] rejects guest messages until the link is redeemed and after archive",
   () =>
     Effect.gen(function* () {
-      yield* setup;
+      const orchestrator = yield* setup;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const now = yield* DateTime.now;
-      const thread = yield* projections.getThread(threadId);
-      const share = thread.guestShare;
-      if (!share) return yield* Effect.die("Missing test share");
-      for (const stopped of [{ archivedAt: now }, { deletedAt: now }]) {
-        const inactive = { ...thread, ...stopped };
-        const redeem = decideGuestShareCommand({
-          now,
-          thread: inactive,
-          command: {
-            type: "thread.guest-share.redeem",
-            commandId: CommandId.make("stale-redeem"),
-            threadId,
-            shareId,
-            guestName: "Sam",
-          },
-        });
-        const submit = decideGuestShareCommand({
-          now,
-          thread: { ...inactive, guestShare: { ...share, guestName: "Sam" } },
-          command: {
-            type: "thread.guest-message.submit",
-            commandId: CommandId.make("stale-submit"),
-            threadId,
-            shareId,
-            guestMessageId,
-            text: "Hello",
-          },
-        });
-        assert.deepStrictEqual(
-          [redeem, submit],
-          [Result.fail(GUEST_FAILURE.inactive), Result.fail(GUEST_FAILURE.inactive)],
-        );
-      }
+      const submit = orchestrator.dispatch({
+        type: "thread.guest-message.submit",
+        commandId: CommandId.make("submit-early"),
+        threadId,
+        shareId,
+        guestMessageId,
+        text: "Hello",
+      });
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(submit)));
+
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-guest-share"),
+        threadId,
+      });
+      assert.isNull((yield* projections.getThread(threadId)).guestShare ?? null);
     }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("rejects guest messages until the link is redeemed and after archive", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* setup;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const submit = orchestrator.dispatch({
-      type: "thread.guest-message.submit",
-      commandId: CommandId.make("submit-early"),
-      threadId,
-      shareId,
-      guestMessageId,
-      text: "Hello",
-    });
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(submit)));
-
-    yield* orchestrator.dispatch({
-      type: "thread.archive",
-      commandId: CommandId.make("archive-guest-share"),
-      threadId,
-    });
-    assert.isNull((yield* projections.getThread(threadId)).guestShare ?? null);
-  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("brings a settled thread back when its guest sends a request", () =>

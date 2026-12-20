@@ -4,7 +4,6 @@ import {
   CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
-  isUnconfiguredDefaultInstanceEnabled,
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
@@ -12,6 +11,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+  resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
   type RuntimeMode,
   type ServerSettings,
@@ -162,13 +162,14 @@ export const providerHostEnvironment = (
       enumerable: true,
       configurable: true,
       get: () => environment.PATH ?? environment.Path ?? environment.path,
-      set: (value) =>
+      set: (value) => {
         Object.defineProperty(next, "PATH", {
           value,
           enumerable: true,
           writable: true,
           configurable: true,
-        }),
+        });
+      },
     });
   }
   return next;
@@ -513,7 +514,7 @@ export function makeManagedProviders(
         stored !== undefined
           ? stored.driver === instance.driver && resolveProviderInstanceEnabled(stored)
           : instanceId === defaultInstanceIdForDriver(instance.driver) &&
-            isUnconfiguredDefaultInstanceEnabled(instanceId);
+            resolveProjectProviderInstanceEnabled(current, null, instanceId);
       if (
         !isDriverAllowed(instance.driver) &&
         resolveProviderInstanceEnabled(instance) &&

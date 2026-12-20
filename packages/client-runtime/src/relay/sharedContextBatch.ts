@@ -12,6 +12,7 @@ import {
   type SharedRecord,
   type Suppression,
 } from "@cocode/contracts/sharedContext";
+import { msg } from "gt-i18n";
 import { confirmed, control, type PanelAction } from "./sharedContextPanel.ts";
 import {
   RECORD_FILTERS,
@@ -262,10 +263,11 @@ export function recordBatchActions(
         reviewItem: recordRef(record),
         resolution: "keep-current",
       }));
+      const keepLabel = msg("Keep current");
       actions.push({
         key: "keep-current",
-        label: "Keep current",
-        intent: control("Keep current", { _tag: "batch-control", items: keepItems }),
+        label: keepLabel,
+        intent: control(keepLabel, { _tag: "batch-control", items: keepItems }),
         itemKeys: keepCapped.map((record) => record.recordId),
         destructive: false,
       });
@@ -316,10 +318,11 @@ export function requestBatchActions(
   const actions: Array<BatchToolbarAction<ControlRequestId>> = [];
 
   if (allApprovable) {
+    const approveLabel = msg("Approve");
     actions.push({
       key: "approve",
-      label: "Approve",
-      intent: control("Approve", {
+      label: approveLabel,
+      intent: control(approveLabel, {
         _tag: "batch-control",
         items: selected.map((request) => ({
           _tag: "decide-control-request",
@@ -332,10 +335,11 @@ export function requestBatchActions(
     });
   }
 
+  const rejectLabel = msg("Reject");
   actions.push({
     key: "reject",
-    label: "Reject",
-    intent: control("Reject", {
+    label: rejectLabel,
+    intent: control(rejectLabel, {
       _tag: "batch-control",
       items: selected.map((request) => ({
         _tag: "decide-control-request",

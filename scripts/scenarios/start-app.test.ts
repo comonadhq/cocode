@@ -36,7 +36,13 @@ it.live("[control:selected-startup-exit] reports exit before mobile readiness", 
       Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
-        Layer.mock(NetService.NetService)({ hasListenerOnHost: () => Effect.succeed(false) }),
+        Layer.succeed(
+          NetService.NetService,
+          NetService.NetService.of({
+            ...NetService.make(),
+            hasListenerOnHost: () => Effect.succeed(false),
+          }),
+        ),
       ),
     ),
   ),

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 
 import {
   type CustomModelSave,
@@ -23,7 +22,7 @@ function replay(initial: string, steps: ReadonlyArray<Step>) {
       sent.push(save);
       saves = saves.concat(save);
     } else if ("reply" in step) {
-      const save = requirePresent(sent.find((entry) => entry.key === step.reply));
+      const save = sent.find((entry) => entry.key === step.reply)!;
       sent.splice(sent.indexOf(save), 1);
       saves = settleCustomModelSave(saves, save, step.saved ?? true);
     } else if (step.echo !== stored) {

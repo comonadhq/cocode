@@ -15,6 +15,7 @@ import {
   AuthOrchestrationReadScope,
   MCP_CLIENT_LABEL_MAX_LENGTH,
   MCP_PEER_LINK_SOFTWARE_ID,
+  managedCapabilityDenial,
   mcpClientScopes,
   parseMcpApprovalCode,
   type RuntimeMode,
@@ -218,8 +219,10 @@ export class McpOAuth extends Context.Service<
     readonly validateAuthorization: (
       input: AuthorizationInput,
     ) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
-    readonly authorizationPage: (
-      input: AuthorizationInput,
+    readonly authorizationPage: <E = never>(
+      input: AuthorizationInput & {
+        readonly ownsManagedOrigin?: (origin: string) => Effect.Effect<boolean, E>;
+      },
     ) => Effect.Effect<string, McpOAuthPageError | McpOAuthRedirectError>;
     readonly approvingSession: (
       request: HttpServerRequest.HttpServerRequest,
@@ -289,15 +292,10 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const cloudLink = yield* CloudLink.CloudLink;
+  const cloudLink = yield* Effect.serviceOption(CloudLink.CloudLink);
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const hostedAppUrl = yield* hostedAppUrlConfig;
-  const linksDisabled =
-    'Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set "linkedEnvironmentsEnabled": true in userdata/settings.json in its CoCode home (~/.cocode by default).';
-  const linksEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
+  const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32).pipe(Effect.orDie),
   );
@@ -376,7 +374,7 @@ const make = Effect.gen(function* () {
       }
       // RFC 7591 allows ignoring unsupported registration options; all clients use public PKCE.
       const peerLink = metadata.software_id === MCP_PEER_LINK_SOFTWARE_ID;
-      if (peerLink && !(yield* linksEnabled)) {
+      if (peerLink && linksDisabled !== undefined) {
         return yield* new AuthMcpRegistrationError({
           error: "invalid_client_metadata",
           error_description: linksDisabled,
@@ -402,10 +400,13 @@ const make = Effect.gen(function* () {
     const client = yield* parseClientId(request.client_id ?? "");
     if (client === undefined) {
       return yield* new McpOAuthPageError({
-        description: "This sign-in link names an unknown app. Start the sign-in again from it.",
+        // A local link opened on another computer reaches that computer's own server.
+        description: LOOPBACK_HOSTNAMES.has(new URL(urls.issuer).hostname)
+          ? "This CoCode server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
+          : "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
     }
-    if (client.peerLink && !(yield* linksEnabled)) {
+    if (client.peerLink && linksDisabled !== undefined) {
       return yield* new McpOAuthPageError({ description: linksDisabled });
     }
     const redirectUri = request.redirect_uri;
@@ -449,8 +450,12 @@ const make = Effect.gen(function* () {
     } satisfies AuthorizationRequest;
   });
 
-  const authorizationPage = Effect.fn("McpOAuth.authorizationPage")(function* (
-    input: AuthorizationInput,
+  const authorizationPage: McpOAuth["Service"]["authorizationPage"] = Effect.fn(
+    "McpOAuth.authorizationPage",
+  )(function* <E = never>(
+    input: AuthorizationInput & {
+      readonly ownsManagedOrigin?: (origin: string) => Effect.Effect<boolean, E>;
+    },
   ) {
     const authorization = yield* validateAuthorization(input);
     const query = new URLSearchParams({
@@ -462,17 +467,22 @@ const make = Effect.gen(function* () {
       ...(authorization.state === undefined ? {} : { state: Redacted.value(authorization.state) }),
       resource: authorization.resource,
     });
+    const checkOrigin: Effect.Effect<boolean, E | CloudLink.CloudLinkInternalError> =
+      input.ownsManagedOrigin !== undefined
+        ? input.ownsManagedOrigin(input.urls.issuer)
+        : Option.match(cloudLink, {
+            onNone: () => Effect.succeed(false),
+            onSome: (link) => link.ownsManagedOrigin(input.urls.issuer),
+          });
     const hosted =
       !authorization.client.peerLink &&
-      (yield* cloudLink
-        .ownsManagedOrigin(input.urls.issuer)
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not check the managed MCP approval origin.", { cause }).pipe(
-              Effect.as(false),
-            ),
+      (yield* checkOrigin.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not check the managed MCP approval origin.", { cause }).pipe(
+            Effect.as(false),
           ),
-        ));
+        ),
+      ));
     if (!hosted) return `/connect-agent?${query}`;
     const approvalUrl = new URL("/approve-agent", hostedAppUrl);
     approvalUrl.search = query.toString();
@@ -520,7 +530,7 @@ const make = Effect.gen(function* () {
   });
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
-    if (input.authorization.client.peerLink && !(yield* linksEnabled)) {
+    if (input.authorization.client.peerLink && linksDisabled !== undefined) {
       return yield* new McpOAuthPageError({ description: linksDisabled });
     }
     const { decision } = input;
@@ -660,7 +670,7 @@ const make = Effect.gen(function* () {
         pending.resource !== urls.resource ||
         !sameResource(urls, token.resource) ||
         !(yield* pkceVerifies(verifier, pending.codeChallenge)) ||
-        (pending.peerLink && !(yield* linksEnabled))
+        (pending.peerLink && linksDisabled !== undefined)
       ) {
         return yield* failToken("invalid_grant", "The authorization code is invalid or expired.");
       }
@@ -729,28 +739,27 @@ export const layerMcpClientAuthenticator = Layer.effect(
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return mcpClients.authenticate(request).pipe(
-            Effect.flatMap((client) =>
-              Clock.currentTimeMillis.pipe(
-                Effect.map((issuedAt): McpInvocationContext.McpInvocationScope => ({
-                  environmentId,
-                  requestNamespace: `client:${client.sessionId}`,
-                  thread: undefined,
-                  client: {
-                    sessionId: client.sessionId,
-                    label: client.label,
-                    access: client.access,
-                    linked: client.peerLink,
-                    linkExpiresAt: client.linkExpiresAt,
-                    ...(client.peerLink ? {} : { hostedAppUrl }),
-                  },
-                  capabilities: new Set<McpInvocationContext.McpCapability>([
-                    "orchestration",
-                    "worktree",
-                    "pull-requests",
-                  ]),
-                  issuedAt,
-                })),
-              ),
+            Effect.zipWith(
+              Clock.currentTimeMillis,
+              (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
+                environmentId,
+                requestNamespace: `client:${client.sessionId}`,
+                thread: undefined,
+                client: {
+                  sessionId: client.sessionId,
+                  label: client.label,
+                  access: client.access,
+                  linked: client.peerLink,
+                  linkExpiresAt: client.linkExpiresAt,
+                  ...(client.peerLink ? {} : { hostedAppUrl }),
+                },
+                capabilities: new Set<McpInvocationContext.McpCapability>([
+                  "orchestration",
+                  "worktree",
+                  "pull-requests",
+                ]),
+                issuedAt,
+              }),
             ),
             Effect.catch((error) =>
               (EnvironmentAuth.isServerAuthCredentialError(error)

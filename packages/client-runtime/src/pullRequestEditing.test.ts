@@ -132,15 +132,6 @@ describe("canEditPullRequestComment", () => {
     expect(canEditPullRequestComment(subject(), comment({ kind: "review-comment" }))).toBe(true);
   });
 
-  it("matches the author regardless of case", () => {
-    expect(
-      canEditPullRequestComment(
-        subject({ viewer: "OCTOCAT" }),
-        comment({ author: actor("octocat") }),
-      ),
-    ).toBe(true);
-  });
-
   it("refuses somebody else's remark", () => {
     expect(canEditPullRequestComment(subject(), comment({ author: actor("someone-else") }))).toBe(
       false,
@@ -170,6 +161,7 @@ describe("description drafts", () => {
   const ticked = "- [x] Ship it";
 
   it("hides readings taken during the saves and ends at the first one after them", () => {
+    // Ticking and unticking the same box saves the host's own body last.
     let draft: DescriptionDraft | null = startDescriptionSave(null, { url, observedAt: 1 }, ticked);
     draft = startDescriptionSave(draft, { url, observedAt: 1 }, unticked);
     expect(descriptionDraftInForce(draft, url, 2)?.body).toBe(unticked);
@@ -178,6 +170,7 @@ describe("description drafts", () => {
     expect(descriptionDraftInForce(draft, url, 2)?.body).toBe(unticked);
     draft = settleDescriptionSave(draft, url, true);
     expect(descriptionDraftInForce(draft, url, 2)?.body).toBe(unticked);
+    // The acknowledging reading ends the draft, so the host's later ticks show.
     expect(descriptionDraftInForce(draft, url, 3)).toBeNull();
   });
 

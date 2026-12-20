@@ -5,6 +5,11 @@ import type {
   DesktopUpdateCheckResult,
   DesktopUpdateState,
 } from "@cocode/contracts";
+import { desktopUpdateChannelOf } from "@cocode/shared/cliRelease";
+import { mSource, msg } from "gt-react";
+
+import type { MessageResolver } from "../i18n/messages";
+import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
@@ -77,77 +82,163 @@ export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null):
   return state?.status === "downloading";
 }
 
-export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState): string {
+export function getArm64IntelBuildWarningDescription(
+  state: DesktopUpdateState,
+  resolve: MessageResolver = mSource,
+): string {
   if (!shouldShowArm64IntelBuildWarning(state)) {
-    return "This install is using the correct architecture.";
+    return resolve(msg("This install is using the correct architecture."));
   }
 
   const action = resolveDesktopUpdateButtonAction(state);
   if (action === "download") {
-    return "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.";
+    return resolve(
+      msg(
+        "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
+      ),
+    );
   }
   if (action === "install") {
-    return "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.";
+    return resolve(
+      msg(
+        "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+      ),
+    );
   }
-  return "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.";
+  return resolve(
+    msg(
+      "This Mac has Apple Silicon, but CoCode is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
+    ),
+  );
 }
 
-export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
+export const manualUpdateGuidance = msg(
+  "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+);
+
+export function getDesktopUpdateButtonTooltip(
+  state: DesktopUpdateState,
+  resolve: MessageResolver = mSource,
+): string {
   if (
     state.notAppliedVersion !== undefined &&
     (state.status === "available" || state.status === "downloaded") &&
     getDesktopUpdateDownloadedVersion(state) === state.notAppliedVersion
   ) {
-    return `Update ${state.notAppliedVersion} did not apply. Click to retry.`;
+    return resolve(
+      msg`Update ${{ version: state.notAppliedVersion }} did not apply. Click to retry.`,
+    );
   }
   if (
     (state.status === "available" || state.status === "error") &&
     state.errorContext === "download" &&
     state.availableVersion
   ) {
-    return `Download failed for ${state.availableVersion}. Click to retry.`;
+    return resolve(
+      msg`Download failed for ${{ version: state.availableVersion }}. Click to retry.`,
+    );
   }
   if (state.status === "available") {
-    return `Update ${state.availableVersion ?? "available"} ready to download`;
+    return state.availableVersion === null
+      ? resolve(msg("Update available ready to download"))
+      : resolve(msg`Update ${{ version: state.availableVersion }} ready to download`);
   }
   if (state.status === "downloading") {
-    const progress =
-      typeof state.downloadPercent === "number" ? ` (${Math.floor(state.downloadPercent)}%)` : "";
-    return `Downloading update${progress}`;
+    return typeof state.downloadPercent === "number"
+      ? resolve(msg`Downloading update (${{ percent: Math.floor(state.downloadPercent) }}%)`)
+      : resolve(msg("Downloading update"));
   }
   if (state.status === "downloaded") {
     if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
+      return resolve(
+        msg`Install failed for ${{ version: state.downloadedVersion }}. Click to retry.`,
+      );
     }
-    return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded. Click to restart and install.`;
+    const version = state.downloadedVersion ?? state.availableVersion;
+    return version === null
+      ? resolve(msg("Update ready downloaded. Click to restart and install."))
+      : resolve(msg`Update ${{ version }} downloaded. Click to restart and install.`);
   }
   if (state.status === "error") {
     if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
+      return resolve(
+        msg`Install failed for ${{ version: state.downloadedVersion }}. Click to retry.`,
+      );
     }
     if (state.downloadedVersion) {
-      return `Update ${state.downloadedVersion} downloaded. Click to restart and install.`;
+      return resolve(
+        msg`Update ${{ version: state.downloadedVersion }} downloaded. Click to restart and install.`,
+      );
     }
     if (state.trackMismatch !== undefined) {
-      return desktopTrackMismatchText({
-        buildChannel: state.trackMismatch.buildChannel,
-        savedChannel: state.channel,
-      });
+      return resolve(
+        desktopTrackMismatchText({
+          buildChannel: state.trackMismatch.buildChannel,
+          savedChannel: state.channel,
+        }),
+      );
     }
-    return state.message ?? "Update failed";
+    return state.message ?? resolve(msg("Update failed"));
   }
-  return getDesktopUpdateDisabledReason(state) ?? "Up to date";
+  if (state.status === "manual") return resolve(msg("Manual update required"));
+  const disabledReason = getDesktopUpdateDisabledReason(state, undefined, resolve);
+  if (disabledReason) {
+    return disabledReason;
+  }
+  // Automatic installs need a reviewed switch. Manual notices already follow the saved track.
+  const buildChannel = desktopUpdateChannelOf(state.currentVersion);
+  if (state.enabled && state.status === "up-to-date" && buildChannel !== state.channel) {
+    return resolve(
+      msg`This ${{ build: channelSwitchLabel(buildChannel, resolve) }} build ignores ${{ track: channelSwitchLabel(state.channel, resolve) }} releases. Review the update track in Settings to finish the switch.`,
+    );
+  }
+  return resolve(msg("Up to date"));
+}
+
+/** The hover card prints the version on its own line, so the plain titles leave it out. */
+export function getDesktopUpdateCardTitle(
+  state: DesktopUpdateState,
+  resolve: MessageResolver = mSource,
+): string {
+  if (
+    state.errorContext === null &&
+    state.notAppliedVersion !== getDesktopUpdateDownloadedVersion(state)
+  ) {
+    if (state.status === "available") return resolve(msg("Update ready to download"));
+    if (state.status === "downloaded") return resolve(msg("Update ready to install"));
+  }
+  return getDesktopUpdateButtonTooltip(state, resolve);
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(
   state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
+  resolve: MessageResolver = mSource,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
-  return `Install update${version ? ` ${version}` : ""} and restart CoCode?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.`;
+  return version
+    ? resolve(
+        msg`Install update ${{ version }} and restart CoCode?
+
+Any running tasks will be interrupted. Make sure you're ready before continuing.`,
+      )
+    : resolve(
+        msg(
+          "Install update and restart CoCode?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+        ),
+      );
 }
 
-export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): string | null {
-  if (!result.accepted || result.completed) return null;
+export function getDesktopUpdateActionError(
+  result: DesktopUpdateActionResult,
+  expectedVersion?: string,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (!result.accepted) {
+    return expectedVersion !== undefined && result.state.downloadedVersion !== expectedVersion
+      ? getDesktopUpdateButtonTooltip(result.state, resolve)
+      : null;
+  }
+  if (result.completed) return null;
   if (typeof result.state.message !== "string") return null;
   const message = result.state.message.trim();
   return message.length > 0 ? message : null;
@@ -159,6 +250,7 @@ export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): 
  */
 export async function installDesktopUpdate(
   bridge: Pick<DesktopBridge, "installUpdate" | "onUpdateState">,
+  _expectedVersion?: string,
 ): Promise<DesktopUpdateActionResult> {
   let awaitingFailure = false;
   let reportFailure: (state: DesktopUpdateState) => void = () => {};
@@ -180,44 +272,47 @@ export async function installDesktopUpdate(
   }
 }
 
-export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateActionResult): boolean {
-  return getDesktopUpdateActionError(result) !== null;
-}
-
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
-  if (!state || !state.enabled) return false;
+  if (!state) return false;
   return (
     state.status !== "checking" && state.status !== "downloading" && state.status !== "disabled"
   );
 }
 
+/** `managedDenial` is this machine's policy refusing updates (`managedUpdatesDenial`); it wins. */
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
   managedDenial?: string,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (managedDenial !== undefined) return managedDenial;
-  if (!state || (state.enabled && state.status !== "disabled")) return null;
-  return state.message?.trim() || "Automatic updates are not available in this build.";
+  if (!state || state.status !== "disabled") return null;
+  return (
+    state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
+  );
 }
 
 export function getDesktopUpdateCheckError(
   result: DesktopUpdateCheckResult,
   managedDenial?: string,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (result.state.status === "error") {
     if (result.state.trackMismatch !== undefined) {
-      return desktopTrackMismatchText({
-        buildChannel: result.state.trackMismatch.buildChannel,
-        savedChannel: result.state.channel,
-      });
+      return resolve(
+        desktopTrackMismatchText({
+          buildChannel: result.state.trackMismatch.buildChannel,
+          savedChannel: result.state.channel,
+        }),
+      );
     }
-    return result.state.message?.trim() || "Could not check for updates.";
+    return result.state.message?.trim() || resolve(msg("Could not check for updates."));
   }
   if (result.checked || result.state.status === "checking") return null;
   return (
     managedDenial ??
     result.state.message?.trim() ??
-    "Automatic updates are not available in this build."
+    resolve(msg("Automatic updates are not available in this build."))
   );
 }
 
@@ -237,11 +332,21 @@ export async function syncDesktopUpdateFeedToken(
 export function getDesktopUpdateIdleTooltip(
   state: DesktopUpdateState | null,
   managedDenial?: string,
+  resolve: MessageResolver = mSource,
 ) {
-  const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial);
-  if (disabledReason) return { title: "Updates unavailable", detail: disabledReason };
-  if (state?.status === "error" && state.errorContext === "check") {
-    return { title: "Update check failed", detail: getDesktopUpdateButtonTooltip(state) };
+  const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial, resolve);
+  if (disabledReason) {
+    return { title: resolve(msg("Updates unavailable")), detail: disabledReason };
   }
-  return { title: "Check for updates", detail: null };
+  if (state?.status === "error" && state.errorContext === "check") {
+    return {
+      title: resolve(msg("Update check failed")),
+      detail: getDesktopUpdateButtonTooltip(state, resolve),
+    };
+  }
+  return {
+    title: resolve(msg("Check for updates")),
+    // A failed check leaves no offer to show, so the idle button says why.
+    detail: state?.status === "error" ? getDesktopUpdateButtonTooltip(state, resolve) : null,
+  };
 }

@@ -1,20 +1,27 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
+import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId, ThreadWorkspaceDestination } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import { cn } from "../../lib/cn";
+import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
 
@@ -31,8 +38,14 @@ export function MissingWorkspaceCard({
   readonly thread: EnvironmentThreadShell;
   readonly workspace: NonNullable<ReturnType<typeof useMissingWorkspace>>;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
-  const canMove = useCanMoveThreadWorkspace(thread);
+  const permitted = useCanMoveThreadWorkspace(thread.environmentId);
+  const canMove =
+    permitted &&
+    thread.archivedAt === null &&
+    thread.lineage.relationshipToParent !== "subagent" &&
+    threadCanStartHandoff(thread.handoff);
   const open = (mode: WorkspaceTarget["mode"]) =>
     navigation.navigate("ThreadWorkspace", {
       environmentId: thread.environmentId,
@@ -43,13 +56,13 @@ export function MissingWorkspaceCard({
   return (
     <View className="mb-2 gap-2 rounded-2xl border border-warning-border bg-warning p-3">
       <Text accessibilityRole="alert" className="font-cocode-medium text-warning-foreground">
-        Workspace folder missing
+        <T>Workspace folder missing</T>
       </Text>
       <Text className="font-mono text-xs text-warning-foreground">{workspace.path}</Text>
       {canMove ? (
         <View className="gap-2">
           <Button
-            label={workspace.changeProject ? "Change project folder" : "Choose folder"}
+            label={workspace.changeProject ? gt`Change project folder` : gt`Choose folder`}
             onPress={() =>
               navigation.dispatch(
                 StackActions.push("ThreadWorkspaceFolder", {
@@ -60,11 +73,13 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          <Button label="Continue without project" onPress={() => open("scratch")} />
+          {thread.lineage.sideChat !== true ? (
+            <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
+          ) : null}
         </View>
       ) : null}
       <Button
-        label={workspace.checking ? "Checking…" : "Check again"}
+        label={workspace.checking ? gt`Checking…` : gt`Check again`}
         disabled={workspace.checking}
         tone="text"
         onPress={workspace.check}
@@ -75,10 +90,13 @@ export function MissingWorkspaceCard({
 
 export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarget>) {
   const { environmentId, threadId, mode } = route.params;
+  const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const thread = useThreadShell({ environmentId, threadId });
-  const canMove = useCanMoveThreadWorkspace(thread);
+  const thread = useAtomValue(
+    environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
+  );
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
   const projects = useProjects().filter(
     (project) =>
@@ -88,25 +106,28 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
       (project.id !== thread?.projectId || thread.worktreePath !== null),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
-  const [selection, setSelection] = useState<Extract<
-    ThreadWorkspaceDestination,
-    { type: "project" | "scratch" }
-  > | null>(null);
+  const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
   const close = () => navigation.goBack();
-  const title = mode === "scratch" ? "Continue without project" : "Move thread to project";
-  const target = mode === "scratch" ? ({ type: "scratch" } as const) : selection;
+  const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
   const submit = async () => {
-    if (target === null || pending || !canMove) return;
+    const target =
+      mode === "scratch" || selection === "scratch"
+        ? ({ type: "scratch" } as const)
+        : selection === null
+          ? null
+          : ({ type: "project", projectId: selection } as const);
+    if (target === null || pending) return;
     setPending(true);
     setError(null);
     const result = await move({ environmentId, input: { threadId, target } });
     setPending(false);
     if (result._tag === "Failure") {
       setError(
-        errorDisplayMessage(squashAtomCommandFailure(result)) ?? "Could not change the workspace.",
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+          gt`Could not change the workspace.`,
       );
     } else if (navigation.isFocused()) {
       close();
@@ -121,53 +142,72 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
       keyboardShouldPersistTaps="handled"
     >
       <Text className="text-sm text-foreground-secondary">
-        {mode === "scratch"
-          ? "This thread will continue in a No project folder. Its conversation stays here."
-          : "The conversation stays with the thread. Files stay in their current folder."}
+        {mode === "scratch" ? (
+          <T>This thread will continue in an empty folder. Its conversation stays here.</T>
+        ) : (
+          <T>The conversation stays with the thread. Files stay in their current folder.</T>
+        )}
       </Text>
       {mode === "project" && source ? (
         <View className="gap-1">
-          <Text className="font-cocode-medium">Current folder</Text>
+          <Text className="font-cocode-medium">
+            <T>Current folder</T>
+          </Text>
           <Text className="font-mono text-xs text-foreground-secondary">{source}</Text>
         </View>
       ) : null}
       {mode === "project" ? (
         <View className="gap-2">
-          {projects.map((project) => {
-            const checked = selection?.type === "project" && selection.projectId === project.id;
-            return (
-              <Pressable
-                key={project.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked }}
-                disabled={pending}
-                onPress={() => setSelection({ type: "project", projectId: project.id })}
-                className={
-                  checked
-                    ? "rounded-xl border border-primary bg-subtle p-3"
-                    : "rounded-xl border border-subtle-strong p-3"
-                }
-              >
-                <Text className="font-cocode-medium">{project.title}</Text>
-                <Text className="font-mono text-xs text-foreground-secondary">
-                  {project.workspaceRoot}
-                </Text>
-              </Pressable>
-            );
-          })}
+          {projects.map((project) => (
+            <Pressable
+              key={project.id}
+              accessibilityRole="radio"
+              accessibilityLabel={`${project.title}, ${project.workspaceRoot}`}
+              accessibilityState={{ checked: selection === project.id }}
+              disabled={pending}
+              onPress={() => setSelection(project.id)}
+              className={cn(
+                "gap-1 rounded-xl border p-3",
+                selection === project.id ? "border-primary bg-subtle" : "border-subtle-strong",
+              )}
+            >
+              <View className="flex-row items-center gap-2">
+                <ProjectFavicon
+                  environmentId={project.environmentId}
+                  faviconPath={project.faviconPath}
+                  projectIcon={project.projectIcon}
+                  projectTitle={project.title}
+                  size={18}
+                  workspaceRoot={project.workspaceRoot}
+                />
+                <Text className="flex-1 font-cocode-medium">{project.title}</Text>
+              </View>
+              <Text className="font-mono text-xs text-foreground-secondary">
+                {project.workspaceRoot}
+              </Text>
+            </Pressable>
+          ))}
           {!current?.isScratch ? (
             <Pressable
               accessibilityRole="radio"
-              accessibilityState={{ checked: selection?.type === "scratch" }}
+              accessibilityLabel={gt`No project`}
+              accessibilityState={{ checked: selection === "scratch" }}
               disabled={pending}
-              onPress={() => setSelection({ type: "scratch" })}
-              className={
-                selection?.type === "scratch"
-                  ? "rounded-xl border border-primary bg-subtle p-3"
-                  : "rounded-xl border border-subtle-strong p-3"
-              }
+              onPress={() => setSelection("scratch")}
+              className={cn(
+                "flex-row items-center gap-2 rounded-xl border p-3",
+                selection === "scratch" ? "border-primary bg-subtle" : "border-subtle-strong",
+              )}
             >
-              <Text className="font-cocode-medium">No project</Text>
+              <SymbolView
+                name="text.bubble"
+                size={18}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+              <Text className="flex-1 font-cocode-medium">
+                <T>No project</T>
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -178,11 +218,11 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         </Text>
       ) : null}
       <Button
-        label={mode === "scratch" ? "Continue" : "Move thread"}
+        label={mode === "scratch" ? gt`Continue` : gt`Move thread`}
         tone="primary"
         onPress={() => void submit()}
         loading={pending}
-        disabled={target === null || !canMove}
+        disabled={mode === "project" && selection === null}
         fullWidth
       />
     </ScrollView>

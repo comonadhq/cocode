@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the keychain copy is a synchronous security(1) call before the app layer exists.
+// oxlint-disable effecttsgo/node-builtin-import -- the keychain copy is a synchronous security(1) call before the app layer exists.
 import * as NodeChildProcess from "node:child_process";
 
 import {

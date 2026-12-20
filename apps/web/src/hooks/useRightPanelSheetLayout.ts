@@ -1,32 +1,34 @@
-import { use, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
-import { OwnerWindowContext } from "../lib/ownerWindow";
+import { useOwnerWindow } from "../lib/ownerWindow";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
 
-function layoutForWindow(view: Window | null) {
-  const media = view?.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
-  let sheet = media?.matches ?? false;
-  function subscribe(notify: () => void) {
-    if (!view || !media) return () => {};
-    const update = () => {
-      if (view.document.fullscreenElement) return;
-      sheet = media.matches;
-      notify();
-    };
-    media.addEventListener("change", update);
-    view.document.addEventListener("fullscreenchange", update);
-    update();
-    return () => {
-      media.removeEventListener("change", update);
-      view.document.removeEventListener("fullscreenchange", update);
-    };
-  }
-  return { view, subscribe, getSnapshot: () => sheet };
+// Element fullscreen grows the viewport to the screen. Switching layout then would remount
+// the panel, and removing the fullscreen element (e.g. a video) makes the browser exit fullscreen.
+// Kept per window, so a thread pop-out follows its own size.
+const sheetLayoutBeforeFullscreen = new WeakMap<Window, boolean>();
+
+function readSheetLayout(view: Window) {
+  if (view.document.fullscreenElement) return sheetLayoutBeforeFullscreen.get(view) ?? false;
+  const sheetLayout = view.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches;
+  sheetLayoutBeforeFullscreen.set(view, sheetLayout);
+  return sheetLayout;
+}
+
+function getServerSnapshot() {
+  return false;
 }
 
 export function useRightPanelSheetLayout(): boolean {
-  const view = use(OwnerWindowContext) ?? (typeof window === "undefined" ? null : window);
-  const [layout, setLayout] = useState(() => layoutForWindow(view));
-  if (layout.view !== view) setLayout(layoutForWindow(view));
-  return useSyncExternalStore(layout.subscribe, layout.getSnapshot, () => false);
+  const view = useOwnerWindow();
+  const subscribe = (callback: () => void) => {
+    const mql = view.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+    mql.addEventListener("change", callback);
+    view.document.addEventListener("fullscreenchange", callback);
+    return () => {
+      mql.removeEventListener("change", callback);
+      view.document.removeEventListener("fullscreenchange", callback);
+    };
+  };
+  return useSyncExternalStore(subscribe, () => readSheetLayout(view), getServerSnapshot);
 }

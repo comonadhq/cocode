@@ -29,6 +29,7 @@ export function rankComposerModelMentions<T>(
       const haystack = [
         model.name,
         model.shortName,
+        model.slug,
         model.subProvider,
         model.driverKind,
         model.providerDisplayName,
@@ -67,12 +68,12 @@ function trimModelSlug(slug: string): string {
   let end = slug.length;
   const open: string[] = [];
   for (let index = 0; index < end; index += 1) {
-    const char = slug.charAt(index);
+    const char = slug[index]!;
     const opening = CLOSING_BRACKETS[char];
     if (char === "(" || char === "[") open.push(char);
     else if (opening !== undefined && open.pop() !== opening) end = index;
   }
-  while (end > 0 && SENTENCE_PUNCTUATION.includes(slug.charAt(end - 1))) end -= 1;
+  while (end > 0 && SENTENCE_PUNCTUATION.includes(slug[end - 1]!)) end -= 1;
   return slug.slice(0, end);
 }
 

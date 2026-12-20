@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Fixtures drive git and cp directly and read raw stat data.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures drive git and cp directly and read raw stat data.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -109,7 +109,7 @@ const setup = Effect.gen(function* () {
     create,
     checkedOutWithGit,
     cacheDir: worktreeCheckoutCacheDir,
-    build: (worktreePath: string) => provide(cache.build(worktreePath, 0)),
+    build: (worktreePath: string) => provide(cache.build(worktreePath, 0, "0")),
   };
 });
 
@@ -211,12 +211,13 @@ describe.skipIf(!symlinksSupported)("worktree checkout cache", () => {
         yield* fixture.build(yield* fixture.create("base", "main", false));
         const folder = NodePath.join(fixture.repo, "f".repeat(200));
         NodeFS.mkdirSync(folder);
-        for (let index = 0; index < 4_725; index++) {
+        for (let index = 0; index < 6_000; index++) {
           NodeFS.writeFileSync(NodePath.join(folder, `${index}.txt`), "x\n");
         }
         sh(fixture.repo, ["add", "-A"]);
         sh(fixture.repo, ["commit", "-qm", "many long paths"]);
 
+        // Uninterruptible, as TaskFolders creates each repository's worktree.
         const fast = yield* Effect.uninterruptible(fixture.create("fast"));
         assert.isFalse(fixture.checkedOutWithGit("fast"));
         const stock = yield* fixture.create("stock", "main", false);

@@ -67,8 +67,19 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 
+/** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
+export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
+  return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
+}
+
+export function desktopDownloadPage(channel: "latest" | "nightly"): string {
+  return channel === "nightly"
+    ? "https://code.comonad.co.uk/download?channel=nightly"
+    : "https://code.comonad.co.uk/download";
+}
+
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number): string {
+export function cliReleaseIndexPageUrl(page: number, _pageSize = 100): string {
   return `${BRAND_RELEASES_URL}/index.json?page=${page}`;
 }
 

@@ -7,6 +7,7 @@ import {
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
 import type { AccountId } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import { useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -133,6 +134,7 @@ function ReadyThreadControls(props: {
   readonly onManageSharedContext: (focus: SharedContextPage.SectionFocus) => void;
 }) {
   const { view, thread } = props;
+  const gt = useGT();
   const { runner, state, busy } = useSharedContextFlow(view.session);
   const environments = useSharedContextEnvironments();
   const queryStatus = useAtomCommand(sharedContextLocal.status, { reportFailure: false });
@@ -243,7 +245,7 @@ function ReadyThreadControls(props: {
 
   return (
     <>
-      <DetailRow title="Status" status={controls.status} />
+      <DetailRow title={gt`Status`} status={controls.status} />
       {controls.guestNotice === null ? null : (
         <View className="border-t border-border-subtle px-4 py-3">
           <Notice message={controls.guestNotice} icon="person.2" />
@@ -281,7 +283,7 @@ function ReadyThreadControls(props: {
           canConfirmLocal ? (
             <ControlPill
               variant="pill"
-              label={checkingCapture ? SharedContextPage.LABELS.checking : "Check environment"}
+              label={checkingCapture ? SharedContextPage.LABELS.checking : gt`Check environment`}
               disabled={checkingCapture}
               onPress={() => setCheckNonce((value) => value + 1)}
             />

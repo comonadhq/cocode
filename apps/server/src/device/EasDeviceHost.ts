@@ -1,3 +1,4 @@
+import { ensureDeviceDirectory } from "./DeviceDirectory.ts";
 /**
  * Cloud simulators from Expo Simulators. A device exists only while a session
  * runs, and every session bills the Expo account until it stops, so this host
@@ -143,6 +144,10 @@ const decodePathSegment = (segment: string): string | null => {
   }
 };
 
+/**
+ * The Expo credential a host's setting holds or names. Every session bills the account behind
+ * it, so a named secret that cannot be read fails rather than falling back to another login.
+ */
 export const resolveSavedExpoCredential = (
   secrets: SecretResolver.SecretResolver["Service"],
   saved: SettingsSecretValue,
@@ -221,6 +226,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     Effect.provide(services),
     Effect.mapError((error) => unavailable(error.message, error)),
   );
+  /** Stopping a billed session must not depend on the secret still being readable; starting one must. */
   const apiForStop = api.pipe(
     Effect.catch((error) => (lastApi === undefined ? Effect.fail(error) : Effect.succeed(lastApi))),
   );
@@ -244,10 +250,13 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
   ) {
     if (closed) return yield* unavailable(`${config.label} was replaced or removed.`);
     const entries = update(yield* readLedger);
-    yield* writeFileStringAtomically({
-      filePath: ledgerPath,
-      contents: encodeLedger(entries),
-    }).pipe(
+    yield* ensureDeviceDirectory(server.stateDir, path.dirname(ledgerPath)).pipe(
+      Effect.andThen(
+        writeFileStringAtomically({
+          filePath: ledgerPath,
+          contents: encodeLedger(entries),
+        }),
+      ),
       Effect.provide(services),
       Effect.mapError((cause) =>
         unavailable(

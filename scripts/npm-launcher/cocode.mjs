@@ -225,9 +225,15 @@ async function install(dir, key) {
   }
 }
 
+const executable = (dir) =>
+  NodePath.join(dir, process.platform === "win32" ? "cocode.exe" : "cocode");
+
 const isComplete = (dir) => {
   try {
-    return NodeFS.readFileSync(NodePath.join(dir, ".install-complete"), "utf8").trim() === version;
+    return (
+      NodeFS.readFileSync(NodePath.join(dir, ".install-complete"), "utf8").trim() === version &&
+      NodeFS.statSync(executable(dir)).isFile()
+    );
   } catch {
     return false;
   }

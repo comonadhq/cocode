@@ -56,10 +56,11 @@ it("drains ordered PCM before finishing and replaces tentative hypotheses", asyn
   stream.feed(new Float32Array([0.2]));
   stream.feed(new Float32Array([0.3]));
   const final = stream.finish();
+  // Two frames are in flight; the third and finish wait for the window.
   expect(socket.sent).toHaveLength(2);
   socket.receive({ type: "update", revision: 1, text: { committed: "hello ", tentative: "were" } });
-  const third = socket.sent[2];
-  expect(third instanceof Uint8Array && new Float32Array(third.slice().buffer)[0]).toBeCloseTo(0.3);
+  expect(new Float32Array((socket.sent[2] as Uint8Array).slice().buffer)[0]).toBeCloseTo(0.3);
+  // Finish follows the last frame at once rather than after its acknowledgement.
   expect(socket.sent[3]).toBe('{"type":"finish"}');
   socket.receive({
     type: "update",
@@ -129,15 +130,11 @@ it("[control:sync-voice-frames] sends negotiated PCM16 in merged frames and acce
   });
   stream.feed(chunk);
   stream.feed(chunk.fill(-1));
-  expect(
-    socket.sent.map((frame) => (frame instanceof Uint8Array ? frame.byteLength : null)),
-  ).toEqual([3_200, 3_200]);
+  expect(socket.sent.map((frame) => (frame as Uint8Array).byteLength)).toEqual([3_200, 3_200]);
   stream.feed(new Float32Array(1_600).fill(1));
   expect(socket.sent).toHaveLength(2);
   socket.receive({ type: "update", revision: 1, text: null });
-  const frame = socket.sent[2];
-  if (!(frame instanceof Uint8Array)) throw new Error("Missing PCM16 frame");
-  const merged = new Int16Array(frame.slice().buffer);
+  const merged = new Int16Array((socket.sent[2] as Uint8Array).slice().buffer);
   expect(merged).toHaveLength(3_200);
   expect([merged[0], merged[1_600]]).toEqual([-32768, 32767]);
   socket.receive({ type: "update", revision: 2, text: null });

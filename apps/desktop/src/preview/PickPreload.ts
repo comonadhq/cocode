@@ -1,6 +1,6 @@
-// @effect-diagnostics globalDate:off globalTimers:off - This isolated Electron preload does not run inside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This isolated Electron preload does not run inside an Effect runtime.
 import { ipcRenderer } from "electron";
-import { matchesKeybindingShortcut } from "@cocode/shared/keybindingMatching";
+import { matchesKeybindingShortcut, resolveEventKeys } from "@cocode/shared/keybindingMatching";
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewAnnotationVoiceConfig,
@@ -153,6 +153,7 @@ interface SelectedElement {
   element: Element;
   outline: HTMLDivElement;
   label: HTMLDivElement;
+  // Inline style before the first edit; null until something is edited.
   baselineCssText: string | null;
   editedProperties: Set<string>;
   // Last rect measured while connected; a detached node reports 0x0.
@@ -379,27 +380,36 @@ function positionBox(node: HTMLElement, rect: PreviewAnnotationRect): void {
   node.style.height = `${rect.height}px`;
 }
 
+// Top-layer boxes are laid out against the viewport, so their ancestors never clip them. A merely
+// fixed ancestor is not enough: a transformed container above it still clips it.
+const isTopLayer = (element: Element): boolean =>
+  element.matches(":popover-open, :modal, :fullscreen");
+
 function visibleElementRect(element: Element): PreviewAnnotationRect {
   const rect = element.getBoundingClientRect();
   let left = Math.max(0, rect.left);
   let top = Math.max(0, rect.top);
   let right = Math.min(document.documentElement.clientWidth, rect.right);
   let bottom = Math.min(document.documentElement.clientHeight, rect.bottom);
-  if (getComputedStyle(element).position !== "fixed") {
+  if (getComputedStyle(element).position !== "fixed" && !isTopLayer(element)) {
     for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
       if (ancestor === document.body || ancestor === document.documentElement) break;
       const style = getComputedStyle(ancestor);
-      const bounds = ancestor.getBoundingClientRect();
-      const clipLeft = bounds.left + ancestor.clientLeft;
-      const clipTop = bounds.top + ancestor.clientTop;
-      if (style.overflowX !== "visible") {
-        left = Math.max(left, clipLeft);
-        right = Math.min(right, clipLeft + ancestor.clientWidth);
+      // A display:contents ancestor has no box, so it clips nothing, though its overflow still reads.
+      if (style.display !== "contents") {
+        const bounds = ancestor.getBoundingClientRect();
+        const clipLeft = bounds.left + ancestor.clientLeft;
+        const clipTop = bounds.top + ancestor.clientTop;
+        if (style.overflowX !== "visible") {
+          left = Math.max(left, clipLeft);
+          right = Math.min(right, clipLeft + ancestor.clientWidth);
+        }
+        if (style.overflowY !== "visible") {
+          top = Math.max(top, clipTop);
+          bottom = Math.min(bottom, clipTop + ancestor.clientHeight);
+        }
       }
-      if (style.overflowY !== "visible") {
-        top = Math.max(top, clipTop);
-        bottom = Math.min(bottom, clipTop + ancestor.clientHeight);
-      }
+      if (isTopLayer(ancestor)) break;
     }
   }
   return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
@@ -672,6 +682,7 @@ function startAnnotation(
   comment.rows = 1;
   comment.className =
     "min-h-8 max-h-24 min-w-0 flex-1 resize-none overflow-y-hidden border-0 border-b border-b-transparent bg-transparent px-0 py-1.5 font-sans text-sm leading-5 text-foreground outline-none ring-0 placeholder:text-muted-foreground focus:border-b-primary focus:outline-none focus:ring-0";
+  // The textarea keeps its place and height under the level bars; only its text hides.
   const commentField = document.createElement("div");
   commentField.className = "min-w-0 flex-1";
   commentField.style.position = "relative";
@@ -687,6 +698,7 @@ function startAnnotation(
   // Recording happens in the application renderer, which owns the microphone consent.
   // This guest only draws the controls, forwards trusted gestures, and mirrors state.
   let voicePhase: DesktopPreviewAnnotationVoiceState["phase"] = "idle";
+  // Decided once when a dictation starts: a comment that already had text stays readable.
   let voiceDraftHadText = false;
   let voiceSettings = false;
   let voiceBusy = false;
@@ -723,6 +735,7 @@ function startAnnotation(
   voiceSkip.className += " h-8 shrink-0 px-2.5";
   voiceSkip.hidden = true;
   composerRow.insertBefore(voiceSkip, voiceButton);
+  // Only an error has a row of its own: what went wrong and a way to dismiss it.
   const voiceRow = document.createElement("div");
   voiceRow.className = "flex min-w-0 items-center justify-end gap-1 px-2 pb-2";
   voiceRow.hidden = true;
@@ -757,7 +770,13 @@ function startAnnotation(
   voiceProgress.setAttribute("role", "status");
   voiceProgress.style.cssText =
     "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+  // Mirrors the app's VoiceLevelLine: one row of bars that scrolls the level, drawn only when a
+  // level arrives.
   const levelHistory = Array<number>(512).fill(0);
+  const reducedMotionQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
   const drawLevel = (level: number | null) => {
     const context = levelCanvas.getContext("2d");
     if (!context) return;
@@ -775,7 +794,7 @@ function startAnnotation(
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.clearRect(0, 0, width, height);
     context.fillStyle = getComputedStyle(levelCanvas).color;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = reducedMotionQuery?.matches ?? false;
     const bars = Math.max(1, Math.floor((width + 3) / 5));
     const current = levelHistory[levelHistory.length - 1] ?? 0;
     for (let bar = 0; bar < bars; bar++) {
@@ -865,6 +884,7 @@ function startAnnotation(
       // Enter and Cmd/Ctrl+Enter submit only from the comment, whichever control started dictation.
       comment.focus({ preventScroll: true });
     }
+    // The bars cover an empty draft from the start of recording until the transcript lands.
     const covers =
       !voiceDraftHadText &&
       (recording || state.phase === "transcribing" || state.phase === "post-processing");
@@ -935,6 +955,7 @@ function startAnnotation(
     comment.style.caretColor = covers ? "transparent" : "";
     comment.placeholder = covers ? "" : "Describe the change…";
     if (covers && !wasCovered) levelHistory.fill(0);
+    // After Stop the bars hold their last shape, dimmed, until the transcript takes their place.
     levelCanvas.style.opacity = recording ? "1" : "0.5";
     if (covers && (recording || !wasCovered)) drawLevel(recording ? state.level : null);
     if (phaseChanged) queueEditorLayout();
@@ -1056,6 +1077,9 @@ function startAnnotation(
     return scratch.length > 0 ? Array.from(scratch) : [property];
   };
 
+  // Per-property snapshots lose shorthands: one reads back as "" when its inline longhands are
+  // partial or mixed-priority, and its longhands read back as "" when it holds a var(). So clear
+  // the edited longhands and replay every baseline declaration that overlaps them.
   const restoreBaseline = (target: SelectedElement): void => {
     if (target.baselineCssText === null) return;
     if (!(target.element instanceof HTMLElement || target.element instanceof SVGElement)) return;
@@ -1533,6 +1557,7 @@ function startAnnotation(
   dragHandle.addEventListener("pointerup", onEditorPointerUp);
   dragHandle.addEventListener("pointercancel", onEditorPointerUp);
 
+  // A scroll moves the page under a still pointer without a pointermove.
   const paintHoverOutline = (): void => {
     if (hoverPoint === null) return;
     const target = pickFromPoint(hoverPoint.x, hoverPoint.y);
@@ -1866,10 +1891,12 @@ function startAnnotation(
       return;
     }
     if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
-    if (event.key === "v") tool = "select";
-    else if (event.key === "r") tool = "marquee";
-    else if (event.key === "d") tool = "draw";
-    else if (event.key === "e") tool = "erase";
+    // Only a letter falls back to its physical key; Dvorak's "." on KeyE is not E.
+    const keys = /^\p{L}$/u.test(event.key) ? resolveEventKeys(event) : new Set<string>();
+    if (keys.has("v")) tool = "select";
+    else if (keys.has("r")) tool = "marquee";
+    else if (keys.has("d")) tool = "draw";
+    else if (keys.has("e")) tool = "erase";
     else return;
     refreshToolButtons();
   };

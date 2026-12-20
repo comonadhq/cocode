@@ -25,7 +25,6 @@ fragment PullRequestActionSummary on PullRequest {
   }
   isInMergeQueue
   mergeQueueEntry {
-    id
     state
     position
   }

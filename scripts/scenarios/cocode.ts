@@ -1,7 +1,9 @@
+/// <reference lib="dom" />
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
 import {
+  type ClientSettings,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,
   ProjectId,
@@ -50,7 +52,10 @@ export interface CoCodeThread {
 
 export interface CoCode extends CoCodeState {
   readonly trackProject: (id: string) => void;
-  readonly open: (target?: string | CoCodeThread) => Promise<void>;
+  readonly open: (
+    target?: string | CoCodeThread,
+    settings?: Partial<ClientSettings>,
+  ) => Promise<void>;
 }
 
 /** e2e's fixtures are promise functions; this is the one place an Effect becomes a promise. */
@@ -242,7 +247,13 @@ export const test = base.extend<{ cocode: CoCode }>({
     await use({
       ...state,
       trackProject,
-      open: async (target = "/") => {
+      open: async (target = "/", settings) => {
+        if (settings) {
+          await browser.addInitScript(
+            (value) => localStorage.setItem("cocode:client-settings:v1", value),
+            JSON.stringify(settings),
+          );
+        }
         const baseUrl = app.baseUrl ?? "";
         await browser.setCookies(await runPromise(signIn(baseUrl)));
         await app.open(

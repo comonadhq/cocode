@@ -1,5 +1,4 @@
 import type { DesktopPreviewAnnotationTheme } from "@cocode/contracts";
-import { BRAND_ACCENT } from "@cocode/shared/brand";
 
 const readVariable = (styles: CSSStyleDeclaration, name: string, fallback: string): string =>
   styles.getPropertyValue(name).trim() || fallback;
@@ -22,7 +21,7 @@ export function readPreviewAnnotationTheme(): DesktopPreviewAnnotationTheme {
     accentForeground: readVariable(styles, "--contrast-accent-foreground", "oklch(0.269 0 0)"),
     border: readVariable(styles, "--contrast-border", "rgb(0 0 0 / 8%)"),
     input: readVariable(styles, "--contrast-input", "rgb(0 0 0 / 10%)"),
-    ring: readVariable(styles, "--ring", BRAND_ACCENT.light),
+    ring: readVariable(styles, "--ring", "oklch(0.488 0.217 264)"),
     fontSans: readVariable(styles, "--font-sans", styles.fontFamily || "system-ui, sans-serif"),
     fontMono: readVariable(styles, "--font-mono", "ui-monospace, monospace"),
   };

@@ -7,6 +7,10 @@ import type {
   OrchestrationV2ThreadShell,
 } from "./orchestrationV2.ts";
 
+/**
+ * Opt-in v1 shell wire compaction: omits documented default/derived fields and interns repeated
+ * strings in `ids`. Changing an existing field's rule needs a new opt-in (`compactShell=2` / WS flag).
+ */
 type JsonObject = { [key: string]: unknown };
 
 type ThreadShellEncoded = typeof OrchestrationV2ThreadShell.Encoded;
@@ -46,7 +50,8 @@ type ShellWireTarget =
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const THREAD_SHELL_WIRE_POLICY = {
+// Exhaustive against OrchestrationV2ThreadShell.Encoded; matches ProjectionStore.shellFromState defaults.
+export const THREAD_SHELL_WIRE_POLICY = {
   createdBy: { default: "user" },
   creationSource: { default: "web" },
   id: "keep",
@@ -76,10 +81,12 @@ const THREAD_SHELL_WIRE_POLICY = {
   latestRunCompletedAt: "null",
   latestRunStopRequested: { default: false },
   latestRunBackgroundWake: { default: false },
+  latestRunQuiet: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
   activityRunStatus: "null",
   blockedOnThreadWait: { default: false },
+  handoffBlocked: "keep",
   status: { default: "idle" },
   lastError: "null",
   lastErrorClass: "null",
@@ -87,7 +94,6 @@ const THREAD_SHELL_WIRE_POLICY = {
   usageLimitResetAt: "null",
   pendingRuntimeRequest: "null",
   pendingGuestMessageCount: { default: 0 },
-  guestShareExpiresAt: "keep",
   latestVisibleMessage: "null",
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",
@@ -119,10 +125,11 @@ const THREAD_SHELL_WIRE_POLICY = {
   opens: "null",
   titleRegeneration: "null",
   lastTitleRegeneration: "null",
+  guestShareExpiresAt: "keep",
   deletedAt: "null",
-} satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;
+} as const satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;
 
-const PROJECT_SHELL_WIRE_POLICY = {
+export const PROJECT_SHELL_WIRE_POLICY = {
   id: "keep",
   title: "keep",
   hasCustomTitle: "keep",
@@ -139,7 +146,7 @@ const PROJECT_SHELL_WIRE_POLICY = {
   archivedAt: "keep",
   createdAt: "keep",
   updatedAt: "derived",
-} satisfies ShellWirePolicy<ProjectShellEncoded, ProjectShellDerivedKey>;
+} as const satisfies ShellWirePolicy<ProjectShellEncoded, ProjectShellDerivedKey>;
 
 type PolicyEntry =
   | "keep"
@@ -152,6 +159,7 @@ interface CompiledShellDefaults {
   readonly nullKeys: ReadonlyArray<string>;
   readonly valueDefaults: ReadonlyArray<readonly [string, ScalarDefault]>;
   readonly emptyArrayKeys: ReadonlyArray<string>;
+  readonly policyByKey: ReadonlyMap<string, PolicyEntry>;
 }
 
 function compilePolicyDefaults(
@@ -160,7 +168,9 @@ function compilePolicyDefaults(
   const nullKeys: Array<string> = [];
   const valueDefaults: Array<readonly [string, ScalarDefault]> = [];
   const emptyArrayKeys: Array<string> = [];
+  const policyByKey = new Map<string, PolicyEntry>();
   for (const [key, entry] of Object.entries(policy)) {
+    policyByKey.set(key, entry);
     if (entry === "null") {
       nullKeys.push(key);
     } else if (entry === "empty-array") {
@@ -169,55 +179,27 @@ function compilePolicyDefaults(
       valueDefaults.push([key, entry.default]);
     }
   }
-  return { nullKeys, valueDefaults, emptyArrayKeys };
+  return { nullKeys, valueDefaults, emptyArrayKeys, policyByKey };
 }
 
-const OPTIONAL_DEFAULTS: ReadonlySet<string> = new Set([
-  "activityRunStartedAt",
-  "activityRunStatus",
-  "autoSettleDisabledAt",
-  "blockedOnThreadWait",
-  "goal",
-  "lastError",
-  "lastErrorClass",
-  "lastErrorCode",
-  "lastTitleRegeneration",
-  "lastVisitedAt",
-  "latestRunBackgroundWake",
-  "latestRunCompletedAt",
-  "latestRunRequestedAt",
-  "latestRunStartedAt",
-  "latestRunStopRequested",
-  "latestUserAuthoredMessageAt",
-  "limitRecovery",
-  "opens",
-  "pendingGuestMessageCount",
-  "pinOrderKey",
-  "pinnedAt",
-  "snoozedAt",
-  "snoozedUntil",
-  "titleRegeneration",
-  "unsettledAt",
-  "usageLimitResetAt",
-] satisfies ReadonlyArray<keyof ThreadShellEncoded>);
 const THREAD_SHELL_DEFAULTS = compilePolicyDefaults(THREAD_SHELL_WIRE_POLICY);
 const PROJECT_SHELL_DEFAULTS = compilePolicyDefaults(PROJECT_SHELL_WIRE_POLICY);
 const LINEAGE_NULL_KEYS: ReadonlyArray<keyof ThreadLineageEncoded> = [
   "parentThreadId",
   "relationshipToParent",
 ];
+const LINEAGE_NULL_KEY_SET: ReadonlySet<string> = new Set(LINEAGE_NULL_KEYS);
 
-function compactByDefaults(out: JsonObject, defaults: CompiledShellDefaults): void {
-  for (const key of defaults.nullKeys) {
-    if (out[key] === null) delete out[key];
-  }
-  for (const [key, fallback] of defaults.valueDefaults) {
-    if (out[key] === fallback) delete out[key];
-  }
-  for (const key of defaults.emptyArrayKeys) {
-    const value = out[key];
-    if (Array.isArray(value) && value.length === 0) delete out[key];
-  }
+function isDefaultCompactedValue(
+  key: string,
+  value: unknown,
+  policyByKey: ReadonlyMap<string, PolicyEntry>,
+): boolean {
+  const entry = policyByKey.get(key);
+  if (entry === undefined || entry === "keep" || entry === "derived") return false;
+  if (entry === "null") return value === null;
+  if (entry === "empty-array") return Array.isArray(value) && value.length === 0;
+  return value === entry.default;
 }
 
 function expandByDefaults(row: JsonObject, defaults: CompiledShellDefaults): void {
@@ -233,52 +215,47 @@ function expandByDefaults(row: JsonObject, defaults: CompiledShellDefaults): voi
 }
 
 function compactThreadShell(row: JsonObject): JsonObject {
-  const out: JsonObject = { ...row };
   const itemCount = typeof row.itemCount === "number" ? row.itemCount : 0;
   const updatedAtBaseline = typeof row.settledAt === "string" ? row.settledAt : row.createdAt;
+  const modelSelection = row.modelSelection;
+  const omitProviderInstanceId =
+    isObject(modelSelection) &&
+    typeof modelSelection.instanceId === "string" &&
+    row.providerInstanceId === modelSelection.instanceId;
+  const omitVisibleItemCount = row.visibleItemCount === itemCount;
+  const omitUpdatedAt =
+    typeof updatedAtBaseline === "string" && row.updatedAt === updatedAtBaseline;
 
-  let absent: string[] | undefined;
-  for (const key of OPTIONAL_DEFAULTS) {
-    if (out[key] === undefined) (absent ??= []).push(key);
-  }
-  if (absent) out.absent = absent;
-  compactByDefaults(out, THREAD_SHELL_DEFAULTS);
-  if (
-    isObject(out.modelSelection) &&
-    typeof out.modelSelection.instanceId === "string" &&
-    out.providerInstanceId === out.modelSelection.instanceId
-  ) {
-    delete out.providerInstanceId;
-  }
-  if (out.visibleItemCount === itemCount) {
-    delete out.visibleItemCount;
-  }
-  if (typeof updatedAtBaseline === "string" && out.updatedAt === updatedAtBaseline) {
-    delete out.updatedAt;
-  }
-  if (isObject(out.lineage)) {
-    const lineage: JsonObject = { ...out.lineage };
-    for (const key of LINEAGE_NULL_KEYS) {
-      if (lineage[key] === null) delete lineage[key];
+  const out: JsonObject = {};
+  const policyByKey = THREAD_SHELL_DEFAULTS.policyByKey;
+  for (const key in row) {
+    if (!Object.hasOwn(row, key)) continue;
+    const value = row[key];
+    if (isDefaultCompactedValue(key, value, policyByKey)) continue;
+    if (key === "providerInstanceId" && omitProviderInstanceId) continue;
+    if (key === "visibleItemCount" && omitVisibleItemCount) continue;
+    if (key === "updatedAt" && omitUpdatedAt) continue;
+    if (key === "lineage" && isObject(value)) {
+      let lineage: JsonObject | undefined;
+      for (const lineageKey in value) {
+        if (!Object.hasOwn(value, lineageKey)) continue;
+        const lineageValue = value[lineageKey];
+        if (lineageValue === undefined) continue;
+        if (lineageValue === null && LINEAGE_NULL_KEY_SET.has(lineageKey)) continue;
+        if (lineageKey === "rootThreadId" && lineageValue === row.id) continue;
+        lineage ??= {};
+        lineage[lineageKey] = lineageValue;
+      }
+      if (lineage !== undefined) out.lineage = lineage;
+      continue;
     }
-    if (lineage.rootThreadId === out.id) delete lineage.rootThreadId;
-    if (Object.keys(lineage).some((key) => lineage[key] !== undefined)) {
-      out.lineage = lineage;
-    } else {
-      delete out.lineage;
-    }
+    out[key] = value;
   }
   return out;
 }
 
 function expandThreadShell(row: JsonObject): void {
   expandByDefaults(row, THREAD_SHELL_DEFAULTS);
-  if (Array.isArray(row.absent)) {
-    const absent: readonly unknown[] = row.absent;
-    for (const key of absent)
-      if (typeof key === "string" && OPTIONAL_DEFAULTS.has(key)) delete row[key];
-    delete row.absent;
-  }
   if (
     !("providerInstanceId" in row) &&
     isObject(row.modelSelection) &&
@@ -312,10 +289,15 @@ function expandThreadShell(row: JsonObject): void {
 }
 
 function compactProjectShell(row: JsonObject): JsonObject {
-  const out: JsonObject = { ...row };
-  compactByDefaults(out, PROJECT_SHELL_DEFAULTS);
-  if (typeof out.createdAt === "string" && out.updatedAt === out.createdAt) {
-    delete out.updatedAt;
+  const omitUpdatedAt = typeof row.createdAt === "string" && row.updatedAt === row.createdAt;
+  const out: JsonObject = {};
+  const policyByKey = PROJECT_SHELL_DEFAULTS.policyByKey;
+  for (const key in row) {
+    if (!Object.hasOwn(row, key)) continue;
+    const value = row[key];
+    if (isDefaultCompactedValue(key, value, policyByKey)) continue;
+    if (key === "updatedAt" && omitUpdatedAt) continue;
+    out[key] = value;
   }
   return out;
 }
@@ -588,27 +570,32 @@ function expandSnapshotStrings(container: JsonObject, ids: ReadonlyArray<unknown
   expandCounts(container.counts);
 }
 
-const ParsedJson = Schema.declare((input: unknown): input is unknown => isObject(input), {
+// `toCodecJson` turns `Schema.Unknown` into a recursive JSON check of the whole
+// tree. The input is parsed JSON and the inner codec validates it anyway.
+const ParsedJson = Schema.declare((_: unknown): _ is unknown => true, {
   toCodecJson: () => undefined,
 });
 
+/**
+ * Adds opt-in compact shell row encoding (omitting default/derived fields) and
+ * frequency-gated string interning (`ids`) to shell snapshot and stream schemas.
+ */
 export const withCompactShellWire = <S extends Schema.Top>(
   schema: S,
   target: (value: JsonObject) => ShellWireTarget | undefined,
 ) => {
   const codec = Schema.toCodecJson(schema);
-
+  type Encoded = typeof codec.Encoded;
   return ParsedJson.pipe(
-    Schema.decodeTo(ParsedJson, {
-      decode: SchemaGetter.transform((raw: unknown): unknown => {
-        if (!isObject(raw)) return raw;
-        const ids: ReadonlyArray<unknown> | undefined = Array.isArray(raw.ids)
-          ? raw.ids
-          : undefined;
+    Schema.decodeTo(codec, {
+      decode: SchemaGetter.transform((raw: unknown): Encoded => {
+        if (!isObject(raw)) return raw as Encoded;
+        const hasIds = Array.isArray(raw.ids);
         const hasCompact = raw.compactShell === true;
-        if (!ids && !hasCompact) return raw;
+        if (!hasIds && !hasCompact) return raw as Encoded;
         const spec = target(raw);
-        if (ids) {
+        if (hasIds) {
+          const ids: ReadonlyArray<unknown> = raw.ids as ReadonlyArray<unknown>;
           delete raw.ids;
           if (spec?.kind === "snapshot") {
             const container = spec.key === null ? raw : raw[spec.key];
@@ -628,9 +615,9 @@ export const withCompactShellWire = <S extends Schema.Top>(
             if (isObject(row)) expandProjectShell(row);
           }
         }
-        return raw;
+        return raw as Encoded;
       }),
-      encode: SchemaGetter.transform((encoded: unknown): unknown => {
+      encode: SchemaGetter.transform((encoded: Encoded): unknown => {
         if (!isObject(encoded)) return encoded;
         const wantCompact = encoded.compactShell === true;
         const wantIds = encoded.idTable === true;
@@ -679,6 +666,5 @@ export const withCompactShellWire = <S extends Schema.Top>(
         return out;
       }),
     }),
-    Schema.decodeTo(codec),
   );
 };

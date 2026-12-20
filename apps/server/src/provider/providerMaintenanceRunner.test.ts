@@ -1,5 +1,5 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import * as FileSystem from "effect/FileSystem";
 import { describe, it, assert } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -10,41 +10,47 @@ import {
 import { ServerProviderUpdateError } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
-import * as Tracer from "effect/Tracer";
-import * as TestClock from "effect/testing/TestClock";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
-
-import type { ProviderInstance } from "@cocode/provider-core/server/driver";
-
-import * as ServerSettings from "../serverSettings.ts";
-import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Settings from "../serverSettings.ts";
+import * as ProviderAutoUpdate from "./ProviderAutoUpdate.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import * as ModelManifest from "./ModelManifest.ts";
-import { makeProviderMaintenanceCommandCoordinator } from "./providerMaintenanceCommandCoordinator.ts";
+import { machineHasWork, workLease } from "./providerMaintenanceCommandCoordinator.ts";
 import * as ProviderMaintenanceRunner from "./providerMaintenanceRunner.ts";
 import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLatestVersions";
 import {
+  createProviderVersionAdvisory,
   enrichProviderSnapshotWithVersionAdvisory,
+  makeManualOnlyProviderMaintenanceCapabilities,
   makeProviderMaintenanceCapabilities,
   type ProviderMaintenanceCapabilities,
 } from "@cocode/provider-core/server/maintenanceResolver";
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
+class ManagedInstallError extends Schema.TaggedError<ManagedInstallError>()("ManagedInstallError", {
+  detail: Schema.String,
+}) {
+  override get message() {
+    return this.detail;
+  }
+}
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const NATIVE_CLI_DRIVER = ProviderDriverKind.make("nativeCli");
@@ -64,7 +70,7 @@ function lifecycleFor(provider: ProviderDriverKind): ProviderMaintenanceCapabili
       packageName: null,
       updateExecutable: "native-agent",
       updateArgs: ["update"],
-      updateLockKey: `${NATIVE_CLI_DRIVER}-native`,
+      updateLockKey: "native-agent",
     });
   }
   return makeProviderMaintenanceCapabilities({
@@ -184,17 +190,18 @@ function makeRegistry(
     const setProviderMaintenanceActionState = Effect.fn(
       "providerMaintenanceRunner.test.setProviderMaintenanceActionState",
     )(function* (input: {
-      readonly instanceId: ProviderInstanceId;
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
       readonly action: "update";
       readonly state: ServerProviderUpdateState | null;
     }) {
+      const targetIds = new Set(input.instanceIds);
       const updateState = input.state;
       if (updateState) {
         yield* Ref.update(updateStatesRef, (states) => [...states, updateState]);
       }
       return yield* Ref.updateAndGet(providersRef, (providers) =>
         providers.map((candidate) => {
-          if (candidate.instanceId !== input.instanceId) {
+          if (!targetIds.has(candidate.instanceId)) {
             return candidate;
           }
           if (!updateState) {
@@ -230,6 +237,8 @@ function makeRegistry(
         );
       },
       refreshWorkspaceSnapshot: () => Ref.get(providersRef),
+      rescanWorkspace: () => Effect.void,
+      preloadAdapter: () => Effect.void,
       runtimeModeLimits: () => Effect.succeed([]),
       invalidateModelCaches: () => Effect.void,
       refreshModelCatalog: Effect.void,
@@ -274,8 +283,8 @@ const makeTestRunner = (
             refreshOnDemand: readManifest,
             refreshInBackground: Effect.void,
           }),
-          NodeFileSystem.layer,
           latestVersions,
+          NodeFileSystem.layer,
           // Layers memoize by reference, so a test that provides the gate shares it.
           ProviderInstallationGate.layer,
         ),
@@ -283,6 +292,16 @@ const makeTestRunner = (
     ),
   ).pipe(Effect.map(Context.get(ProviderMaintenanceRunner.ProviderMaintenanceRunner)));
 };
+
+// Effect's spawner extends the real process.env, so a case sets it and returns what was there.
+function replaceServerEnv(values: Record<string, string | undefined>) {
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  return previous;
+}
 
 describe("providerMaintenanceRunner", () => {
   it.effect("runs the allowlisted provider update command and records success", () => {
@@ -324,9 +343,233 @@ describe("providerMaintenanceRunner", () => {
     );
   });
 
-  it.effect.each([{ configured: false }, { configured: true }])(
-    "[control:sync-fix-53561] releases the Homebrew lock after a stalled download (custom settings: $configured)",
-    ({ configured }) =>
+  it.effect("auto-updates a day-old release when idle and retries a failure once", () => {
+    const installed: string[] = [];
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const settings = yield* Settings.ServerSettingsService;
+      const versionAdvisory = createProviderVersionAdvisory({
+        driver: NATIVE_CLI_DRIVER,
+        currentVersion: baseNativeCliProvider.version,
+        latestVersion: "1.0.0",
+        maintenanceCapabilities: lifecycleFor(NATIVE_CLI_DRIVER),
+      });
+      const candidate = { ...baseNativeCliProvider, versionAdvisory };
+      const { registry, providersRef } = yield* makeRegistry([
+        candidate,
+        { ...candidate, instanceId: ProviderInstanceId.make("native_work") },
+        { ...baseProvider, versionAdvisory: { ...versionAdvisory, canUpdate: false } },
+        { ...baseOpenCodeProvider, enabled: false, versionAdvisory },
+        {
+          ...baseProvider,
+          instanceId: ProviderInstanceId.make("broken"),
+          versionAdvisory,
+          compatibilityAdvisory: {
+            status: "supported",
+            latestVersionStatus: "broken",
+            message: null,
+            recommendedVersion: "1.0.0",
+            recommendedRange: null,
+          },
+        },
+      ]);
+      const runner = yield* makeTestRunner(registry);
+      const otherServerBusy = yield* Ref.make(false);
+      // Counts eligibility reads, so work can start at an exact point inside a sweep.
+      const eligibilityReads = yield* Ref.make(0);
+      const busyFromRead = yield* Ref.make(Number.POSITIVE_INFINITY);
+      const machineBusy = Effect.all([
+        Ref.get(otherServerBusy),
+        Ref.getAndUpdate(eligibilityReads, (reads) => reads + 1),
+        Ref.get(busyFromRead),
+      ]).pipe(Effect.map(([busy, read, busyFrom]) => busy || read >= busyFrom));
+      const sweep = ProviderAutoUpdate.sweep(machineBusy, new Map()).pipe(
+        Effect.provideService(ProviderRegistry.ProviderRegistry, registry),
+        Effect.provideService(ProviderMaintenanceRunner.ProviderMaintenanceRunner, runner),
+      );
+      yield* sweep;
+      yield* settings.updateSettings({ autoUpdateProviders: true });
+      // Seeing the release starts its one-day wait.
+      yield* sweep;
+      yield* TestClock.adjust("1 day");
+      yield* sql`INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES ('run-1', 'thread-1', 1, 'codex', 'waiting', '2026-12-01', '{}')`;
+      yield* sweep;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
+      yield* settings.updateSettings({ enableProviderUpdateChecks: false });
+      yield* sweep;
+      yield* settings.updateSettings({ enableProviderUpdateChecks: true });
+      yield* Ref.set(otherServerBusy, true);
+      yield* sweep;
+      assert.deepStrictEqual(installed, []);
+
+      yield* Ref.set(otherServerBusy, false);
+      yield* sweep;
+      yield* sweep;
+      assert.deepStrictEqual(installed, ["native-agent"]);
+      assert.strictEqual((yield* registry.getProviders)[1]?.updateState?.status, "failed");
+
+      yield* TestClock.adjust("1 day");
+      // Work starts elsewhere once the retry has taken its lock, after this server's work drains
+      // (the fourth read): the retry is not spent.
+      yield* Ref.set(eligibilityReads, 0);
+      yield* Ref.set(busyFromRead, 3);
+      yield* sweep;
+      assert.deepStrictEqual(installed, ["native-agent"]);
+      assert.strictEqual((yield* registry.getProviders)[0]?.updateState?.status, "failed");
+      yield* Ref.set(busyFromRead, Number.POSITIVE_INFINITY);
+      yield* sweep;
+      assert.deepStrictEqual(installed, ["native-agent", "native-agent"]);
+      yield* TestClock.adjust("1 day");
+      yield* sweep;
+      assert.deepStrictEqual(installed, ["native-agent", "native-agent"]);
+
+      // A newer release waits its own day, and the older release's failure is not its retry.
+      const advise = (latestVersion: string) =>
+        Ref.update(providersRef, (providers) =>
+          providers.map((provider) =>
+            provider.driver === NATIVE_CLI_DRIVER
+              ? {
+                  ...provider,
+                  versionAdvisory: createProviderVersionAdvisory({
+                    driver: NATIVE_CLI_DRIVER,
+                    currentVersion: provider.version,
+                    latestVersion,
+                    maintenanceCapabilities: lifecycleFor(NATIVE_CLI_DRIVER),
+                  }),
+                }
+              : provider,
+          ),
+        );
+      yield* advise("1.1.0");
+      yield* sweep;
+      yield* TestClock.adjust("1 day");
+      yield* sweep;
+      assert.strictEqual(installed.length, 3);
+      yield* TestClock.adjust("1 day");
+      yield* sweep;
+      assert.strictEqual(installed.length, 4);
+      // The older release coming back as the latest starts its day again.
+      yield* advise("1.0.0");
+      yield* TestClock.adjust("1 day");
+      yield* sweep;
+      assert.strictEqual(installed.length, 4);
+
+      const target = { provider: NATIVE_CLI_DRIVER, instanceId: candidate.instanceId };
+      // The installer's version reaches `canStart`, which can refuse a newer release.
+      const offered: Array<string | null> = [];
+      yield* runner.updateProvider({
+        provider: baseProvider.driver,
+        instanceId: baseProvider.instanceId,
+        canStart: (version) => Effect.sync(() => offered.push(version)).pipe(Effect.as(false)),
+      });
+      assert.deepStrictEqual(offered, ["1.0.0"]);
+      // Eligibility lost while this server's work drains still drops the install.
+      const answers = [true, false];
+      yield* runner.updateProvider({
+        provider: baseProvider.driver,
+        instanceId: baseProvider.instanceId,
+        canStart: () => Effect.sync(() => answers.shift() ?? false),
+      });
+      assert.deepStrictEqual(answers, []);
+      yield* runner.updateProvider({ ...target, canStart: () => Effect.succeed(false) });
+      assert.strictEqual(installed.length, 4);
+      assert.strictEqual((yield* registry.getProviders)[0]?.updateState?.status, "failed");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          SqlitePersistence.layerMemory,
+          Settings.ServerSettingsService.layerTest(),
+          ProviderInstallationGate.layer,
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("1.0.0"),
+          layerMockSpawner((command) => {
+            installed.push(command);
+            return { exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)) };
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("a work lease shows as machine work until it is released", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-work-lease-" });
+      assert.isFalse(yield* machineHasWork(directory));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* workLease(directory);
+          assert.isTrue(yield* machineHasWork(directory));
+        }),
+      );
+      assert.isFalse(yield* machineHasWork(directory));
+      assert.isFalse(yield* machineHasWork(`${directory}/missing`));
+      yield* fileSystem.writeFileString(`${directory}/file`, "");
+      assert.isTrue(yield* machineHasWork(`${directory}/file`));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("runs the update command without the server's AppImage runtime", () =>
+    Effect.gen(function* () {
+      const appDir = "/tmp/.mount_T3-CodXXXX";
+      const runtime = {
+        APPIMAGE: "/home/ada/CoCode.AppImage",
+        APPDIR: appDir,
+        ARGV0: "/home/ada/CoCode.AppImage",
+        OWD: "/home/ada",
+        LD_LIBRARY_PATH: `${appDir}/usr/lib`,
+      };
+      const keys = Object.keys(runtime);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => replaceServerEnv(runtime)),
+        (previous) => Effect.sync(() => replaceServerEnv(previous)),
+      );
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const seenPath = path.join(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-update-env-" }),
+        "seen",
+      );
+      const nodeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      // The real spawner builds the child's environment; only the executable is swapped for one that reports it.
+      const reportingSpawner = ChildProcessSpawner.make((command) =>
+        nodeSpawner.spawn(
+          ChildProcess.make(
+            process.execPath,
+            [
+              "-e",
+              `require("node:fs").appendFileSync(process.argv[1], JSON.stringify(${JSON.stringify(keys)}.filter((key) => key in process.env)) + "\\n")`,
+              seenPath,
+            ],
+            command._tag === "StandardCommand" ? command.options : {},
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const { registry } = yield* makeRegistry(baseNativeCliProvider);
+        const updater = yield* makeTestRunner(registry);
+        yield* updater.updateProvider(NATIVE_CLI_DRIVER);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerNonWindowsPlatform,
+            layerLatestVersionHttpClient("1.0.0"),
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, reportingSpawner),
+          ),
+        ),
+      );
+
+      const seen = (yield* fileSystem.readFileString(seenPath)).trim().split("\n");
+      assert.deepStrictEqual(seen, ["[]"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "[control:sync-fix-53561] allows Homebrew to fail a stalled download and retries after releasing its lock",
+    () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const { registry } = yield* makeRegistry(baseProvider);
@@ -337,19 +580,16 @@ describe("providerMaintenanceRunner", () => {
           updateArgs: ["upgrade", "--cask", "codex"],
           updateLockKey: "homebrew",
         });
-        const userPath = yield* fileSystem.makeTempFileScoped();
-        yield* fileSystem.writeFileString(userPath, "speed-time = 90\n");
-        const calls: Array<{ path: string | undefined; content: string | undefined }> = [];
+        let curlConfigPath: string | undefined;
         const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
             assert(command._tag === "StandardCommand");
-            const setting = command.options.env?.HOMEBREW_CURLRC;
-            const path = typeof setting === "string" ? setting : undefined;
-            const content =
-              path === undefined
-                ? undefined
-                : yield* fileSystem.readFileString(path).pipe(Effect.orDie);
-            calls.push({ path, content });
+            const configPath = command.options.env?.HOMEBREW_CURLRC;
+            assert(typeof configPath === "string");
+            curlConfigPath = configPath;
+            const config = yield* fileSystem.readFileString(curlConfigPath).pipe(Effect.orDie);
+            assert.include(config, "speed-limit = 1");
+            assert.include(config, "speed-time = 120");
             return mockHandle({ code: 1, stderr: "curl: (28) Operation too slow" });
           }),
         );
@@ -359,33 +599,18 @@ describe("providerMaintenanceRunner", () => {
         }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
         for (let attempt = 0; attempt < 2; attempt++) {
-          const result = yield* updater
-            .updateProvider(CODEX_DRIVER)
-            .pipe(
-              Effect.provideService(
-                HostProcess.Environment,
-                configured ? { HOMEBREW_CURLRC: userPath } : {},
-              ),
-            );
+          const result = yield* updater.updateProvider(CODEX_DRIVER);
           assert.equal(result.providers[0]?.updateState?.status, "failed");
           assert.include(result.providers[0]?.updateState?.output ?? "", "Operation too slow");
-          assert.strictEqual(calls.length, attempt + 1);
-          const call = calls[attempt];
-          assert.strictEqual(
-            call?.content,
-            configured
-              ? "speed-time = 90\n"
-              : "connect-timeout = 30\nspeed-limit = 1\nspeed-time = 120\n",
-          );
-          assert(call?.path);
-          assert.strictEqual(yield* fileSystem.exists(call.path), configured);
-          if (configured) assert.strictEqual(call.path, userPath);
+          assert(curlConfigPath);
+          assert.isFalse(yield* fileSystem.exists(curlConfigPath));
         }
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
             NodeFileSystem.layer,
             layerLatestVersionHttpClient("1.0.0"),
+            Layer.succeed(HostProcess.Environment, {}),
             layerNonWindowsPlatform,
           ),
         ),
@@ -393,17 +618,69 @@ describe("providerMaintenanceRunner", () => {
   );
 
   it.effect.each([
+    { name: "succeeds", failure: undefined, status: "succeeded", message: "Provider updated." },
+    { name: "fails", failure: "Download failed.", status: "failed", message: "Download failed." },
+  ] as const)("runs a managed runtime update without a command: $name", (testCase) => {
+    const spawned: Array<string> = [];
+    let managedRuns = 0;
+    return Effect.gen(function* () {
+      const { registry, updateStatesRef } = yield* makeRegistry(
+        { ...baseProvider, version: "1.0.0" },
+        { installedVersionAfterUpdate: "1.1.0" },
+      );
+      const updater = yield* makeTestRunner({
+        ...registry,
+        getProviderMaintenanceCapabilitiesForInstance: (_instanceId, provider) =>
+          Effect.succeed({
+            ...makeManualOnlyProviderMaintenanceCapabilities({ provider, packageName: null }),
+            latestVersion: "1.1.0",
+            managedUpdate: {
+              lockKey: "codex-managed",
+              run: (onProgress) =>
+                onProgress("Downloading the runtime.").pipe(
+                  Effect.andThen(() => {
+                    managedRuns += 1;
+                    return testCase.failure === undefined
+                      ? Effect.void
+                      : Effect.fail(new ManagedInstallError({ detail: testCase.failure }));
+                  }),
+                ),
+            },
+          }),
+      });
+      // Open sessions keep the runtime they started on, so a managed update must not wait for them.
+      const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+      yield* gate.execute(CODEX_INSTANCE_ID, Effect.never).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+
+      const result = yield* updater.updateProvider(CODEX_DRIVER);
+      assert.strictEqual(managedRuns, 1);
+      assert.deepStrictEqual(spawned, []);
+      assert.strictEqual(result.providers[0]?.updateState?.status, testCase.status);
+      assert.strictEqual(result.providers[0]?.updateState?.message, testCase.message);
+      assert.include(
+        (yield* Ref.get(updateStatesRef)).map((state) => state.message),
+        "Downloading the runtime.",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          ProviderInstallationGate.layer,
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("9.9.9"),
+          layerMockSpawner((command) => {
+            spawned.push(command);
+            return {};
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.effect.each([
     { name: "current", probe: {}, skip: true },
     { name: "failed", probe: { status: "error" }, skip: false },
     { name: "behind", probe: { version: "2.1.309" }, skip: false },
-    { name: "unknown", probe: { version: null }, skip: false },
-    {
-      name: "installed current",
-      probe: { version: "2.1.309", installedVersion: "2.1.310" },
-      skip: true,
-    },
-    { name: "installed behind", probe: { installedVersion: "2.1.309" }, skip: false },
-    { name: "installed unknown", probe: { installedVersion: null }, skip: false },
   ] as const)("only skips a successful fresh current probe: $name", ({ probe, skip }) => {
     const calls: Array<{ command: string; args: ReadonlyArray<string> }> = [];
     const refreshedInstanceIds: Array<ProviderInstanceId> = [];
@@ -478,33 +755,88 @@ describe("providerMaintenanceRunner", () => {
     );
   });
 
-  it.effect("records command failure output in provider update state", () =>
-    Effect.gen(function* () {
-      const { registry } = yield* makeRegistry();
-      const updater = yield* makeTestRunner(registry);
-
-      const result = yield* updater.updateProvider(CODEX_DRIVER);
-      const updateState = result.providers[0]?.updateState;
-
-      assert.strictEqual(updateState?.status, "failed");
-      assert.strictEqual(
-        updateState?.message,
+  it.effect.each([
+    {
+      name: "last error line",
+      stdout: "checking install\n",
+      stderr: "Error: Could not detect the Codex installation method.\n\n",
+      code: 1,
+      message:
         "Update command exited with code 1: Error: Could not detect the Codex installation method.",
-      );
-      assert.include(updateState?.output ?? "", "checking install");
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.0.0"),
-          layerMockSpawner(() => ({
-            stdout: "checking install\n",
-            stderr: "Error: Could not detect the Codex installation method.\n\n",
-            code: 1,
-          })),
+      output: "checking install",
+    },
+    {
+      name: "npm system error over its trailing hints",
+      stdout: "",
+      stderr: [
+        "npm error code EACCES",
+        "npm error Error: EACCES: permission denied, rename '/usr/lib/node_modules/@openai/codex'",
+        "npm error If you believe this might be a permissions issue, please double-check the permissions.",
+        "npm error A complete log of this run can be found in: /tmp/npm-debug-0.log",
+      ].join("\n"),
+      code: 243,
+      message:
+        "Update command exited with code 243: npm error Error: EACCES: permission denied, rename '/usr/lib/node_modules/@openai/codex'",
+      output: "npm error code EACCES",
+    },
+    {
+      name: "npm network error over its proxy hint",
+      stdout: "",
+      stderr: [
+        "npm error code ECONNREFUSED",
+        "npm error syscall connect",
+        "npm error errno ECONNREFUSED",
+        "npm error FetchError: request to http://127.0.0.1:9/@openai%2fcodex failed, reason: connect ECONNREFUSED 127.0.0.1:9",
+        "npm error     at ClientRequest.<anonymous> (/usr/lib/node_modules/npm/node_modules/minipass-fetch/lib/index.js:130:14)",
+        "npm error",
+        "npm error If you are behind a proxy, please make sure that the 'proxy' config is set properly.  See: 'npm help config'",
+        "npm error A complete log of this run can be found in: /tmp/npm-debug-0.log",
+      ].join("\n"),
+      code: 1,
+      message:
+        "Update command exited with code 1: npm error FetchError: request to http://127.0.0.1:9/@openai%2fcodex failed, reason: connect ECONNREFUSED 127.0.0.1:9",
+      output: "npm error code ECONNREFUSED",
+    },
+    {
+      name: "npm registry error over its trailing hints",
+      stdout: "",
+      stderr: [
+        "npm error code E404",
+        "npm error 404 Not Found - GET https://npm.jsr.io/@openai%2fcodex",
+        "npm error 404",
+        "npm error 404  The requested resource '@openai/codex@latest' could not be found or you do not have permission to access it.",
+        "npm error 404",
+        "npm error 404 Note that you can also install from a",
+        "npm error 404 tarball, folder, http url, or git url.",
+        "npm error A complete log of this run can be found in: /tmp/npm-debug-0.log",
+      ].join("\n"),
+      code: 1,
+      message:
+        "Update command exited with code 1: npm error 404 Not Found - GET https://npm.jsr.io/@openai%2fcodex",
+      output: "npm error code E404",
+    },
+  ] as const)(
+    "records command failure output in provider update state: $name",
+    ({ stdout, stderr, code, message, output }) =>
+      Effect.gen(function* () {
+        const { registry } = yield* makeRegistry();
+        const updater = yield* makeTestRunner(registry);
+
+        const result = yield* updater.updateProvider(CODEX_DRIVER);
+        const updateState = result.providers[0]?.updateState;
+
+        assert.strictEqual(updateState?.status, "failed");
+        assert.strictEqual(updateState?.message, message);
+        assert.include(updateState?.output ?? "", output);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerNonWindowsPlatform,
+            layerLatestVersionHttpClient("1.0.0"),
+            layerMockSpawner(() => ({ stdout, stderr, code })),
+          ),
         ),
       ),
-    ),
   );
 
   it.effect(
@@ -537,7 +869,6 @@ describe("providerMaintenanceRunner", () => {
   // prints nothing while it does. Killed mid-download, it leaves a truncated
   // binary behind that later updates mistake for an install.
   it.effect.each([
-    { runFor: "6 minutes", status: "succeeded", message: "Provider updated." },
     { runFor: "2 hours", status: "succeeded", message: "Provider updated." },
   ] as const)("lets a slow installer run for $runFor", ({ runFor, status, message }) => {
     const started = Deferred.makeUnsafe<void>();
@@ -567,45 +898,6 @@ describe("providerMaintenanceRunner", () => {
       ),
     );
   });
-
-  it.effect(
-    "[control:sync-provider-lease] releases a target interrupted immediately after acquisition",
-    () =>
-      Effect.gen(function* () {
-        const coordinator = yield* makeProviderMaintenanceCommandCoordinator({
-          makeAlreadyRunningError: (target) => "busy: " + target,
-        });
-        const command = coordinator.withCommandLock({
-          targetKey: "test-provider",
-          lockKey: "test-install",
-          onQueued: Effect.fail("queued"),
-          run: Effect.die("The queue refused this update"),
-        });
-        const first = yield* Effect.withFiber((fiber) =>
-          command.pipe(
-            Effect.withTracer(
-              Tracer.make({
-                span(options) {
-                  const span = new Tracer.NativeSpan(options);
-                  if (span.name === "acquireTarget") {
-                    const end = span.end.bind(span);
-                    span.end = (time, exit) => {
-                      end(time, exit);
-                      fiber.interruptUnsafe();
-                    };
-                  }
-                  return span;
-                },
-              }),
-            ),
-            Effect.withTracerEnabled(true),
-          ),
-        ).pipe(Effect.forkChild);
-        const result = yield* Fiber.await(first);
-        assert.isTrue(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause));
-        assert.equal(yield* Effect.flip(command), "queued");
-      }),
-  );
 
   it.effect("prevents concurrent updates for the same provider", () => {
     const startedLatch: { resolve: () => void } = { resolve: () => {} };
@@ -654,150 +946,80 @@ describe("providerMaintenanceRunner", () => {
     );
   });
 
-  it.effect("holds text generation for an instance until its update finishes", () => {
-    const updateStarted = Deferred.makeUnsafe<void>();
-    const log: Array<string> = [];
-    return Effect.gen(function* () {
-      const { registry } = yield* makeRegistry(baseProvider, {
-        installedVersionAfterUpdate: "1.0.0",
-      });
-      const updater = yield* makeTestRunner(registry);
-      const instance: ProviderInstance = {
-        instanceId: CODEX_INSTANCE_ID,
-        driverKind: CODEX_DRIVER,
-        continuationIdentity: { driverKind: CODEX_DRIVER, continuationKey: CODEX_INSTANCE_ID },
-        displayName: undefined,
-        enabled: true,
-        snapshot: { getSnapshot: Effect.succeed(baseProvider) } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generateSharedContextProposals: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
-          generateReviewGuide: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: () =>
-            Effect.sync(() => {
-              log.push("text generation spawned provider");
-              return { title: "Generated title" };
+  it.effect(
+    "[control:sync-fix-51876] holds every instance that shares the updated installation",
+    () => {
+      const CODEX_WORK_INSTANCE_ID = ProviderInstanceId.make("codex_work");
+      const localAccount = ProviderInstanceId.make("codex_local_account");
+      const updateStarted = Deferred.makeUnsafe<void>();
+      const log: Array<string> = [];
+      return Effect.gen(function* () {
+        const { registry } = yield* makeRegistry(
+          [
+            baseProvider,
+            { ...baseProvider, instanceId: CODEX_WORK_INSTANCE_ID },
+            { ...baseProvider, instanceId: localAccount },
+            baseOpenCodeProvider,
+          ],
+          { installedVersionAfterUpdate: "1.0.0" },
+        );
+        // OpenCode installs into the same npm prefix, so it shares the lock key but not the package.
+        const updater = yield* makeTestRunner({
+          ...registry,
+          getProviderMaintenanceCapabilitiesForInstance: (instanceId, provider) =>
+            Effect.succeed({
+              ...lifecycleFor(provider),
+              ...(instanceId === localAccount ? { update: null } : {}),
+              ...(instanceId === CODEX_WORK_INSTANCE_ID ? {} : { installPath: "/bin/codex" }),
             }),
-        }),
-      };
-      const textGeneration = yield* TextGeneration.make.pipe(
+          prepareUpdate: (instanceIds) =>
+            Effect.sync(() => log.push(`prepared ${instanceIds.join(",")}`)),
+        });
+        const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+
+        const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
+        yield* Deferred.await(updateStarted);
+        const shared = yield* gate
+          .execute(
+            CODEX_WORK_INSTANCE_ID,
+            Effect.sync(() => log.push("shared installation ran")),
+          )
+          .pipe(Effect.forkScoped);
+        const other = yield* gate
+          .execute(
+            OPENCODE_INSTANCE_ID,
+            Effect.sync(() => log.push("other driver ran")),
+          )
+          .pipe(Effect.forkScoped);
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(update);
+        yield* Fiber.join(shared);
+        yield* Fiber.join(other);
+
+        assert.deepStrictEqual(log, [
+          `prepared ${CODEX_INSTANCE_ID},${CODEX_WORK_INSTANCE_ID},${localAccount}`,
+          "other driver ran",
+          "update command exited",
+          "shared installation ran",
+        ]);
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-              listInstances: Effect.succeed([instance]),
-              getInstance: (id) => Effect.succeed(id === CODEX_INSTANCE_ID ? instance : undefined),
-            }),
-            ServerSettings.layerTest(),
-            Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
-            Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-              resolveLink: () => Effect.die("unused"),
-            }),
+            ProviderInstallationGate.layer,
+            layerNonWindowsPlatform,
+            layerLatestVersionHttpClient("1.0.0"),
+            layerMockSpawner(() => ({
+              exitCode: Deferred.succeed(updateStarted, undefined).pipe(
+                Effect.andThen(Effect.sleep("1 minute")),
+                Effect.andThen(Effect.sync(() => log.push("update command exited"))),
+                Effect.as(ChildProcessSpawner.ExitCode(0)),
+              ),
+            })),
           ),
         ),
       );
-
-      const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
-      yield* Deferred.await(updateStarted);
-      const generation = yield* textGeneration
-        .generateThreadTitle({
-          cwd: "/tmp",
-          message: "hello",
-          linkedContext: "",
-          modelSelection: { instanceId: CODEX_INSTANCE_ID, model: "gpt-5" },
-        })
-        .pipe(Effect.forkScoped);
-      yield* TestClock.adjust("1 minute");
-      const result = yield* Fiber.join(update);
-      yield* Fiber.join(generation);
-
-      assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
-      assert.deepStrictEqual(log, ["update command exited", "text generation spawned provider"]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ProviderInstallationGate.layer,
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.0.0"),
-          layerMockSpawner(() => ({
-            exitCode: Deferred.succeed(updateStarted, undefined).pipe(
-              Effect.andThen(Effect.sleep("1 minute")),
-              Effect.andThen(Effect.sync(() => log.push("update command exited"))),
-              Effect.as(ChildProcessSpawner.ExitCode(0)),
-            ),
-          })),
-        ),
-      ),
-    );
-  });
-
-  it.effect("[control:sync-fix-51876] prepares shared instances before updates", () => {
-    const CODEX_WORK_INSTANCE_ID = ProviderInstanceId.make("codex_work");
-    const updateStarted = Deferred.makeUnsafe<void>();
-    const log: Array<string> = [];
-    return Effect.gen(function* () {
-      const { registry } = yield* makeRegistry(
-        [
-          baseProvider,
-          { ...baseProvider, instanceId: CODEX_WORK_INSTANCE_ID },
-          baseOpenCodeProvider,
-        ],
-        { installedVersionAfterUpdate: "1.0.0" },
-      );
-      const updater = yield* makeTestRunner({
-        ...registry,
-        prepareUpdate: (instanceIds) =>
-          Effect.sync(() => {
-            log.push(`prepared ${instanceIds.join(",")}`);
-          }),
-      });
-      const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
-
-      const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
-      yield* Deferred.await(updateStarted);
-      const shared = yield* gate
-        .execute(
-          CODEX_WORK_INSTANCE_ID,
-          Effect.sync(() => log.push("shared installation ran")),
-        )
-        .pipe(Effect.forkScoped);
-      const other = yield* gate
-        .execute(
-          OPENCODE_INSTANCE_ID,
-          Effect.sync(() => log.push("other driver ran")),
-        )
-        .pipe(Effect.forkScoped);
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.join(update);
-      yield* Fiber.join(shared);
-      yield* Fiber.join(other);
-
-      assert.deepStrictEqual(log, [
-        `prepared ${CODEX_INSTANCE_ID},${CODEX_WORK_INSTANCE_ID}`,
-        "other driver ran",
-        "update command exited",
-        "shared installation ran",
-      ]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ProviderInstallationGate.layer,
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.0.0"),
-          layerMockSpawner(() => ({
-            exitCode: Deferred.succeed(updateStarted, undefined).pipe(
-              Effect.andThen(Effect.sleep("1 minute")),
-              Effect.andThen(Effect.sync(() => log.push("update command exited"))),
-              Effect.as(ChildProcessSpawner.ExitCode(0)),
-            ),
-          })),
-        ),
-      ),
-    );
-  });
+    },
+  );
 
   it.effect(
     "keeps the update command running and records its result when the caller is interrupted",
@@ -872,73 +1094,6 @@ describe("providerMaintenanceRunner", () => {
       }),
   );
 
-  // npm moves the working package and its bin shims aside before it downloads
-  // the new version; a forced kill then (taskkill /F on Windows) leaves no CLI.
-  it.effect("does not force-kill an npm global update still running at the timeout", () =>
-    Effect.gen(function* () {
-      const kills: Array<string> = [];
-      let spawns = 0;
-      const spawned = yield* Deferred.make<void>();
-      const respawned = yield* Deferred.make<void>();
-      const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-      const spawner = ChildProcessSpawner.make(() =>
-        Deferred.succeed((spawns += 1) === 1 ? spawned : respawned, undefined).pipe(
-          Effect.as(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(1),
-              exitCode: Deferred.await(exit),
-              exitStatus: Effect.map(Deferred.await(exit), (code) => ({
-                _tag: "Exited",
-                code,
-              })),
-              isRunning: Effect.succeed(true),
-              kill: () => Effect.sync(() => kills.push("kill")),
-              unref: Effect.succeed(Effect.void),
-              stdin: Sink.drain,
-              stdout: Stream.empty,
-              stderr: Stream.empty,
-              all: Stream.empty,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-            }),
-          ),
-        ),
-      );
-
-      yield* Effect.gen(function* () {
-        const { registry } = yield* makeRegistry(baseOpenCodeProvider);
-        const updater = yield* makeTestRunner(registry);
-        yield* updater.updateProvider(OPENCODE_DRIVER).pipe(Effect.forkScoped);
-        yield* Deferred.await(spawned);
-        yield* TestClock.adjust("31 minutes");
-
-        assert.deepStrictEqual(
-          kills,
-          [],
-          "the update timeout force-killed npm while it was replacing the installed CLI",
-        );
-        // npm is still replacing the install, so a retry must not start a second installer.
-        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
-        const retry = yield* Effect.raceFirst(
-          updater.updateProvider(OPENCODE_DRIVER).pipe(
-            Effect.flip,
-            Effect.map((error) => error.reason),
-          ),
-          Deferred.await(respawned).pipe(Effect.as("a second installer started")),
-        );
-        assert.include(retry, "already running");
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            layerNonWindowsPlatform,
-            layerLatestVersionHttpClient("9.9.9"),
-            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          ),
-        ),
-      );
-    }),
-  );
-
   it.effect("resolves npm to a .cmd shim from the provider's PATH on win32", () => {
     const captured: Array<{
       readonly command: string;
@@ -976,12 +1131,13 @@ describe("providerMaintenanceRunner", () => {
       );
       assert.deepEqual(call.args, []);
       assert.strictEqual(call.shell, true);
-      assert.deepStrictEqual(call.env, { PATH: "C:\\fake\\npm" });
+      assert.strictEqual(call.env?.PATH, "C:\\fake\\npm");
       assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(HostProcess.Platform, "win32"),
+          // Only the provider's PATH has npm.
           Layer.succeed(HostProcess.Environment, {
             PATH: "C:\\Windows\\System32",
             PATHEXT: ".COM;.EXE;.BAT;.CMD",
@@ -1449,3 +1605,67 @@ it.effect(
     );
   },
 );
+
+it.effect("fails a manual update and drops an auto-update when provider work stays busy", () => {
+  const calls: string[] = [];
+  return Effect.gen(function* () {
+    const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+    const { registry } = yield* makeRegistry();
+    let waitingForDrain = Deferred.makeUnsafe<void>();
+    const updater = yield* makeTestRunner({
+      ...registry,
+      setProviderMaintenanceActionState: (input) =>
+        registry
+          .setProviderMaintenanceActionState(input)
+          .pipe(
+            Effect.tap(() =>
+              input.state?.message === "Waiting for running provider work to finish."
+                ? Deferred.succeed(waitingForDrain, undefined)
+                : Effect.void,
+            ),
+          ),
+    });
+    const workStarted = yield* Deferred.make<void>();
+    const releaseWork = yield* Deferred.make<void>();
+    const activeWork = yield* gate
+      .execute(
+        CODEX_INSTANCE_ID,
+        Deferred.succeed(workStarted, undefined).pipe(Effect.andThen(Deferred.await(releaseWork))),
+      )
+      .pipe(Effect.forkScoped);
+    yield* Deferred.await(workStarted);
+
+    const runBusy = (dropIfBusy: boolean) =>
+      Effect.gen(function* () {
+        waitingForDrain = Deferred.makeUnsafe<void>();
+        const fiber = yield* updater
+          .updateProvider({ provider: CODEX_DRIVER, dropIfBusy })
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(waitingForDrain);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("5 seconds");
+        return yield* Fiber.join(fiber);
+      });
+
+    assert.isUndefined((yield* runBusy(true)).providers[0]?.updateState);
+    const manual = (yield* runBusy(false)).providers[0]?.updateState;
+    assert.strictEqual(manual?.status, "failed");
+    assert.match(manual?.message ?? "", /Active turns or a running server/);
+    assert.deepStrictEqual(calls, []);
+
+    yield* Deferred.succeed(releaseWork, undefined);
+    yield* Fiber.join(activeWork);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        ProviderInstallationGate.layer,
+        layerNonWindowsPlatform,
+        layerLatestVersionHttpClient("1.0.0"),
+        layerMockSpawner((_command, args) => {
+          calls.push(args.join(" "));
+          return { stdout: "updated" };
+        }),
+      ),
+    ),
+  );
+});

@@ -33,6 +33,7 @@ const decodeDelegation = Schema.decodeUnknownOption(
   }),
 );
 
+// The standard ACP v2 subagent_update and session_message updates.
 export function extractAcpSubagentSessionEvent(
   notification: AcpSchema.SessionNotification,
 ): AcpSubagentSessionEvent | undefined {
@@ -47,6 +48,7 @@ export function extractAcpSubagentSessionEvent(
       type: "state",
       childSessionId: sessionId,
       parentSessionId: notification.sessionId,
+      // An omitted or null state leaves the child's activity as it was.
       ...(state == null
         ? {}
         : {
@@ -69,11 +71,16 @@ export function extractAcpSubagentSessionEvent(
     const delegation = decodeDelegation(update.raw);
     if (Option.isNone(delegation)) return;
     const { senderSessionId, recipientSessionId } = delegation.value;
+    // Only a message the child received delegates to it, not one it sent.
     if (
       senderSessionId === notification.sessionId ||
       (recipientSessionId != null && recipientSessionId !== notification.sessionId)
     )
-      return;
+      return {
+        type: "message",
+        senderSessionId: senderSessionId ?? null,
+        recipientSessionId: recipientSessionId ?? null,
+      };
     return {
       type: "delegation",
       childSessionId: notification.sessionId,

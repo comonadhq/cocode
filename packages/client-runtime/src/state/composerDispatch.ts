@@ -1,25 +1,20 @@
+import {
+  isClearComposerCommand,
+  isForkComposerCommand,
+  parseSideChatCommand,
+} from "@cocode/shared/composerTrigger";
+import { isUsageLimitsCommand } from "@cocode/shared/usageLimits";
+import { msg } from "gt-i18n";
+
+import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
+
+export const FORK_UNAVAILABLE = msg("Cannot fork from the last response.");
+
+/** History can load after navigation or another edit. Only consume the original command. */
+export type ForkLatest = (consumeCommand: () => boolean) => Promise<void>;
+
 export type ComposerDispatchMode = "auto" | "queue" | "steer" | "restart";
 export type ActiveTurnComposerAction = Exclude<ComposerDispatchMode, "auto">;
-
-export function composerRunsDraftLocally(input: {
-  readonly text: string;
-  /** The text a send reads `/feedback` and `/clear` from, when it strips more than `text`. */
-  readonly commandText?: string;
-  readonly holdsOnlyText: boolean;
-  readonly sideChat: boolean;
-  readonly usageLimits: boolean;
-  readonly codexFeedback: boolean;
-  readonly freshSession: boolean;
-}): boolean {
-  if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
-  if (!input.holdsOnlyText) return false;
-  const commandText = input.commandText ?? input.text;
-  return (
-    (input.usageLimits && isUsageLimitsCommand(input.text)) ||
-    (input.codexFeedback && parseCodexFeedbackCommand(commandText) !== null) ||
-    (input.freshSession && isClearComposerCommand(commandText))
-  );
-}
 
 export function resolveComposerDispatchMode(input: {
   readonly running: boolean;
@@ -35,6 +30,7 @@ export function resolveComposerDispatchMode(input: {
   return defaultAction;
 }
 
+// Automatic compaction takes steers only where the provider says a steer leaves it running.
 export function compactionBlocksSteering(input: {
   readonly compactCommandIsActive: boolean;
   readonly compactionRunning: boolean;
@@ -68,7 +64,26 @@ export function alternateComposerDispatchAction(
     ...(activeTurnDefault === undefined ? {} : { activeTurnDefault }),
   }) as ActiveTurnComposerAction;
 }
-import { isClearComposerCommand, parseSideChatCommand } from "@cocode/shared/composerTrigger";
-import { isUsageLimitsCommand } from "@cocode/shared/usageLimits";
 
-import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
+/** The composer runs these drafts itself, so they never queue for or steer a running turn. */
+export function composerRunsDraftLocally(input: {
+  readonly text: string;
+  /** The text a send reads commands from, when it strips more than `text`. */
+  readonly commandText?: string;
+  readonly holdsOnlyText: boolean;
+  readonly sideChat: boolean;
+  readonly usageLimits: boolean;
+  readonly codexFeedback: boolean;
+  readonly freshSession: boolean;
+  readonly fork: boolean;
+}): boolean {
+  if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
+  if (!input.holdsOnlyText) return false;
+  const commandText = input.commandText ?? input.text;
+  return (
+    (input.usageLimits && isUsageLimitsCommand(input.text)) ||
+    (input.codexFeedback && parseCodexFeedbackCommand(commandText) !== null) ||
+    (input.fork && isForkComposerCommand(commandText)) ||
+    (input.freshSession && isClearComposerCommand(commandText))
+  );
+}
