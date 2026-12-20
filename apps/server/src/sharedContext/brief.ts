@@ -1179,10 +1179,10 @@ const PROJECT_LESSON_BYTES = 2_048;
 const PROJECT_LESSON_LIMIT = 3;
 const commonTerms = new Set(
   (
-    "about add after again all also and any are before but can change check code could does file files " +
-    "fix for from have help how into its just like make need new now only our please project run should " +
+    "about add after again all also and any are before but can change check code could did does don file files " +
+    "fix for from have help how into its just like make need never new nor not now only our please project run should " +
     "some than that the their then there these they this update use using want what when where which " +
-    "will with work would you your"
+    "will with without work would you your"
   ).split(" "),
 );
 

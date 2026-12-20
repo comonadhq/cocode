@@ -769,7 +769,7 @@ describe("shared context project recall", () => {
     const outcome = authorizeView(
       cache({
         records: [
-          projectLesson("remote", "Use a single origin for the remote browser."),
+          projectLesson("remote", "Do not disable TLS when accessing the remote browser."),
           projectLesson("mobile", "Run the iOS simulator with the Aurora profile."),
           projectLesson("web", "Use apps/web/index.ts."),
         ],
@@ -782,6 +782,7 @@ describe("shared context project recall", () => {
       "Use the project with a different database.",
       "Run the linter.",
       "Inspect apps/server/index.ts.",
+      "Do not resize the sidebar.",
       "Browserslist",
     ]) {
       expect(selectLines(outcome.view, { ...budget, currentRequestText })).toEqual({
