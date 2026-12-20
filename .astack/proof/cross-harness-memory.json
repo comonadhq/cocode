@@ -48,6 +48,10 @@
       "obligation": "MEMORY-SAVE"
     },
     {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
       "path": "apps/server/scripts/migrate-dev-db.test.ts",
       "obligation": "MEMORY-READ"
     },
