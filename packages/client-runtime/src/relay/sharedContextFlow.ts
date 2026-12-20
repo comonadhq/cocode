@@ -643,6 +643,16 @@ async function submitForm(
   if (from?.kind !== "form") return { step: from, notice: null };
   const command = buildControl(from.form, values);
   if (Result.isFailure(command)) return { step: from, notice: failure(command.failure) };
+  if (
+    command.success._tag === "correct-memory" &&
+    command.success.scope._tag === "project" &&
+    command.success.statement !== maskedProjectMemory(command.success.statement)
+  ) {
+    return {
+      step: from,
+      notice: { tone: "error", text: msg("Remove credentials from the memory before saving it.") },
+    };
+  }
   if (from.form.projectMemory !== undefined)
     return submitProjectMemory(from, from.form.projectMemory, command.success, ports);
   const warning = from.form.confirm?.(values) ?? null;
@@ -666,15 +676,6 @@ async function submitProjectMemory(
   command: DirectAccountControlCommand,
   ports: FlowPorts,
 ): Promise<Outcome> {
-  if (
-    command._tag === "correct-memory" &&
-    command.statement !== maskedProjectMemory(command.statement)
-  ) {
-    return {
-      step: from,
-      notice: { tone: "error", text: msg("Remove credentials from the memory before saving it.") },
-    };
-  }
   const current = await ports.query({ _tag: "overview", summary: true });
   if (current._tag === "Failure")
     return { step: from, notice: failure(squashAtomCommandFailure(current)) };

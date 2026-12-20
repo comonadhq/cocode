@@ -33,6 +33,7 @@ import {
   type FlowPorts,
   type Intent,
 } from "./sharedContextFlow.ts";
+import { memoryForm } from "./sharedContextPage/records.ts";
 import { buildPage, type PageLists } from "./sharedContextPage.ts";
 import { capacityForm } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
@@ -1496,6 +1497,15 @@ describe("[prop:project-memory-save] confirming a project memory", () => {
     const { flow, sent } = harness({ query: async () => overview() });
     await flow.run(intent, linked);
     await flow.submit({ statement: "Use password=fixture-value for tests." });
+    expect(flow.getSnapshot().notice?.tone).toBe("error");
+    await flow.run(
+      { kind: "form", label: "Add memory", form: memoryForm({ kind: "new" }, linked) },
+      linked,
+    );
+    await flow.submit({
+      scope: "project:project-a",
+      statement: "Use password=fixture-value for tests.",
+    });
     expect(sent.controls).toEqual([]);
     expect(flow.getSnapshot().notice?.tone).toBe("error");
   });
