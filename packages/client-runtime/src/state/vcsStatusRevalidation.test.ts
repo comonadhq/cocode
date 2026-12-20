@@ -75,13 +75,13 @@ describe("createVcsStatusRevalidationAtomFamily", () => {
       vi.useRealTimers();
     }
   });
-  it("[control:sync-fix-48480] omits status on subscribed refreshes", () => {
+  it("[control:sync-fix-48480] forwards custom refresh inputs built by makeInput", () => {
     const connectedAtom = Atom.make(true);
     const run = vi.fn(() => Effect.succeed(null));
     const family = createVcsStatusRevalidationAtomFamily({
       refreshStatus: { label: "refresh-status", run },
       connected: () => connectedAtom,
-      omitResult: true,
+      makeInput: (cwd) => ({ cwd, omitResult: true as const }),
     });
     const registry = AtomRegistry.make();
     const unmount = registry.mount(family({ environmentId, cwd: "/repo" }));

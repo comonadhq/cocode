@@ -5,7 +5,7 @@ import {
   selectRetainedTurnFoldAssistantIds,
   selectTurnFoldSteerAnswerIds,
   type TurnFoldReplyEntry,
-} from "@cocode/shared/turnFoldReplies";
+} from "./turnFoldReplies.ts";
 
 describe("turnFoldReplies", () => {
   it("keeps the assistant context immediately before an answered question", () => {
@@ -52,6 +52,7 @@ describe("turnFoldReplies", () => {
       expect(
         retained({ ...answer, text: `Now I'm confident the fix is right. ${answer.text}` }, watch),
       ).toEqual(["answer"]);
+      // A long structured reply is an answer even when it opens like a progress note.
       expect(
         retained(
           {
@@ -62,6 +63,15 @@ describe("turnFoldReplies", () => {
         ),
       ).toEqual(["answer"]);
     });
+    it("keeps a long answer when one tool call separates them", () => {
+      const longAnswer = { ...answer, text: `## Findings\n\n- ${answer.text}\n- ${answer.text}` };
+      const edit = { kind: "work" } as const;
+      expect(retained(longAnswer, edit)).toEqual(["answer"]);
+      // Server paging sees a long reply as this placeholder and must agree.
+      expect(retained({ ...answer, text: "x".repeat(400) }, edit)).toEqual(["answer"]);
+      expect(retained(longAnswer, edit, edit)).toEqual([]);
+      expect(retained(answer, edit)).toEqual([]);
+    });
     it("excludes delivery=async messages from terminal selection and keeps them inline", () => {
       const asyncNote: TurnFoldReplyEntry = {
         kind: "assistant",
@@ -69,6 +79,8 @@ describe("turnFoldReplies", () => {
         text: "Background job finished.",
         delivery: "async",
       };
+      // Trailing async notification does not displace the non-async thin sign-off as terminal,
+      // so the substantive answer before the sign-off is still retained alongside the async note.
       const withTrailingAsync: TurnFoldReplyEntry[] = [
         answer,
         watch,
@@ -81,10 +93,12 @@ describe("turnFoldReplies", () => {
         "answer",
       ]);
 
+      // When the only assistant message is async, there is no terminal reply boundary.
       const onlyAsync: TurnFoldReplyEntry[] = [{ kind: "work" }, asyncNote];
       expect(findTerminalTurnFoldAssistantIndex(onlyAsync)).toBe(-1);
       expect([...selectRetainedTurnFoldAssistantIds(onlyAsync)]).toEqual(["async-note"]);
 
+      // Async notifications between steer and steer replies do not break steer-answer detection.
       const steeredWithAsync: TurnFoldReplyEntry[] = [
         { kind: "steer" },
         asyncNote,

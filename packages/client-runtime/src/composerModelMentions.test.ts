@@ -43,9 +43,22 @@ describe("rankComposerModelMentions", () => {
     expect(rank("gpt").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
   });
 
+  it("finds a model by its provider-qualified slug even when the display name omits it", () => {
+    const candidate = {
+      name: "Kimi K2.5",
+      slug: "moonshotai/kimi-k2.5",
+      driverKind: "pi",
+      providerDisplayName: "Pi",
+    };
+    expect(rankComposerModelMentions([candidate], candidate.slug, (model) => model)).toEqual([
+      candidate,
+    ]);
+  });
+
   it("[control:sync-fix-50286-mentions] matches accents by meaning, not encoding, and keeps marks inside words", () => {
     const accented = [
       { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "pi", providerDisplayName: "Pi" },
+      // x + combining diaeresis has no precomposed form, so the mark stays inside the word.
       { id: "xyz", name: "X\u0308yz", driverKind: "pi", providerDisplayName: "Pi" },
     ];
     const rankAccented = (query: string) =>

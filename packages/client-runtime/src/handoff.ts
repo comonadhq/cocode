@@ -28,11 +28,15 @@ export function resolvePendingHandoff(
   projection: Pick<ThreadStructure, "runs" | "visibleTurnItems"> | null | undefined,
   selection: ModelSelection | null | undefined,
   providers: ReadonlyArray<ServerProvider>,
+  // `/clear` armed a fresh session for the next message.
   freshSession = false,
 ): HandoffEndpoints | null {
   // A thread with an empty timeline has nothing to hand off. Any loaded row
   // counts: paging can leave a window of only tool rows.
   if (freshSession || !projection?.visibleTurnItems.length) return null;
+  // A fresh session starts without the earlier conversation, so nothing is handed off to it,
+  // from `/clear` until its run starts. A fresh run cancelled before starting no longer counts,
+  // and a scheduled task's fresh run is a side conversation that leaves the thread's in place.
   const latest = projection.runs.findLast((run) => run.status !== "rolled_back");
   if (
     latest?.freshContext === true &&
@@ -131,16 +135,16 @@ export function resolveModelSwitchChange(
   return modelChanged || effort ? { modelChanged, effort } : null;
 }
 
+/** The composer's reasoning control for the model; stated values only when the catalog lacks it. */
 function resolveEffort(
   selection: ModelSelection,
   models: ReadonlyArray<ServerProviderModel> | undefined,
 ): { readonly value: string; readonly label: string } | undefined {
   const model = models?.find((candidate) => candidate.slug === selection.model);
   if (model === undefined) {
-    // Pi states its effort as `thinking`; the catalog would otherwise mark it a reasoning control.
-    const value = [...REASONING_EFFORT_OPTION_IDS, "thinking"]
-      .map((id) => getModelSelectionStringOptionValue(selection, id))
-      .find((candidate) => candidate !== undefined);
+    const value = REASONING_EFFORT_OPTION_IDS.map((id) =>
+      getModelSelectionStringOptionValue(selection, id),
+    ).find((candidate) => candidate !== undefined);
     return value === undefined ? undefined : { value, label: statedEffortLabel(value) };
   }
   const descriptor = model.capabilities?.optionDescriptors?.find(isReasoningSelect);

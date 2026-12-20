@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
+import { mSource } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   BearerConnectionProfile,
@@ -8,24 +10,18 @@ import {
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import {
-  BearerConnectionTarget,
-  PrimaryConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
-} from "./model.ts";
+import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
-  connectionRouteLabel,
+  connectionRouteLabelText,
   credentialConnectionId,
   insertRoute,
-  fileAttachmentUploadLimit,
   entryWithRoutes,
   mergeLearnedRoutes,
+  isDirectUploadConnection,
   routeKeepsItsHost,
   routesAfterRemoving,
-  routesAfterSignOut,
   sendsTokenInClear,
   upsertRoute,
   usableRoutes,
@@ -70,49 +66,6 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
-  it("limits uploads to what both the connected server and the current route accept", () => {
-    const local = "http://127.0.0.1:3773/";
-    const base = { environmentId: ENVIRONMENT_ID, label: "Desk" };
-    const primary = new PrimaryConnectionTarget({
-      ...base,
-      httpBaseUrl: local,
-      wsBaseUrl: "ws://127.0.0.1:3773/",
-    });
-    const ssh = new SshConnectionTarget({ ...base, connectionId: "ssh" });
-    const large = { maxUploadBytes: 2 * 1024 ** 3 };
-    const legacy = { maxUploadBytes: 50 * 1024 ** 2 };
-    const limit = (httpBaseUrl: string, target = LAN.target, capability = large) =>
-      fileAttachmentUploadLimit(capability, { target, httpBaseUrl });
-    expect(limit(local, primary)).toBe(2_147_483_648);
-    expect(limit(local, primary, legacy)).toBe(52_428_800);
-    expect(limit(local, primary, { maxUploadBytes: 1024 })).toBe(1024);
-    expect(limit("https://desk.tail1234.ts.net/")).toBe(2_147_483_648);
-    expect(limit("http://100.101.102.103:3773/")).toBe(2_147_483_648);
-    expect(limit("http://[fd7a:115c:a1e0::1]/")).toBe(2_147_483_648);
-    expect(limit("http://192.168.1.10:3773/")).toBe(52_428_800);
-    expect(limit("http://desk:3773/")).toBe(52_428_800);
-    const peer = { ...large, tailscalePeer: true } as const;
-    expect(limit("http://desk:3773/", LAN.target, peer)).toBe(2_147_483_648);
-    expect(limit(local, RELAY.target, peer)).toBe(52_428_800);
-    expect(limit(local, ssh, peer)).toBe(52_428_800);
-    expect(limit(local, primary, { maxUploadBytes: large.maxUploadBytes + 1 })).toBe(2_147_483_648);
-    expect(
-      fileAttachmentUploadLimit(undefined, { target: primary, httpBaseUrl: local }),
-    ).toBeNull();
-    expect(fileAttachmentUploadLimit(large, null)).toBe(52_428_800);
-  });
-
-  it("uses the translated label only for HTTPS Tailscale routes", () => {
-    expect(connectionRouteLabel(TAILNET, "Tailscale mit HTTPS")).toBe("Tailscale mit HTTPS");
-    expect(connectionRouteLabel(TAILNET)).toBe("Tailscale HTTPS");
-    expect(
-      connectionRouteLabel(
-        direct("ts", "http://desk.tail1234.ts.net:3773/"),
-        "Tailscale mit HTTPS",
-      ),
-    ).toBe("Tailscale");
-  });
-
   it("knows which addresses reach the same machine on every network", () => {
     const tailnetIp = direct("ts-ip", "http://100.101.102.103:3773/");
     const profile = Option.getOrThrow(tailnetIp.profile) as BearerConnectionProfile;
@@ -133,11 +86,43 @@ describe("connection routes", () => {
     expect(routeKeepsItsHost(RELAY)).toBe(false);
   });
 
+  it("takes large uploads only on loopback and Tailscale routes it reaches itself", () => {
+    const connection = (route: ConnectionRoute, httpBaseUrl: string) => ({
+      target: route.target,
+      httpBaseUrl,
+    });
+    const direct = (httpBaseUrl: string) => isDirectUploadConnection(connection(LAN, httpBaseUrl));
+    expect(direct("http://127.0.0.1:3773/")).toBe(true);
+    expect(direct("https://desk.tail1234.ts.net/")).toBe(true);
+    expect(direct("http://100.101.102.103:3773/")).toBe(true);
+    expect(direct("http://192.168.1.10:3773/")).toBe(false);
+    expect(direct("https://desk.example.com/")).toBe(false);
+    // A short MagicDNS name also resolves on a LAN, so only the server's view of the peer counts.
+    expect(direct("http://desk:3773/")).toBe(false);
+    expect(isDirectUploadConnection(connection(LAN, "http://desk:3773/"), true)).toBe(true);
+    // A relay's address says nothing about the path the bytes take.
+    expect(isDirectUploadConnection(connection(RELAY, "http://127.0.0.1:3773/"), true)).toBe(false);
+    expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("translates the Tailscale HTTPS label", () => {
+    const resolve: M = (encodedMsg, options) => {
+      const english = mSource(encodedMsg, options);
+      return `[${english}]` as typeof english;
+    };
+    expect(connectionRouteLabelText(TAILNET, resolve)).toBe("[Tailscale HTTPS]");
+    expect(
+      connectionRouteLabelText(direct("ts", "http://desk.tail1234.ts.net:3773/"), resolve),
+    ).toBe("Tailscale");
+  });
+
   it("places a new route after faster kinds and ahead of CoCode Connect", () => {
     expect(insertRoute([RELAY], LAN)).toEqual([LAN, RELAY]);
     expect(insertRoute([LAN, RELAY], TAILNET)).toEqual([LAN, TAILNET, RELAY]);
     expect(insertRoute([TAILNET], LAN)).toEqual([LAN, TAILNET]);
     expect(insertRoute([LAN, TAILNET], RELAY)).toEqual([LAN, TAILNET, RELAY]);
+    const nas = direct("nas", "http://nas.lan:3773/");
+    expect(insertRoute([TAILNET], nas)).toEqual([nas, TAILNET]);
   });
 
   it("puts a newly paired route ahead of saved routes of the same kind", () => {
@@ -319,20 +304,6 @@ describe("learned routes", () => {
     })!;
     expect(ids(routesAfterRemoving(overLan, "lan"))).toEqual(["relay"]);
     expect(ids(routesAfterRemoving(overLan, "relay"))).toHaveLength(2);
-    expect(routesAfterSignOut(overLan)).toEqual(routesAfterRemoving(overLan, "relay"));
-
-    const pairedOverConnect = overLan.map((route) => {
-      const profile = Option.getOrNull(route.profile);
-      if (profile?._tag !== "BearerConnectionProfile" || profile.connectionId !== "lan")
-        return route;
-      return {
-        target: route.target,
-        profile: Option.some(
-          new BearerConnectionProfile({ ...profile, pairedOver: "cocode-connect" }),
-        ),
-      };
-    });
-    expect(routesAfterSignOut([...pairedOverConnect, PUBLIC])).toEqual([PUBLIC]);
   });
 
   it("keeps pull request routing trust when a route is learned", () => {

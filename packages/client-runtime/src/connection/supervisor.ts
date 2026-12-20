@@ -1,3 +1,6 @@
+import { WS_METHODS } from "@cocode/contracts";
+import { msg } from "gt-i18n";
+import { translatableDetail } from "../errors/translatable.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -12,6 +15,7 @@ import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
@@ -42,6 +46,7 @@ import {
   entryWithRoutes,
   insertRoute,
   isCoCodeConnectRoute,
+  usableRoutes,
   type ReportedEndpoint,
 } from "./routes.ts";
 
@@ -49,10 +54,10 @@ const RETRY_BASE_DELAY_MS = 1_000;
 const LEARNED_ROUTE_SAVE_RETRY_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
+// Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
-const HOST_APPROVAL_REQUEST_LIFETIME_MS = 600_000;
-const APPROVAL_PENDING_FAST_RETRIES =
-  HOST_APPROVAL_REQUEST_LIFETIME_MS / APPROVAL_PENDING_RETRY_DELAY_MS;
+// A request lives 10 minutes; past that nobody is approving, so a forgotten device backs off.
+const APPROVAL_PENDING_FAST_RETRIES = 150;
 // A cold server with a large database can take longer than 15 seconds to
 // answer, and that is not a reason to drop a working connection.
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
@@ -66,11 +71,23 @@ const LONG_RESUME_PROBE_TIMEOUT = "1500 millis";
 // A probe still unanswered this long checks the host with a fresh request. If
 // the host answers while the socket stays silent, the socket is dead.
 const SILENT_SOCKET_CHECK_AFTER = "500 millis";
+// A socket that died while the app was suspended gives no close event, and
+// waiting for its probe to time out costs seconds. A resume whose probe
+// is still unanswered this long connects a replacement beside the socket, and
+// whichever answers first wins. A healthy LAN or tailnet socket answers sooner.
+const RESUME_REPLACEMENT_AFTER = "150 millis";
+// Pooled HTTP connections usually died with the socket, and a request on one
+// stalls until it times out. Before a replacement connects, host checks start
+// this far apart, each taking one such connection. The first answer drops the
+// stalled ones, so the connect's own requests open fresh connections.
+const RESUME_HOST_CHECK_EVERY = Duration.millis(300);
+const RESUME_HOST_CHECKS = 3;
+const RESUME_HOST_CHECK_LIMIT = "1 second";
 const SILENT_SOCKET_RECHECK_EVERY = "1 second";
 const FRAME_CHECK_EVERY = "100 millis";
 // A request no frame has followed for this long checks the socket, which the
 // ping timeout would otherwise leave stalled for 15 seconds or more.
-const UNANSWERED_REQUEST_CHECK_EVERY = "1 second";
+const UNANSWERED_REQUEST_CHECK_NANOS = Duration.toNanosUnsafe("1 second");
 // Off the LAN one lost packet can stall a live socket for a second, so a remote
 // socket must stay silent this long, except after a long resume. It must end
 // before QUICK_CONNECTION_PROBE_TIMEOUT so a resume replaces a silent socket
@@ -85,6 +102,9 @@ const SILENT_ROUTE_BACKOFF_MAX_MS = 1_800_000;
 // A better route that answered the check but then failed to connect is not
 // tried again for this long, so a flaky LAN cannot bounce the connection.
 const BETTER_ROUTE_COOLDOWN_MS = 300_000;
+const HTTP_ORIGIN_CHECK_COOLDOWN_MS = 5_000;
+// Server config discovery runs sequential 5s timeouts (editors -> file manager), so wait past both.
+const HTTP_ORIGIN_CONFIG_REFRESH_TIMEOUT = "15 seconds";
 
 interface SupervisorIntent {
   readonly desired: boolean;
@@ -113,6 +133,9 @@ interface PendingRetryTrace {
 type ConnectedLease = ConnectionDriver.EnvironmentConnectionLease & {
   readonly activeRoute: ConnectionRoute | undefined;
   readonly generation: number;
+  readonly applyReportedEndpoints?: (
+    reported: ReadonlyArray<ReportedEndpoint>,
+  ) => Effect.Effect<void>;
 };
 
 function mergeRefusedRoutes(
@@ -172,30 +195,43 @@ type AttemptOutcome =
       readonly failure: TracedAttemptFailure;
     };
 
+interface EstablishedLease {
+  readonly attemptSpan: Option.Option<Tracer.Span>;
+  readonly lease: ConnectionDriver.EnvironmentConnectionLease;
+}
+
+// A session connecting or connected beside the live one. Whoever takes the
+// fiber closes the scope.
+type Replacement = Fiber.Fiber<
+  EstablishedLease & { readonly scope: Scope.Closeable },
+  TracedAttemptFailure
+>;
+
 type EstablishmentEvent =
   | {
       readonly _tag: "Completed";
-      readonly exit: Exit.Exit<
-        {
-          readonly attemptSpan: Option.Option<Tracer.Span>;
-          readonly lease: ConnectionDriver.EnvironmentConnectionLease;
-        },
-        TracedAttemptFailure
-      >;
+      readonly exit: Exit.Exit<EstablishedLease, TracedAttemptFailure>;
     }
   | { readonly _tag: "Interrupted"; readonly resetRetry: boolean }
   | { readonly _tag: "TimedOut" };
 
 export interface EnvironmentSupervisorOptions {
   readonly initiallyDesired?: boolean;
+  /** Route that connected last session; tried first on cold start in responsive mode. */
+  readonly initialPreferredRouteId?: Option.Option<string>;
   readonly learnRoutes?: (input: {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
-    readonly publish: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
-  }) => Effect.Effect<boolean, ConnectionAttemptError | ConnectionPersistenceError>;
+  }) => Effect.Effect<
+    Option.Option<ConnectionCatalogEntry>,
+    ConnectionAttemptError | ConnectionPersistenceError
+  >;
+  /** Saves the name the connected server reports for itself, as it changes. */
   readonly followLabel?: (
     label: string,
   ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>, ConnectionPersistenceError>;
+  /** Records the active route id after connecting so future cold starts skip dead routes. */
+  readonly rememberConnectedRoute?: (routeId: string) => Effect.Effect<void>;
 }
 
 function retryDelayMs(failureCount: number, random: number): number {
@@ -296,7 +332,7 @@ function unexpectedFailure(target: ConnectionTarget): TracedAttemptFailure {
   return {
     error: new ConnectionTransientError({
       reason: "transport",
-      detail: `${target.label} connection failed unexpectedly.`,
+      ...translatableDetail(msg`${{ host: target.label }} connection failed unexpectedly.`),
     }),
     attemptSpan: Option.none(),
   };
@@ -308,10 +344,15 @@ export class EnvironmentSupervisor extends Context.Service<
     readonly target: ConnectionTarget;
     readonly state: SubscriptionRef.SubscriptionRef<SupervisorConnectionState>;
     readonly session: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession.RpcSession>>;
+    /** Socket that is synchronizing initial config; lets shell sync pipeline on open. */
+    readonly openingSession?: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession.RpcSession>>;
     readonly prepared: SubscriptionRef.SubscriptionRef<Option.Option<PreparedConnection>>;
     readonly connect: Effect.Effect<void>;
     readonly disconnect: Effect.Effect<void>;
     readonly retryNow: Effect.Effect<void>;
+    /** Verifies the live session's HTTP origin and switches to a ready alternate route if it stopped answering. */
+    readonly checkHttpOrigin?: Effect.Effect<void>;
+    readonly updateEntry?: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
   }
 >()("@cocode/client-runtime/connection/supervisor/EnvironmentSupervisor") {}
 
@@ -328,14 +369,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 > {
   const target = entry.target;
   const usesRelay = connectionRoutes(entry).some(isCoCodeConnectRoute);
-  const setupTimeoutDetail = `${target.label} did not respond during connection setup.${
-    usesRelay ? ` ${NETWORK_BLOCKING_HINT}` : ""
-  }`;
+  const setupTimeout = msg`${{ host: target.label }} did not respond during connection setup.`;
+  const setupTimeoutDetail = usesRelay
+    ? translatableDetail(setupTimeout, NETWORK_BLOCKING_HINT)
+    : translatableDetail(setupTimeout);
   yield* annotateTarget(target);
 
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const routeOrder = yield* ConnectionDriver.ConnectionRouteOrder;
   // The primary environment served this client or runs beside it on loopback,
   // so the device reporting offline (often wrongly) never parks it. The report
   // still probes its live session, like any other network change.
@@ -357,13 +400,26 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         : connectingState(initialIntent, 0, 1, null),
   );
   const session = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(Option.none());
+  const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+    Option.none(),
+  );
   const prepared = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none());
+  const activeLease = yield* Ref.make<Option.Option<ConnectedLease>>(Option.none());
+  const lastHttpOriginCheck = yield* Ref.make<
+    { readonly session: RpcSession.RpcSession; readonly at: bigint } | undefined
+  >(undefined);
   // Learned routes arrive while a session is live, so the route list is read
   // fresh by each attempt and check instead of being fixed at creation.
   const currentEntry = yield* Ref.make(entry);
   const currentRoutes = Ref.get(currentEntry).pipe(Effect.map(connectionRoutes));
   const preferredRouteId = yield* Ref.make(Option.none<string>());
+  const startupRouteId = yield* Ref.make(
+    routeOrder === "responsive"
+      ? (options?.initialPreferredRouteId ?? Option.none<string>())
+      : Option.none<string>(),
+  );
   const routeCooldowns = yield* Ref.make<ReadonlyMap<string, bigint>>(new Map());
+  // Outlives sessions so a reconnect shows a refusal seen earlier; a route leaves once it connects.
   const refusedRoutes = yield* Ref.make(NO_REFUSED_ROUTES);
   // The generation keeps a check that started before a reset from recording
   // its stale failures after it.
@@ -375,43 +431,163 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     generation: generation + 1,
     routes: new Map(),
   }));
+  const coolDownRoute = (routeId: string) =>
+    Clock.monotonicTimeNanos.pipe(
+      Effect.flatMap((now) =>
+        Ref.update(routeCooldowns, (current) =>
+          new Map(current).set(routeId, now + BigInt(BETTER_ROUTE_COOLDOWN_MS) * 1_000_000n),
+        ),
+      ),
+    );
 
-  const attemptEntry = Effect.gen(function* () {
+  const activeCooldownIds = Effect.gen(function* () {
+    const cooldowns = yield* Ref.get(routeCooldowns);
+    if (cooldowns.size === 0) return undefined;
+    const now = yield* Clock.monotonicTimeNanos;
+    const active = new Set<string>();
+    for (const [id, until] of cooldowns) {
+      if (until > now) active.add(id);
+    }
+    return active.size === 0 ? undefined : active;
+  });
+
+  const attemptPlan = Effect.gen(function* () {
     const latest = yield* Ref.get(currentEntry);
     const routes = connectionRoutes(latest);
     const preferred = yield* Ref.getAndSet(preferredRouteId, Option.none());
-    if (Option.isNone(preferred)) return latest;
-    const route = routes.find(
-      (candidate) => connectionRouteId(candidate.target) === preferred.value,
-    );
-    return route === undefined
-      ? latest
-      : entryWithRoutes(latest, [route, ...routes.filter((candidate) => candidate !== route)]);
+    if (Option.isSome(preferred)) {
+      const route = routes.find(
+        (candidate) => connectionRouteId(candidate.target) === preferred.value,
+      );
+      if (route !== undefined) {
+        return {
+          entry: entryWithRoutes(latest, [
+            route,
+            ...routes.filter((candidate) => candidate !== route),
+          ]),
+          cooledDownRouteIds: undefined,
+          prioritizedRouteId: preferred.value,
+        };
+      }
+    }
+    const cooledDownRouteIds = yield* activeCooldownIds;
+    const startup = yield* Ref.getAndSet(startupRouteId, Option.none());
+    if (Option.isSome(startup)) {
+      const route = routes.find(
+        (candidate) =>
+          connectionRouteId(candidate.target) === startup.value &&
+          !(cooledDownRouteIds?.has(startup.value) ?? false),
+      );
+      if (route !== undefined) {
+        return {
+          entry:
+            route === routes[0]
+              ? latest
+              : entryWithRoutes(latest, [
+                  route,
+                  ...routes.filter((candidate) => candidate !== route),
+                ]),
+          cooledDownRouteIds,
+          prioritizedRouteId: startup.value,
+        };
+      }
+    }
+    return { entry: latest, cooledDownRouteIds, prioritizedRouteId: undefined };
   });
 
-  const learnRoutesFrom = Effect.fnUntraced(function* (
+  const makeRouteLearner = Effect.fnUntraced(function* (
     learn: NonNullable<EnvironmentSupervisorOptions["learnRoutes"]>,
     lease: ConnectedLease,
+    activeRoute: ConnectionRoute,
   ) {
-    const activeRoute = lease.activeRoute;
-    if (activeRoute === undefined) return;
+    const scope = yield* Scope.Scope;
+    const lock = yield* Semaphore.make(1);
     let handled: string | undefined;
-    let pendingRetry: { cancel: Deferred.Deferred<void>; fiber: Fiber.Fiber<void> } | undefined;
+    let pendingRetry:
+      | {
+          cancel: Deferred.Deferred<void>;
+          fiber: Fiber.Fiber<void>;
+          requestUpgrade: boolean;
+          requestHttpOriginCheck: boolean;
+        }
+      | undefined;
     const save = Effect.fnUntraced(function* (
       reported: ReadonlyArray<ReportedEndpoint>,
       fingerprint: string,
+      requestUpgrade: boolean,
     ) {
-      const updated = yield* learn({
-        activeRoute,
-        reported,
-        publish: (next) => Ref.set(currentEntry, next),
-      }).pipe(Effect.orElseSucceed(() => undefined));
+      const updated = yield* learn({ activeRoute, reported }).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
       handled = updated === undefined ? undefined : fingerprint;
       if (updated === undefined) return false;
-      if (updated) yield* requestBetterRouteCheck(lease);
+      if (Option.isSome(updated)) {
+        if (!(yield* isLiveLease(lease))) return true;
+        yield* Ref.set(currentEntry, updated.value);
+        if (requestUpgrade) {
+          yield* requestBetterRouteCheck(lease);
+        }
+      }
       return true;
     });
-    yield* lease.session.subscribeServerConfig().pipe(
+    const applyReport = Effect.fnUntraced(function* (
+      reported: ReadonlyArray<ReportedEndpoint>,
+      options: {
+        readonly requestUpgrade: boolean;
+        readonly requestHttpOriginCheck: boolean;
+      },
+    ) {
+      let retryRequestUpgrade = options.requestUpgrade;
+      let pendingHttpOriginCheck = false;
+      if (pendingRetry !== undefined) {
+        retryRequestUpgrade = retryRequestUpgrade || pendingRetry.requestUpgrade;
+        pendingHttpOriginCheck = pendingRetry.requestHttpOriginCheck;
+        // Cancel the delay, or wait for an in-flight save without adopting its interruption.
+        yield* Deferred.succeed(pendingRetry.cancel, undefined);
+        yield* Fiber.await(pendingRetry.fiber);
+        pendingRetry = undefined;
+      }
+      if (!(yield* isLiveLease(lease))) return;
+      const fingerprint = reported
+        .map((endpoint) => `${endpoint.kind ?? ""}\0${endpoint.httpBaseUrl}`)
+        .join("\n");
+      if (fingerprint === handled) {
+        if (pendingHttpOriginCheck && !options.requestHttpOriginCheck) {
+          yield* retryHttpOriginCheck(lease);
+        }
+        return;
+      }
+      if (yield* save(reported, fingerprint, retryRequestUpgrade)) {
+        if (pendingHttpOriginCheck && !options.requestHttpOriginCheck) {
+          yield* retryHttpOriginCheck(lease);
+        }
+        return;
+      }
+      const retryRequestHttpOriginCheck = options.requestHttpOriginCheck || pendingHttpOriginCheck;
+      const cancel = yield* Deferred.make<void>();
+      const fiber = yield* Effect.gen(function* () {
+        let delay = LEARNED_ROUTE_SAVE_RETRY_DELAY_MS;
+        while (true) {
+          const canceled = yield* Deferred.await(cancel).pipe(Effect.timeoutOption(delay));
+          if (Option.isSome(canceled)) return;
+          if (yield* save(reported, fingerprint, retryRequestUpgrade)) {
+            if (retryRequestHttpOriginCheck) {
+              yield* retryHttpOriginCheck(lease);
+            }
+            return;
+          }
+          delay = Math.min(delay * 2, RETRY_MAX_DELAY_MS);
+        }
+      }).pipe(Effect.forkIn(scope));
+      pendingRetry = {
+        cancel,
+        fiber,
+        requestUpgrade: retryRequestUpgrade,
+        requestHttpOriginCheck: retryRequestHttpOriginCheck,
+      };
+    }, lock.withPermits(1));
+
+    const subscribe = lease.session.subscribeServerConfig().pipe(
       Stream.map((event) =>
         event.type === "snapshot"
           ? event.config.directEndpoints
@@ -420,34 +596,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             : undefined,
       ),
       Stream.filter((reported) => reported !== undefined),
-      Stream.map((reported) => ({ reported, fingerprint: JSON.stringify(reported) })),
-      Stream.runForEach(({ reported, fingerprint }) =>
-        Effect.gen(function* () {
-          if (pendingRetry !== undefined) {
-            // Cancel the delay, or let an in-flight save finish before applying the newer report.
-            yield* Deferred.succeed(pendingRetry.cancel, undefined);
-            yield* Fiber.join(pendingRetry.fiber);
-            pendingRetry = undefined;
-          }
-          if (fingerprint === handled) return;
-          if (yield* save(reported, fingerprint)) return;
-          const cancel = yield* Deferred.make<void>();
-          const fiber = yield* Effect.gen(function* () {
-            let delay = LEARNED_ROUTE_SAVE_RETRY_DELAY_MS;
-            while (true) {
-              const canceled = yield* Deferred.await(cancel).pipe(Effect.timeoutOption(delay));
-              if (Option.isSome(canceled)) return;
-              if (yield* save(reported, fingerprint)) return;
-              delay = Math.min(delay * 2, RETRY_MAX_DELAY_MS);
-            }
-          }).pipe(Effect.forkChild);
-          pendingRetry = { cancel, fiber };
-        }),
+      Stream.runForEach((reported) =>
+        applyReport(reported, { requestUpgrade: true, requestHttpOriginCheck: false }),
       ),
       Effect.ignoreCause({ log: true }),
     );
+    const applyNow = (reported: ReadonlyArray<ReportedEndpoint>) =>
+      applyReport(reported, { requestUpgrade: false, requestHttpOriginCheck: true });
+    return { subscribe, applyNow };
   });
 
+  // Renames arrive as config snapshots on the live session, so they show without a reconnect.
   const followServerLabel = (
     follow: NonNullable<EnvironmentSupervisorOptions["followLabel"]>,
     lease: ConnectedLease,
@@ -456,22 +615,28 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Stream.filter((event) => event.type === "snapshot"),
       Stream.map((event) => event.config.environment.label),
       Stream.changes,
-      Stream.runForEach(
-        Effect.fnUntraced(function* (label) {
-          const updated = yield* follow(label).pipe(
-            Effect.retry({ schedule: Schedule.exponential("1 second"), times: 3 }),
-            Effect.catch((error) =>
-              Effect.logWarning("Could not save the environment's new name.", {
-                ...safeErrorLogAttributes(error),
-              }).pipe(Effect.as(Option.none<ConnectionCatalogEntry>())),
-            ),
-          );
-          if (Option.isNone(updated)) return;
-          const activeSession = yield* SubscriptionRef.get(session);
-          if (Option.getOrUndefined(activeSession) === lease.session) {
-            yield* Ref.update(currentEntry, (latest) => entryWithLabel(latest, label));
-          }
-        }),
+      Stream.runForEach((label) =>
+        follow(label).pipe(
+          // A failed save retries and never ends the stream, so later renames still apply.
+          Effect.retry({ schedule: Schedule.exponential("1 second"), times: 3 }),
+          Effect.flatMap((updated) =>
+            Option.isNone(updated)
+              ? Effect.void
+              : isLiveLease(lease).pipe(
+                  Effect.flatMap((live) =>
+                    // Only the name changed; a route learned meanwhile stays in the latest entry.
+                    live
+                      ? Ref.update(currentEntry, (latest) => entryWithLabel(latest, label))
+                      : Effect.void,
+                  ),
+                ),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not save the environment's new name.", {
+              ...safeErrorLogAttributes(error),
+            }),
+          ),
+        ),
       ),
       Effect.ignoreCause({ log: true }),
     );
@@ -488,6 +653,32 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           : index;
       }),
     );
+
+  const isLiveLease = (lease: ConnectedLease) =>
+    SubscriptionRef.get(session).pipe(
+      Effect.map((live) => Option.isSome(live) && live.value === lease.session),
+    );
+
+  const recordRefusedRoutes = Effect.fnUntraced(function* (
+    lease: ConnectedLease,
+    candidates: ReadonlyArray<ConnectionRoute>,
+    results: ReadonlyArray<ConnectionDriver.RoutePreflight>,
+  ) {
+    const refused = candidates
+      .filter((_route, position) => results[position] === "refused")
+      .map((route) => connectionRouteId(route.target));
+    if (refused.length === 0) return;
+    const known = yield* Ref.updateAndGet(refusedRoutes, (current) =>
+      mergeRefusedRoutes(current, refused, () => true),
+    );
+    yield* SubscriptionRef.updateSome(state, (current) =>
+      current.phase === "connected" &&
+      current.generation === lease.generation &&
+      current.refusedRouteIds !== known
+        ? Option.some({ ...current, refusedRouteIds: known })
+        : Option.none(),
+    );
+  });
 
   const checkBetterRoutes = Effect.fnUntraced(function* (lease: ConnectedLease) {
     const latest = yield* Ref.get(currentEntry);
@@ -512,28 +703,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const routes = new Map(previous.routes);
       for (const [position, route] of better.entries()) {
         const id = connectionRouteId(route.target);
-        if (results[position] !== "silent") routes.delete(id);
+        if (results[position] === "ready") routes.delete(id);
         else routes.set(id, backOffSilentRoute(previous.routes.get(id), now));
       }
       return { generation: previous.generation, routes };
     });
-    const live = yield* SubscriptionRef.get(session);
-    if (Option.isNone(live) || live.value !== lease.session) return;
-    const refused = better
-      .filter((_route, position) => results[position] === "refused")
-      .map((route) => connectionRouteId(route.target));
-    if (refused.length > 0) {
-      const known = yield* Ref.updateAndGet(refusedRoutes, (current) =>
-        mergeRefusedRoutes(current, refused, () => true),
-      );
-      yield* SubscriptionRef.updateSome(state, (current) =>
-        current.phase === "connected" &&
-        current.generation === lease.generation &&
-        current.refusedRouteIds !== known
-          ? Option.some({ ...current, refusedRouteIds: known })
-          : Option.none(),
-      );
-    }
+    if (!(yield* isLiveLease(lease))) return;
+    yield* recordRefusedRoutes(lease, better, results);
     const index = results.indexOf("ready");
     if (index === -1) return;
     yield* signal({
@@ -542,19 +718,110 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     });
   });
 
+  const checkHttpOriginForLease = Effect.fnUntraced(function* (lease: ConnectedLease) {
+    if (lease.prepared.target._tag === "PrimaryConnectionTarget") return;
+    if (!(yield* isLiveLease(lease))) return;
+    const now = yield* Clock.monotonicTimeNanos;
+    const last = yield* Ref.get(lastHttpOriginCheck);
+    if (
+      last !== undefined &&
+      last.session === lease.session &&
+      now - last.at < BigInt(HTTP_ORIGIN_CHECK_COOLDOWN_MS) * 1_000_000n
+    ) {
+      return;
+    }
+    yield* Ref.set(lastHttpOriginCheck, { session: lease.session, at: now });
+    if ((yield* driver.checkHost(lease.prepared)) !== "silent") return;
+    if (!(yield* isLiveLease(lease))) return;
+
+    // A renamed host can keep an open socket alive after its old DNS name stops resolving.
+    if (
+      lease.applyReportedEndpoints !== undefined &&
+      typeof lease.session.client[WS_METHODS.serverGetConfig] === "function"
+    ) {
+      const refreshed = yield* lease.session.client[WS_METHODS.serverGetConfig]({}).pipe(
+        Effect.map((config) => config.directEndpoints),
+        Effect.timeoutOption(HTTP_ORIGIN_CONFIG_REFRESH_TIMEOUT),
+        Effect.catchCause(() => Effect.succeedNone),
+      );
+      if (!(yield* isLiveLease(lease))) return;
+      if (Option.isSome(refreshed) && refreshed.value !== undefined && refreshed.value.length > 0) {
+        yield* lease.applyReportedEndpoints(refreshed.value);
+      }
+    }
+
+    const latest = yield* Ref.get(currentEntry);
+    const activeId = connectionRouteId(lease.prepared.target);
+    const checkNow = yield* Clock.monotonicTimeNanos;
+    const cooldowns = yield* Ref.get(routeCooldowns);
+    const alternates = usableRoutes(latest).filter((route) => {
+      const id = connectionRouteId(route.target);
+      return id !== activeId && (cooldowns.get(id) ?? 0n) <= checkNow;
+    });
+    if (alternates.length === 0) return;
+    const results = yield* Effect.forEach(
+      alternates,
+      (route: ConnectionRoute) => driver.preflight(latest, route),
+      { concurrency: "unbounded" },
+    );
+    if (!(yield* isLiveLease(lease))) return;
+    yield* recordRefusedRoutes(lease, alternates, results);
+    const pickReadyRouteId = () =>
+      Ref.get(currentEntry).pipe(
+        Effect.map((entry) => {
+          const usableIds = new Set(
+            usableRoutes(entry).map((route) => connectionRouteId(route.target)),
+          );
+          const candidate = alternates.find(
+            (route, position) =>
+              results[position] === "ready" && usableIds.has(connectionRouteId(route.target)),
+          );
+          return candidate === undefined ? undefined : connectionRouteId(candidate.target);
+        }),
+      );
+    if ((yield* pickReadyRouteId()) === undefined) return;
+    // Recheck after discovery/preflight so a transient DNS blip never closes a recovered origin.
+    if ((yield* driver.checkHost(lease.prepared)) !== "silent") return;
+    if (!(yield* isLiveLease(lease))) return;
+    const readyRouteId = yield* pickReadyRouteId();
+    if (readyRouteId === undefined) return;
+    yield* signal({
+      _tag: "BetterRouteAvailable",
+      routeId: readyRouteId,
+    });
+  });
+
   const betterRouteChecks = yield* Queue.dropping<ConnectedLease>(1);
+  const httpOriginChecks = yield* Queue.sliding<ConnectedLease>(1);
   const requestBetterRouteCheck = (lease: ConnectedLease) =>
     routeIndex(lease).pipe(
       Effect.flatMap((index) =>
         index > 0 ? Queue.offer(betterRouteChecks, lease).pipe(Effect.asVoid) : Effect.void,
       ),
     );
+  const retryHttpOriginCheck = (lease: ConnectedLease) =>
+    isLiveLease(lease).pipe(
+      Effect.flatMap((live) =>
+        live
+          ? Ref.update(lastHttpOriginCheck, (last) =>
+              last?.session === lease.session ? undefined : last,
+            ).pipe(Effect.andThen(Queue.offer(httpOriginChecks, lease)), Effect.asVoid)
+          : Effect.void,
+      ),
+    );
 
   const clearLease = Effect.all(
-    [setLease(session, Option.none()), setLease(prepared, Option.none())],
+    [
+      Ref.set(activeLease, Option.none()),
+      setLease(session, Option.none()),
+      setLease(openingSession, Option.none()),
+      setLease(prepared, Option.none()),
+    ],
     { discard: true },
   );
 
+  // Thread lists compare `confirmedResumes` with the count they saw last, so every later state
+  // keeps it.
   let confirmedResumes = 0;
   // These and `reportProgress` are untraced: they run per event inside the attempt's span, and
   // a traced call captures a stack each time.
@@ -564,12 +831,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       confirmedResumes === 0 ? next : { ...next, confirmedResumes },
       sameConnectionState,
     );
-
-  const confirmResume = Effect.sync(() => {
+  const confirmResume = Effect.suspend(() => {
     confirmedResumes += 1;
-  }).pipe(
-    Effect.andThen(SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }))),
-  );
+    return SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }));
+  });
 
   const signal = (next: SupervisorSignal) => Queue.offer(signals, next).pipe(Effect.asVoid);
 
@@ -608,6 +873,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     if ("prepared" in progress) {
       yield* setLease(prepared, Option.some(progress.prepared));
+      yield* setLease(
+        openingSession,
+        progress.stage === "synchronizing"
+          ? Option.fromUndefinedOr(progress.session)
+          : Option.none(),
+      );
+    } else {
+      yield* setLease(openingSession, Option.none());
     }
     yield* setState(
       connectingState(yield* Ref.get(intent), nextGeneration, attempt, lastFailure, progress.stage),
@@ -620,11 +893,23 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lastFailure: ConnectionAttemptError | null,
     synchronizedRoutes: Ref.Ref<number>,
   ) {
-    return yield* driver.connect(yield* attemptEntry, (progress) =>
-      (progress.stage === "synchronizing"
-        ? Ref.update(synchronizedRoutes, (count) => count + 1)
-        : Effect.void
-      ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+    const plan = yield* attemptPlan;
+    return yield* driver.connect(
+      plan.entry,
+      (progress) =>
+        (progress.stage === "synchronizing"
+          ? Ref.update(synchronizedRoutes, (count) => count + 1)
+          : Effect.void
+        ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+      {
+        ...(plan.cooledDownRouteIds === undefined
+          ? {}
+          : { cooledDownRouteIds: plan.cooledDownRouteIds }),
+        ...(plan.prioritizedRouteId === undefined
+          ? {}
+          : { prioritizedRouteId: plan.prioritizedRouteId }),
+        silentRouteOffset: Math.max(0, attempt - 1),
+      },
     );
   });
 
@@ -672,8 +957,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     let attemptSpan = Option.none<Tracer.Span>();
     const traced = Effect.gen(function* () {
       attemptSpan = Option.some(yield* Effect.currentSpan.pipe(Effect.orDie));
-      yield* annotateTarget(target);
       yield* Effect.annotateCurrentSpan({
+        "environment.id": target.environmentId,
+        "environment.target.kind": target._tag,
         "connection.attempt": attempt,
         "connection.generation": nextGeneration,
         "connection.retry.failure_count": Option.match(pendingRetry, {
@@ -699,27 +985,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   };
 
-  const establishTracedConnection = Effect.fnUntraced(function* (
+  const traceEstablishment = (
+    effect: Effect.Effect<
+      ConnectionDriver.EnvironmentConnectionLease,
+      ConnectionAttemptError,
+      Scope.Scope
+    >,
     attempt: number,
     nextGeneration: number,
-    lastFailure: ConnectionAttemptError | null,
     pendingRetry: Option.Option<PendingRetryTrace>,
-    synchronizedRoutes: Ref.Ref<number>,
-  ) {
+  ): Effect.Effect<EstablishedLease, TracedAttemptFailure, Scope.Scope> => {
     if (usesRelay) {
-      return yield* traceRelayEstablishment(
-        establishConnection(attempt, nextGeneration, lastFailure, synchronizedRoutes),
-        attempt,
-        nextGeneration,
-        pendingRetry,
-      );
+      return traceRelayEstablishment(effect, attempt, nextGeneration, pendingRetry);
     }
-    return yield* establishConnection(
-      attempt,
-      nextGeneration,
-      lastFailure,
-      synchronizedRoutes,
-    ).pipe(
+    return effect.pipe(
       Effect.map((lease) => ({
         attemptSpan: Option.none<Tracer.Span>(),
         lease,
@@ -729,9 +1008,94 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         attemptSpan: Option.none(),
       })),
     );
-  });
+  };
 
+  const establishTracedConnection = (
+    attempt: number,
+    nextGeneration: number,
+    lastFailure: ConnectionAttemptError | null,
+    pendingRetry: Option.Option<PendingRetryTrace>,
+    synchronizedRoutes: Ref.Ref<number>,
+  ) =>
+    traceEstablishment(
+      establishConnection(attempt, nextGeneration, lastFailure, synchronizedRoutes),
+      attempt,
+      nextGeneration,
+      pendingRetry,
+    );
+
+  const supervisorScope = yield* Scope.Scope;
+  // Set while a resume probe is unanswered. The next attempt adopts it unless
+  // the live socket answers first or the loop parks.
+  let replacement: Replacement | undefined;
+  // The replacement connected before the live socket answered, so the session
+  // on screen stays until the next attempt publishes its successor.
+  let replacementReady = false;
+  // Counted apart from the attempt that adopts the replacement, so that attempt
+  // still gives a route that reached synchronizing its snapshot budget.
+  const replacementSynchronizedRoutes = yield* Ref.make(0);
+  const connectReplacement = Effect.fnUntraced(function* (lease: ConnectedLease) {
+    yield* Effect.raceAll(
+      Array.from({ length: RESUME_HOST_CHECKS }, (_, turn) =>
+        Effect.sleep(Duration.times(RESUME_HOST_CHECK_EVERY, turn)).pipe(
+          Effect.andThen(driver.checkHost(lease.prepared)),
+          Effect.filterOrFail((check) => check !== "silent"),
+        ),
+      ),
+    ).pipe(Effect.ignore, Effect.timeoutOption(RESUME_HOST_CHECK_LIMIT));
+    const scope = yield* Scope.make();
+    const cooledDownRouteIds = yield* activeCooldownIds;
+    // Progress is not published, so the live session stays the one on screen.
+    const dial = driver.connect(
+      yield* Ref.get(currentEntry),
+      (progress) =>
+        progress.stage === "synchronizing"
+          ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
+          : Effect.void,
+      cooledDownRouteIds === undefined ? undefined : { cooledDownRouteIds },
+    );
+    return yield* traceEstablishment(dial, 1, lease.generation + 1, Option.none()).pipe(
+      Scope.provide(scope),
+      Effect.map((established) => ({ ...established, scope })),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+    );
+  });
+  // Uninterruptible: an interrupt between taking the fiber and closing its
+  // scope would leave a connected session that nothing owns.
+  const closeReplacement = (running: Replacement) =>
+    Fiber.interrupt(running).pipe(
+      Effect.andThen(Fiber.await(running)),
+      Effect.flatMap((exit) =>
+        Exit.isSuccess(exit) ? Scope.close(exit.value.scope, Exit.void) : Effect.void,
+      ),
+      Effect.uninterruptible,
+    );
+  // Closing a socket mid-handshake can take a second. Once the live socket answers,
+  // let its attempt own that cleanup without holding up the resume probe.
+  const cancelLosingReplacement = Effect.gen(function* () {
+    const losing = replacement;
+    if (losing === undefined) return;
+    replacement = undefined;
+    yield* closeReplacement(losing).pipe(
+      Effect.forkScoped({ startImmediately: true, uninterruptible: true }),
+    );
+  }).pipe(Effect.uninterruptible);
+  const keepOrClearLease = Effect.suspend(() => (replacementReady ? Effect.void : clearLease));
+  const dropReplacement = Effect.suspend(() => {
+    const running = replacement;
+    // A lease kept for a handover that will not happen is cleared with it.
+    const kept = replacementReady;
+    replacement = undefined;
+    replacementReady = false;
+    return (running === undefined ? Effect.void : closeReplacement(running)).pipe(
+      Effect.andThen(kept ? clearLease : Effect.void),
+    );
+  }).pipe(Effect.uninterruptible);
+
+  let wokeDuringSetup = false;
   const waitForEstablishmentInterrupt = Effect.fnUntraced(function* (ignoreOffline: boolean) {
+    // A primary attempt keeps running through an offline report, so the
+    // network returning restarts it in case it stalled meanwhile.
     let deviceOffline = (yield* connectivity.status) === "offline";
     for (;;) {
       const next = yield* Queue.take(signals);
@@ -739,6 +1103,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         case "DisconnectRequested":
           return false;
         case "RetryRequested":
+          // Once the loop has taken this retry's flag, the running attempt is
+          // the one the retry asked for.
           if (yield* Ref.get(resetRetryState)) {
             return false;
           }
@@ -762,6 +1128,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           if (next.reason === "application-active-long") {
             return true;
           }
+          // Let a slow setup finish. If it fails on the old path, remember the wake it consumed.
+          if (ConnectionWakeups.resetsRetryBackoff(next.reason)) {
+            wokeDuringSetup = true;
+          }
           if (next.reason === "credentials-changed" && usesRelay) {
             yield* logManagedRelayAccountChange;
             return false;
@@ -772,9 +1142,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   });
 
   const isRelayLease = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
-    lease.prepared.target._tag === "RelayConnectionTarget" ||
-    (lease.prepared.httpAuthorization?._tag === "Dpop" &&
-      lease.prepared.httpAuthorization.directConnection === undefined);
+    lease.prepared.target._tag === "RelayConnectionTarget";
 
   const connectedLeaseEnd = Effect.fnUntraced(function* (
     next: ConnectedLeaseSignal,
@@ -784,6 +1152,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       return "end" as const;
     }
     if (next._tag === "BetterRouteAvailable") {
+      const stillUsable = usableRoutes(yield* Ref.get(currentEntry)).some(
+        (route) => connectionRouteId(route.target) === next.routeId,
+      );
+      if (!stillUsable) return undefined;
       yield* Ref.set(preferredRouteId, Option.some(next.routeId));
       return "reset" as const;
     }
@@ -809,7 +1181,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const isLongResume = (signal: ConnectedLeaseSignal) =>
     signal._tag === "Wakeup" && signal.reason === "application-active-long";
 
-  const isMobileResume = (signal: ConnectedLeaseSignal) =>
+  const isResume = (signal: ConnectedLeaseSignal) =>
     signal._tag === "Wakeup" &&
     (signal.reason === "application-active-probe" || signal.reason === "application-active-long");
 
@@ -878,6 +1250,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const socketSilent = lease.session.inboundFrames.pipe(
       Effect.map((frames) => frames === framesBefore),
     );
+    // The session only counts frames, so a host check slower than the probe
+    // deadline would otherwise hide a frame until after the socket is replaced.
     const frameArrives = Effect.sleep(FRAME_CHECK_EVERY).pipe(
       Effect.andThen(socketSilent),
       Effect.repeat({ while: (silent) => silent }),
@@ -918,12 +1292,18 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.forkScoped,
     );
     const routeKind = yield* leaseRouteKind(lease);
-    // Ends once a request sent before one check still has no frame after the
-    // next, so an idle socket is never checked.
+    // Skip idle ticks. Keep the same sampling times so a request must still
+    // span two checks without an inbound frame before we probe.
     const requestUnanswered = Effect.gen(function* () {
       let awaitingAtFrames: number | undefined;
       for (;;) {
-        yield* Effect.sleep(UNANSWERED_REQUEST_CHECK_EVERY);
+        let delay = UNANSWERED_REQUEST_CHECK_NANOS;
+        if (awaitingAtFrames === undefined && lease.session.awaitRequest !== undefined) {
+          const parkedAt = yield* Clock.monotonicTimeNanos;
+          yield* lease.session.awaitRequest;
+          delay -= ((yield* Clock.monotonicTimeNanos) - parkedAt) % UNANSWERED_REQUEST_CHECK_NANOS;
+        }
+        yield* Effect.sleep(Duration.nanos(delay));
         const frames = yield* lease.session.inboundFrames;
         if (awaitingAtFrames === frames) {
           return { _tag: "RequestUnanswered" } as const;
@@ -948,14 +1328,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         continue;
       }
       yield* Ref.set(probeUnanswered, true);
-      let probe = yield* Effect.forkChild(lease.session.probe);
+      // Scoped to the attempt, so a monitor that ends the attempt does not wait
+      // the second a dead socket takes to acknowledge the probe's interrupt.
+      let probe = yield* Effect.forkScoped(lease.session.probe);
+      // A busy server can miss one foreground probe while the socket is still
+      // healthy, so the first miss asks again and only the follow-up's miss
+      // replaces the session.
       let toleratesMiss = isForegroundProbe(next);
       let silentSocket: Fiber.Fiber<"silent" | "alive"> | undefined;
       // A signal during a running check, such as a network change that kills
       // the socket, needs a fresh check only if the running one sees a frame.
       let recheck = false;
       let longResume = isLongResume(next);
-      let mobileResume = isMobileResume(next);
+      let resuming = isResume(next);
       const startSilentSocketCheck = Effect.gen(function* () {
         silentSocket = yield* Effect.forkChild(awaitSilentSocket(lease, routeKind, longResume));
         recheck = false;
@@ -971,11 +1356,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         yield* startSilentSocketCheck;
       });
       yield* armSilentSocketCheck(next);
-      const stopProbe = Effect.suspend(() =>
-        Effect.all(
-          [Fiber.interrupt(probe), silentSocket ? Fiber.interrupt(silentSocket) : Effect.void],
-          { discard: true },
-        ),
+      let replacementDue: Fiber.Fiber<void> | undefined;
+      const armReplacement = Effect.fnUntraced(function* (signal: ConnectedLeaseSignal) {
+        if (replacement !== undefined || replacementDue !== undefined) return;
+        if (!isResume(signal)) return;
+        replacementDue = yield* Effect.forkChild(Effect.sleep(RESUME_REPLACEMENT_AFTER));
+      });
+      yield* armReplacement(next);
+      const stopSilentSocketCheck = Effect.suspend(() =>
+        silentSocket ? Fiber.interrupt(silentSocket) : Effect.void,
       );
       let longResumeStartedAt = yield* Clock.monotonicTimeNanos;
       let deadline = longResumeStartedAt + Duration.toNanosUnsafe(probeTimeout);
@@ -996,9 +1385,37 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                 : { _tag: "SocketAlive" as const },
             ),
           ),
+          (replacementDue ? Fiber.join(replacementDue) : Effect.never).pipe(
+            Effect.as({ _tag: "ReplacementDue" as const }),
+          ),
+          // A replacement that fails decides nothing: the probe still does.
+          (replacement ? Fiber.await(replacement) : Effect.never).pipe(
+            Effect.flatMap((exit) =>
+              Exit.isSuccess(exit)
+                ? Effect.succeed({ _tag: "ReplacementReady" as const })
+                : Effect.never,
+            ),
+          ),
         ]);
+        if (probeEvent._tag === "ReplacementDue") {
+          replacementDue = undefined;
+          yield* Ref.set(replacementSynchronizedRoutes, 0);
+          replacement = yield* connectReplacement(lease).pipe(Effect.forkIn(supervisorScope));
+          continue;
+        }
+        if (probeEvent._tag === "ReplacementReady") {
+          yield* stopSilentSocketCheck;
+          replacementReady = true;
+          return true;
+        }
         if (probeEvent._tag === "SocketAlive") {
           silentSocket = undefined;
+          if (replacementDue !== undefined) {
+            yield* Fiber.interrupt(replacementDue);
+            replacementDue = undefined;
+          }
+          yield* cancelLosingReplacement;
+          // A frame shows the socket still works, so its probe gets the usual resume time.
           if (longResume) {
             const aliveDeadline =
               longResumeStartedAt + Duration.toNanosUnsafe(QUICK_CONNECTION_PROBE_TIMEOUT);
@@ -1010,49 +1427,57 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         if (probeEvent._tag === "SocketSilent") {
           // The host is reachable, so replace the socket at once, even while
           // the network reports offline.
-          yield* stopProbe;
+          yield* stopSilentSocketCheck;
           return true;
         }
         if (probeEvent._tag === "TimedOut") {
           if (toleratesMiss) {
             toleratesMiss = false;
             yield* Fiber.interrupt(probe);
-            probe = yield* Effect.forkChild(lease.session.probe);
+            probe = yield* Effect.forkScoped(lease.session.probe);
             deadline = (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(probeTimeout);
             continue;
           }
-          yield* stopProbe;
+          yield* stopSilentSocketCheck;
           // A long suspension leaves the socket suspect even when the network
           // reports offline, so it is replaced like a silent one.
           if (longResume) return true;
           return yield* new ConnectionTransientError({
             reason: "timeout",
-            detail: `${target.label} did not respond to a connection health check.`,
+            ...translatableDetail(
+              msg`${{ host: target.label }} did not respond to a connection health check.`,
+            ),
           });
         }
         if (probeEvent._tag === "ProbeCompleted") {
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
-            if (mobileResume) yield* confirmResume;
+            yield* cancelLosingReplacement;
+            if (resuming) yield* confirmResume;
           }
           yield* probeEvent.exit;
           break;
         }
         const endDuringProbe = yield* connectedLeaseEnd(probeEvent.signal, lease);
         if (endDuringProbe !== undefined) {
-          yield* stopProbe;
+          // The lease ends on request, and a replacement would carry its route and credential.
+          yield* dropReplacement;
+          yield* stopSilentSocketCheck;
           return endDuringProbe === "reset";
         }
-        mobileResume ||= isMobileResume(probeEvent.signal);
+        resuming ||= isResume(probeEvent.signal);
         const signalTimeout = probeTimeoutFor(probeEvent.signal, routeKind);
         if (signalTimeout !== undefined) {
+          // A retry or network signal wants a definite answer, even when its
+          // own deadline lands after the foreground one.
           if (!isForegroundProbe(probeEvent.signal)) toleratesMiss = false;
           if (isLongResume(probeEvent.signal) && !longResume) {
             longResume = true;
             longResumeStartedAt = yield* Clock.monotonicTimeNanos;
           }
           yield* armSilentSocketCheck(probeEvent.signal);
+          yield* armReplacement(probeEvent.signal);
           const signalDeadline =
             (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(signalTimeout);
           if (signalDeadline < deadline) deadline = signalDeadline;
@@ -1071,17 +1496,39 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ignoreOffline: boolean,
   ) {
     const switchingTo = yield* Ref.get(preferredRouteId);
-    yield* setLease(prepared, Option.none());
-    const synchronizedRoutes = yield* Ref.make(0);
+    const usedStartupHint =
+      Option.isNone(switchingTo) && Option.isSome(yield* Ref.get(startupRouteId));
+    const pending = replacement;
+    const seamless = replacementReady;
+    if (pending !== undefined) {
+      yield* Effect.addFinalizer(() => closeReplacement(pending));
+      replacement = undefined;
+      replacementReady = false;
+    }
+    // One that already failed decides nothing, so this attempt connects afresh.
+    const pendingExit = pending?.pollUnsafe();
+    const adopting = pendingExit !== undefined && Exit.isFailure(pendingExit) ? undefined : pending;
+    if (!seamless) {
+      yield* setLease(prepared, Option.none());
+      if (adopting !== undefined) {
+        yield* setState(
+          connectingState(yield* Ref.get(intent), nextGeneration, attempt, lastFailure),
+        );
+      }
+    }
+    const synchronizedRoutes =
+      adopting !== undefined ? replacementSynchronizedRoutes : yield* Ref.make(0);
     const establishment = yield* Effect.raceAllFirst([
       Effect.exit(
-        establishTracedConnection(
-          attempt,
-          nextGeneration,
-          lastFailure,
-          pendingRetry,
-          synchronizedRoutes,
-        ),
+        adopting !== undefined
+          ? Fiber.join(adopting)
+          : establishTracedConnection(
+              attempt,
+              nextGeneration,
+              lastFailure,
+              pendingRetry,
+              synchronizedRoutes,
+            ),
       ).pipe(
         Effect.map((exit): EstablishmentEvent => ({
           _tag: "Completed",
@@ -1100,6 +1547,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.gen(function* () {
         const routes = connectionRoutes(yield* Ref.get(currentEntry));
         const setup = Duration.toNanosUnsafe(Duration.times(establishmentTimeout, routes.length));
+        // The desktop bounds SSH preparation, which may download a server
+        // release, so for SSH-only entries the clock stops while preparing.
         const pausesWhilePreparing = routes.every((route) => connectionRouteKind(route) === "ssh");
         const preparing = (expected: boolean) =>
           SubscriptionRef.changes(state).pipe(
@@ -1139,7 +1588,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         failure: {
           error: new ConnectionTransientError({
             reason: "timeout",
-            detail: setupTimeoutDetail,
+            ...setupTimeoutDetail,
           }),
           attemptSpan: Option.none(),
         },
@@ -1153,12 +1602,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const active = establishment.exit.value;
     if (Option.isSome(switchingTo)) {
       const landed = connectionRouteId(active.lease.prepared.target);
-      if (landed !== switchingTo.value) {
-        const until =
-          (yield* Clock.monotonicTimeNanos) + BigInt(BETTER_ROUTE_COOLDOWN_MS) * 1_000_000n;
-        yield* Ref.update(routeCooldowns, (current) =>
-          new Map(current).set(switchingTo.value, until),
-        );
+      if (
+        landed !== switchingTo.value &&
+        (active.lease.attemptedRouteIds === undefined ||
+          active.lease.attemptedRouteIds.includes(switchingTo.value))
+      ) {
+        yield* coolDownRoute(switchingTo.value);
       }
     }
     const currentIntent = yield* Ref.get(intent);
@@ -1173,11 +1622,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
     const routes = yield* currentRoutes;
     const activeRouteId = connectionRouteId(active.lease.prepared.target);
-    const connectedLease: ConnectedLease = {
+    const activeRoute = routes.find((route) => connectionRouteId(route.target) === activeRouteId);
+    const baseLease: ConnectedLease = {
       ...active.lease,
-      activeRoute: routes.find((route) => connectionRouteId(route.target) === activeRouteId),
+      activeRoute,
       generation: nextGeneration,
     };
+    const learner =
+      options?.learnRoutes !== undefined && activeRoute !== undefined
+        ? yield* makeRouteLearner(options.learnRoutes, baseLease, activeRoute)
+        : undefined;
+    const connectedLease: ConnectedLease =
+      learner === undefined
+        ? baseLease
+        : { ...baseLease, applyReportedEndpoints: learner.applyNow };
     const refusedRouteIds = yield* Ref.updateAndGet(refusedRoutes, (known) =>
       mergeRefusedRoutes(
         known,
@@ -1188,10 +1646,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
     const connectedAt = yield* Clock.currentTimeMillis;
     generation = nextGeneration;
+    yield* Ref.set(activeLease, Option.some(connectedLease));
     yield* setLease(prepared, Option.some(connectedLease.prepared));
     yield* setLease(session, Option.some(connectedLease.session));
-    if (options?.learnRoutes !== undefined) {
-      yield* learnRoutesFrom(options.learnRoutes, connectedLease).pipe(Effect.forkScoped);
+    yield* setLease(openingSession, Option.none());
+    if (learner !== undefined) {
+      yield* learner.subscribe.pipe(Effect.forkScoped);
     }
     if (options?.followLabel !== undefined) {
       yield* followServerLabel(options.followLabel, connectedLease).pipe(Effect.forkScoped);
@@ -1207,6 +1667,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       retryAt: null,
       refusedRouteIds,
     });
+    if (options?.rememberConnectedRoute !== undefined) {
+      yield* options.rememberConnectedRoute(activeRouteId).pipe(Effect.forkIn(supervisorScope));
+    }
+    if (usedStartupHint) {
+      yield* requestBetterRouteCheck(connectedLease);
+    }
 
     const connectedExit = yield* Effect.raceFirst(
       connectedLease.session.closed.pipe(
@@ -1223,21 +1689,26 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     ).pipe(Effect.exit);
     const connectedForMs = (yield* Clock.currentTimeMillis) - connectedAt;
+    const stable = connectedForMs >= BACKOFF_RESET_AFTER_MS;
     if (Exit.isSuccess(connectedExit)) {
       return {
         _tag: "Interrupted",
         established: true,
-        stable: connectedForMs >= BACKOFF_RESET_AFTER_MS,
+        stable,
         resetRetry: connectedExit.value,
       } satisfies AttemptOutcome;
     }
+    // A route that opens and drops before stabilizing should yield to a healthy
+    // fallback rather than trapping the client in a flapping loop.
+    if (
+      !stable &&
+      routes.length > 1 &&
+      ((Option.isSome(switchingTo) && switchingTo.value === activeRouteId) || attempt >= 2)
+    ) {
+      yield* coolDownRoute(activeRouteId);
+    }
     yield* logUnexpectedFailure("attempt", connectedExit.cause);
-    const outcome = failureFromCause(
-      target,
-      connectedExit.cause,
-      true,
-      connectedForMs >= BACKOFF_RESET_AFTER_MS,
-    );
+    const outcome = failureFromCause(target, connectedExit.cause, true, stable);
     yield* Effect.void.pipe(
       Effect.withSpan("EnvironmentSupervisor.connectionLost", {
         root: true,
@@ -1252,13 +1723,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }),
     );
     return outcome;
-  }, Effect.ensuring(clearLease));
+  }, Effect.ensuring(keepOrClearLease));
 
   const waitForRetrySignal = Effect.fnUntraced(function* (
     delayMs: number,
     resetOnCredentialsChange = false,
   ) {
-    // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - the sleep is the retry delay (false), not a timeout around the signal loop
+    yield* dropReplacement;
+    // oxlint-disable-next-line effecttsgo/race-first-with-sleep-to-timeout -- the sleep is the retry delay (false), not a timeout around the signal loop
     return yield* Effect.raceFirst(
       Effect.sleep(delayMs).pipe(Effect.as(false)),
       Effect.gen(function* () {
@@ -1283,7 +1755,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   });
 
-  const waitForSignal = Queue.take(signals).pipe(
+  const waitForSignal = dropReplacement.pipe(
+    Effect.andThen(Queue.take(signals)),
     Effect.repeat({ while: (next) => next._tag === "BetterRouteAvailable" }),
     Effect.map(
       (next) => next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason),
@@ -1292,13 +1765,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const run = Effect.fnUntraced(function* () {
     let failureCount = 0;
+    // Approval waits count as attempts but not toward backoff, so a later outage starts low.
     let backoffFailures = 0;
+    let retryAfterWake = false;
     let approvalWaits = 0;
     let latestFailure: ConnectionAttemptError | null = null;
     let pendingRetry = Option.none<PendingRetryTrace>();
     const resetRetryLadder = () => {
       failureCount = 0;
       backoffFailures = 0;
+      retryAfterWake = false;
       approvalWaits = 0;
       pendingRetry = Option.none();
     };
@@ -1334,6 +1810,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
       const attempt = failureCount + 1;
       const nextGeneration = generation + 1;
+      wokeDuringSetup = false;
       const outcome: AttemptOutcome = yield* Effect.acquireUseRelease(
         Scope.make(),
         (scope) =>
@@ -1345,10 +1822,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               ),
             ),
           ),
-        (scope, exit) =>
-          Scope.close(scope, exit).pipe(
+        (scope, exit) => {
+          const close = Scope.close(scope, exit).pipe(
             Effect.catchCause((cause) => logUnexpectedFailure("release", cause)),
-          ),
+          );
+          // A dead socket takes a second to close, and its replacement need not wait for it.
+          // Await on shutdown/interrupt so teardown never resolves with a socket still open.
+          return replacement === undefined || Exit.isFailure(exit)
+            ? close
+            : close.pipe(Effect.forkDetach({ uninterruptible: true }), Effect.asVoid);
+        },
       );
       replacing = false;
       const failedProbe = yield* Ref.getAndSet(probeUnanswered, false);
@@ -1401,21 +1884,33 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         continue;
       }
 
+      // The first loss of a live session retries almost at once; the ladder
+      // still counts it, so a host that keeps dropping sessions backs off.
       const firstLoss = outcome.established && failureCount === 0;
       failureCount += 1;
-      const approvalPending = error.reason === "approval-pending";
-      const hostDecidesApproval = approvalPending || error.reason === "approval-denied";
-      if (approvalPending) approvalWaits += 1;
-      const awaitingApproval = approvalPending && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
+      if (error.reason === "approval-pending") approvalWaits += 1;
+      const awaitingApproval =
+        error.reason === "approval-pending" && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
       if (!awaitingApproval) backoffFailures += 1;
+      // Use the first jittered delay once without resetting the ladder. Even a wake during
+      // every failed attempt must leave a full backoff between accelerated retries.
+      retryAfterWake =
+        wokeDuringSetup &&
+        !outcome.established &&
+        !retryAfterWake &&
+        backoffFailures > 1 &&
+        error.httpStatus === undefined &&
+        (error.reason === "network" || error.reason === "transport" || error.reason === "timeout");
       const delayMs = awaitingApproval
         ? APPROVAL_PENDING_RETRY_DELAY_MS
         : firstLoss
           ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
-          : Math.max(
-              hostDecidesApproval ? APPROVAL_PENDING_RETRY_DELAY_MS : 0,
-              retryDelayMs(backoffFailures - 1, yield* Random.next),
-            );
+          : error.reason === "approval-pending"
+            ? Math.max(
+                APPROVAL_PENDING_RETRY_DELAY_MS,
+                retryDelayMs(backoffFailures - 1, yield* Random.next),
+              )
+            : retryDelayMs(retryAfterWake ? 0 : backoffFailures - 1, yield* Random.next);
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,
@@ -1446,7 +1941,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   // Registered before the fibers below so closing the scope interrupts them first.
   // A loop still running when the queue shuts down would report that as a failure.
-  yield* Effect.addFinalizer(() => Queue.shutdown(signals).pipe(Effect.andThen(clearLease)));
+  yield* Effect.addFinalizer(() =>
+    Queue.shutdown(signals).pipe(Effect.andThen(dropReplacement), Effect.andThen(clearLease)),
+  );
   // A defect in a background listener would otherwise end it for good, silently.
   // Untraced: a span here would stay open for the supervisor's whole lifetime.
   const keepRunning = Effect.fnUntraced(
@@ -1496,8 +1993,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     wakeups.changes.pipe(
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
       Stream.runForEach((reason) =>
-        // A long suspension can hide a network change the platform never reported.
-        (reason === "network-changed" || reason === "application-active-long"
+        // A suspended app can miss a network change, and rotated credentials can
+        // make a previously refused route ready again.
+        (reason === "network-changed" ||
+        reason === "credentials-changed" ||
+        reason === "application-active-probe" ||
+        reason === "application-active-long"
           ? forgetSilentRoutes
           : Effect.void
         ).pipe(Effect.andThen(signal({ _tag: "Wakeup", reason }))),
@@ -1507,6 +2008,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   yield* keepRunning(
     "better-route-checker",
     Queue.take(betterRouteChecks).pipe(Effect.flatMap(checkBetterRoutes), Effect.forever),
+  );
+  yield* keepRunning(
+    "http-origin-checker",
+    Queue.take(httpOriginChecks).pipe(Effect.flatMap(checkHttpOriginForLease), Effect.forever),
   );
   // A restarted loop has forgotten its retry ladder, so it waits out the
   // ladder's ceiling unless a signal cuts the wait short.
@@ -1561,13 +2066,28 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.withSpan("EnvironmentSupervisor.retryNow"),
   );
 
+  const checkHttpOrigin = Ref.get(activeLease).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (lease) => Queue.offer(httpOriginChecks, lease).pipe(Effect.asVoid),
+      }),
+    ),
+    Effect.withSpan("EnvironmentSupervisor.checkHttpOrigin"),
+  );
+
+  const updateEntry = (next: ConnectionCatalogEntry) => Ref.set(currentEntry, next);
+
   return EnvironmentSupervisor.of({
     target,
     state,
     session,
+    openingSession,
     prepared,
     connect,
     disconnect,
     retryNow,
+    checkHttpOrigin,
+    updateEntry,
   });
 });

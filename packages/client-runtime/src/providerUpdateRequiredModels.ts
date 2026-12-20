@@ -1,15 +1,10 @@
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@cocode/contracts";
 import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
+import { mSource, msg, select, part } from "gt-i18n";
+import { formatConjunctionList } from "./listFormat.ts";
+import type { M } from "gt-i18n";
 
-const RUNTIME_NAMES: Partial<Record<string, string>> = {
-  claudeAgent: "Claude Code",
-  codex: "the Codex CLI",
-};
-
-function formatModelList(names: ReadonlyArray<string>): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
-}
+const CLAUDE_CODE_NAME = "Claude Code";
 
 function withV(version: string): string {
   return version.startsWith("v") ? version : `v${version}`;
@@ -70,24 +65,51 @@ export function providerUpdateChannelLags(
 export function formatProviderUpdateRequiredNotice(
   provider: UpdateRequiredProvider,
   searchQuery = "",
+  resolve: M = mSource,
+  locale = "en",
 ): string | null {
   const models = matchingUpdateRequiredModels(provider, searchQuery);
   if (models.length === 0) return null;
   const minVersion = highestMinVersion(models);
   const providerName =
-    RUNTIME_NAMES[provider.driver] ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+    provider.driver === "claudeAgent"
+      ? CLAUDE_CODE_NAME
+      : (PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver);
   const version = withV(minVersion);
-  const names = formatModelList(models.map((model) => model.name));
+  const names = formatConjunctionList(
+    models.map((model) => model.name),
+    locale,
+    resolve,
+  );
+  const runtime = provider.driver === "codex" ? "codex" : "other";
   const latestVersion = channelLatestVersionBelow(provider, minVersion);
   if (
     latestVersion &&
     provider.driver === "claudeAgent" &&
     provider.versionAdvisory?.updateCommand === HOMEBREW_STABLE_CASK_UPDATE_COMMAND
   ) {
-    return `Using ${names} requires ${providerName} ${version} or newer, but the claude-code Homebrew cask only has ${withV(latestVersion)}. Switch to the claude-code@latest cask: ${HOMEBREW_LATEST_CASK_SWITCH_COMMAND}`;
+    return resolve(
+      msg`Using ${{ names }} requires ${{ providerName }} ${{ version }} or newer, but the claude-code Homebrew cask only has ${{ latestVersion: withV(latestVersion) }}. Switch to the claude-code@latest cask: ${{ command: HOMEBREW_LATEST_CASK_SWITCH_COMMAND }}`,
+    );
   }
   if (latestVersion) {
-    return `Using ${names} requires ${providerName} ${version} or newer, but the newest this install can update to is ${withV(latestVersion)}. Install ${providerName} another way or wait for a newer release.`;
+    return resolve(
+      msg`${select(
+        { runtime },
+        {
+          codex: part`Using ${{ names }} requires the Codex CLI ${{ version }} or newer, but the newest this install can update to is ${{ latestVersion: withV(latestVersion) }}. Install the Codex CLI another way or wait for a newer release.`,
+          other: part`Using ${{ names }} requires ${{ providerName }} ${{ version }} or newer, but the newest this install can update to is ${{ latestVersion: withV(latestVersion) }}. Install ${{ providerName }} another way or wait for a newer release.`,
+        },
+      )}`,
+    );
   }
-  return `Update ${providerName} to ${version} or newer to use ${names}.`;
+  return resolve(
+    msg`${select(
+      { runtime },
+      {
+        codex: part`Update the Codex CLI to ${{ version }} or newer to use ${{ names }}.`,
+        other: part`Update ${{ providerName }} to ${{ version }} or newer to use ${{ names }}.`,
+      },
+    )}`,
+  );
 }

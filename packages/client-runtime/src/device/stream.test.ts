@@ -54,17 +54,17 @@ describe("native device stream transport", () => {
         resolveOpened = resolve;
       });
     const opened = waitForSocket();
-    class FakeSocket extends EventTarget {
+    class FakeSocket {
       static OPEN = 1;
       readyState = 1;
       binaryType = "";
+      onopen: (() => void) | null = null;
       onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
       onclose: ((event: { code: number; reason: string }) => void) | null = null;
       send = vi.fn();
       close = vi.fn();
       readonly url: string;
       constructor(url: string) {
-        super();
         this.url = url;
         resolveOpened(this);
       }
@@ -104,7 +104,7 @@ describe("native device stream transport", () => {
       client.start();
       try {
         const socket = await opened;
-        socket.dispatchEvent(new Event("open"));
+        socket.onopen?.();
         socket.onclose?.({ code: 1006, reason: "" });
         expect(events.onUnauthorized).not.toHaveBeenCalled();
 
@@ -156,13 +156,12 @@ describe("iOS keypad protocol", () => {
     const connected = new Promise<Socket>((resolve) => {
       opened = resolve;
     });
-    class Socket extends EventTarget {
+    class Socket {
       static OPEN = 1;
       readyState = 1;
       binaryType = "";
       onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
       constructor() {
-        super();
         opened(this);
       }
       send(packet: Uint8Array) {
@@ -282,17 +281,17 @@ function recoveryFixture(
 ) {
   vi.useFakeTimers();
   const sockets: Socket[] = [];
-  class Socket extends EventTarget {
+  class Socket {
     static OPEN = 1;
     readyState = 1;
     binaryType = "";
+    onopen: (() => void) | null = null;
     onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null;
     onclose: ((event: { code: number; reason: string }) => void) | null = null;
     send = vi.fn();
     close = vi.fn();
     readonly url: string;
     constructor(url: string) {
-      super();
       this.url = url;
       sockets.push(this);
     }
@@ -472,17 +471,17 @@ describe("WebRTC device streams", () => {
     // The iOS cases model an Android WebView on a plain-http origin: no WebCodecs.
     expect("VideoDecoder" in globalThis).toBe(false);
     const sockets: Socket[] = [];
-    class Socket extends EventTarget {
+    class Socket {
       static OPEN = 1;
       readyState = 1;
       binaryType = "";
+      onopen: (() => void) | null = null;
       onmessage: ((event: { data: string }) => void) | null = null;
       onclose: ((event: { code: number; reason: string }) => void) | null = null;
       send = vi.fn();
       close = vi.fn();
       readonly url: string;
       constructor(url: string) {
-        super();
         this.url = url;
         sockets.push(this);
       }
@@ -590,7 +589,7 @@ describe("WebRTC device streams", () => {
     expect(sockets.map((socket) => socket.url)).toEqual([
       "wss://test/api/device-hub/vendor/serve-emu/ws?device=session-1&video=0&hostId=eas",
     ]);
-    sockets[0]?.dispatchEvent(new Event("open"));
+    sockets[0]!.onopen?.();
     client.pressButton("back");
     expect(sockets[0]!.send).toHaveBeenCalledWith(JSON.stringify({ type: "back" }));
     events.onStatus.mockClear();

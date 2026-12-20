@@ -5,6 +5,7 @@ import {
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
+  usageLimitNoticeResetAt,
 } from "@cocode/shared/orchestrationV2ThreadError";
 import {
   isOrchestrationV2WorkActive,
@@ -25,6 +26,7 @@ import {
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2ThreadProjection,
   orchestrationV2RunWorkStartedAt,
+  WORKSPACE_MISSING_ERROR_CODE,
   type RunId,
   type ThreadId,
 } from "@cocode/contracts";
@@ -41,12 +43,13 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@cocode/shared/model";
-import { manualContinuationSource } from "@cocode/shared/orchestrationV2ManualContinuation";
-import { formatDuration } from "@cocode/shared/orchestrationTiming";
+import { unsentManualContinuationSource } from "@cocode/shared/orchestrationV2ManualContinuation";
+import { formatDuration } from "@cocode/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
 import {
   threadRuntimeIsActive,
+  type EnvironmentThreadShell,
   type ThreadRunSummary,
   type ThreadRuntimeSummary,
   type ThreadStructure,
@@ -55,9 +58,13 @@ import {
 } from "./models.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { mSource, msg, plural, part, type Msg } from "gt-i18n";
+import { markedTextEnglish } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
+// Preparing runs show their workspace setup instead.
 const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
 const LIVE_PROVIDER_SESSION_STATUSES = new Set(["ready", "running", "waiting"]);
 
@@ -130,22 +137,22 @@ function latestMatchingRun(
 }
 
 // Phases a provider can report while it prepares a turn; an unknown one keeps the plain label.
-function providerStartingPhase(phase: string | undefined, provider: string): string {
+function providerStartingPhase(phase: string | undefined, provider: string) {
   switch (phase) {
     case "plugins":
-      return `Loading ${provider} plugins`;
+      return msg`Loading ${{ provider }} plugins`;
     case "mcp":
-      return `Starting ${provider} MCP servers`;
+      return msg`Starting ${{ provider }} MCP servers`;
     case "hooks":
-      return `Loading ${provider} hooks`;
+      return msg`Loading ${{ provider }} hooks`;
     case "skills":
-      return `Loading ${provider} rules and skills`;
+      return msg`Loading ${{ provider }} rules and skills`;
     case "resume":
-      return `Resuming ${provider} session`;
+      return msg`Resuming ${{ provider }} session`;
     case "connecting":
-      return `Connecting to ${provider}`;
+      return msg`Connecting to ${{ provider }}`;
     default:
-      return `Starting ${provider}`;
+      return msg`Starting ${{ provider }}`;
   }
 }
 
@@ -160,13 +167,20 @@ export function presentProviderStarting(input: {
   readonly driver: ProviderDriverKind | undefined;
   readonly displayName?: string | undefined;
   readonly phase?: string | undefined;
-}): Pick<ThreadRunSummary, "providerStartingLabel" | "providerStarting"> {
+}): Pick<
+  ThreadRunSummary,
+  "providerStartingLabel" | "providerStartingLabelMsg" | "providerStarting"
+> {
   const name =
     input.displayName?.trim() ||
     (input.driver === undefined ? undefined : PROVIDER_DISPLAY_NAMES[input.driver]);
-  const label = name === undefined ? "Starting" : providerStartingPhase(input.phase, name);
+  const label =
+    name === undefined
+      ? msg({ context: "a provider is launching" })`Starting`
+      : providerStartingPhase(input.phase, name);
   return {
-    providerStartingLabel: label,
+    providerStartingLabel: markedTextEnglish([label]),
+    providerStartingLabelMsg: label,
     ...(input.driver === undefined
       ? {}
       : { providerStarting: { instanceId: input.instanceId, driver: input.driver } }),
@@ -326,6 +340,7 @@ export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
   "reasoning_effort",
   "thinking_level",
   "thought_level",
+  "thinking",
 ];
 
 export function formatModelSelectionEffort(
@@ -379,11 +394,11 @@ export function formatSubagentEffort(input: {
   if (provider.models.some((model) => model.slug === modelSlug)) {
     return formatModelSelectionEffort({ ...selection, model: modelSlug }, provider.models);
   }
-  return readSelectedEffortValue(selection);
+  return formatSelectedEffort(selection);
 }
 
-/** The raw saved effort, preferring the option the model marks as its reasoning control. */
-export function readSelectedEffortValue(
+/** Show only an explicit effort. Keep its saved value when the catalog has no label for it. */
+export function formatSelectedEffort(
   selection: ModelSelection | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
 ): string | null {
@@ -393,31 +408,36 @@ export function readSelectedEffortValue(
     ),
     ...REASONING_EFFORT_OPTION_IDS,
   ];
-  return (
-    ids
-      .map((id) => getModelSelectionStringOptionValue(selection, id))
-      .find((value) => value && value !== DEFAULT_VARIANT_CHOICE_ID) ?? null
-  );
+  for (const id of ids) {
+    const value = getModelSelectionStringOptionValue(selection, id);
+    if (!value || value === DEFAULT_VARIANT_CHOICE_ID) continue;
+    const descriptor = descriptors.find((candidate) => candidate.id === id);
+    return descriptor?.type === "select"
+      ? (descriptor.options.find((option) => option.id === value)?.label ?? value)
+      : value;
+  }
+  return null;
 }
 
 const SUBAGENT_STATUS_LABELS: Record<OrchestrationV2ExecutionNode["status"], string> = {
-  idle: "Idle",
-  pending: "Working",
-  running: "Working",
-  waiting: "Waiting",
-  completed: "Completed",
-  interrupted: "Interrupted",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  rolled_back: "Cancelled",
+  idle: msg("Idle"),
+  pending: msg("Working"),
+  running: msg("Working"),
+  waiting: msg("Waiting"),
+  completed: msg("Completed"),
+  interrupted: msg("Interrupted"),
+  failed: msg("Failed"),
+  cancelled: msg("Cancelled"),
+  rolled_back: msg("Cancelled"),
 };
 
 export function formatProviderSubagentStatus(
   status: ProviderSubagentStatus | null,
   nowMs: number,
+  resolve: M = mSource,
 ): string {
-  if (status === null) return "Starting";
-  const label = SUBAGENT_STATUS_LABELS[status.status];
+  if (status === null) return resolve(msg("Starting"));
+  const label = resolve(SUBAGENT_STATUS_LABELS[status.status]);
   const live = isOrchestrationV2WorkActive(status.status);
   if (!live && status.status !== "completed") return label;
   const start = status.startedAt === null ? Number.NaN : Date.parse(status.startedAt);
@@ -427,8 +447,13 @@ export function formatProviderSubagentStatus(
       ? Number.NaN
       : Date.parse(status.completedAt);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return label;
-  const elapsed = formatDuration(Math.max(1_000, Math.floor((end - start) / 1_000) * 1_000));
-  return live ? `${label} ${elapsed}` : `${label} in ${elapsed}`;
+  const elapsed = formatDuration(
+    Math.max(1_000, Math.floor((end - start) / 1_000) * 1_000),
+    resolve,
+  );
+  return live
+    ? resolve(msg`${{ label }} ${{ elapsed }}`)
+    : resolve(msg`${{ label }} in ${{ elapsed }}`);
 }
 
 /** The run a manual continuation resumes; the server holds the queue until it does. */
@@ -440,16 +465,18 @@ export function deriveResumableRunId(
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
   const run = latestExecutedRun(projection.runs);
+  const failure = latestRootProviderFailure(run, projection.turnItems);
   const resumable =
     run?.status === "interrupted" ||
     (run?.status === "failed" &&
-      runtime?.lastErrorClass === "usage_limit" &&
-      latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
+      ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
+        // The provider never saw the message; once the folder is restored or moved, resend it.
+        failure?.code === WORKSPACE_MISSING_ERROR_CODE));
   if (!resumable) return null;
   // Without native resume the server can only resend a message the provider never received.
   if (
     runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&
-    manualContinuationSource({ manualContinuationOfRunId: run.id }, projection)?.kind !== "unsent"
+    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) === undefined
   ) {
     return null;
   }
@@ -496,13 +523,16 @@ export function deriveThreadRuntime(
 export function deriveThreadStructureRuntime(
   projection: ThreadStructure,
 ): ThreadStructureRuntime | null {
-  const latestRun = deriveLatestThreadRun(projection);
   const providerSession = projection.providerSessions.findLast(
     (session) => session.providerInstanceId === projection.thread.providerInstanceId,
   );
-  const usageLimitedRun = presentedUsageLimitRun(projection);
-  const latestRunProjection = presentedLatestRun(projection);
-  const activityRun = deriveThreadActivityRun(projection);
+  const sessionError = providerSession?.lastError ?? null;
+  const usageLimitedRun = usageLimitRunPresentedAsLatest(
+    projection.runs,
+    projection.turnItems,
+    sessionError,
+  );
+  const latestRunProjection = usageLimitedRun ?? latestUnheldRun(projection.runs);
   const liveActivityRun = latestMatchingRun(projection, (run) =>
     ACTIVITY_RUN_STATUSES.has(run.status),
   );
@@ -517,17 +547,17 @@ export function deriveThreadStructureRuntime(
     }),
   );
   // A pull request watch can hold a thread that never ran.
-  if (latestRun === null && !backgroundWorkHoldsRun) return null;
+  if (latestRunProjection === null && !backgroundWorkHoldsRun) return null;
   const activeRunId =
     latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
   const failureItem = latestRootProviderFailureItem(latestRunProjection, projection.turnItems);
-  const sessionError = providerSession?.lastError ?? null;
+  const activityStatus = (liveActivityRun ?? latestRunProjection)?.status ?? "idle";
   return {
     status: usageLimitedRun
       ? "failed"
       : backgroundWorkHoldsRun && latestRunProjection?.status !== "failed"
         ? "idle"
-        : (activityRun?.status ?? "idle"),
+        : activityStatus,
     activeRunId,
     activityStartedAt:
       liveActivityRun === null
@@ -594,10 +624,11 @@ export function deriveUsageLimitNoticeRows(
   projection: ThreadStructure,
 ): UsageLimitNoticeRows | null {
   const runtime = deriveThreadStructureRuntime(projection);
-  const run = presentedLatestRun(projection);
-  if (runtime?.status !== "failed" || runtime.lastErrorClass !== "usage_limit" || run === null) {
+  if (runtime?.status !== "failed" || runtime.lastErrorClass !== "usage_limit") {
     return null;
   }
+  const run = presentedLatestRun(projection);
+  if (run === null) return null;
   const failure = latestRootProviderFailure(run, projection.turnItems);
   const itemIds = new Set<ThreadStructureTurnItem["id"]>();
   let failedProviderTurnId: ThreadStructureTurnItem["providerTurnId"] = null;
@@ -669,6 +700,35 @@ export function limitRecoveryOwnsSnooze(input: {
   );
 }
 
+export function threadLimitNoticeResetAt(thread: EnvironmentThreadShell, nowMs: number) {
+  return usageLimitNoticeResetAt({
+    runId: thread.latestRun?.runId,
+    resetAt: thread.runtime?.usageLimitResetAt,
+    stoppedAtMs: Date.parse(
+      thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
+    ),
+    recovery: thread.limitRecovery,
+    snoozedUntilMs: thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null,
+    nowMs,
+  });
+}
+
+export function threadLimitRecoveryOwnsSnooze(
+  thread: EnvironmentThreadShell,
+  nowMs: number,
+): boolean {
+  return (
+    thread.runtime?.status === "failed" &&
+    thread.runtime.lastErrorClass === "usage_limit" &&
+    limitRecoveryOwnsSnooze({
+      runId: thread.latestRun?.runId,
+      resetAt: threadLimitNoticeResetAt(thread, nowMs),
+      recovery: thread.limitRecovery,
+      snoozedUntil: thread.snoozedUntil,
+    })
+  );
+}
+
 export function threadRuntimeHasInterruptibleRun(
   runtime: ThreadStructureRuntime | null | undefined,
 ): boolean {
@@ -683,12 +743,60 @@ type BackgroundWorkKind = OrchestrationV2PendingBackgroundTask["kind"];
 
 const BACKGROUND_WORK_KINDS: Record<
   BackgroundWorkKind,
-  { readonly order: number; readonly singular: string; readonly plural: string }
+  {
+    readonly order: number;
+    readonly singular: string;
+    readonly count: (values: { count: number }) => string | Msg;
+  }
 > = {
-  subagent: { order: 0, singular: "subagent", plural: "subagents" },
-  command: { order: 1, singular: "command", plural: "commands" },
-  monitor: { order: 2, singular: "monitor", plural: "monitors" },
-  background_task: { order: 3, singular: "background task", plural: "background tasks" },
+  subagent: {
+    order: 0,
+    singular: msg("subagent"),
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} subagent`,
+          other: part`${{ count }} subagents`,
+        },
+      )}`,
+  },
+  command: {
+    order: 1,
+    singular: msg("command"),
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} command`,
+          other: part`${{ count }} commands`,
+        },
+      )}`,
+  },
+  monitor: {
+    order: 2,
+    singular: msg("monitor"),
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} monitor`,
+          other: part`${{ count }} monitors`,
+        },
+      )}`,
+  },
+  background_task: {
+    order: 3,
+    singular: msg("background task"),
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} background task`,
+          other: part`${{ count }} background tasks`,
+        },
+      )}`,
+  },
 };
 
 export interface RunStopPresentation {
@@ -726,7 +834,7 @@ export function presentRunStop(
     | Extract<ThreadStructure["turnItems"][number], { type: "run_interrupt_request" }>
     | undefined;
   for (const item of projection.turnItems) {
-    if (item.runId !== run.id) continue;
+    if (item.runId !== run.id || item.status === "cancelled") continue;
     if (item.type === "run_interrupt_result") return null;
     if (item.type === "run_interrupt_request") request = item;
   }
@@ -745,6 +853,8 @@ export interface PendingBackgroundWorkItem {
   readonly kind: BackgroundWorkKind;
   readonly label: string;
   readonly childThreadId: ThreadId | undefined;
+  /** Only the user can finish it, such as unlocking a phone; listed first. */
+  readonly needsUserAction: boolean;
 }
 
 export interface PendingBackgroundWorkPresentation {
@@ -753,9 +863,9 @@ export interface PendingBackgroundWorkPresentation {
   readonly waiting: boolean;
 }
 
-function joinWithAnd(parts: ReadonlyArray<string>): string {
+function joinWithAnd(parts: ReadonlyArray<string>, resolve: M): string {
   if (parts.length <= 1) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return resolve(msg`${{ items: parts.slice(0, -1).join(", ") }} and ${{ last: parts.at(-1)! }}`);
 }
 
 export function compactBackgroundWorkLabels<Label>(
@@ -764,6 +874,7 @@ export function compactBackgroundWorkLabels<Label>(
     readonly kind: BackgroundWorkKind;
     readonly label: Label;
   }>,
+  resolve: M = mSource,
 ) {
   if (items.length < 2) return items;
 
@@ -780,8 +891,8 @@ export function compactBackgroundWorkLabels<Label>(
     new Set(numbers).size === numbers.length
       ? numbers
       : [...watches.keys()].map((taskId) => taskId.slice(taskId.indexOf(":") + 1));
-  const list = joinWithAnd(references);
-  const label = `Watching pull requests ${list}`;
+  const list = joinWithAnd(references, resolve);
+  const label = resolve(msg`Watching pull requests ${{ references: list }}`);
   const first = watches.keys().next().value;
   return items.flatMap<{ readonly taskId: string; readonly label: Label | string }>((item) => {
     if (item.taskId === first) return [{ taskId: item.taskId, label }];
@@ -789,6 +900,7 @@ export function compactBackgroundWorkLabels<Label>(
   });
 }
 
+// The Claude adapter forces a stuck query closed after 10 seconds.
 export const BACKGROUND_WORK_STOP_RETRY_AFTER_MS = 10_000;
 
 export interface BackgroundWorkStopRequest {
@@ -808,8 +920,60 @@ export function isBackgroundWorkStopPending(
   return request.retryAt === null || tasks.some((task) => request.taskIds.includes(task.taskId));
 }
 
+// Excludes `waiting`: that is post-terminal checkpoint drain, so its agent turn is over.
+const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running"]);
+
+/**
+ * Background work the provider still runs after an earlier run ended. It
+ * stays listed while a later run is live; that live run's own items are its
+ * foreground work, so they never count as background. The provider roster is
+ * not run-tied, so it drops entries naming a live run's item by native id.
+ */
+export function deriveThreadPendingBackgroundTasks(
+  projection: ThreadStructure | null,
+  shell: Pick<EnvironmentThreadShell, "pendingBackgroundTasks" | "runtime"> | null = null,
+) {
+  // The shell tracks work outside the history window but suppresses the roster during a live run.
+  if (shell !== null && shell.runtime?.activeRunId == null && shell.runtime?.status !== "queued") {
+    return shell.pendingBackgroundTasks;
+  }
+  if (projection === null) return [];
+  const sessionError =
+    projection.providerSessions.findLast(
+      (session) => session.providerInstanceId === projection.thread.providerInstanceId,
+    )?.lastError ?? null;
+  const liveRunIds = new Set(
+    projection.runs.filter((run) => LIVE_RUN_STATUSES.has(run.status)).map((run) => run.id),
+  );
+  const foregroundTaskIds = new Set<string>();
+  for (const item of projection.turnItems) {
+    if (item.runId === null || !liveRunIds.has(item.runId)) continue;
+    if (item.nativeItemRef?.nativeId) foregroundTaskIds.add(item.nativeItemRef.nativeId);
+  }
+  const latestRun =
+    usageLimitRunPresentedAsLatest(projection.runs, projection.turnItems, sessionError) ??
+    latestUnheldRun(projection.runs.filter((run) => !liveRunIds.has(run.id)));
+  return derivePendingBackgroundWork({
+    latestRun,
+    providerThreads: projection.providerThreads.map((thread) => ({
+      ...thread,
+      pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter(
+        (task) => !foregroundTaskIds.has(task.taskId),
+      ),
+    })),
+    turnItems: projection.turnItems.filter(
+      (item) => item.runId === null || !liveRunIds.has(item.runId),
+    ),
+    activeProviderThreadId: projection.thread.activeProviderThreadId,
+    hasActiveRun: false,
+    runs: projection.runs,
+    pullRequests: projection.thread.pullRequests,
+  });
+}
+
 export function presentPendingBackgroundWork(
   tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  resolve: M = mSource,
 ): PendingBackgroundWorkPresentation | null {
   if (tasks.length === 0) return null;
   const waiting = backgroundWorkHoldsCompletion(tasks);
@@ -829,34 +993,89 @@ export function presentPendingBackgroundWork(
         kind: task.kind,
         label:
           label === undefined || label.length === 0
-            ? BACKGROUND_WORK_KINDS[task.kind].singular
+            ? resolve(BACKGROUND_WORK_KINDS[task.kind].singular)
             : label,
         childThreadId: task.kind === "subagent" ? task.childThreadId : undefined,
+        needsUserAction: task.needsUserAction === true,
       };
     })
     // `map` returned a new array; Hermes has no `toSorted`.
     .sort(
       (left, right) =>
+        Number(right.needsUserAction) - Number(left.needsUserAction) ||
         BACKGROUND_WORK_KINDS[left.kind].order - BACKGROUND_WORK_KINDS[right.kind].order,
     );
   const [only] = items;
   if (items.length === 1 && only !== undefined) {
-    const noun = BACKGROUND_WORK_KINDS[only.kind].singular;
+    const noun = resolve(BACKGROUND_WORK_KINDS[only.kind].singular);
     const named = only.label !== noun;
     const title = named
-      ? `${waiting ? "Waiting" : "Running"} · ${only.label}`
-      : waiting
-        ? `Waiting on a ${noun}`
-        : `Running a ${noun}`;
+      ? waiting
+        ? resolve(msg`Waiting · ${{ label: only.label }}`)
+        : resolve(msg`Running · ${{ label: only.label }}`)
+      : backgroundWorkSingleTitle(only.kind, waiting, resolve);
     return { title, items, waiting };
   }
   const counts = new Map<BackgroundWorkKind, number>();
   for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
-  const groups = Array.from(counts, ([kind, count]) => {
-    const { singular, plural } = BACKGROUND_WORK_KINDS[kind];
-    return `${count} ${count === 1 ? singular : plural}`;
-  });
-  return { title: `${waiting ? "Waiting on" : "Running"} ${joinWithAnd(groups)}`, items, waiting };
+  const groups = joinWithAnd(
+    Array.from(counts, ([kind, count]) => resolve(BACKGROUND_WORK_KINDS[kind].count({ count }))),
+    resolve,
+  );
+  return {
+    title: waiting ? resolve(msg`Waiting on ${{ groups }}`) : resolve(msg`Running ${{ groups }}`),
+    items,
+    waiting,
+  };
+}
+
+/**
+ * Awaited work only the user can finish, such as unlocking a phone, apart from the thread's own
+ * background work. The thread reads as Input because of `userAction`, so it is shown on its own.
+ */
+export function splitPendingBackgroundWork(
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  resolve: M = mSource,
+) {
+  const forUser = presentPendingBackgroundWork(
+    tasks.filter((task) => task.needsUserAction === true),
+    resolve,
+  );
+  return {
+    userAction:
+      forUser === null
+        ? null
+        : {
+            ...forUser,
+            title: resolve(
+              msg`Waiting on you · ${{
+                tasks: joinWithAnd(
+                  forUser.items.map((item) => item.label),
+                  resolve,
+                ),
+              }}`,
+            ),
+          },
+    background: presentPendingBackgroundWork(
+      tasks.filter((task) => task.needsUserAction !== true),
+      resolve,
+    ),
+  };
+}
+
+function backgroundWorkSingleTitle(kind: BackgroundWorkKind, waiting: boolean, resolve: M): string {
+  switch (kind) {
+    case "subagent":
+      return waiting ? resolve(msg("Waiting on a subagent")) : resolve(msg("Running a subagent"));
+    case "command":
+      return waiting ? resolve(msg("Waiting on a command")) : resolve(msg("Running a command"));
+    case "monitor":
+      return waiting ? resolve(msg("Waiting on a monitor")) : resolve(msg("Running a monitor"));
+    case "background_task":
+      return waiting
+        ? resolve(msg("Waiting on a background task"))
+        : resolve(msg("Running a background task"));
+  }
 }
 
 export interface ProviderGoalPresentation {
@@ -889,12 +1108,12 @@ export function providerGoalControls(input: {
 }
 
 const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal["status"], string> = {
-  active: "Pursuing goal",
-  paused: "Goal paused",
-  blocked: "Goal blocked",
-  usage_limited: "Goal hit a usage limit",
-  budget_limited: "Goal reached its token budget",
-  complete: "Goal complete",
+  active: msg("Pursuing goal"),
+  paused: msg("Goal paused"),
+  blocked: msg("Goal blocked"),
+  usage_limited: msg("Goal hit a usage limit"),
+  budget_limited: msg("Goal reached its token budget"),
+  complete: msg("Goal complete"),
 };
 
 function formatGoalTokens(tokens: number): string {
@@ -907,23 +1126,39 @@ function formatGoalTokens(tokens: number): string {
 export function presentProviderGoal(
   goal: OrchestrationV2ProviderGoal,
   working: boolean,
+  resolve: M = mSource,
 ): ProviderGoalPresentation {
   const usage: Array<string> = [];
   if (goal.tokensUsed !== undefined && goal.tokensUsed > 0) {
     usage.push(
       goal.tokenBudget == null
-        ? `${formatGoalTokens(goal.tokensUsed)} tokens`
-        : `${formatGoalTokens(goal.tokensUsed)} / ${formatGoalTokens(goal.tokenBudget)} tokens`,
+        ? resolve(msg`${{ used: formatGoalTokens(goal.tokensUsed) }} tokens`)
+        : resolve(
+            msg`${{ used: formatGoalTokens(goal.tokensUsed) }} / ${{ budget: formatGoalTokens(goal.tokenBudget) }} tokens`,
+          ),
     );
   }
   if (goal.timeUsedSeconds !== undefined && goal.timeUsedSeconds >= 60) {
-    usage.push(formatDuration(goal.timeUsedSeconds * 1_000));
+    usage.push(formatDuration(goal.timeUsedSeconds * 1_000, resolve));
   }
   if (goal.checks !== undefined && goal.checks > 0) {
-    usage.push(`${goal.checks} ${goal.checks === 1 ? "check" : "checks"}`);
+    usage.push(
+      resolve(
+        msg`${plural(
+          { count: goal.checks },
+          {
+            one: part`${{ count: goal.checks }} check`,
+            other: part`${{ count: goal.checks }} checks`,
+          },
+        )}`,
+      ),
+    );
   }
   return {
-    title: goal.status === "active" && !working ? "Goal set" : PROVIDER_GOAL_TITLES[goal.status],
+    title:
+      goal.status === "active" && !working
+        ? resolve(msg("Goal set"))
+        : resolve(PROVIDER_GOAL_TITLES[goal.status]),
     objective: goal.objective,
     usage: usage.length === 0 ? null : usage.join(" · "),
   };

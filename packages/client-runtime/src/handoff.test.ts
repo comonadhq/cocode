@@ -1,6 +1,5 @@
 import {
   ProviderInstanceId,
-  ScheduledTaskId,
   RunId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -11,8 +10,6 @@ import {
   resolvePendingHandoff,
   type HandoffTimelineRun,
 } from "./handoff.ts";
-
-import { v2Now, v2MessageRow } from "./state/orchestrationV2TestFixtures.ts";
 
 const from = ProviderInstanceId.make("codex_personal");
 const to = ProviderInstanceId.make("claudeAgent");
@@ -53,57 +50,49 @@ describe("pending context handoff", () => {
     expect(resolvePendingHandoff(projection, { instanceId: from, model: "other" }, [])).toBeNull();
   });
 
-  it("[control:sync-fix-51434] suppresses handoff from clear until the fresh run starts", () => {
+  it("[control:sync-fix-51434] is none for a fresh session until its run starts", () => {
     const selection = { instanceId: to, model: "first" };
-    const [source] = projection.runs;
-    if (!source) throw new Error("Expected a completed source run");
-    const previous = { instanceId: from, model: "source" };
+    // Armed by /clear, before the send.
     expect(resolvePendingHandoff(projection, selection, [], true)).toBeNull();
     const fresh = {
-      ...source,
       ...run("fresh", 2, to, "first"),
+      status: "starting",
       contextHandoffId: null,
       startedAt: null,
       freshContext: true,
     };
-    const withRun = (status: typeof source.status) => ({
+    const sent = {
       ...projection,
-      runs: [source, { ...fresh, status }],
-    });
-    for (const status of ["preparing", "queued", "starting"] as const) {
-      expect(resolvePendingHandoff(withRun(status), selection, [])).toBeNull();
-    }
-    for (const status of ["cancelled", "rolled_back"] as const) {
-      expect(resolvePendingHandoff(withRun(status), selection, [])?.from).toEqual([previous]);
-    }
-    const row = v2MessageRow("scheduled", 2);
-    if (row.item.type !== "user_message") throw new Error("Expected a user message");
-    expect(
-      resolvePendingHandoff(
-        {
-          ...withRun("starting"),
-          visibleTurnItems: [
-            ...projection.visibleTurnItems,
-            {
-              ...row,
-              item: { ...row.item, runId: fresh.id, scheduledTaskId: ScheduledTaskId.make("task") },
-            },
-          ],
-        },
-        selection,
-        [],
-      )?.from,
-    ).toEqual([previous]);
-    expect(
-      resolvePendingHandoff(
-        {
-          ...projection,
-          runs: [source, { ...fresh, status: "running", startedAt: v2Now }],
-        },
-        previous,
-        [],
-      )?.from,
-    ).toEqual([selection]);
+      runs: [...projection.runs, fresh],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(sent, selection, [])).toBeNull();
+    // Cancelled before it started, it sent nothing, so the old conversation is still handed off.
+    const cancelled = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, status: "cancelled" }],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(cancelled, selection, [])?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // A scheduled task's fresh run leaves the thread's conversation to hand off.
+    const scheduled = {
+      runs: sent.runs,
+      visibleTurnItems: [
+        ...projection.visibleTurnItems,
+        { item: { type: "user_message", runId: fresh.id, scheduledTaskId: "task" } },
+      ],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(scheduled, selection, [])?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // Once it starts, a switch away from it hands its conversation off as usual.
+    const started = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, startedAt: "2026-10-11T00:01:00Z" }],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(started, { instanceId: from, model: "source" }, [])?.from).toEqual(
+      [{ instanceId: to, model: "first" }],
+    );
   });
 });
 

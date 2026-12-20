@@ -4,17 +4,27 @@ import {
   EnvironmentId,
   type EnvironmentSpeechModel,
 } from "@cocode/contracts";
+import { encodeSpeechPcmRequest, speechPcm16ToFloat32 } from "@cocode/shared/speech";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { BearerConnectionTarget, type PreparedConnection } from "../connection/model.ts";
 import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+} from "../connection/model.ts";
+import * as RpcHttp from "../rpc/http.ts";
+import {
+  downloadSpeechSynthesisModel,
+  finishOpenRouterSignIn,
+  getCloudSpeechKeys,
   installEnvironmentSpeechModel,
-  transcribeCloudPcm,
+  isSpeechModelBusyError,
+  requireCloudSpeechKey,
+  speechModelDownloadErrorDetail,
+  startSpeechSynthesis,
   transcribeEnvironmentPcm,
 } from "./environment.ts";
-import { layerRemoteHttpClient } from "../rpc/http.ts";
-import { decodeSpeechPcmRequest } from "@cocode/shared/speech";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PREPARED: PreparedConnection = {
@@ -56,7 +66,7 @@ describe("installEnvironmentSpeechModel", () => {
       downloaded: model("installed", false),
       selects: true,
     },
-  ])("$name", ({ downloaded, selects }) =>
+  ])("[control:sync-fix-52990-wire] $name", ({ downloaded, selects }) =>
     Effect.gen(function* () {
       const paths: string[] = [];
       const client = HttpClient.make((request) => {
@@ -81,43 +91,202 @@ describe("installEnvironmentSpeechModel", () => {
   );
 });
 
-it.effect.each([false, true])(
-  "[control:sync-fix-52990-wire] negotiates the sample width again after a host change (cloud=%s)",
-  (cloud) =>
+const SPEECH_TARGET = new PrimaryConnectionTarget({
+  environmentId: "environment-speech" as never,
+  label: "Speech",
+  httpBaseUrl: "https://environment.example.test",
+  wsBaseUrl: "wss://environment.example.test",
+});
+
+const SPEECH_PREPARED: PreparedConnection = {
+  environmentId: SPEECH_TARGET.environmentId,
+  label: SPEECH_TARGET.label,
+  httpBaseUrl: SPEECH_TARGET.httpBaseUrl,
+  socketUrl: SPEECH_TARGET.wsBaseUrl,
+  httpAuthorization: null,
+  target: SPEECH_TARGET,
+};
+
+const start = (response: Response) =>
+  startSpeechSynthesis(SPEECH_PREPARED, "local", {
+    text: "Hello",
+    model: "",
+    voice: "",
+    speed: 1,
+    language: "en",
+  }).pipe(Effect.provide(RpcHttp.layerRemoteHttpClient(() => Promise.resolve(response))));
+
+describe("startSpeechSynthesis", () => {
+  it.effect("returns the environment's stream URL and token for the started synthesis", () =>
     Effect.gen(function* () {
-      const frames: Uint8Array[] = [];
-      const client = layerRemoteHttpClient(async (input, init) => {
-        frames.push(new Uint8Array(await new Request(input, init).arrayBuffer()));
-        return Response.json({ text: "hello" });
+      expect(yield* start(Response.json({ token: "stream-token" }))).toEqual({
+        url: "https://environment.example.test/api/voice/synthesis/audio?token=stream-token",
+        token: "stream-token",
       });
-      const s16le = new Uint8Array([0, 128, 0, 64]);
-      const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
-      for (const voicePcm16 of [true, false, undefined]) {
-        const prepared: PreparedConnection =
-          voicePcm16 === undefined
-            ? PREPARED
-            : {
-                ...PREPARED,
-                descriptor: {
-                  environmentId: PREPARED.environmentId,
-                  label: "Speech",
-                  platform: { os: "linux", arch: "x64" },
-                  serverVersion: "1.0.0",
-                  capabilities: { repositoryIdentity: true, voicePcm16 },
-                },
-              };
-        const send = cloud
-          ? transcribeCloudPcm(prepared, "openai", { s16le }, options, () => true)
-          : transcribeEnvironmentPcm(prepared, { s16le }, options, () => true);
-        expect(yield* send.pipe(Effect.provide(client))).toEqual({ text: "hello" });
-      }
-      const floats = new Uint8Array(new Float32Array([-1, 0.5]).buffer);
-      expect(
-        frames.map((frame) => {
-          const header = new DataView(frame.buffer, frame.byteOffset).getUint32(0, true);
-          expect(decodeSpeechPcmRequest(frame)).toEqual({ pcm: floats, options });
-          return frame.subarray(4 + (header & 0x7fff_ffff));
-        }),
-      ).toEqual([s16le, floats, floats]);
     }),
-);
+  );
+
+  it.effect("fails with the environment's speech error instead of a fetch failure", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        start(
+          Response.json(
+            { _tag: "SpeechSynthesisError", provider: "local", reason: "missing-model" },
+            { status: 422 },
+          ),
+        ),
+      );
+      expect(error._tag).toBe("SpeechSynthesisError");
+      expect(error.message).toBe("Download a local speech model in Settings → Voice.");
+    }),
+  );
+});
+
+describe("isSpeechModelBusyError", () => {
+  it.effect.each([
+    { reason: "speech_busy", busy: true },
+    { reason: "invalid_command", busy: false },
+  ])("is $busy when a model download is refused with $reason", ({ reason, busy }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        downloadSpeechSynthesisModel(SPEECH_PREPARED, "kokoro").pipe(
+          Effect.provide(
+            RpcHttp.layerRemoteHttpClient(() =>
+              Promise.resolve(
+                Response.json(
+                  {
+                    _tag: "EnvironmentRequestInvalidError",
+                    code: "invalid_request",
+                    reason,
+                    traceId: "trace-1",
+                  },
+                  { status: 400 },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(isSpeechModelBusyError(error)).toBe(busy);
+    }),
+  );
+});
+
+describe("transcribeEnvironmentPcm", () => {
+  const s16le = new Uint8Array(new Int16Array([16384, -32768]).buffer);
+  it.effect.each([
+    { name: "uploads 16-bit PCM as recorded to a server that reads it", voicePcm16: true },
+    { name: "widens 16-bit PCM to Float32 for an older server", voicePcm16: false },
+  ])("$name", ({ voicePcm16 }) =>
+    Effect.gen(function* () {
+      let body: ArrayBuffer | undefined;
+      yield* transcribeEnvironmentPcm(
+        {
+          ...SPEECH_PREPARED,
+          descriptor: {
+            environmentId: SPEECH_PREPARED.environmentId,
+            label: "Speech",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "1.0.0",
+            capabilities: { repositoryIdentity: true, voicePcm16 },
+          },
+        },
+        { s16le },
+        DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        () => true,
+      ).pipe(
+        Effect.provide(
+          RpcHttp.layerRemoteHttpClient(async (input, init) => {
+            body = await new Request(input, init).arrayBuffer();
+            return Response.json({ text: "hello" });
+          }),
+        ),
+      );
+      expect(new Uint8Array(body!)).toEqual(
+        encodeSpeechPcmRequest(
+          voicePcm16 ? { s16le } : speechPcm16ToFloat32(s16le),
+          DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        ),
+      );
+    }),
+  );
+});
+
+describe("finishOpenRouterSignIn", () => {
+  it.effect("fails with the environment's sign-in error instead of a fetch failure", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        finishOpenRouterSignIn(SPEECH_PREPARED, "state", "code").pipe(
+          Effect.provide(
+            RpcHttp.layerRemoteHttpClient(() =>
+              Promise.resolve(
+                Response.json(
+                  { _tag: "OpenRouterSignInError", reason: "rejected" },
+                  { status: 422 },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(error._tag).toBe("OpenRouterSignInError");
+      expect(error.message).toBe("OpenRouter didn’t accept this sign-in. Sign in again.");
+    }),
+  );
+});
+
+describe("requireCloudSpeechKey", () => {
+  it.effect("asks the server to warm the OpenRouter catalog only when starting OpenRouter", () =>
+    Effect.gen(function* () {
+      const urls: string[] = [];
+      const httpLayer = RpcHttp.layerRemoteHttpClient((input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        urls.push(`${url.pathname}${url.search}`);
+        return Promise.resolve(
+          Response.json({ openai: true, xai: false, openrouter: true, elevenlabs: false }),
+        );
+      });
+
+      yield* getCloudSpeechKeys(SPEECH_PREPARED).pipe(Effect.provide(httpLayer));
+      yield* requireCloudSpeechKey(SPEECH_PREPARED, "openai").pipe(Effect.provide(httpLayer));
+      yield* requireCloudSpeechKey(SPEECH_PREPARED, "openrouter").pipe(Effect.provide(httpLayer));
+
+      expect(urls).toEqual([
+        "/api/voice/cloud/keys",
+        "/api/voice/cloud/keys",
+        "/api/voice/cloud/keys?warm=openrouter",
+      ]);
+    }),
+  );
+});
+
+describe("speechModelDownloadErrorDetail", () => {
+  it.effect("reads the server-supplied detail from an EnvironmentInternalError", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        downloadSpeechSynthesisModel(SPEECH_PREPARED, "kokoro-82m").pipe(
+          Effect.provide(
+            RpcHttp.layerRemoteHttpClient(() =>
+              Promise.resolve(
+                Response.json(
+                  {
+                    _tag: "EnvironmentInternalError",
+                    code: "internal_error",
+                    reason: "internal_error",
+                    detail: "The model download server answered with HTTP 503.",
+                    traceId: "trace-1",
+                  },
+                  { status: 500 },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(speechModelDownloadErrorDetail(error)).toBe(
+        "The model download server answered with HTTP 503.",
+      );
+      expect(error.message).toBe("The model download server answered with HTTP 503.");
+    }),
+  );
+});

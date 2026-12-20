@@ -204,6 +204,7 @@ describe("environment RPC", () => {
       while (subscriptions.length < 2) {
         yield* Queue.take(subscriptionChanges);
       }
+      // The pending same-session retry must not resubscribe the replaced session.
       yield* TestClock.adjust("1 minute");
       yield* Fiber.interrupt(subscriptionFiber);
 
@@ -212,6 +213,66 @@ describe("environment RPC", () => {
     }),
   );
 
+  it.effect("keeps durable subscriptions alive when a failed opening route closes its client", () =>
+    Effect.gen(function* () {
+      const subscriptions: string[] = [];
+      const subscriptionChanges = yield* Queue.make<void>();
+      // Stands in for the opening route's RpcClient, whose scope fails open stream queues with
+      // an interrupt when the route attempt fails.
+      const openingStream = yield* Queue.unbounded<never, Cause.NoSuchElementError>();
+      const openingClient = {
+        [WS_METHODS.subscribeTerminalMetadata]: () => {
+          subscriptions.push("opening");
+          Queue.offerUnsafe(subscriptionChanges, undefined);
+          return Stream.fromQueue(openingStream);
+        },
+      } as unknown as WsRpcProtocolClient;
+      const fallbackClient = {
+        [WS_METHODS.subscribeTerminalMetadata]: () => {
+          subscriptions.push("fallback");
+          Queue.offerUnsafe(subscriptionChanges, undefined);
+          return Stream.never;
+        },
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+        Option.none(),
+      );
+
+      const subscriptionFiber = yield* subscribe(
+        WS_METHODS.subscribeTerminalMetadata,
+        {},
+        { includeOpeningSession: true },
+      ).pipe(
+        Stream.runDrain,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, {
+          ...supervisor,
+          openingSession,
+        }),
+        Effect.forkChild,
+      );
+      yield* SubscriptionRef.set(openingSession, Option.some(session(openingClient)));
+      while (subscriptions.length < 1) {
+        yield* Queue.take(subscriptionChanges);
+      }
+      // The route scope closes before the supervisor clears the opening session.
+      yield* Queue.failCause(openingStream, Cause.interrupt(1));
+      yield* Effect.yieldNow;
+      yield* SubscriptionRef.set(openingSession, Option.none());
+      yield* SubscriptionRef.set(activeSession, Option.some(session(fallbackClient)));
+      yield* Effect.yieldNow;
+
+      expect(
+        subscriptionFiber.pollUnsafe(),
+        "durable subscription ended when the failed opening route's client closed",
+      ).toBeUndefined();
+      expect(subscriptions).toEqual(["opening", "fallback"]);
+      yield* Fiber.interrupt(subscriptionFiber);
+    }),
+  );
+
+  // The session stays healthy (`closed` never resolves), as when one stream chunk fails to decode,
+  // so the supervisor will not replace it and only resubscribing restores delivery.
   const resumesOnTheSameSession = Effect.fn("TestEnvironmentRpc.resumesOnTheSameSession")(
     function* (streamFailure: Stream.Stream<never, unknown>) {
       const resumedValue = { source: "resumed" } as unknown as ServerLifecycleStreamEvent;
@@ -273,6 +334,7 @@ describe("environment RPC", () => {
     "backs off a same-session stream that keeps failing to decode after its first value",
     () =>
       Effect.gen(function* () {
+        // Like the shell stream: a valid value (metadata) arrives, then a chunk fails to decode.
         const value = { source: "metadata" } as unknown as ServerLifecycleStreamEvent;
         const decodeDefect = decodeNumber("not a number").pipe(Effect.orDie);
         const subscriptions = yield* Queue.unbounded<{
@@ -322,6 +384,7 @@ describe("environment RPC", () => {
           previous = next;
         }
 
+        // A replacement session starts a fresh backoff.
         yield* SubscriptionRef.set(activeSession, Option.some(session(failingClient("second"))));
         const replaced = yield* Queue.take(subscriptions);
         yield* TestClock.adjust(250);

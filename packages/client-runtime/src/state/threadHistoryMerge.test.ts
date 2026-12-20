@@ -1,41 +1,45 @@
-import {
-  NodeId,
-  RunId,
-  TurnItemId,
-  ProviderInstanceId,
-  type OrchestrationV2ThreadProjection,
-  MessageId,
-  ThreadId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2Subagent,
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
 } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
-import {
-  mergeOlderMessagesIntoProjection,
-  mergeOlderHistoryIntoProjection,
-  mergeRestoredHistoryMessagesIntoProjection,
-  mergeOlderSubagentsIntoProjection,
-} from "./threadHistoryMerge.ts";
+import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import {
   INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   resolveThreadHistoryPrefetchDistance,
   THREAD_HISTORY_LOAD_START_TIMEOUT_MS,
+  THREAD_HISTORY_MAX_CONSECUTIVE_AUTO_LOADS,
   THREAD_HISTORY_SETTLE_TIMEOUT_MS,
   transitionThreadHistoryAutoLoad,
   type ThreadHistoryAutoLoadBoundary,
   type ThreadHistoryAutoLoadState,
   type ThreadHistoryAutoLoadViewport,
 } from "./threadHistoryAutoLoad.ts";
+import {
+  applyHistoryRangeMeta,
+  EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+  EMPTY_THREAD_HISTORY_META,
+  historyGapSeamsByRow,
+  MAX_AUTO_CONTINUE_HISTORY_BYTES,
+  MAX_AUTO_CONTINUE_HISTORY_ITEMS,
+  MAX_AUTO_CONTINUE_HISTORY_PAGES,
+  mergeOlderHistoryIntoProjection,
+  mergeOlderMessagesIntoProjection,
+  mergeOlderSubagentsIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
+  nextEarlierHistoryContinuationBudget,
+  type ThreadHistoryMeta,
+} from "./threadHistoryMerge.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
 
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 
-function row(index: number): OrchestrationV2ProjectedTurnItem {
+function row(index: number) {
   const id = `item-${index}` as never;
   return {
     position: index,
@@ -62,57 +66,74 @@ function row(index: number): OrchestrationV2ProjectedTurnItem {
       completedAt: NOW,
       updatedAt: NOW,
     },
-  };
+  } satisfies OrchestrationV2ProjectedTurnItem;
 }
 
 describe("threadHistoryMerge", () => {
-  it("[control:sync-fix-48472-order] restores local history in ordinal order between the script and live messages", () => {
-    const script: OrchestrationV2ConversationMessage = {
-      id: MessageId.make("script"),
-      threadId: v2ThreadId,
-      runId: null,
-      nodeId: null,
-      role: "user",
-      text: "start",
-      attachments: [],
-      streaming: false,
-      createdBy: "user",
-      creationSource: "web",
-      createdAt: NOW,
-      updatedAt: NOW,
-      workflowScript: true,
+  it("keeps each seam at its canonical ordinal when rendered rows fold or disappear", () => {
+    const visible = [row(10), row(20), row(30)];
+    const history = {
+      ...EMPTY_THREAD_HISTORY_META,
+      gaps: visible.map(({ sourceItemId, item }) => ({
+        seamItemId: sourceItemId,
+        cursor: sourceItemId,
+        ordinal: item.ordinal,
+      })),
     };
-    const live = { ...script, workflowScript: false, id: MessageId.make("live"), text: "current" };
-    const items = Array.from({ length: 1000 }, (_, i) => v2MessageRow(String(i), i + 1));
-    const held = items.filter((_, i) => i % 2 === 1);
-    const projection = {
-      ...v2Projection,
-      messages: [
-        script,
-        ...held.map(({ item }) => ({
-          ...live,
-          id: MessageId.make(String(item.ordinal - 1)),
-          text: String(item.ordinal - 1),
-        })),
-        live,
-      ],
-      visibleTurnItems: [...held, v2MessageRow("live", 1001)],
-    };
-    const inherited = {
-      ...v2MessageRow("other", 1),
-      visibility: "inherited" as const,
-      sourceThreadId: ThreadId.make("other"),
-    };
-    const page = [...items.toReversed(), inherited, v2MessageRow("live", 1001)];
-    const restored = mergeRestoredHistoryMessagesIntoProjection(projection, page);
-    expect(restored.messages.map((item) => item.text)).toEqual([
-      "start",
-      ...items.map((_, i) => String(i)),
-      "current",
+    const rows = [
+      { id: "earlier", endOrdinal: 5 },
+      { id: "folded", endOrdinal: 25 },
+    ];
+    expect([...historyGapSeamsByRow(history.gaps, rows, (row) => row.endOrdinal)]).toEqual([
+      ["folded", ["item-10", "item-20"]],
+      [null, ["item-30"]],
     ]);
-    expect(restored.messages.at(-1)).toBe(live);
-    expect(mergeRestoredHistoryMessagesIntoProjection(restored, page)).toBe(restored);
   });
+
+  it("places out-of-order seams and reads each row's end ordinal once", () => {
+    const rows = [
+      { id: "a", endOrdinal: 5 },
+      { id: "b", endOrdinal: undefined },
+      { id: "c", endOrdinal: 25 },
+    ];
+    const seams = [20, 3, 30, 25].map((ordinal) => ({
+      seamItemId: `seam-${ordinal}`,
+      ordinal,
+    }));
+    const read: string[] = [];
+    const byRow = historyGapSeamsByRow(seams, rows, (row) => {
+      read.push(row.id);
+      return row.endOrdinal;
+    });
+    expect([...byRow]).toEqual([
+      ["c", ["seam-20", "seam-25"]],
+      ["a", ["seam-3"]],
+      [null, ["seam-30"]],
+    ]);
+    expect(read).toEqual(["a", "b", "c"]);
+  });
+
+  it("hides a gap inside one run while that run's fold is collapsed", () => {
+    const fold = (expanded: boolean) => [
+      { id: "prompt", endOrdinal: 10, run: undefined },
+      { id: "fold", endOrdinal: 90, run: expanded ? undefined : "run-1" },
+    ];
+    const seams = [
+      { seamItemId: "in-run", ordinal: 50, runId: "run-1" },
+      { seamItemId: "jump", ordinal: 60 },
+    ];
+    const place = (expanded: boolean) => [
+      ...historyGapSeamsByRow(
+        seams,
+        fold(expanded),
+        (row) => row.endOrdinal,
+        (row) => row.run,
+      ),
+    ];
+    expect(place(false)).toEqual([["fold", ["jump"]]]);
+    expect(place(true)).toEqual([["fold", ["in-run", "jump"]]]);
+  });
+
   it("fills activity around partial messages in canonical order and preserves live edits", () => {
     const initial = { ...v2Projection, turnItems: [row(4).item], visibleTurnItems: [row(4)] };
     const preview = [row(1), row(3)];
@@ -179,6 +200,77 @@ describe("threadHistoryMerge", () => {
       "item-3",
       "item-4",
     ]);
+  });
+
+  it("places pages beside gaps by ordinal and tracks what each leaves unloaded", () => {
+    const rows = (first: number, last: number) =>
+      Array.from({ length: last - first + 1 }, (_, offset) => row(first + offset));
+    let projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: [],
+      visibleTurnItems: rows(90, 99),
+    };
+    let history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-90",
+      hasMoreHistory: true,
+    };
+    const land = (page: Parameters<typeof applyHistoryRangeMeta>[2], requestCursor: string) => {
+      history = applyHistoryRangeMeta(history, projection.visibleTurnItems, page, requestCursor);
+      projection = mergeOlderHistoryIntoProjection(projection, page.items, undefined, true);
+      return projection.visibleTurnItems.map((entry) => entry.item.ordinal - 1);
+    };
+    const page = (first: number, last: number, detached?: true) => ({
+      items: rows(first, last),
+      nextCursor: first === 0 ? null : `before-${first}`,
+      hasMoreHistory: first > 0,
+      ...(detached ? { detached } : {}),
+    });
+
+    // A jump far back: the page around the target, and a gap down to the rows held.
+    expect(land(page(10, 19, true), "before-90")).toEqual([
+      ...rows(10, 19).map((entry) => entry.position),
+      ...rows(90, 99).map((entry) => entry.position),
+    ]);
+    expect(history).toMatchObject({
+      historyCursor: "before-10",
+      hasMoreHistory: true,
+      gaps: [{ cursor: "before-90", seamItemId: "item-90", afterOrdinal: 20, ordinal: 91 }],
+    });
+
+    // A second jump inside that gap splits it in two.
+    land(page(50, 59, true), "before-90");
+    expect(history.gaps).toEqual([
+      { cursor: "before-50", seamItemId: "item-50", ordinal: 51, afterOrdinal: 20 },
+      { cursor: "before-90", seamItemId: "item-90", afterOrdinal: 60, ordinal: 91 },
+    ]);
+
+    // Filling the lower gap moves its seam up, then closes it once a page reaches held rows.
+    land(page(70, 89), "before-90");
+    expect(history.gaps).toEqual([
+      { cursor: "before-50", seamItemId: "item-50", ordinal: 51, afterOrdinal: 20 },
+      { cursor: "before-70", seamItemId: "item-70", ordinal: 71, afterOrdinal: 60 },
+    ]);
+    land(page(58, 69), "before-70");
+    expect(history.gaps).toEqual([
+      { cursor: "before-50", seamItemId: "item-50", ordinal: 51, afterOrdinal: 20 },
+    ]);
+
+    // A fill that runs past the stretch above it closes that gap and loads on above it.
+    const filled = land(page(5, 49), "before-50");
+    expect(filled).toEqual(rows(5, 99).map((entry) => entry.position));
+    expect(history.gaps).toBeUndefined();
+    expect(history).toMatchObject({ historyCursor: "before-5", hasMoreHistory: true });
+
+    // The stop request a page carries from outside its range says nothing of where it starts.
+    const request = { ...row(2), item: { ...row(2).item, type: "run_interrupt_request" } };
+    projection = { ...projection, visibleTurnItems: rows(90, 99) };
+    history = { ...EMPTY_THREAD_HISTORY_META, historyCursor: "before-90", hasMoreHistory: true };
+    land({ ...page(40, 49, true), items: [request as never, ...rows(40, 49)] }, "before-90");
+    expect(history).toMatchObject({
+      historyCursor: "before-40",
+      gaps: [{ cursor: "before-90", seamItemId: "item-90", afterOrdinal: 50, ordinal: 91 }],
+    });
   });
 
   it("prepends older rows and dedupes by source identity", () => {
@@ -275,6 +367,7 @@ describe("threadHistoryMerge", () => {
     expect(next?.visibleTurnItems[3]?.item).toEqual(liveItem);
   });
 
+  // regression: #25806 a pending question card retained outside the window shows when paged in
   it.each(["completed", "rolled_back"] as const)(
     "keeps a pending question actionable when paging a %s run",
     (status) => {
@@ -369,11 +462,764 @@ describe("threadHistoryMerge", () => {
       });
     },
   );
-  const messageFields = (ordinal: number) => {
-    const item = row(ordinal).item;
-    if (item.type !== "command_execution") throw new Error("Expected a command fixture");
-    return item;
-  };
+
+  it("keeps paging across notifications and agent turns when hasEarlierUserMessage is set, within per-click bounds", () => {
+    const notification = {
+      ...row(1),
+      item: {
+        ...row(1).item,
+        type: "notification" as const,
+        source: { kind: "monitor" as const },
+        outcome: "completed" as const,
+        summary: "Checks finished",
+      },
+    };
+    const next = nextEarlierHistoryContinuationBudget(
+      {
+        items: [notification],
+        hasMoreHistory: true,
+        hasEarlierUserMessage: true,
+      },
+      EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+    );
+    expect(next).toEqual({
+      pages: 1,
+      items: 1,
+      bytes: JSON.stringify([notification]).length,
+    });
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+          hasEarlierUserMessage: true,
+        },
+        { pages: MAX_AUTO_CONTINUE_HISTORY_PAGES - 2, items: 1, bytes: 1 },
+      ),
+    ).not.toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+          hasEarlierUserMessage: true,
+        },
+        { pages: MAX_AUTO_CONTINUE_HISTORY_PAGES - 1, items: 1, bytes: 1 },
+      ),
+    ).toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+          hasEarlierUserMessage: true,
+        },
+        { pages: 1, items: MAX_AUTO_CONTINUE_HISTORY_ITEMS - 2, bytes: 1 },
+      ),
+    ).not.toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+          hasEarlierUserMessage: true,
+        },
+        { pages: 1, items: MAX_AUTO_CONTINUE_HISTORY_ITEMS - 1, bytes: 1 },
+      ),
+    ).toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+          hasEarlierUserMessage: true,
+        },
+        { pages: 1, items: 1, bytes: MAX_AUTO_CONTINUE_HISTORY_BYTES - 1 },
+      ),
+    ).toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [notification],
+          hasMoreHistory: true,
+        },
+        EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+      ),
+    ).toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [row(1)],
+          hasMoreHistory: true,
+        },
+        EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+      ),
+    ).not.toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [row(1)],
+          hasMoreHistory: true,
+          detached: true,
+          hasEarlierUserMessage: true,
+        },
+        EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+      ),
+    ).toBeNull();
+    expect(
+      nextEarlierHistoryContinuationBudget(
+        {
+          items: [row(1)],
+          hasMoreHistory: false,
+          hasEarlierUserMessage: true,
+        },
+        EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+      ),
+    ).toBeNull();
+  });
+
+  it("restores pruned backing messages from history pages without clobbering retained pending-task or workflow references", () => {
+    const bgRunId = "run-bg-task" as never;
+    const activeRunId = "run-active" as never;
+    const promptId = "msg-prompt" as never;
+    const bgAssistantId = "msg-bg-assistant" as never;
+    const delegatedId = "msg-delegated" as never;
+    const early1Id = "msg-early-1" as never;
+    const early2Id = "msg-early-2" as never;
+    const latestAssistantId = "msg-latest" as never;
+    const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+    const t1 = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");
+    const t2 = DateTime.makeUnsafe("2026-06-20T00:00:02.000Z");
+    const cocode = DateTime.makeUnsafe("2026-06-20T00:00:03.000Z");
+    const t4 = DateTime.makeUnsafe("2026-06-20T00:00:04.000Z");
+    const t5 = DateTime.makeUnsafe("2026-06-20T00:00:05.000Z");
+
+    const retainedMessages = [
+      {
+        id: promptId,
+        threadId: v2ThreadId,
+        runId: bgRunId,
+        nodeId: null,
+        role: "user" as const,
+        text: "Start background task",
+        attachments: [],
+        streaming: false,
+        workflowScript: true,
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        createdAt: t0,
+        updatedAt: t0,
+      },
+      {
+        id: bgAssistantId,
+        threadId: v2ThreadId,
+        runId: bgRunId,
+        nodeId: null,
+        role: "assistant" as const,
+        text: "Running bg_task_1",
+        attachments: [],
+        streaming: false,
+        createdBy: "agent" as const,
+        creationSource: "provider" as const,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+      {
+        id: delegatedId,
+        threadId: v2ThreadId,
+        runId: activeRunId,
+        nodeId: null,
+        role: "user" as const,
+        text: "Subagent done",
+        attachments: [],
+        streaming: false,
+        delegatedCompletion: { parentRunId: bgRunId, generation: 1, taskIds: ["task-1" as never] },
+        createdBy: "system" as const,
+        creationSource: "server" as const,
+        createdAt: t2,
+        updatedAt: t2,
+      },
+      {
+        id: latestAssistantId,
+        threadId: v2ThreadId,
+        runId: activeRunId,
+        nodeId: null,
+        role: "assistant" as const,
+        text: "Latest progress",
+        attachments: [],
+        streaming: false,
+        createdBy: "agent" as const,
+        creationSource: "provider" as const,
+        createdAt: t5,
+        updatedAt: t5,
+      },
+    ];
+    const recentRow = row(10);
+    const coldSnapshot: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runs: [
+        {
+          id: bgRunId,
+          threadId: v2ThreadId,
+          ordinal: 1,
+          providerInstanceId: v2Projection.thread.providerInstanceId,
+          modelSelection: v2Projection.thread.modelSelection,
+          providerThreadId: null,
+          userMessageId: promptId,
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed",
+          requestedAt: t0,
+          startedAt: t0,
+          completedAt: t1,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+        {
+          id: activeRunId,
+          threadId: v2ThreadId,
+          ordinal: 2,
+          providerInstanceId: v2Projection.thread.providerInstanceId,
+          modelSelection: v2Projection.thread.modelSelection,
+          providerThreadId: null,
+          userMessageId: delegatedId,
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: t2,
+          startedAt: t2,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      ],
+      providerThreads: [
+        {
+          id: "pt-active" as never,
+          driver: "claudeAgent" as never,
+          providerInstanceId: v2Projection.thread.providerInstanceId,
+          providerSessionId: null,
+          appThreadId: v2ThreadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: "active",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 2,
+          handoffIds: [],
+          forkedFrom: null,
+          pendingBackgroundTasks: [{ kind: "command", taskId: "bg_task_1", runId: bgRunId }],
+          contextUsage: null,
+          nativeMetadata: null,
+          goal: null,
+          createdAt: t0,
+          updatedAt: t5,
+        },
+      ],
+      messages: retainedMessages,
+      turnItems: [recentRow.item],
+      visibleTurnItems: [{ ...recentRow, position: 0 }],
+    };
+
+    const bgCmdRow: OrchestrationV2ProjectedTurnItem = {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: v2ThreadId,
+      sourceItemId: "item-bg-cmd" as never,
+      item: {
+        id: "item-bg-cmd" as never,
+        type: "command_execution",
+        threadId: v2ThreadId,
+        runId: bgRunId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: {
+          driver: "claudeAgent" as never,
+          nativeId: "bg_task_1",
+          strength: "strong",
+        },
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: "tail -f dev.log",
+        input: "tail -f dev.log",
+        exitCode: 0,
+        startedAt: t1,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+    };
+    const delegatedRow: OrchestrationV2ProjectedTurnItem = {
+      position: 1,
+      visibility: "local",
+      sourceThreadId: v2ThreadId,
+      sourceItemId: "item-delegated" as never,
+      item: {
+        id: "item-delegated" as never,
+        type: "user_message",
+        threadId: v2ThreadId,
+        runId: activeRunId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed",
+        title: null,
+        createdBy: "system",
+        creationSource: "server",
+        messageId: delegatedId,
+        inputIntent: "turn_start",
+        text: "Subagent done",
+        attachments: [],
+        startedAt: t2,
+        completedAt: t2,
+        updatedAt: t2,
+      },
+    };
+    const earlyAssistantRow = (
+      ordinal: number,
+      id: typeof early1Id,
+      text: string,
+      at: DateTime.Utc,
+    ): OrchestrationV2ProjectedTurnItem => ({
+      position: ordinal,
+      visibility: "local",
+      sourceThreadId: v2ThreadId,
+      sourceItemId: `item-${id}` as never,
+      item: {
+        id: `item-${id}` as never,
+        type: "assistant_message",
+        threadId: v2ThreadId,
+        runId: activeRunId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "completed",
+        title: null,
+        messageId: id,
+        text,
+        streaming: false,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+      },
+    });
+
+    // Work-only page keeps projection.messages referentially identical while preserving bg_task_1 ref.
+    const withBgCmd = mergeOlderHistoryIntoProjection(coldSnapshot, [bgCmdRow]);
+    expect(withBgCmd.messages).toBe(coldSnapshot.messages);
+    expect(mergeRestoredHistoryMessagesIntoProjection(withBgCmd, [bgCmdRow])).toBe(withBgCmd);
+    expect(
+      withBgCmd.turnItems.find((item) => item.id === bgCmdRow.item.id)?.nativeItemRef?.nativeId,
+    ).toBe("bg_task_1");
+
+    // mergeOlderHistoryIntoProjection stays focused on turnItems/visibleTurnItems so real
+    // page.messages merges can run before derived fallback restoration from page.items.
+    const olderPage = [
+      bgCmdRow,
+      delegatedRow,
+      earlyAssistantRow(3, early1Id, "Early step 1", cocode),
+      earlyAssistantRow(4, early2Id, "Early step 2", t4),
+    ];
+    const mergedItems = mergeOlderHistoryIntoProjection(withBgCmd, olderPage);
+    expect(mergedItems.messages).toBe(withBgCmd.messages);
+
+    // Simulate a returned authoritative page.messages record for early1Id merged before fallback
+    // restoration, proving strict precedence: live messages -> returned records -> inferred fallback.
+    const authoritativeEarly1: OrchestrationV2ConversationMessage = {
+      id: early1Id,
+      threadId: v2ThreadId,
+      runId: activeRunId,
+      nodeId: null,
+      role: "assistant",
+      text: "Authoritative early step 1",
+      attachments: [],
+      streaming: false,
+      createdBy: "agent",
+      creationSource: "provider",
+      createdAt: cocode,
+      updatedAt: cocode,
+    };
+    const withReturnedRecords: OrchestrationV2ThreadProjection = {
+      ...mergedItems,
+      messages: [
+        ...mergedItems.messages.slice(0, 3),
+        authoritativeEarly1,
+        ...mergedItems.messages.slice(3),
+      ],
+    };
+
+    const merged = mergeRestoredHistoryMessagesIntoProjection(withReturnedRecords, olderPage);
+    expect(merged.messages.map((message) => message.id)).toEqual([
+      promptId,
+      bgAssistantId,
+      delegatedId,
+      early1Id,
+      early2Id,
+      latestAssistantId,
+    ]);
+    expect(merged.messages.find((m) => m.id === delegatedId)).toBe(retainedMessages[2]);
+    expect(merged.messages.find((m) => m.id === promptId)?.workflowScript).toBe(true);
+    expect(merged.messages.find((m) => m.id === early1Id)).toBe(authoritativeEarly1);
+    expect(merged.messages.find((m) => m.id === early2Id)?.text).toBe("Early step 2");
+    expect(merged.providerThreads[0]?.pendingBackgroundTasks).toEqual([
+      { kind: "command", taskId: "bg_task_1", runId: bgRunId },
+    ]);
+    expect(mergeOlderHistoryIntoProjection(merged, olderPage)).toBe(merged);
+    expect(mergeRestoredHistoryMessagesIntoProjection(merged, olderPage)).toBe(merged);
+  });
+
+  it("[control:sync-fix-48472-order] skips rolled-back runs and orders restored messages ahead of queued prompts while keeping workflowScript first", () => {
+    const makeMessage = (
+      id: string,
+      role: "user" | "assistant",
+      text: string,
+      seconds: number,
+      runId: string,
+    ): OrchestrationV2ConversationMessage => ({
+      id: id as never,
+      threadId: v2ThreadId,
+      runId: runId as never,
+      nodeId: `node-${runId}` as never,
+      role,
+      text,
+      attachments: [],
+      streaming: false,
+      createdBy: role === "user" ? "user" : "agent",
+      creationSource: role === "user" ? "web" : "provider",
+      createdAt: DateTime.makeUnsafe(`2026-06-20T00:00:${String(seconds).padStart(2, "0")}.000Z`),
+      updatedAt: DateTime.makeUnsafe(`2026-06-20T00:00:${String(seconds).padStart(2, "0")}.000Z`),
+    });
+    const makeMessageRow = (
+      ordinal: number,
+      id: string,
+      messageId: string,
+      role: "user" | "assistant",
+      text: string,
+      seconds: number,
+      runId: string,
+      options?: { readonly textOmitted?: true; readonly inherited?: true },
+    ): OrchestrationV2ProjectedTurnItem => {
+      const at = DateTime.makeUnsafe(`2026-06-20T00:00:${String(seconds).padStart(2, "0")}.000Z`);
+      return {
+        position: ordinal,
+        visibility: options?.inherited ? "inherited" : "local",
+        sourceThreadId: options?.inherited ? ("fork-source" as never) : v2ThreadId,
+        sourceItemId: id as never,
+        item:
+          role === "user"
+            ? {
+                ...row(ordinal).item,
+                id: id as never,
+                runId: runId as never,
+                type: "user_message",
+                createdBy: "user",
+                creationSource: "web",
+                inputIntent: "turn_start",
+                messageId: messageId as never,
+                text,
+                ...(options?.textOmitted ? { textOmitted: true as const } : {}),
+                attachments: [],
+                ordinal,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+              }
+            : {
+                ...row(ordinal).item,
+                id: id as never,
+                runId: runId as never,
+                type: "assistant_message",
+                messageId: messageId as never,
+                text,
+                ...(options?.textOmitted ? { textOmitted: true as const } : {}),
+                streaming: false,
+                ordinal,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+              },
+      };
+    };
+
+    const workflowMsg: OrchestrationV2ConversationMessage = {
+      ...makeMessage("msg-workflow", "user", "Workflow script", 1, "run-0"),
+      workflowScript: true,
+    };
+    const u1Row = makeMessageRow(10, "item-u1", "msg-u1", "user", "First prompt", 10, "run-1");
+    const u1Msg = makeMessage("msg-u1", "user", "First prompt (live)", 10, "run-1");
+    const u2Row = makeMessageRow(
+      30,
+      "item-u2",
+      "msg-u2",
+      "user",
+      "Older detached prompt",
+      30,
+      "run-2",
+    );
+    const a2Row = makeMessageRow(
+      31,
+      "item-a2",
+      "msg-a2",
+      "assistant",
+      "Later assistant from run-2",
+      55,
+      "run-2",
+    );
+    const rolledBackRow = makeMessageRow(
+      32,
+      "item-rb",
+      "msg-rb",
+      "assistant",
+      "Rolled-back output",
+      32,
+      "run-rolled-back",
+    );
+    const omittedRow = makeMessageRow(
+      33,
+      "item-omitted",
+      "msg-omitted",
+      "assistant",
+      "",
+      33,
+      "run-2",
+      { textOmitted: true },
+    );
+    const inheritedRow = makeMessageRow(
+      5,
+      "item-inherited",
+      "msg-inherited",
+      "assistant",
+      "From fork parent",
+      5,
+      "run-parent",
+      { inherited: true },
+    );
+    const queuedMsg = makeMessage("msg-queued", "user", "Queued follow-up", 40, "run-queued");
+
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runs: [
+        {
+          id: "run-rolled-back" as never,
+          threadId: v2ThreadId,
+          ordinal: 3,
+          providerInstanceId: "codex" as never,
+          modelSelection: { instanceId: "codex" as never, model: "gpt-5" },
+          providerThreadId: null,
+          userMessageId: "msg-u2" as never,
+          rootNodeId: "node-rb" as never,
+          activeAttemptId: null,
+          status: "rolled_back",
+          requestedAt: NOW,
+          startedAt: NOW,
+          completedAt: NOW,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+        {
+          id: "run-queued" as never,
+          threadId: v2ThreadId,
+          ordinal: 4,
+          providerInstanceId: "codex" as never,
+          modelSelection: { instanceId: "codex" as never, model: "gpt-5" },
+          providerThreadId: null,
+          userMessageId: queuedMsg.id,
+          rootNodeId: "node-run-queued" as never,
+          activeAttemptId: null,
+          status: "queued",
+          requestedAt: queuedMsg.createdAt,
+          startedAt: null,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      ],
+      messages: [workflowMsg, u1Msg, queuedMsg],
+      turnItems: [u1Row.item],
+      visibleTurnItems: [u1Row],
+    };
+
+    expect(
+      mergeRestoredHistoryMessagesIntoProjection(projection, [
+        rolledBackRow,
+        omittedRow,
+        inheritedRow,
+        u1Row,
+      ]),
+    ).toBe(projection);
+
+    const page = [inheritedRow, a2Row, rolledBackRow, omittedRow, u2Row, u1Row];
+    const withItems = mergeOlderHistoryIntoProjection(projection, page, undefined, true);
+    const merged = mergeRestoredHistoryMessagesIntoProjection(withItems, page);
+    expect(merged.messages.map((message) => String(message.id))).toEqual([
+      "msg-workflow",
+      "msg-u1",
+      "msg-u2",
+      "msg-a2",
+      "msg-queued",
+    ]);
+    expect(merged.messages[1]).toBe(u1Msg);
+    expect(merged.messages.findLast((message) => message.role === "user")?.id).toBe(queuedMsg.id);
+
+    // Even when runs[] omits the queued run and timestamps tie, older restored prompts stay ahead.
+    const sameTimestampNoRuns: OrchestrationV2ThreadProjection = {
+      ...projection,
+      runs: [],
+      messages: [
+        { ...workflowMsg, createdAt: u2Row.item.updatedAt, updatedAt: u2Row.item.updatedAt },
+        u1Msg,
+        { ...queuedMsg, createdAt: u2Row.item.updatedAt, updatedAt: u2Row.item.updatedAt },
+      ],
+    };
+    const mergedTied = mergeRestoredHistoryMessagesIntoProjection(
+      mergeOlderHistoryIntoProjection(sameTimestampNoRuns, [u2Row], undefined, true),
+      [u2Row],
+    );
+    expect(mergedTied.messages.map((message) => String(message.id))).toEqual([
+      "msg-workflow",
+      "msg-u1",
+      "msg-u2",
+      "msg-queued",
+    ]);
+  });
+
+  it("linearly merges 1,000 existing and 1,000 restored messages in exact ordinal order", () => {
+    const baseMs = DateTime.toEpochMillis(NOW);
+    const makeTimestamp = (offsetMs: number) => DateTime.makeUnsafe(baseMs + offsetMs);
+    const runId = "run-large" as never;
+    const queuedRunId = "run-queued-large" as never;
+    const workflowMsg: OrchestrationV2ConversationMessage = {
+      id: "msg-workflow" as never,
+      threadId: v2ThreadId,
+      runId: "run-wf" as never,
+      nodeId: null,
+      role: "user",
+      text: "Workflow start",
+      attachments: [],
+      streaming: false,
+      workflowScript: true,
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: makeTimestamp(0),
+      updatedAt: makeTimestamp(0),
+    };
+    const queuedMsg: OrchestrationV2ConversationMessage = {
+      id: "msg-queued" as never,
+      threadId: v2ThreadId,
+      runId: queuedRunId,
+      nodeId: null,
+      role: "user",
+      text: "Queued end",
+      attachments: [],
+      streaming: false,
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: makeTimestamp(500),
+      updatedAt: makeTimestamp(500),
+    };
+
+    const existingMessages: OrchestrationV2ConversationMessage[] = [workflowMsg];
+    const existingRows: OrchestrationV2ProjectedTurnItem[] = [];
+    const olderRows: OrchestrationV2ProjectedTurnItem[] = [];
+
+    for (let ordinal = 1; ordinal <= 2_000; ordinal += 1) {
+      const at = makeTimestamp(ordinal * 10);
+      const id = `msg-${String(ordinal).padStart(4, "0")}` as never;
+      const itemRow: OrchestrationV2ProjectedTurnItem = {
+        position: ordinal,
+        visibility: "local",
+        sourceThreadId: v2ThreadId,
+        sourceItemId: `item-${ordinal}` as never,
+        item: {
+          ...row(ordinal).item,
+          id: `item-${ordinal}` as never,
+          runId,
+          type: "assistant_message",
+          messageId: id,
+          text: `Step ${ordinal}`,
+          streaming: false,
+          ordinal,
+          startedAt: at,
+          completedAt: at,
+          updatedAt: at,
+        },
+      };
+      if (ordinal % 2 === 0) {
+        existingRows.push(itemRow);
+        existingMessages.push({
+          id,
+          threadId: v2ThreadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: `Live ${ordinal}`,
+          attachments: [],
+          streaming: false,
+          createdBy: "agent",
+          creationSource: "provider",
+          createdAt: at,
+          updatedAt: at,
+        });
+      } else {
+        olderRows.push(itemRow);
+      }
+    }
+    existingMessages.push(queuedMsg);
+
+    // Feed restored rows in reverse order plus duplicates of existing messages to exercise sorting/deduping.
+    const pageRows = [...olderRows].reverse().concat(existingRows.slice(0, 50));
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runs: [
+        {
+          id: queuedRunId,
+          threadId: v2ThreadId,
+          ordinal: 2,
+          providerInstanceId: v2Projection.thread.providerInstanceId,
+          modelSelection: v2Projection.thread.modelSelection,
+          providerThreadId: null,
+          userMessageId: queuedMsg.id,
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "queued",
+          requestedAt: queuedMsg.createdAt,
+          startedAt: null,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      ],
+      messages: existingMessages,
+      turnItems: existingRows.map((entry) => entry.item),
+      visibleTurnItems: existingRows,
+    };
+
+    const withItems = mergeOlderHistoryIntoProjection(projection, pageRows, undefined, true);
+    const merged = mergeRestoredHistoryMessagesIntoProjection(withItems, pageRows);
+
+    expect(merged.messages).toHaveLength(2_002);
+    expect(merged.messages[0]).toBe(workflowMsg);
+    expect(merged.messages[2_001]).toBe(queuedMsg);
+    for (let ordinal = 1; ordinal <= 2_000; ordinal += 1) {
+      const msg = merged.messages[ordinal]!;
+      expect(msg.id).toBe(`msg-${String(ordinal).padStart(4, "0")}`);
+      if (ordinal % 2 === 0) {
+        expect(msg.text).toBe(`Live ${ordinal}`);
+        expect(msg).toBe(existingMessages[ordinal / 2]);
+      } else {
+        expect(msg.text).toBe(`Step ${ordinal}`);
+      }
+    }
+    expect(mergeRestoredHistoryMessagesIntoProjection(merged, pageRows)).toBe(merged);
+  });
+
   it("merges deferred assistant messages in turn-item ordinal order while preserving held records", () => {
     const makeMessage = (
       id: string,
@@ -381,10 +1227,10 @@ describe("threadHistoryMerge", () => {
       text: string,
       seconds: number,
     ): OrchestrationV2ConversationMessage => ({
-      id: MessageId.make(id),
+      id: id as never,
       threadId: v2ThreadId,
-      runId: RunId.make("run-1"),
-      nodeId: NodeId.make("node-1"),
+      runId: "run-1" as never,
+      nodeId: "node-1" as never,
       role,
       text,
       attachments: [],
@@ -404,26 +1250,26 @@ describe("threadHistoryMerge", () => {
       position: ordinal,
       visibility: "local",
       sourceThreadId: v2ThreadId,
-      sourceItemId: TurnItemId.make(id),
+      sourceItemId: id as never,
       item:
         role === "user"
           ? {
-              ...messageFields(ordinal),
-              id: TurnItemId.make(id),
+              ...row(ordinal).item,
+              id: id as never,
               type: "user_message",
               createdBy: "user",
               creationSource: "web",
               inputIntent: "turn_start",
-              messageId: MessageId.make(messageId),
+              messageId: messageId as never,
               text,
               attachments: [],
               ordinal,
             }
           : {
-              ...messageFields(ordinal),
-              id: TurnItemId.make(id),
+              ...row(ordinal).item,
+              id: id as never,
               type: "assistant_message",
-              messageId: MessageId.make(messageId),
+              messageId: messageId as never,
               text,
               streaming: false,
               ordinal,
@@ -434,10 +1280,10 @@ describe("threadHistoryMerge", () => {
     const anchorBase = row(1);
     const anchorRow: OrchestrationV2ProjectedTurnItem = {
       ...anchorBase,
-      sourceItemId: TurnItemId.make("item-work-1"),
+      sourceItemId: "item-work-1" as never,
       item: {
         ...anchorBase.item,
-        id: TurnItemId.make("item-work-1"),
+        id: "item-work-1" as never,
         ordinal: 2,
         deferredWork: { cursor: "work-v2", itemCount: 3, lastOrdinal: 4, deferredTurn: true },
       },
@@ -480,6 +1326,8 @@ describe("threadHistoryMerge", () => {
     expect(mergeOlderMessagesIntoProjection(initial, [])).toBe(initial);
     expect(mergeOlderMessagesIntoProjection(initial, [finalMsg])).toBe(initial);
 
+    // A downgraded server's non-deferred work page must not clear a deferred-turn anchor
+    // (whether marked via deferredWork.deferredTurn or a checkpoint-only cursor with dt=true).
     expect(
       mergeOlderHistoryIntoProjection(initial, [anchorRow], {
         anchorId: anchorRow.sourceItemId,
@@ -537,18 +1385,19 @@ describe("threadHistoryMerge", () => {
     ]);
     expect(expanded.visibleTurnItems[1]?.item.deferredWork).toBeUndefined();
 
+    // Messages from a rolled-back run are dropped if a history page raced with rollback.
     const rolledBackProjection: OrchestrationV2ThreadProjection = {
       ...initial,
       runs: [
         {
-          id: RunId.make("run-rolled-back"),
+          id: "run-rolled-back" as never,
           threadId: v2ThreadId,
           ordinal: 2,
-          providerInstanceId: ProviderInstanceId.make("codex"),
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          providerInstanceId: "codex" as never,
+          modelSelection: { instanceId: "codex" as never, model: "gpt-5" },
           providerThreadId: null,
-          userMessageId: MessageId.make("msg-user"),
-          rootNodeId: NodeId.make("node-rb"),
+          userMessageId: "msg-user" as never,
+          rootNodeId: "node-rb" as never,
           activeAttemptId: null,
           status: "rolled_back",
           requestedAt: NOW,
@@ -561,7 +1410,7 @@ describe("threadHistoryMerge", () => {
     };
     const rolledBackMsg: OrchestrationV2ConversationMessage = {
       ...makeMessage("msg-rolled-back", "assistant", "Should stay hidden", 6),
-      runId: RunId.make("run-rolled-back"),
+      runId: "run-rolled-back" as never,
     };
     const afterRollbackMerge = mergeOlderMessagesIntoProjection(rolledBackProjection, [
       rolledBackMsg,
@@ -572,17 +1421,17 @@ describe("threadHistoryMerge", () => {
     );
   });
 
-  it("places older restored prompts before a held queued prompt with no visible row", () => {
+  it("places older detached-page prompts before a held queued prompt with no visible row", () => {
     const makeMessage = (
       id: string,
       text: string,
       seconds: number,
       runId: string,
     ): OrchestrationV2ConversationMessage => ({
-      id: MessageId.make(id),
+      id: id as never,
       threadId: v2ThreadId,
-      runId: RunId.make(runId),
-      nodeId: NodeId.make(`node-${runId}`),
+      runId: runId as never,
+      nodeId: `node-${runId}` as never,
       role: "user",
       text,
       attachments: [],
@@ -602,16 +1451,16 @@ describe("threadHistoryMerge", () => {
       position: ordinal,
       visibility: "local",
       sourceThreadId: v2ThreadId,
-      sourceItemId: TurnItemId.make(id),
+      sourceItemId: id as never,
       item: {
-        ...messageFields(ordinal),
-        id: TurnItemId.make(id),
-        runId: RunId.make(runId),
+        ...row(ordinal).item,
+        id: id as never,
+        runId: runId as never,
         type: "user_message",
         createdBy: "user",
         creationSource: "web",
         inputIntent: "turn_start",
-        messageId: MessageId.make(messageId),
+        messageId: messageId as never,
         text,
         attachments: [],
         ordinal,
@@ -632,14 +1481,14 @@ describe("threadHistoryMerge", () => {
       ...v2Projection,
       runs: [
         {
-          id: RunId.make("run-queued"),
+          id: "run-queued" as never,
           threadId: v2ThreadId,
           ordinal: 4,
-          providerInstanceId: ProviderInstanceId.make("codex"),
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          providerInstanceId: "codex" as never,
+          modelSelection: { instanceId: "codex" as never, model: "gpt-5" },
           providerThreadId: null,
           userMessageId: queuedMsg.id,
-          rootNodeId: NodeId.make("node-run-queued"),
+          rootNodeId: "node-run-queued" as never,
           activeAttemptId: null,
           status: "queued",
           requestedAt: queuedMsg.createdAt,
@@ -654,8 +1503,13 @@ describe("threadHistoryMerge", () => {
       visibleTurnItems: [u1Row],
     };
 
-    const withRestoredRow = mergeOlderHistoryIntoProjection(holdingQueued, [u2Row]);
-    const merged = mergeOlderMessagesIntoProjection(withRestoredRow, [u2Msg]);
+    const withDetachedRow = mergeOlderHistoryIntoProjection(
+      holdingQueued,
+      [u2Row],
+      undefined,
+      true,
+    );
+    const merged = mergeOlderMessagesIntoProjection(withDetachedRow, [u2Msg]);
 
     expect(merged.messages.map((message) => String(message.id))).toEqual([
       "msg-workflow",
@@ -665,6 +1519,8 @@ describe("threadHistoryMerge", () => {
     ]);
     expect(merged.messages.findLast((message) => message.role === "user")?.id).toBe(queuedMsg.id);
 
+    // Even when runs[] omits the queued run and timestamps tie, the older prompt stays before Q
+    // while an opening workflowScript message without an ordinal stays first on a timestamp tie.
     const sameTimestampNoRuns: OrchestrationV2ThreadProjection = {
       ...holdingQueued,
       runs: [],
@@ -675,7 +1531,7 @@ describe("threadHistoryMerge", () => {
       ],
     };
     const mergedTied = mergeOlderMessagesIntoProjection(
-      mergeOlderHistoryIntoProjection(sameTimestampNoRuns, [u2Row]),
+      mergeOlderHistoryIntoProjection(sameTimestampNoRuns, [u2Row], undefined, true),
       [u2Msg],
     );
     expect(mergedTied.messages.map((message) => String(message.id))).toEqual([
@@ -706,6 +1562,7 @@ describe("threadHistoryAutoLoad", () => {
     loading: false,
     error: null,
     leadingItemId: "item-100",
+    gaps: [],
     ...overrides,
   });
 
@@ -750,6 +1607,7 @@ describe("threadHistoryAutoLoad", () => {
     expect(scrollingDown.effect).toBeNull();
     state = scrollingDown.state;
 
+    // A small 60px upward nudge near the bottom of a 10-turn thread must not prefetch.
     const smallNudge = transitionThreadHistoryAutoLoad(state, {
       type: "scroll",
       viewport: viewport({
@@ -764,6 +1622,7 @@ describe("threadHistoryAutoLoad", () => {
     expect(smallNudge.state.phase).toBe("idle");
     state = smallNudge.state;
 
+    // Continuing upward into the prefetch threshold triggers a top load.
     const scrollingUp = transitionThreadHistoryAutoLoad(state, {
       type: "scroll",
       viewport: viewport({
@@ -774,7 +1633,7 @@ describe("threadHistoryAutoLoad", () => {
       }),
       boundary: boundary(),
     });
-    expect(scrollingUp.effect).toBe("load");
+    expect(scrollingUp.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(scrollingUp.state.phase).toBe("requesting");
   });
 
@@ -784,6 +1643,7 @@ describe("threadHistoryAutoLoad", () => {
     expect(resolveThreadHistoryPrefetchDistance(748, 0, 600)).toBe(390);
     expect(resolveThreadHistoryPrefetchDistance(800, 3_000)).toBe(2_400);
 
+    // Slow upward scroll at 1700px stays outside the 1000px base threshold.
     const slowBase = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
       type: "scroll",
       viewport: viewport({ scrollOffset: 1_800, contentSize: 4_400, timestampMs: 1_000 }),
@@ -796,6 +1656,7 @@ describe("threadHistoryAutoLoad", () => {
     });
     expect(slowUp.effect).toBeNull();
 
+    // Fast upward fling (~5000 px/s) expands lookahead and triggers earlier than the 1000px base.
     const fastBase = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
       type: "scroll",
       viewport: viewport({ scrollOffset: 2_200, contentSize: 4_400, timestampMs: 1_000 }),
@@ -806,7 +1667,7 @@ describe("threadHistoryAutoLoad", () => {
       viewport: viewport({ scrollOffset: 1_700, contentSize: 4_400, timestampMs: 1_100 }),
       boundary: boundary(),
     });
-    expect(fastUp.effect).toBe("load");
+    expect(fastUp.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(fastUp.state.phase).toBe("requesting");
   });
 
@@ -816,39 +1677,190 @@ describe("threadHistoryAutoLoad", () => {
       viewport: viewport({ scrollOffset: 0, contentSize: 600 }),
       boundary: boundary(),
     });
-    expect(result.effect).toBe("load");
+    expect(result.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(result.state.phase).toBe("requesting");
   });
 
-  it("[control:sync-history-49827] loads at most four earlier pages and waits for each layout before the next page", () => {
-    let state: ThreadHistoryAutoLoadState = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
-    const nearTop = viewport({ scrollOffset: 0 });
-    const effects = [];
-    for (let page = 0; page <= 4; page += 1) {
-      const current = boundary({ leadingItemId: String(page) });
-      const next = transitionThreadHistoryAutoLoad(state, {
-        type: page === 0 ? "intent-up" : "layout-settled",
-        viewport: nearTop,
-        boundary: current,
-      });
-      effects.push(next.effect);
-      if (page === 4) break;
-      const loading = transitionThreadHistoryAutoLoad(next.state, {
-        type: "sync",
-        viewport: nearTop,
-        boundary: { ...current, loading: true },
-      });
-      const done = transitionThreadHistoryAutoLoad(loading.state, {
-        type: "sync",
-        viewport: nearTop,
-        boundary: boundary({ leadingItemId: String(page + 1) }),
-      });
-      expect([loading.effect, done.effect, done.state.phase]).toEqual([null, null, "settling"]);
-      state = done.state;
-    }
-    expect(effects).toEqual(["load", "load", "load", "load", null]);
+  it("ignores maintainVisibleContentPosition prepend shifts so they do not trigger downward gap loads", () => {
+    const gaps = [{ seamItemId: "gap-below", offset: 8_300 }];
+    let state = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 1_000, contentSize: 4_000, timestampMs: 1_000 }),
+      boundary: boundary({ hasMoreHistory: false, gaps }),
+    }).state;
+
+    // Prepending 6000px shifts both contentSize and scrollOffset by +6000px; viewport ends at
+    // 7800px so the gap at 8300px sits inside the 1000px lookahead if misread as downward scroll.
+    const anchored = transitionThreadHistoryAutoLoad(state, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 7_000, contentSize: 10_000, timestampMs: 1_050 }),
+      boundary: boundary({ hasMoreHistory: false, leadingItemId: "item-40", gaps }),
+    });
+    expect(anchored.effect).toBeNull();
+    expect(anchored.state.phase).toBe("idle");
   });
+
+  it("loads detached gaps in scroll direction and never lets a visible gap below viewportTop starve top", () => {
+    const gaps = [{ seamItemId: "gap-middle", offset: 3_000 }];
+    let downState = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 400, contentSize: 8_000, timestampMs: 1_000 }),
+      boundary: boundary({ hasMoreHistory: false, gaps }),
+    }).state;
+    const approachFromAbove = transitionThreadHistoryAutoLoad(downState, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 800, contentSize: 8_000, timestampMs: 1_050 }),
+      boundary: boundary({ hasMoreHistory: false, gaps }),
+    });
+    expect(approachFromAbove.effect).toEqual({
+      type: "load",
+      target: { kind: "gap", seamItemId: "gap-middle" },
+    });
+
+    let upState = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 5_200, contentSize: 8_000, timestampMs: 1_000 }),
+      boundary: boundary({ hasMoreHistory: true, gaps }),
+    }).state;
+    const approachFromBelow = transitionThreadHistoryAutoLoad(upState, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 4_800, contentSize: 8_000, timestampMs: 1_050 }),
+      boundary: boundary({ hasMoreHistory: true, gaps }),
+    });
+    expect(approachFromBelow.effect).toEqual({
+      type: "load",
+      target: { kind: "gap", seamItemId: "gap-middle" },
+    });
+
+    // Fast jump that crosses past a gap in a single scroll event still loads the crossed gap,
+    // and unmeasured non-finite gap offsets are ignored safely.
+    let crossedState = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 200, contentSize: 8_000, timestampMs: 1_000 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [
+          { seamItemId: "gap-unmeasured", offset: Number.NaN },
+          { seamItemId: "gap-middle", offset: 3_000 },
+        ],
+      }),
+    }).state;
+    const crossedDown = transitionThreadHistoryAutoLoad(crossedState, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 4_500, contentSize: 8_000, timestampMs: 1_050 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [
+          { seamItemId: "gap-unmeasured", offset: Number.NaN },
+          { seamItemId: "gap-middle", offset: 3_000 },
+        ],
+      }),
+    });
+    expect(crossedDown.effect).toEqual({
+      type: "load",
+      target: { kind: "gap", seamItemId: "gap-middle" },
+    });
+
+    // Scrolling up near the top with a visible gap below viewportTop must load top, not the lower gap.
+    const nearTop = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 260, contentSize: 4_000, timestampMs: 1_000 }),
+      boundary: boundary({
+        hasMoreHistory: true,
+        gaps: [{ seamItemId: "gap-visible-below-top", offset: 500 }],
+      }),
+    }).state;
+    const upNearTop = transitionThreadHistoryAutoLoad(nearTop, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 180, contentSize: 4_000, timestampMs: 1_080 }),
+      boundary: boundary({
+        hasMoreHistory: true,
+        gaps: [{ seamItemId: "gap-visible-below-top", offset: 500 }],
+      }),
+    });
+    expect(upNearTop.effect).toEqual({ type: "load", target: { kind: "top" } });
+  });
+
+  it("[control:sync-history-49827] waits for layout settle before continuing multi-page gaps and bounds consecutive auto-loads", () => {
+    const expectedAutoLoadLimit = 4;
+    expect(THREAD_HISTORY_MAX_CONSECUTIVE_AUTO_LOADS).toBe(expectedAutoLoadLimit);
+    let state = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 1_200, contentSize: 6_000, timestampMs: 1_000 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [{ seamItemId: "gap-1", offset: 2_500 }],
+      }),
+    }).state;
+
+    const first = transitionThreadHistoryAutoLoad(state, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 1_400, contentSize: 6_000, timestampMs: 1_050 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [{ seamItemId: "gap-1", offset: 2_500 }],
+      }),
+    });
+    expect(first.effect).toEqual({ type: "load", target: { kind: "gap", seamItemId: "gap-1" } });
+    expect(first.state.phase).toBe("requesting");
+    state = first.state;
+
+    for (let step = 2; step <= expectedAutoLoadLimit + 1; step += 1) {
+      const prevGap = `gap-${step - 1}`;
+      const nextGap = `gap-${step}`;
+      const inFlight = transitionThreadHistoryAutoLoad(state, {
+        type: "sync",
+        viewport: viewport({ scrollOffset: 1_400, contentSize: 6_000, timestampMs: 1_100 + step }),
+        boundary: boundary({
+          hasMoreHistory: false,
+          loading: true,
+          gaps: [{ seamItemId: prevGap, offset: 2_500 }],
+        }),
+      });
+      expect(inFlight.state.phase).toBe("loading");
+      state = inFlight.state;
+
+      const done = transitionThreadHistoryAutoLoad(state, {
+        type: "sync",
+        viewport: viewport({ scrollOffset: 1_400, contentSize: 6_000, timestampMs: 1_200 + step }),
+        boundary: boundary({
+          hasMoreHistory: false,
+          loading: false,
+          gaps: [{ seamItemId: nextGap, offset: 2_500 }],
+        }),
+      });
+      expect(done.effect).toBeNull();
+      expect(done.state.phase).toBe("settling");
+
+      const settled = transitionThreadHistoryAutoLoad(done.state, {
+        type: "layout-settled",
+        viewport: viewport({
+          scrollOffset: 1_400,
+          contentSize: 6_000 + step * 1_000,
+          timestampMs: 1_250 + step,
+        }),
+        boundary: boundary({
+          hasMoreHistory: false,
+          loading: false,
+          gaps: [{ seamItemId: nextGap, offset: 2_500 }],
+        }),
+      });
+      if (step <= expectedAutoLoadLimit) {
+        expect(settled.effect).toEqual({
+          type: "load",
+          target: { kind: "gap", seamItemId: nextGap },
+        });
+        expect(settled.state.phase).toBe("requesting");
+      } else {
+        expect(settled.effect).toBeNull();
+        expect(settled.state.phase).toBe("idle");
+      }
+      state = settled.state;
+    }
+  });
+
   it("cancels automatic continuation on user scroll reversal without treating prepend anchoring as a reversal", () => {
+    // Reversal during requesting cancels continuation once the page settles.
     const startUp = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
       type: "intent-up",
       viewport: viewport({ scrollOffset: 0, contentSize: 2_000, timestampMs: 1_000 }),
@@ -856,6 +1868,7 @@ describe("threadHistoryAutoLoad", () => {
     });
     expect(startUp.state.phase).toBe("requesting");
 
+    // Live replies appended at the bottom leave leadingItemId unchanged and must not complete requesting.
     const bottomAppendWhileRequesting = transitionThreadHistoryAutoLoad(startUp.state, {
       type: "sync",
       viewport: viewport({ scrollOffset: 0, contentSize: 2_400, timestampMs: 1_020 }),
@@ -892,6 +1905,7 @@ describe("threadHistoryAutoLoad", () => {
     expect(settledAfterReverse.effect).toBeNull();
     expect(settledAfterReverse.state.phase).toBe("idle");
 
+    // Reversal during loading and settling also cancels continuation.
     for (const reversePhase of ["loading", "settling"] as const) {
       let state = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
         type: "intent-up",
@@ -932,6 +1946,54 @@ describe("threadHistoryAutoLoad", () => {
       expect(settled.state.phase).toBe("idle");
     }
 
+    // intent-up during a downward gap load cancels downward continuation.
+    let downState = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 1_200, contentSize: 6_000, timestampMs: 3_000 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [{ seamItemId: "gap-1", offset: 2_500 }],
+      }),
+    }).state;
+    downState = transitionThreadHistoryAutoLoad(downState, {
+      type: "scroll",
+      viewport: viewport({ scrollOffset: 1_400, contentSize: 6_000, timestampMs: 3_050 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        gaps: [{ seamItemId: "gap-1", offset: 2_500 }],
+      }),
+    }).state;
+    downState = transitionThreadHistoryAutoLoad(downState, {
+      type: "intent-up",
+      viewport: viewport({ scrollOffset: 0, contentSize: 6_000, timestampMs: 3_080 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        loading: true,
+        gaps: [{ seamItemId: "gap-1", offset: 2_500 }],
+      }),
+    }).state;
+    downState = transitionThreadHistoryAutoLoad(downState, {
+      type: "sync",
+      viewport: viewport({ scrollOffset: 1_400, contentSize: 6_000, timestampMs: 3_120 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        loading: false,
+        gaps: [{ seamItemId: "gap-2", offset: 2_500 }],
+      }),
+    }).state;
+    const downSettled = transitionThreadHistoryAutoLoad(downState, {
+      type: "layout-settled",
+      viewport: viewport({ scrollOffset: 1_400, contentSize: 6_400, timestampMs: 3_160 }),
+      boundary: boundary({
+        hasMoreHistory: false,
+        loading: false,
+        gaps: [{ seamItemId: "gap-2", offset: 2_500 }],
+      }),
+    });
+    expect(downSettled.effect).toBeNull();
+    expect(downSettled.state.phase).toBe("idle");
+
+    // MVCP prepend shift (+200px offset and +200px contentSize) during settling is NOT a reversal.
     let mvcpState = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
       type: "intent-up",
       viewport: viewport({ scrollOffset: 0, contentSize: 2_000, timestampMs: 4_000 }),
@@ -958,7 +2020,7 @@ describe("threadHistoryAutoLoad", () => {
       viewport: viewport({ scrollOffset: 200, contentSize: 2_200, timestampMs: 4_100 }),
       boundary: boundary({ loading: false, leadingItemId: "item-80" }),
     });
-    expect(mvcpSettled.effect).toBe("load");
+    expect(mvcpSettled.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(mvcpSettled.state.phase).toBe("requesting");
   });
 
@@ -1000,9 +2062,10 @@ describe("threadHistoryAutoLoad", () => {
       }),
       boundary: boundary({ leadingItemId: "item-80" }),
     });
-    expect(timedOutIntent.effect).toBe("load");
+    expect(timedOutIntent.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(timedOutIntent.state.phase).toBe("requesting");
 
+    // layout-settled arriving while suppressed must drop lastScroll rather than keep a stale baseline.
     const suppressedSettled = transitionThreadHistoryAutoLoad(settlingState, {
       type: "layout-settled",
       viewport: viewport({
@@ -1073,7 +2136,7 @@ describe("threadHistoryAutoLoad", () => {
       }),
       boundary: boundary(),
     });
-    expect(recoveredOnIntent.effect).toBe("load");
+    expect(recoveredOnIntent.effect).toEqual({ type: "load", target: { kind: "top" } });
     expect(transitionThreadHistoryAutoLoad(stuck.state, { type: "reset" }).state).toEqual(
       INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
     );
@@ -1096,6 +2159,8 @@ describe("threadHistoryAutoLoad", () => {
       boundary: boundary(),
     }).state;
     expect(suppressed).toEqual({ phase: "idle", lastScroll: null });
+    // After restore lands near top without emitting a scroll event, scrolling down must not
+    // compare against the pre-restore 2400px offset and trigger a top load.
     const postRestore = transitionThreadHistoryAutoLoad(suppressed, {
       type: "sync",
       viewport: viewport({ scrollOffset: 100, contentSize: 3_200, timestampMs: 1_100 }),
@@ -1108,29 +2173,33 @@ describe("threadHistoryAutoLoad", () => {
     });
     expect(scrollDownAfterRestore.effect).toBeNull();
 
+    // If a manual load grows contentSize during sync before scroll anchoring runs, the next
+    // anchored scroll re-seeds lastScroll rather than reading a phantom downward jump into 8300px.
+    const gaps = [{ seamItemId: "gap-below", offset: 8_300 }];
     const beforeManualSync = transitionThreadHistoryAutoLoad(
       INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
       {
         type: "scroll",
         viewport: viewport({ scrollOffset: 1_000, contentSize: 4_000, timestampMs: 2_000 }),
-        boundary: boundary({ hasMoreHistory: false }),
+        boundary: boundary({ hasMoreHistory: false, gaps }),
       },
     ).state;
     const afterManualSync = transitionThreadHistoryAutoLoad(beforeManualSync, {
       type: "sync",
       viewport: viewport({ scrollOffset: 1_000, contentSize: 10_000, timestampMs: 2_050 }),
-      boundary: boundary({ hasMoreHistory: false, leadingItemId: "item-40" }),
+      boundary: boundary({ hasMoreHistory: false, leadingItemId: "item-40", gaps }),
     }).state;
     expect(afterManualSync).toEqual({ phase: "idle", lastScroll: null });
     const anchoredScroll = transitionThreadHistoryAutoLoad(afterManualSync, {
       type: "scroll",
       viewport: viewport({ scrollOffset: 7_000, contentSize: 10_000, timestampMs: 2_100 }),
-      boundary: boundary({ hasMoreHistory: false, leadingItemId: "item-40" }),
+      boundary: boundary({ hasMoreHistory: false, leadingItemId: "item-40", gaps }),
     });
     expect(anchoredScroll.effect).toBeNull();
   });
 
   it("ignores iOS top and bottom rubber-band overscroll rebound", () => {
+    // Bottom overscroll rebound (maxScroll + 60 -> maxScroll) must not trigger an upward top load.
     const bottomOverscrolled = transitionThreadHistoryAutoLoad(
       INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
       {
@@ -1156,6 +2225,8 @@ describe("threadHistoryAutoLoad", () => {
     });
     expect(bottomRebound.effect).toBeNull();
 
+    // Top overscroll rebound (-40 -> 0) during an active upward load must not cancel continuation
+    // or register as downward scrolling toward a gap below.
     const topPull = transitionThreadHistoryAutoLoad(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {
       type: "intent-up",
       viewport: viewport({
@@ -1166,7 +2237,7 @@ describe("threadHistoryAutoLoad", () => {
       }),
       boundary: boundary({ hasMoreHistory: true }),
     });
-    expect(topPull.effect).toBe("load");
+    expect(topPull.effect).toEqual({ type: "load", target: { kind: "top" } });
     const topRebound = transitionThreadHistoryAutoLoad(topPull.state, {
       type: "scroll",
       viewport: viewport({
@@ -1179,7 +2250,7 @@ describe("threadHistoryAutoLoad", () => {
     });
     expect(topRebound.state.phase).toBe("loading");
     if (topRebound.state.phase === "loading") {
-      expect(topRebound.state.continueLoading).toBe(true);
+      expect(topRebound.state.continueDirection).toBe("up");
     }
   });
 });

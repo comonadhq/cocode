@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  subagentDetailPreview,
-  subagentCardPreview,
   subagentCardDetail,
+  subagentCardPreview,
+  subagentDetailPreview,
 } from "./subagentDisplay.js";
 
 describe("subagentDetailPreview", () => {

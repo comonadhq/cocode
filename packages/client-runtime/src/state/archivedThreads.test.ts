@@ -62,6 +62,7 @@ describe("archived delegated tasks follow their parent on another machine", () =
       liveThreadRefsAtom: Atom.make((): ReadonlyArray<ScopedThreadRef> =>
         live ? [{ environmentId: parentEnvironmentId, threadId: parentId }] : [],
       ),
+      // The parent's machine hides tags; a scoped archive learns that only from this flag.
       anyEnvironmentHidingAtom: Atom.make(true),
       labelPrefix: "test:archived-thread-snapshots",
     });

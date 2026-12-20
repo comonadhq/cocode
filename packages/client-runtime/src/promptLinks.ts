@@ -19,7 +19,11 @@ import type {
   PromptLinkResult,
   PromptLinkSourceControl,
 } from "@cocode/shared/promptLinks";
-import { parseNewThreadLink as parseNewThreadLinkWith } from "@cocode/shared/promptLinks";
+import {
+  type PromptLinkFormatOptions,
+  parseNewThreadLink as parseNewThreadLinkWith,
+} from "@cocode/shared/promptLinksCopy";
+import { mSource, type M } from "gt-i18n";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import {
   threadPullRequestKeyOf,
@@ -27,6 +31,8 @@ import {
   visibleThreadPullRequests,
 } from "./threadPullRequests.ts";
 
+// Only a move to another host applies, as from Cursor Origin's web pages to its git host. A
+// same-host page route could cut a repository path that contains `src/branch/`.
 function gitHostUrlOf(repositoryUrl: string): string {
   const gitHostUrl = sourceControlClients.repositoryUrlFromPage(repositoryUrl);
   return gitHostUrl !== null && new URL(gitHostUrl).host !== new URL(repositoryUrl).host
@@ -50,6 +56,8 @@ function repositoryUrlOf(value: string): string {
 }
 
 // Only the host knows how deep its repository paths go, so a path is a repository when the host
+// reads a change request built below it as that repository's, by path or by the repository URL it
+// gives back (TanStack Source reads `@owner/name` as `owner/name`). A deeper page never passes.
 function isRepositoryRoot(kind: string, host: string, path: string, webUrl: string): boolean {
   const changeRequestUrl = sourceControlClients
     .find(kind)
@@ -113,9 +121,10 @@ export const promptLinkSourceControl: PromptLinkSourceControl = {
 
 export function parseNewThreadLink(
   search: string,
-  locale?: string,
+  resolve: M = mSource,
+  options?: PromptLinkFormatOptions,
 ): PromptLinkResult<NewThreadLink> {
-  return parseNewThreadLinkWith(search, promptLinkSourceControl, locale);
+  return parseNewThreadLinkWith(search, promptLinkSourceControl, resolve, options);
 }
 
 // GitCafe syncs a repository two-way with GitHub under the same path, so a checkout cloned from
@@ -132,12 +141,16 @@ const repositoryKey = (key: string) =>
  * first and open the first, so the user lands where they last worked.
  */
 export function findPromptLinkProjects<
-  P extends { readonly repositoryIdentity?: RepositoryIdentity | null | undefined },
+  P extends {
+    readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+    readonly archivedAt?: string | null | undefined;
+  },
 >(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P[] {
   const hosts = [repository.host, ...(PROMPT_LINK_REPOSITORY_MIRRORS[repository.host] ?? [])];
   const keys = new Set(hosts.map((host) => repositoryKey(`${host}/${repository.path}`)));
   return projects.filter(
     (project) =>
+      project.archivedAt == null &&
       project.repositoryIdentity != null &&
       keys.has(repositoryKey(repositoryGroupingKeyOf(project.repositoryIdentity))),
   );

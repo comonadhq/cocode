@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+import { translatableMessage } from "../errors/translatable.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import {
@@ -6,10 +8,11 @@ import {
 } from "@cocode/contracts";
 import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { FetchHttpClient, type HttpMethod } from "effect/http";
+import { FetchHttpClient, HttpClientError, type HttpMethod } from "effect/http";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
@@ -70,7 +73,9 @@ const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironm
     }
     if (Option.isNone(signer)) {
       return yield* new RemoteEnvironmentAuthFetchError({
-        message: "No DPoP signer is available to authorize the environment request.",
+        ...translatableMessage(
+          msg("No DPoP signer is available to authorize the environment request."),
+        ),
         cause: authorization._tag,
       });
     }
@@ -80,7 +85,9 @@ const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironm
         Effect.mapError(
           (cause) =>
             new RemoteEnvironmentAuthFetchError({
-              message: "Could not create the environment request authorization proof.",
+              ...translatableMessage(
+                msg("Could not create the environment request authorization proof."),
+              ),
               cause,
             }),
         ),
@@ -89,9 +96,66 @@ const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironm
   },
 );
 
-export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
-  "clientRuntime.state.executeAuthenticatedEnvironmentHttpRequest",
-)(function* <
+/**
+ * A DPoP request is CoCode Connect work, so its span starts an exported trace that
+ * the environment continues; its local caller's span would leave that trace
+ * without a root.
+ */
+export const executeAuthenticatedEnvironmentHttpRequest = <
+  Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1],
+  A,
+  E,
+  R,
+>(
+  input: Parameters<typeof executeEnvironmentRequest<Group, A, E, R>>[0],
+) =>
+  input.prepared.httpAuthorization?._tag === "Dpop"
+    ? executeEnvironmentRequest(input).pipe(
+        Effect.withSpan(ENVIRONMENT_REQUEST_SPAN, { root: true }),
+      )
+    : executeEnvironmentRequest(input).pipe(Effect.withSpan(ENVIRONMENT_REQUEST_SPAN));
+
+const HTTP_ORIGIN_REPORT_TIMEOUT_MS = 5_000;
+
+function isHttpOriginTransportFailure(error: RemoteEnvironmentRequestError): boolean {
+  return (
+    error._tag === "RemoteEnvironmentAuthTimeoutError" ||
+    (error._tag === "RemoteEnvironmentAuthFetchError" &&
+      HttpClientError.isHttpClientError(error.cause) &&
+      error.cause.reason._tag === "TransportError")
+  );
+}
+
+/** Sends the request with this client's own credentials on the supervised environment. */
+export const executeConnectedEnvironmentHttpRequest = Effect.fn(
+  "clientRuntime.state.executeConnectedEnvironmentHttpRequest",
+)(function* <Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1], A, E, R>(
+  input: Omit<
+    Parameters<typeof executeEnvironmentRequest<Group, A, E, R>>[0],
+    "prepared" | "signer" | "remoteAuthorization"
+  >,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+  if (Option.isNone(prepared)) {
+    return yield* new RemoteEnvironmentAuthFetchError({
+      ...translatableMessage(msg("The environment is not connected.")),
+      cause: supervisor.target._tag,
+    });
+  }
+  return yield* executeAuthenticatedEnvironmentHttpRequest({
+    ...input,
+    prepared: prepared.value,
+    signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
+    remoteAuthorization: yield* Effect.serviceOption(
+      RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+    ),
+  });
+});
+
+const ENVIRONMENT_REQUEST_SPAN = "clientRuntime.state.executeAuthenticatedEnvironmentHttpRequest";
+
+const executeEnvironmentRequest = Effect.fnUntraced(function* <
   Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1],
   A,
   E,
@@ -127,7 +191,44 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
   RemoteEnvironmentRequestError,
   Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
 > {
+  const supervisor = yield* Effect.serviceOption(EnvironmentSupervisor.EnvironmentSupervisor);
+  const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
+  const reportHttpOriginTransportFailure = (failedOrigin: string) => {
+    const checkForSupervisor = (
+      candidate: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+    ) =>
+      candidate.target.environmentId === input.prepared.environmentId &&
+      candidate.checkHttpOrigin !== undefined
+        ? SubscriptionRef.get(candidate.prepared).pipe(
+            Effect.flatMap((current) =>
+              Option.isSome(current) && current.value.httpBaseUrl === failedOrigin
+                ? candidate.checkHttpOrigin!
+                : Effect.void,
+            ),
+          )
+        : Effect.void;
+    if (
+      Option.isSome(supervisor) &&
+      supervisor.value.target.environmentId === input.prepared.environmentId
+    ) {
+      return checkForSupervisor(supervisor.value);
+    }
+    if (Option.isSome(registry) && typeof registry.value.run === "function") {
+      return Effect.forkDetach(
+        registry.value
+          .run(
+            input.prepared.environmentId,
+            EnvironmentSupervisor.EnvironmentSupervisor.pipe(Effect.flatMap(checkForSupervisor)),
+          )
+          .pipe(Effect.timeoutOption(HTTP_ORIGIN_REPORT_TIMEOUT_MS), Effect.ignore),
+        { startImmediately: true },
+      ).pipe(Effect.asVoid);
+    }
+    return Effect.void;
+  };
+
   let httpBaseUrl = input.prepared.httpBaseUrl;
+  let requestInFlight = false;
   const requestUrlFor = (baseUrl: string) =>
     input.url(makeEnvironmentHttpApiUrlBuilder(baseUrl)[input.group]);
   return yield* Effect.gen(function* () {
@@ -138,13 +239,15 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
         const remote = input.remoteAuthorization;
         if (remote === undefined || Option.isNone(remote)) {
           return yield* new RemoteEnvironmentAuthFetchError({
-            message: "No relay authorization service is available for the environment request.",
+            ...translatableMessage(
+              msg("No relay authorization service is available for the environment request."),
+            ),
             cause: input.prepared.target._tag,
           });
         }
         const authFetchError = (cause: unknown) =>
           new RemoteEnvironmentAuthFetchError({
-            message: "Could not authorize the environment request.",
+            ...translatableMessage(msg("Could not authorize the environment request.")),
             cause,
           });
         const direct = authorization.directConnection;
@@ -175,6 +278,7 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
         requestUrl,
         input.signer,
       );
+      requestInFlight = true;
       const result = yield* executeEnvironmentHttpRequest(
         requestUrl,
         input.timeoutMs,
@@ -184,6 +288,7 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
           input.request({ client, headers }),
         ),
       ).pipe(Effect.result);
+      requestInFlight = false;
 
       if (Result.isFailure(result)) {
         if (
@@ -198,6 +303,9 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
           rejectedAccessToken = authorization.accessToken;
           continue;
         }
+        if (isHttpOriginTransportFailure(result.failure)) {
+          yield* reportHttpOriginTransportFailure(httpBaseUrl);
+        }
         return yield* result.failure;
       }
 
@@ -210,7 +318,9 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
           continue;
         }
         return yield* new RemoteEnvironmentAuthFetchError({
-          message: "The environment rejected the renewed session authorization.",
+          ...translatableMessage(
+            msg("The environment rejected the renewed session authorization."),
+          ),
           cause: result.success,
         });
       }
@@ -220,39 +330,16 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
     Effect.timeoutOrElse({
       duration: input.timeoutMs,
       orElse: () =>
-        Effect.fail(
-          new RemoteEnvironmentAuthTimeoutError({
-            requestUrl: requestUrlFor(httpBaseUrl),
-            timeoutMs: input.timeoutMs,
-          }),
+        (requestInFlight ? reportHttpOriginTransportFailure(httpBaseUrl) : Effect.void).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new RemoteEnvironmentAuthTimeoutError({
+                requestUrl: requestUrlFor(httpBaseUrl),
+                timeoutMs: input.timeoutMs,
+              }),
+            ),
+          ),
         ),
     }),
   );
-});
-
-/** Sends the request with this client's own credentials on the supervised environment. */
-export const executeConnectedEnvironmentHttpRequest = Effect.fn(
-  "clientRuntime.state.executeConnectedEnvironmentHttpRequest",
-)(function* <Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1], A, E, R>(
-  input: Omit<
-    Parameters<typeof executeAuthenticatedEnvironmentHttpRequest<Group, A, E, R>>[0],
-    "prepared" | "signer" | "remoteAuthorization"
-  >,
-) {
-  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
-  if (Option.isNone(prepared)) {
-    return yield* new RemoteEnvironmentAuthFetchError({
-      message: "The environment is not connected.",
-      cause: supervisor.target._tag,
-    });
-  }
-  return yield* executeAuthenticatedEnvironmentHttpRequest({
-    ...input,
-    prepared: prepared.value,
-    signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
-    remoteAuthorization: yield* Effect.serviceOption(
-      RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
-    ),
-  });
 });

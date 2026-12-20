@@ -8,17 +8,22 @@ import {
 } from "@cocode/contracts";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
-export function resolveUsageAccess(input: {
-  readonly connectionPhase: EnvironmentConnectionPhase;
-  readonly session: SessionGrantInput | null;
-  readonly hasSessionError: boolean;
-}) {
+export function resolveUsageAccess(
+  input: {
+    readonly connectionPhase: EnvironmentConnectionPhase;
+    readonly session: SessionGrantInput | null;
+    readonly hasSessionError: boolean;
+  },
+  resolve: M = mSource,
+) {
   if (input.hasSessionError) {
     return {
       canReadDiagnostics: false,
       isPending: false,
-      error: "Could not check this connection's access to diagnostics and usage.",
+      error: resolve(msg("Could not check this connection's access to diagnostics and usage.")),
     };
   }
   if (input.session === null) {
@@ -31,7 +36,7 @@ export function resolveUsageAccess(input: {
     return {
       canReadDiagnostics: false,
       isPending,
-      error: isPending ? null : "This environment is not connected.",
+      error: isPending ? null : resolve(msg("This environment is not connected.")),
     };
   }
   const canReadDiagnostics = sessionGrantsScope(input.session, AuthDiagnosticsReadScope);
@@ -40,7 +45,7 @@ export function resolveUsageAccess(input: {
     isPending: false,
     error: canReadDiagnostics
       ? null
-      : "This connection does not have access to diagnostics and usage.",
+      : resolve(msg("This connection does not have access to diagnostics and usage.")),
   };
 }
 
@@ -68,17 +73,17 @@ export function unansweredUsageAccessRequests(input: {
 }
 
 /** What usage access lets CoCode read for an agent, as the short note beside its switch. */
-export function usageAccessReadsLabel(driver: string): string {
+export function usageAccessReadsLabel(driver: string, resolve: M = mSource): string {
   switch (driver) {
     case "claudeAgent":
-    case "antigravity":
     case "grok":
-      return "Session history and sign-in";
+    case "antigravity":
+      return resolve(msg("Session history and sign-in"));
     case "opencode":
-      return "Usage database and Go key";
+      return resolve(msg("Usage database and Go key"));
     case "cursor":
-      return "Account usage from Cursor";
+      return resolve(msg("Account usage from Cursor"));
     default:
-      return "Session history";
+      return resolve(msg("Session history"));
   }
 }

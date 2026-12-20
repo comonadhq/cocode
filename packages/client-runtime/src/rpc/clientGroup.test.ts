@@ -53,7 +53,7 @@ describe("WsRpcClientGroup shell stream", () => {
     ).toEqual([{ kind: "synchronized" }, { kind: "synchronized", throughSequence: 10_900 }]);
   });
 
-  it("[control:sync-fix-48467-group] reuses expanded rows and keeps sparse patches", () => {
+  it("[control:sync-fix-48467-group] decodes compact shell snapshots, compact thread.updated with reuse, thread.patched, and cursor", () => {
     const streamItemCodec = Schema.toCodecJson(OrchestrationV2ShellStreamItem);
     const encodeStreamItem = Schema.encodeSync(streamItemCodec);
     const decodeStreamItem = Schema.decodeUnknownSync(streamItemCodec);

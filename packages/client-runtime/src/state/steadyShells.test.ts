@@ -1,8 +1,8 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   RuntimeRequestId,
+  type ServerConfig,
   ThreadId,
 } from "@cocode/contracts";
 import * as Option from "effect/Option";
@@ -17,7 +17,7 @@ import {
 } from "../connection/model.ts";
 import type { EnvironmentCatalogState } from "./connections.ts";
 import { v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState, ShellSyncError } from "./shell.ts";
 import {
   createSteadyShellAtoms,
   EMPTY_STEADY_SHELLS_STATE,
@@ -56,6 +56,7 @@ const asking = (row: Thread): Thread => ({
     createdAt: v2ThreadShell.updatedAt,
   },
 });
+/** A running subagent of `parent`. Its requests roll up through `parent` to the listed row. */
 const subagent = (id: string, parent: string): Thread => ({
   ...thread(id),
   activityRunStatus: "running",
@@ -66,6 +67,10 @@ const subagent = (id: string, parent: string): Thread => ({
   },
 });
 type Phase = "connecting" | "synchronizing" | "disconnected" | "offline" | "live";
+/**
+ * `connecting`: the socket is opening, so the shell shows its cache. `synchronizing`: the
+ * socket is open and the shell catches up. `offline`: a retry waits, so nothing comes soon.
+ */
 const shell = (
   environmentId: EnvironmentId,
   value: OrchestrationV2ShellSnapshot | null,
@@ -100,6 +105,7 @@ describe("stepSteadyShells", () => {
     let state = stepSteadyShells(EMPTY_STEADY_SHELLS_STATE, [shell(A, cached, "connecting")], 0);
     expect(shown(state, A)).toBe(cached);
 
+    // The cached links fill in without new server data.
     state = stepSteadyShells(state, [shell(A, withLinks, "connecting")], 10);
     expect(shown(state, A)).toBe(withLinks);
 
@@ -146,6 +152,7 @@ describe("stepSteadyShells", () => {
     expect(shown(state, A)).toBe(liveA);
     expect(shown(state, B)).toBe(cachedB);
 
+    // Nothing else catches up, so B does not wait out the trailing window.
     state = stepSteadyShells(state, [shell(A, liveA, "live"), shell(B, liveB, "live")], 5_000);
     expect(shown(state, B)).toBe(liveB);
     expect(state.trailingAt).toBeNull();
@@ -160,11 +167,13 @@ describe("stepSteadyShells", () => {
       thread("removed"),
     ];
     const [renamed, added] = [thread("changed", "Renamed"), thread("added")];
+    // Opens rank search only; a list row does not show them.
     const opened: Thread = { ...seen, opens: { openedAt: 1, score: 1, picks: [] } };
     const asks = asking(thread("asking"));
     const cachedB = rows(2, [kept, seen, changed, removed]);
     const liveB = rows(4, [kept, opened, renamed, added, asks]);
     const [cachedC, liveC] = [snapshot(6), snapshot(7)];
+    // C still connects after the update, so B's rows wait for the trailing one.
     const c = shell(C, cachedC, "connecting");
     let state = stepSteadyShells(
       EMPTY_STEADY_SHELLS_STATE,
@@ -180,11 +189,14 @@ describe("stepSteadyShells", () => {
     expect(shown(state, B)).toBe(cachedB);
     expect(state.trailingAt).toBe(500 + WINDOW + TRAILING);
 
+    // B missed the update. A removal, a row that asks the user and an open show; a changed
+    // row keeps its place and a new one stays out, so the list does not move again yet.
     const a = shell(A, liveA, "live");
     state = stepSteadyShells(state, [a, shell(B, liveB, "live"), c], 5_000);
     expect(shown(state, B)?.threads).toEqual([kept, opened, changed, asks]);
     expect(state.releaseAt).toBeNull();
 
+    // A full snapshot from a reloaded socket brings new objects with the same data.
     const reloadedB = rows(
       4,
       liveB.threads.map((row) => ({ ...row })),
@@ -197,11 +209,13 @@ describe("stepSteadyShells", () => {
       "asking",
     ]);
 
+    // A later change to a held row shows at once, like any live change.
     const renamedAgain = thread("changed", "Renamed again");
     const laterB = rows(5, [kept, opened, renamedAgain, added, asks]);
     state = stepSteadyShells(state, [a, shell(B, laterB, "live", 1), c], 5_500);
     expect(shown(state, B)?.threads).toEqual([kept, opened, renamedAgain, asks]);
 
+    // The trailing update shows the rest though C still connects. C then shows on its own.
     const trailing = [a, shell(B, laterB, "live", 1), c];
     expect(stepSteadyShells(state, trailing, 500 + WINDOW + TRAILING - 1)).toBe(state);
     state = stepSteadyShells(state, trailing, 500 + WINDOW + TRAILING);
@@ -223,6 +237,10 @@ describe("stepSteadyShells", () => {
       [shell(A, rows(1, [x, y]), "live"), shell(B, cachedB, "live"), shell(C, cachedC, "live")],
       0,
     );
+    // The app returns. A answers with a request on x, y removed and a new chat, while B's
+    // socket reads live and has not answered. C replays a request that later events can answer.
+    // A subagent under x also asks through an idle subagent the server sends only now, which
+    // shows so the request reaches x.
     const middle = subagent("middle", "x");
     const liveA = rows(4, [asking(x), z, middle, asking(subagent("grandchild", "middle"))]);
     const a = shell(A, liveA, "live", 0, 0, 1);
@@ -237,6 +255,8 @@ describe("stepSteadyShells", () => {
     state = stepSteadyShells(state, [a, shell(B, cachedB, "live"), c], 1_000 + WINDOW, signals(1));
     expect(shown(state, A)).toBe(liveA);
 
+    // B brings a request, a new chat, and a new chat whose subagent asks after the update, still
+    // without an answer.
     const asks = [thread("parent"), asking(subagent("child", "parent"))];
     const liveB = rows(6, [asking(thread("b")), thread("new"), ...asks]);
     const b = shell(B, liveB, "live");
@@ -278,6 +298,7 @@ describe("stepSteadyShells", () => {
     state = stepSteadyShells(state, [shell(A, liveA, "live"), shell(B, cachedB, "connecting")], 10);
     expect(shown(state, A)).toBe(cachedA);
 
+    // The user settles a thread of A: its rows show at once, and B's rows still wait.
     const heldB = shell(B, replayedB, "synchronizing");
     state = stepSteadyShells(state, [shell(A, settledA, "live", 0, 1), heldB], 20);
     expect(shown(state, A)).toBe(settledA);
@@ -286,6 +307,8 @@ describe("stepSteadyShells", () => {
     state = stepSteadyShells(state, [shell(A, confirmedA, "live", 0, 1), heldB], 30);
     expect(shown(state, A)).toBe(confirmedA);
 
+    // B still synchronizes when the user archives a thread there. Its rows follow the
+    // replayed events until it is live, then wait again on the next reconnect.
     const a = shell(A, confirmedA, "live", 0, 1);
     state = stepSteadyShells(state, [a, shell(B, replayedB, "synchronizing", 0, 1)], 40);
     expect(shown(state, B)).toBe(replayedB);
@@ -304,6 +327,8 @@ describe("stepSteadyShells", () => {
       [shell(A, oldA, "live"), shell(B, oldB, "live")],
       0,
     );
+    // A's socket can have died in the background but still reads live; B's closed and
+    // reconnects.
     state = stepSteadyShells(
       state,
       [shell(A, oldA, "live"), shell(B, oldB, "connecting")],
@@ -316,10 +341,12 @@ describe("stepSteadyShells", () => {
     expect(state.releaseAt).toBe(1_800 + WINDOW);
     const confirming = state;
 
+    // A quiet socket that answers the supervisor's probe is current.
     const answeredA = shell(A, oldA, "live", 0, 0, 1);
     state = stepSteadyShells(state, [answeredA, arrivedB], 1_900, resumed);
     expect(shown(state, B)).toBe(freshB);
 
+    // The supervisor gives up on a dead one, which then catches up within the window.
     state = stepSteadyShells(confirming, [shell(A, oldA, "connecting"), arrivedB], 2_500, resumed);
     expect(state.releaseAt).toBe(1_800 + WINDOW);
     state = stepSteadyShells(
@@ -350,6 +377,7 @@ describe("stepSteadyShells", () => {
     );
     expect(shown(state, A)).toBe(freshA);
 
+    // Back on screen: A's live changes show at once, and B's replay waits until it is live.
     state = stepSteadyShells(
       state,
       [shell(A, laterA, "live", 1), shell(B, replayedB, "synchronizing")],
@@ -362,21 +390,20 @@ describe("stepSteadyShells", () => {
   });
 
   it("shows sockets kept open in the background that answer late in two updates", () => {
+    // iOS lab, 13 hosts: sockets stayed open in the background, and host data came this long
+    // after the app returned. Hosts 1-3 answered on the old socket. The supervisor then gave up
+    // on the rest: some shells synchronize at once, others read live until the replacement
+    // opens. Each replacement catches up a second later. All hosts but the last have a new chat.
     const gates = [
       3_230, 3_740, 4_130, 4_350, 4_940, 5_130, 5_780, 7_010, 7_220, 7_570, 7_880, 8_830, 14_500,
     ];
     const hosts = gates.map((_, index) => EnvironmentId.make(`host-${index}`));
     const old = hosts.map((_, index) => thread(`old-${index}`));
-    const before = hosts.map((_, index) => rows(index * 100, [requirePresent(old[index])]));
+    const before = hosts.map((_, index) => rows(index * 100, [old[index]!]));
     const after = hosts.map((_, index) =>
-      rows(
-        index * 100 + 1,
-        index === 12
-          ? [requirePresent(old[index])]
-          : [requirePresent(old[index]), thread(`new-${index}`)],
-      ),
+      rows(index * 100 + 1, index === 12 ? [old[index]!] : [old[index]!, thread(`new-${index}`)]),
     );
-    const inputs = hosts.map((host, index) => shell(host, requirePresent(before[index]), "live"));
+    const inputs = hosts.map((host, index) => shell(host, before[index]!, "live"));
     let state = stepSteadyShells(EMPTY_STEADY_SHELLS_STATE, inputs, 0);
     let moves = 0;
     let listed = hosts.flatMap((host) => shown(state, host)?.threads ?? []);
@@ -389,23 +416,20 @@ describe("stepSteadyShells", () => {
 
     const events: Array<readonly [number, () => void]> = [[1_000, () => {}]];
     gates.forEach((gate, index) => {
-      const host = requirePresent(hosts[index]);
+      const host = hosts[index]!;
       if (index < 3) {
-        const answered = shell(host, requirePresent(after[index]), "live", 0, 0, 1);
+        const answered = shell(host, after[index]!, "live", 0, 0, 1);
         events.push([1_000 + gate, () => (inputs[index] = answered)]);
         return;
       }
-      const synchronizing = shell(host, requirePresent(before[index]), "synchronizing");
+      const synchronizing = shell(host, before[index]!, "synchronizing");
       if (index % 2 === 0) events.push([5_240, () => (inputs[index] = synchronizing)]);
       events.push(
         [1_000 + gate, () => (inputs[index] = synchronizing)],
-        [
-          2_000 + gate,
-          () => (inputs[index] = shell(host, requirePresent(after[index]), "live", 1)),
-        ],
+        [2_000 + gate, () => (inputs[index] = shell(host, after[index]!, "live", 1))],
       );
     });
-    const firstUpdate = 1_000 + requirePresent(gates[0]) + WINDOW;
+    const firstUpdate = 1_000 + gates[0]! + WINDOW;
     for (const [time, change] of events.toSorted(([a], [b]) => a - b)) {
       for (;;) {
         const wakeAt = Math.min(state.releaseAt ?? Infinity, state.trailingAt ?? Infinity);
@@ -416,6 +440,7 @@ describe("stepSteadyShells", () => {
       }
       change();
       step(time);
+      // Hosts 1-6 were complete when the update came 3 s after Host 1's answer.
       if (time < firstUpdate + TRAILING && time >= firstUpdate) {
         expect(hosts.map((host) => shown(state, host)?.threads.length)).toEqual(
           hosts.map((_, index) => (index < 6 ? 2 : 1)),
@@ -423,6 +448,7 @@ describe("stepSteadyShells", () => {
       }
     }
 
+    // Hosts 7-12 show together in the trailing update, while the 13th still catches up.
     expect(moves).toBe(2);
     expect(hosts.map((host) => shown(state, host)?.threads.length)).toEqual(
       hosts.map((_, index) => (index < 12 ? 2 : 1)),
@@ -463,6 +489,7 @@ describe("createSteadyShellAtoms", () => {
     lastFailure: new ConnectionTransientError({ reason: "transport", detail: "closed" }),
     retryAt: phase === "backoff" ? retryAt : null,
   });
+  /** A catches up while B retries. */
   const setup = (connectionB: SupervisorConnectionState) => {
     const catalog = Atom.make<EnvironmentCatalogState>({
       isReady: true,
@@ -507,29 +534,28 @@ describe("createSteadyShellAtoms", () => {
     return { registry, steady, cached, liveA, snapshots, shellStates, connections, release };
   };
 
-  it("[control:sync-fix-50632-state] tracks only stale environments until the release window ends", () => {
+  it("holds rows for a retry that is connecting, and shows them when the window ends", () => {
     const { registry, steady, cached, liveA, release } = setup(retry("connecting"));
     expect(registry.get(steady.snapshotAtom(A))).toBe(cached.get(A));
-    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
+    expect(registry.get(steady.holdingAtom)).toBe(true);
 
     vi.advanceTimersByTime(WINDOW);
     expect(registry.get(steady.snapshotAtom(A))).toBe(liveA);
-    expect(registry.get(steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
     release();
   });
 
   it("waits for a retry that starts within the window, and not for one that starts later", () => {
     const soon = setup(retry("backoff", 10_000 + WINDOW));
-    expect(soon.registry.get(soon.steady.holdingEnvironmentIdsAtom)).toEqual(new Set([A]));
+    expect(soon.registry.get(soon.steady.holdingAtom)).toBe(true);
     soon.release();
 
     const later = setup(retry("backoff", 10_000 + WINDOW + 1));
     expect(later.registry.get(later.steady.snapshotAtom(A))).toBe(later.liveA);
-    expect(later.registry.get(later.steady.holdingEnvironmentIdsAtom)).toEqual(new Set());
+    expect(later.registry.get(later.steady.holdingAtom)).toBe(false);
     later.release();
   });
 
-  it("shows rows that missed the update when the trailing window ends", () => {
+  it("[control:sync-fix-50632-state] shows rows that missed the update when the trailing window ends", () => {
     const catalog = Atom.make<EnvironmentCatalogState>({
       isReady: true,
       entries: new Map([
@@ -563,6 +589,8 @@ describe("createSteadyShellAtoms", () => {
     const registry = AtomRegistry.make();
     const release = registry.mount(steady.snapshotAtom(A));
 
+    // The app returns. A's socket answers with new rows; B's has not answered when the update
+    // comes, and its rows arrive after it.
     registry.set(foreground, 1);
     registry.set(snapshots(A), freshA);
     registry.set(connections(A), confirmed);
@@ -588,25 +616,27 @@ describe("createSteadyShellAtoms", () => {
       [A, snapshot(1)],
       [B, snapshot(2)],
     ]);
-    const connections = Atom.family(() => Atom.make(connected));
-    const shellStates = Atom.family(() =>
+    const connections = Atom.family((_: EnvironmentId) => Atom.make(connected));
+    const shellStates = Atom.family((_: EnvironmentId) =>
       Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "cached" }),
     );
     const foreground = Atom.make(0);
+    const configs = Atom.family((_: EnvironmentId) => Atom.make<ServerConfig | null>(null));
     const steady = createSteadyShellAtoms({
       catalogValueAtom: catalog,
       snapshotAtom: Atom.family((environmentId: EnvironmentId) =>
         Atom.make<OrchestrationV2ShellSnapshot | null>(cached.get(environmentId) ?? null),
       ),
       shellStateAtom: shellStates,
-      rowActionsAtom: Atom.family(() => Atom.make(0)),
+      rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family(() => Atom.make(null)),
+      serverConfigValueAtom: configs,
       foregroundAtom: foreground,
     });
     const registry = AtomRegistry.make();
     const releaseRows = registry.mount(steady.staleRowEnvironmentIdsAtom);
     const releaseHeader = registry.mount(steady.syncingEnvironmentIdsAtom);
+    // Stale rows, then the environments the header syncs for.
     const shown = () => [
       [...registry.get(steady.staleRowEnvironmentIdsAtom)],
       [...registry.get(steady.syncingEnvironmentIdsAtom)],
@@ -626,22 +656,25 @@ describe("createSteadyShellAtoms", () => {
       registry.set(shellStates(A), { ...EMPTY_SHELL_STATE, status });
     };
 
+    // A cold start shows the device cache while the first connection checks in.
     expect(shown()).toEqual([[], []]);
     vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
     expect(shown()).toEqual([
       [A, B],
       [A, B],
     ]);
+    // A shell error shows as an error, not as a sync that never ends.
     registry.set(shellStates(B), {
       ...EMPTY_SHELL_STATE,
       status: "cached",
-      error: Option.some("failed"),
+      error: Option.some(new ShellSyncError({ cause: new Error("stream failed") })),
     });
     expect(shown()).toEqual([[A], [A]]);
     registry.set(shellStates(A), { ...EMPTY_SHELL_STATE, status: "live" });
     registry.set(shellStates(B), { ...EMPTY_SHELL_STATE, status: "live" });
     expect(shown()).toEqual([[], []]);
 
+    // The app returns. B's socket answers at once; A's does not.
     registry.set(foreground, 1);
     registry.set(
       connections(B),
@@ -658,6 +691,8 @@ describe("createSteadyShellAtoms", () => {
     vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
     expect(shown()).toEqual([[A], [A]]);
 
+    // A's probe times out, as traced on a device: a first attempt, a backoff, then a second
+    // attempt. Its rows stay stale throughout; the header falls back to the reconnect statuses.
     const lastFailure = new ConnectionTransientError({ reason: "timeout", detail: "no answer" });
     setA({ phase: "connecting", stage: "preparing", attempt: 1 });
     expect(shown()).toEqual([[A], [A]]);
@@ -666,6 +701,7 @@ describe("createSteadyShellAtoms", () => {
     setA({ phase: "connecting", stage: "preparing", attempt: 2, lastFailure }, "synchronizing");
     expect(shown()).toEqual([[A], []]);
 
+    // The app returns again while A still retries. B gets its own delay, and answers within it.
     registry.set(foreground, 2);
     expect(shown()).toEqual([[A], []]);
     registry.set(
@@ -680,8 +716,18 @@ describe("createSteadyShellAtoms", () => {
     vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
     expect(shown()).toEqual([[A], []]);
 
+    // Fresh rows from the new socket end the doubt.
     setA({ phase: "connected" }, "live");
     expect(shown()).toEqual([[], []]);
+
+    // A sleeping laptop keeps its stale row, but B has caught up.
+    registry.set(configs(A), { environment: { alwaysOn: false } } as ServerConfig);
+    setA({ phase: "connecting", stage: "preparing", attempt: 1 });
+    vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+    expect(shown()).toEqual([[A], []]);
+    setA({ phase: "connected" }, "synchronizing");
+    vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+    expect(shown()).toEqual([[A], [A]]);
     releaseRows();
     releaseHeader();
   });

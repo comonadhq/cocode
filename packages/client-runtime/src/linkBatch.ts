@@ -7,6 +7,8 @@ import {
   peerLinkFailureKind,
 } from "@cocode/contracts";
 import * as Result from "effect/Result";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 
@@ -63,18 +65,18 @@ export const linkBatchCandidates = (
                 : null,
   }));
 
-export const linkBatchBlockLabel = (blocked: LinkBatchBlock): string => {
+export const linkBatchBlockLabel = (blocked: LinkBatchBlock, resolve: M = mSource): string => {
   switch (blocked) {
     case "links_unknown":
-      return "Not known yet whether it is linked";
+      return resolve(msg("Not known yet whether it is linked"));
     case "linked":
-      return "Already linked";
+      return resolve(msg("Already linked"));
     case "not_connected":
-      return "This app is not connected to it";
+      return resolve(msg("This app is not connected to it"));
     case "no_access":
-      return "Your session there cannot create pairing codes";
+      return resolve(msg("Your session there cannot create pairing codes"));
     case "no_address":
-      return "No address another machine can reach";
+      return resolve(msg("No address another machine can reach"));
   }
 };
 
@@ -122,33 +124,43 @@ export const linkBackOffer = (input: {
   if (target === null || !target.connected || !source.connected) return { kind: "hidden" };
   if (!target.offersLinks) return { kind: "blocked", reason: "target_links_off" };
   if (!target.writable) return { kind: "blocked", reason: "target_no_access" };
-  if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
-  if (source.urls.length === 0) return { kind: "blocked", reason: "source_no_address" };
-  // Unknown or already there: offering it could replace a working token.
+  // Already linked back: nothing is in the way, so no source blocker either.
   if (
-    target.links === null ||
-    target.links.some(
+    target.links?.some(
       (link) => link.environmentId === source.environmentId && link.status !== "expired",
     )
   ) {
     return { kind: "hidden" };
   }
+  if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
+  if (source.urls.length === 0) return { kind: "blocked", reason: "source_no_address" };
+  // Unknown: offering it could replace a working token.
+  if (target.links === null) return { kind: "hidden" };
   return { kind: "offered" };
 };
 
 export const linkBackBlockLabel = (
   blocked: LinkBackBlock,
   names: { readonly source: string; readonly target: string },
+  resolve: M = mSource,
 ): string => {
   switch (blocked) {
     case "target_links_off":
-      return `${names.target} cannot link back: Linked environments is off there.`;
+      return resolve(
+        msg`${{ target: names.target }} cannot link back: Linked environments is off there.`,
+      );
     case "target_no_access":
-      return `${names.target} cannot link back: your session there cannot create links.`;
+      return resolve(
+        msg`${{ target: names.target }} cannot link back: your session there cannot create links.`,
+      );
     case "source_no_access":
-      return `${names.target} cannot link back: your session on ${names.source} cannot create pairing codes.`;
+      return resolve(
+        msg`${{ target: names.target }} cannot link back: your session on ${{ source: names.source }} cannot create pairing codes.`,
+      );
     case "source_no_address":
-      return `${names.target} cannot link back: this app has no address for ${names.source} it can reach.`;
+      return resolve(
+        msg`${{ target: names.target }} cannot link back: this app has no address for ${{ source: names.source }} it can reach.`,
+      );
   }
 };
 
@@ -163,18 +175,18 @@ export type LinkBatchOutcome =
   | { readonly kind: "linked"; readonly back?: LinkAttemptOutcome }
   | { readonly kind: "failed"; readonly failure: LinkBatchFailure; readonly detail: string | null };
 
-export const linkBatchFailureLabel = (failure: LinkBatchFailure): string => {
+export const linkBatchFailureLabel = (failure: LinkBatchFailure, resolve: M = mSource): string => {
   switch (failure) {
     case "unreachable":
-      return "Unreachable";
+      return resolve(msg("Unreachable"));
     case "code_refused":
-      return "Pairing code refused";
+      return resolve(msg("Pairing code refused"));
     case "wrong_environment":
-      return "Another environment answered";
+      return resolve(msg("Another environment answered"));
     case "no_code":
-      return "Could not get a pairing code there";
+      return resolve(msg("Could not get a pairing code there"));
     case "other":
-      return "Could not link";
+      return resolve(msg("Could not link"));
   }
 };
 

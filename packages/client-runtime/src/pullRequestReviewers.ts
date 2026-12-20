@@ -2,14 +2,15 @@ import type {
   PullRequestReviewerCandidate,
   PullRequestReviewerCandidateList,
 } from "@cocode/contracts";
-import { foldSearchText } from "@cocode/shared/path";
+import { foldPullRequestCompletionSearch } from "@cocode/shared/pullRequestComposerTrigger";
 
+// Loaded rows retain the request state updated by mutations.
 export function mergeReviewerCandidates(
   loaded: ReadonlyArray<PullRequestReviewerCandidate>,
   searched: ReadonlyArray<PullRequestReviewerCandidate>,
   query: string,
 ): ReadonlyArray<PullRequestReviewerCandidate> {
-  const needle = foldSearchText(query.trim());
+  const needle = foldPullRequestCompletionSearch(query.trim());
   const key = (candidate: PullRequestReviewerCandidate) => `${candidate.kind}:${candidate.id}`;
   const known = new Set(loaded.map(key));
   const hostMatches = new Set(searched.map(key));
@@ -18,8 +19,8 @@ export function mergeReviewerCandidates(
       (candidate) =>
         hostMatches.has(key(candidate)) ||
         needle.length === 0 ||
-        foldSearchText(candidate.login).includes(needle) ||
-        foldSearchText(candidate.name ?? "").includes(needle),
+        foldPullRequestCompletionSearch(candidate.login).includes(needle) ||
+        foldPullRequestCompletionSearch(candidate.name ?? "").includes(needle),
     ),
     // The host matched these on its own terms, an email for one, so they are not narrowed again.
     ...searched.filter((candidate) => !known.has(key(candidate))),
@@ -69,6 +70,7 @@ export function reviewerCandidateView(
 } {
   const query = input.query.trim();
   const hostQuery = hostReviewerQuery(input);
+  // Only once the debounce has caught up, or rows matching the previous text would linger.
   const searched = hostQuery !== null && hostQuery === query;
   const candidates = mergeReviewerCandidates(
     input.loaded?.candidates ?? [],

@@ -1,12 +1,9 @@
-import {
-  AuthStandardClientScopes,
-  managedCapabilityDenial,
-  sessionGrantsScope,
-  type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-  type ManagedPolicySummary,
-  type SessionGrantInput,
+import { msg } from "gt-i18n";
+import { detailFromError, translatableDetail } from "../errors/translatable.ts";
+import type {
+  DesktopSshEnvironmentTarget,
+  EnvironmentId,
+  ExecutionEnvironmentDescriptor,
 } from "@cocode/contracts";
 import { resolveRemotePairingTarget } from "@cocode/shared/remote";
 import * as Clock from "effect/Clock";
@@ -30,16 +27,13 @@ import {
 } from "../environment/endpoint.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
-import * as Persistence from "../platform/persistence.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
-import { executeConnectedEnvironmentHttpRequest } from "../state/environmentHttpAuth.ts";
 import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
   type ConnectionCatalogEntry,
   type ConnectionCredential,
-  type ConnectionRoute,
   DpopConnectionCredential,
   SshConnectionProfile,
   SshConnectionRegistration,
@@ -49,19 +43,21 @@ import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./erro
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
+  ConnectionTransientError,
   SshConnectionTarget,
   type ConnectionAttemptError,
-  type PreparedConnection,
 } from "./model.ts";
+import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
-import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
+import { executeConnectedEnvironmentHttpRequest } from "../state/environmentHttpAuth.ts";
+import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import {
   connectionRouteId,
   connectionRoutes,
-  isCoCodeConnectRoute,
   isRelayLearnedRoute,
   routeEntry,
+  signsInThroughConnect,
   sshTargetKey,
 } from "./routes.ts";
 
@@ -80,6 +76,7 @@ export interface SshConnectionInput {
 
 export interface DirectPairingInput {
   readonly environmentId: EnvironmentId;
+  /** A route CoCode Connect found (`isRelayLearnedRoute`). */
   readonly routeId: string;
 }
 
@@ -103,6 +100,11 @@ export class ConnectionOnboarding extends Context.Service<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
+    /**
+     * Pairs this device with an address CoCode Connect found, using a code the host mints over the
+     * live Connect session and binds to this device's key. The host lists the new session like
+     * any paired device; a CoCode Connect sign-out removes it from this device.
+     */
     readonly pairDirectly: (
       input: DirectPairingInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
@@ -124,7 +126,9 @@ const resolvePairingTarget = Effect.fn("clientRuntime.connection.onboarding.reso
       catch: (cause) =>
         new ConnectionBlockedError({
           reason: "configuration",
-          detail: cause instanceof Error ? cause.message : "The pairing details are invalid.",
+          ...(cause instanceof Error
+            ? detailFromError(cause)
+            : translatableDetail(msg("The pairing details are invalid."))),
         }),
     });
   },
@@ -137,13 +141,15 @@ function bearerConnectionId(environmentId: EnvironmentId, httpBaseUrl: string): 
 function differentMachineError(label: string) {
   return new ConnectionBlockedError({
     reason: "configuration",
-    detail: `That address reaches ${label}, a different machine. Add it as its own environment instead.`,
+    ...translatableDetail(
+      msg`That address reaches ${{ host: label }}, a different machine. Add it as its own environment instead.`,
+    ),
   });
 }
 
-export const preparePairingRegistration = Effect.fn(
+const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
-)(function* (input: PairingConnectionInput, mode: "manual" | "direct" = "manual") {
+)(function* (input: PairingConnectionInput) {
   const target = yield* resolvePairingTarget(input);
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
@@ -155,9 +161,6 @@ export const preparePairingRegistration = Effect.fn(
     descriptor.environmentId !== input.expectedEnvironmentId
   ) {
     return yield* differentMachineError(descriptor.label);
-  }
-  if (mode === "direct" && !supportsDirectPairing(descriptor)) {
-    return yield* directPairingError("Update CoCode on this environment to pair directly.");
   }
   const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
@@ -210,9 +213,6 @@ export const preparePairingRegistration = Effect.fn(
           : mapRemoteEnvironmentError(error),
       ),
     );
-    if (mode === "direct" && access.token_type !== "DPoP") {
-      return yield* directPairingError("The host did not bind the session to this device key.");
-    }
     return new BearerConnectionRegistration({
       ...route,
       credential: new DpopConnectionCredential({
@@ -220,9 +220,6 @@ export const preparePairingRegistration = Effect.fn(
         expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
       }),
     });
-  }
-  if (mode === "direct") {
-    return yield* directPairingError("This device could not sign the pairing request.");
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,
@@ -256,45 +253,28 @@ const registerPairingConnection = Effect.fn(
 
 const DIRECT_PAIRING_REQUEST_TIMEOUT_MS = 8_000;
 
-function supportsDirectPairing(descriptor: ExecutionEnvironmentDescriptor | undefined) {
+/** Whether a host can bind a pairing code to this device's key and renew what it redeems. */
+export function supportsDirectPairing(
+  descriptor: Pick<ExecutionEnvironmentDescriptor, "capabilities"> | undefined,
+): boolean {
   return (
     descriptor?.capabilities.sessionKeyPairing === true &&
     descriptor.capabilities.accessTokenRenewal === true
   );
 }
 
-export function directPairingAllowed(
-  session: SessionGrantInput | null,
-  policy: ManagedPolicySummary | undefined,
-) {
-  return (
-    session !== null &&
-    managedCapabilityDenial(policy, "connect") === undefined &&
-    managedCapabilityDenial(policy, "remoteClients") === undefined &&
-    AuthStandardClientScopes.every((scope) => sessionGrantsScope(session, scope))
-  );
-}
-
-export function canPairDirectly(active: ConnectionRoute | undefined, prepared: PreparedConnection) {
-  return (
-    active !== undefined &&
-    isCoCodeConnectRoute(active) &&
-    prepared.httpAuthorization?._tag === "Dpop" &&
-    prepared.httpAuthorization.directConnection === undefined &&
-    supportsDirectPairing(prepared.descriptor)
-  );
-}
-
 const directPairingError = (detail: string) =>
-  new ConnectionBlockedError({ reason: "configuration", detail });
+  new ConnectionBlockedError({ reason: "configuration", ...translatableDetail(detail) });
 
 const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pairDirectly")(
   function* (input: DirectPairingInput) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const generation = yield* registry.relayGeneration;
     const saved = (yield* SubscriptionRef.get(registry.entries)).get(input.environmentId);
-    const routes = saved === undefined ? [] : connectionRoutes(saved);
-    const route = routes.find((candidate) => connectionRouteId(candidate.target) === input.routeId);
+    const savedRoutes = saved === undefined ? [] : connectionRoutes(saved);
+    const route = savedRoutes.find(
+      (candidate) => connectionRouteId(candidate.target) === input.routeId,
+    );
     const learned = route === undefined ? null : Option.getOrNull(route.profile);
     if (
       route === undefined ||
@@ -302,23 +282,29 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
       learned?._tag !== "BearerConnectionProfile"
     ) {
       return yield* directPairingError(
-        "Only an address CoCode Connect found can be paired directly.",
+        msg("Only an address CoCode Connect found can be paired directly."),
       );
     }
     const mintCode = Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
       if (prepared === null) {
-        return yield* directPairingError("Connect to this environment before pairing directly.");
+        return yield* new ConnectionTransientError({
+          reason: "endpoint-unavailable",
+          ...translatableDetail(msg("Connect to this environment before pairing directly.")),
+        });
       }
-      const active = routes.find(
+      const active = savedRoutes.find(
         (candidate) => connectionRouteId(candidate.target) === connectionRouteId(prepared.target),
       );
-      if (!canPairDirectly(active, prepared)) {
+      if (!signsInThroughConnect(active)) {
         return yield* directPairingError(
-          supportsDirectPairing(prepared.descriptor)
-            ? "Connect to this environment through CoCode Connect before pairing directly."
-            : "Update CoCode on this environment to pair directly.",
+          msg("Connect to this environment through CoCode Connect before pairing directly."),
+        );
+      }
+      if (!supportsDirectPairing(prepared.descriptor)) {
+        return yield* directPairingError(
+          msg("Update CoCode on this environment to pair directly."),
         );
       }
       return yield* executeConnectedEnvironmentHttpRequest({
@@ -328,12 +314,22 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
         timeoutMs: DIRECT_PAIRING_REQUEST_TIMEOUT_MS,
         request: ({ client, headers }) =>
           client.pairingCredential({ headers, payload: { bindToSessionKey: true } }),
-      }).pipe(Effect.mapError(mapRemoteEnvironmentError));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ConnectionTransientError({
+              reason: "remote-unavailable",
+              ...translatableDetail(
+                msg`The environment could not issue a pairing code: ${{ cause: cause.message }}`,
+              ),
+            }),
+        ),
+      );
     });
     const issued = yield* registry.run(input.environmentId, mintCode).pipe(
       Effect.catchTags({
         EnvironmentNotRegisteredError: () =>
-          Effect.fail(directPairingError("This environment is no longer saved.")),
+          Effect.fail(directPairingError(msg("This environment is no longer saved."))),
       }),
     );
     const revokeUnusedCode = registry
@@ -349,14 +345,15 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
         }),
       )
       .pipe(Effect.ignore);
-    const paired = yield* preparePairingRegistration(
-      {
-        host: learned.httpBaseUrl,
-        pairingCode: issued.credential,
-        expectedEnvironmentId: input.environmentId,
-      },
-      "direct",
-    ).pipe(Effect.onError(() => revokeUnusedCode));
+    // The code is redeemed only after the address answers as this environment.
+    const paired = yield* preparePairingRegistration({
+      host: learned.httpBaseUrl,
+      pairingCode: issued.credential,
+      expectedEnvironmentId: input.environmentId,
+    }).pipe(Effect.tapError(() => revokeUnusedCode));
+    if (paired.credential._tag !== "DpopConnectionCredential") {
+      return yield* directPairingError(msg("This device could not sign the pairing request."));
+    }
     const registration = new BearerConnectionRegistration({
       target: paired.target,
       credential: paired.credential,
@@ -368,7 +365,7 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
     });
     const directPairing = { generation, routeId: input.routeId };
     if (!(yield* registry.register(registration, { directPairing }))) {
-      return yield* directPairingError("The CoCode Connect account changed during pairing.");
+      return yield* directPairingError(msg("You signed out of CoCode Connect while pairing."));
     }
   },
 );
@@ -382,7 +379,7 @@ const reachesEnvironment = Effect.fn("clientRuntime.connection.onboarding.reache
       catch: () =>
         new ConnectionBlockedError({
           reason: "configuration",
-          detail: "The environment URL is invalid.",
+          ...translatableDetail(msg("The environment URL is invalid.")),
         }),
     });
     const descriptor = yield* fetchRemoteEnvironmentDescriptor({
@@ -438,7 +435,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   ) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
-      detail: "Only saved bearer environments can be edited.",
+      ...translatableDetail(msg("Only saved bearer environments can be edited.")),
     });
   }
 
@@ -446,17 +443,20 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   if (Option.isNone(credential)) {
     return yield* new ConnectionBlockedError({
       reason: "authentication",
-      detail: "The saved bearer credential is unavailable.",
+      ...translatableDetail(msg("The saved bearer credential is unavailable.")),
     });
   }
 
+  // The server names itself, so a new address keeps the saved name.
   const label = entry.target.label;
   const httpBaseUrl = yield* Effect.try({
     try: () => normalizeHttpBaseUrl(options.input.httpBaseUrl),
     catch: (cause) =>
       new ConnectionBlockedError({
         reason: "configuration",
-        detail: cause instanceof Error ? cause.message : "The environment URL is invalid.",
+        ...(cause instanceof Error
+          ? detailFromError(cause)
+          : translatableDetail(msg("The environment URL is invalid."))),
       }),
   });
   const connectionId = entry.target.connectionId;
@@ -520,7 +520,7 @@ const registerSshConnection = Effect.fn(
       );
       const { environmentId, label } = registration.target;
       // Once the write starts, its outcome must decide whether the tunnel is retained.
-      yield* Effect.gen(function* () {
+      const registered = yield* Effect.gen(function* () {
         if (
           input.expectedEnvironmentId !== undefined &&
           environmentId !== input.expectedEnvironmentId
@@ -536,6 +536,12 @@ const registerSshConnection = Effect.fn(
           (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
         ),
       );
+      if (registered) {
+        yield* registry.setCompatibility(environmentId, null);
+        yield* registry
+          .setEnabled(environmentId, true)
+          .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+      }
       return environmentId;
     }),
   );

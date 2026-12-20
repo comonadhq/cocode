@@ -1,24 +1,29 @@
 import {
+  ISSUE_SUMMARY_BATCH_LIMIT,
   WS_METHODS,
-  EnvironmentId,
+  type EnvironmentId,
   type IssueAssigneeCandidate,
   type IssueCandidates,
   type IssueComment,
+  type IssueCommentAudience,
   type IssueCommentsPage,
   type IssueDetail,
   type IssueLabelCandidate,
   type IssueListEntry,
-  IssueListInput,
+  type IssueListInput,
   type IssueListResult,
   type IssueMemoryDraftInput,
   type IssueRef,
-  IssueCandidatesInput,
+  type IssueSummary,
+  type IssueCandidatesInput,
 } from "@cocode/contracts";
+import * as Arr from "effect/Array";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import * as Request from "effect/Request";
+import * as RequestResolver from "effect/RequestResolver";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
@@ -30,15 +35,12 @@ import {
 } from "./runtime.ts";
 import { createLinkedThreadRefreshesAtomFamily } from "./pullRequests.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { PullRequestRefreshes } from "./pullRequestRefreshes.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { request } from "../rpc/client.ts";
+import { currentSession, request, requestInSession } from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
 
-/** One row's identity across list pages and detail reads; hosts compare case-insensitively. */
-export function issueEntryKey(
-  entry: Pick<IssueListEntry, "projectId" | "host" | "scope" | "key">,
-): string {
-  return `${entry.projectId}\u0000${entry.host.toLowerCase()}\u0000${entry.scope.toLowerCase()}\u0000${entry.key}`;
-}
+type IssueTarget = { readonly environmentId: EnvironmentId; readonly input: IssueRef };
 
 /** Full cross-tracker issue identity for session-isolated draft flows and single-flight keys. */
 export function issueIdentityKey(
@@ -73,6 +75,100 @@ export function issueMemoryDraftKey(
   ]);
 }
 
+class IssueSummaryRequest extends Request.Class<
+  {
+    ref: IssueRef;
+    session: RpcSession;
+    supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+  },
+  IssueSummary | null,
+  | Effect.Error<RpcSession["initialConfig"]>
+  | Effect.Error<ReturnType<typeof requestInSession<typeof WS_METHODS.issuesSummaries>>>
+> {}
+
+type IssueCommentDraft = {
+  readonly body: string;
+  readonly audience: IssueCommentAudience;
+  readonly posting: boolean;
+};
+
+const emptyCommentDraft: IssueCommentDraft = { body: "", audience: "internal", posting: false };
+const commentDrafts = Atom.make(new Map<string, IssueCommentDraft>()).pipe(Atom.keepAlive);
+const commentDraftFamily = Atom.family((key: string) =>
+  Atom.writable(
+    (get) => get(commentDrafts).get(key) ?? emptyCommentDraft,
+    (context, draft: IssueCommentDraft) => {
+      const drafts = new Map(context.get(commentDrafts));
+      if (draft.body === "" && draft.audience === "internal" && !draft.posting) {
+        drafts.delete(key);
+      } else {
+        drafts.set(key, draft);
+      }
+      context.set(commentDrafts, drafts);
+    },
+  ),
+);
+
+function commentDraftEnvironmentPrefix(environmentId: EnvironmentId) {
+  return `${JSON.stringify(environmentId)}:`;
+}
+
+export function issueCommentDraftAtom(environmentId: EnvironmentId, issueUrl: string) {
+  return commentDraftFamily(commentDraftEnvironmentPrefix(environmentId) + issueUrl);
+}
+
+export function clearIssueCommentDraftsEnvironment(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+) {
+  const prefix = commentDraftEnvironmentPrefix(environmentId);
+  const drafts = registry.get(commentDrafts);
+  const remaining = new Map([...drafts].filter(([key]) => !key.startsWith(prefix)));
+  if (remaining.size !== drafts.size) registry.set(commentDrafts, remaining);
+}
+
+type IssueCommentDraftAtom = ReturnType<typeof issueCommentDraftAtom>;
+
+export function editIssueCommentDraft(
+  registry: AtomRegistry.AtomRegistry,
+  atom: IssueCommentDraftAtom,
+  changes: Partial<Pick<IssueCommentDraft, "body" | "audience">>,
+) {
+  const draft = registry.get(atom);
+  if (!draft.posting) registry.set(atom, { ...draft, ...changes });
+}
+
+export function beginIssueCommentPost(
+  registry: AtomRegistry.AtomRegistry,
+  atom: IssueCommentDraftAtom,
+  dictatedBody?: string,
+) {
+  const draft = registry.get(atom);
+  const body = dictatedBody ?? draft.body;
+  if (draft.posting || body.trim().length === 0) return null;
+  const pending = { ...draft, body, posting: true };
+  registry.set(atom, pending);
+  return pending;
+}
+
+export function finishIssueCommentPost(
+  registry: AtomRegistry.AtomRegistry,
+  atom: IssueCommentDraftAtom,
+  pending: IssueCommentDraft,
+  sent: boolean,
+) {
+  if (registry.get(atom) === pending) {
+    registry.set(atom, sent ? emptyCommentDraft : { ...pending, posting: false });
+  }
+}
+
+/** One row's identity across list pages and detail reads; hosts compare case-insensitively. */
+export function issueEntryKey(
+  entry: Pick<IssueListEntry, "projectId" | "host" | "scope" | "key">,
+): string {
+  return `${entry.projectId}\u0000${entry.host.toLowerCase()}\u0000${entry.scope.toLowerCase()}\u0000${entry.key}`;
+}
+
 /**
  * Lay a continuation page over the rows already held. A page only covers the scopes it was asked
  * to continue, so rows from other scopes stay; a row the page repeats replaces the held one, so a
@@ -88,7 +184,13 @@ export function mergeIssueListPage(
   const byKey = new Map<string, IssueListEntry>();
   for (const entry of held) byKey.set(issueEntryKey(entry), entry);
   for (const entry of page) byKey.set(issueEntryKey(entry), entry);
-  return [...byKey.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  if (byKey.size < 2) return [...byKey.values()];
+  return Array.from(byKey.values(), (entry) => ({
+    entry,
+    updatedAt: Date.parse(entry.updatedAt),
+  }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map(({ entry }) => entry);
 }
 
 /** Older comments go in front: the detail carries the newest page and pages walk backwards. */
@@ -198,7 +300,7 @@ type IssueListRefreshMode = "manual" | "background";
  * the page, which knows which listings it is showing.
  */
 export function createIssueEnvironmentAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | PullRequestRefreshes | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
   const serialPerEnvironment = {
@@ -234,9 +336,81 @@ export function createIssueEnvironmentAtoms<R, E>(
       ),
     );
   });
+  // Links in different threads can mount in separate renders. Only share a read inside
+  // one live session and project binding, even when two projects have the same issue keys.
+  const resolver = RequestResolver.makeWith<IssueSummaryRequest>({
+    batchKey: ({ request }) => request.session,
+    delay: Effect.sleep("10 millis"),
+    collectWhile: () => true,
+    runAll: Effect.fnUntraced(function* (entries) {
+      const { session, supervisor } = entries[0].request;
+      // Mounted badges can reconnect before the sidebar sees the replacement server's config.
+      const config = yield* Effect.exit(session.initialConfig);
+      if (
+        Exit.isFailure(config) ||
+        config.value.environment.capabilities.gitLabIssueSummaries !== true
+      ) {
+        const unavailable = Exit.map(config, () => null);
+        for (const entry of entries) entry.completeUnsafe(unavailable);
+        return;
+      }
+      const groups = Arr.groupBy(entries, ({ request: { ref } }) =>
+        JSON.stringify([ref.projectId, ref.tracker, ref.host, ref.scope]),
+      );
+      yield* Effect.forEach(
+        Object.values(groups).flatMap((group) => Arr.chunksOf(group, ISSUE_SUMMARY_BATCH_LIMIT)),
+        Effect.fnUntraced(function* (batch) {
+          const { key: _key, ...scope } = batch[0].request.ref;
+          const result = yield* requestInSession(session, WS_METHODS.issuesSummaries, {
+            ...scope,
+            keys: [...new Set(batch.map(({ request }) => request.ref.key))],
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.map((items) => new Map(items.map((item) => [item.key, item]))),
+            Effect.exit,
+          );
+          for (const entry of batch) {
+            entry.completeUnsafe(
+              Exit.map(result, (items) => items.get(entry.request.ref.key) ?? null),
+            );
+          }
+        }),
+        { concurrency: 2, discard: true },
+      );
+    }),
+  });
+  const summary = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:issues:summary",
+    staleTimeMs: 30_000,
+    execute: Effect.fnUntraced(function* (ref: IssueRef) {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const session = yield* currentSession();
+      return yield* Effect.request(new IssueSummaryRequest({ ref, session, supervisor }), resolver);
+    }),
+  });
   type DetailRequest = ReturnType<typeof request<typeof WS_METHODS.issuesDetail>>;
   const detail = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:issues:detail",
+    onAnswer: (target: IssueTarget, issue: IssueDetail, registry) =>
+      Effect.sync(() => {
+        if (target.input.tracker !== "gitlab") return;
+        // Refresh an existing badge when the panel sees a change. A detail read alone
+        // must not start a summary request (including on older environments).
+        const linked = summary({
+          environmentId: target.environmentId,
+          input: detailRef(target.input),
+        });
+        const cache = linked.initialValueTarget ?? linked;
+        if (!registry.getNodes().has(cache)) return;
+        const current = AsyncResult.getOrElse(registry.get(cache), () => null);
+        if (
+          current?.updatedAt !== issue.updatedAt ||
+          current.state.category !== issue.state.category ||
+          current.commentCount !== issue.commentCount
+        ) {
+          registry.refresh(linked);
+        }
+      }),
     staleTimeMs: 30_000,
     execute: Effect.fnUntraced(function* (
       input: IssueRef,
@@ -261,9 +435,14 @@ export function createIssueEnvironmentAtoms<R, E>(
     key,
   });
   const refreshDetail = (
-    { environmentId, input }: { readonly environmentId: EnvironmentId; readonly input: IssueRef },
+    { environmentId, input }: IssueTarget,
     registry: AtomRegistry.AtomRegistry,
-  ) => Effect.sync(() => registry.refresh(detail({ environmentId, input: detailRef(input) })));
+  ) =>
+    Effect.sync(() => {
+      const target = { environmentId, input: detailRef(input) };
+      registry.refresh(detail(target));
+      if (input.tracker === "gitlab") registry.refresh(summary(target));
+    });
   const linkedThreadSignals = createLinkedThreadRefreshesAtomFamily(runtime);
   type ListRequest = ReturnType<typeof request<typeof WS_METHODS.issuesList>>;
   const listQuery = createEnvironmentQueryAtomFamily(runtime, {
@@ -321,6 +500,7 @@ export function createIssueEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    summary,
     detail,
     /** Marks a detail atom so its next read skips the server's shared copy of the issue. */
     oweDetailRefresh: owe,
@@ -393,24 +573,20 @@ export function createIssueEnvironmentAtoms<R, E>(
   };
 }
 
-const IssueListTargetSchema = Schema.Struct({
-  environmentId: EnvironmentId,
-  input: IssueListInput,
-});
-export type IssueListTarget = typeof IssueListTargetSchema.Type;
-const decodeIssueListTargets = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(IssueListTargetSchema)),
-);
+export interface IssueListTarget {
+  readonly environmentId: EnvironmentId;
+  readonly input: IssueListInput;
+}
 
 export interface MergedIssueList {
   /** One answer per environment that has one, in target order. */
   readonly answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>;
   /** The first environment that failed outright; the others may still have answered. */
-  readonly error: string | null;
+  readonly failure: Cause.Cause<unknown> | null;
   readonly isPending: boolean;
 }
 
-const NO_ISSUE_LISTS: MergedIssueList = { answers: [], error: null, isPending: false };
+const NO_ISSUE_LISTS: MergedIssueList = { answers: [], failure: null, isPending: false };
 
 function refreshFailed<Target, A, E>(
   registry: AtomRegistry.AtomRegistry,
@@ -430,39 +606,35 @@ function refreshFailed<Target, A, E>(
  * environment that fails contributes nothing rather than blanking the list. Retry reloads only
  * the environments that failed, so a read still in flight elsewhere is not restarted.
  */
-export function createMergedIssueListAtoms<E>(
-  {
-    list,
-    refreshList,
-  }: {
-    readonly list: (
-      target: IssueListTarget,
-    ) => Atom.Atom<AsyncResult.AsyncResult<IssueListResult, E>>;
-    readonly refreshList: (
-      registry: AtomRegistry.AtomRegistry,
-      target: IssueListTarget,
-      mode: IssueListRefreshMode,
-    ) => void;
-  },
-  formatError: (cause: Cause.Cause<E>) => string,
-) {
+export function createMergedIssueListAtoms<E>({
+  list,
+  refreshList,
+}: {
+  readonly list: (
+    target: IssueListTarget,
+  ) => Atom.Atom<AsyncResult.AsyncResult<IssueListResult, E>>;
+  readonly refreshList: (
+    registry: AtomRegistry.AtomRegistry,
+    target: IssueListTarget,
+    mode: IssueListRefreshMode,
+  ) => void;
+}) {
   const empty = Atom.make(NO_ISSUE_LISTS).pipe(Atom.withLabel("issues:merged-list:empty"));
-  const family = Atom.family((key: string) => {
-    const targets = decodeIssueListTargets(key);
-    return Atom.make((get): MergedIssueList => {
+  const family = Atom.family((key: string) =>
+    Atom.make((get): MergedIssueList => {
       const answers: Array<readonly [EnvironmentId, IssueListResult]> = [];
-      let error: string | null = null;
+      let failure: Cause.Cause<unknown> | null = null;
       let isPending = false;
-      for (const target of targets) {
+      for (const target of JSON.parse(key) as ReadonlyArray<IssueListTarget>) {
         const result = get(list(target));
         isPending ||= result.waiting;
-        if (result._tag === "Failure" && error === null) error = formatError(result.cause);
+        if (result._tag === "Failure" && failure === null) failure = result.cause;
         const value = Option.getOrNull(AsyncResult.value(result));
         if (value !== null) answers.push([target.environmentId, value]);
       }
-      return { answers, error, isPending };
-    }).pipe(Atom.withLabel(`issues:merged-list:${key}`));
-  });
+      return { answers, failure, isPending };
+    }).pipe(Atom.withLabel(`issues:merged-list:${key}`)),
+  );
   const refresh = (
     registry: AtomRegistry.AtomRegistry,
     targets: ReadonlyArray<IssueListTarget>,
@@ -498,55 +670,53 @@ export function createMergedIssueListAtoms<E>(
   };
 }
 
-const IssueCandidatesTargetSchema = Schema.Struct({
-  environmentId: EnvironmentId,
-  input: IssueCandidatesInput,
-});
-export type IssueCandidatesTarget = typeof IssueCandidatesTargetSchema.Type;
-const decodeIssueCandidatesTargets = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(IssueCandidatesTargetSchema)),
-);
+export interface IssueCandidatesTarget {
+  readonly environmentId: EnvironmentId;
+  readonly input: IssueCandidatesInput;
+}
 
 /** What a list filter can offer: the labels and people of every scope asked, each named once. */
 export interface MergedIssueCandidates {
   readonly labels: ReadonlyArray<IssueLabelCandidate>;
   readonly assignees: ReadonlyArray<IssueAssigneeCandidate>;
-  readonly error: string | null;
+  readonly failure: Cause.Cause<unknown> | null;
   readonly isPending: boolean;
   readonly truncated: boolean;
+  /** The scopes whose tracker can search people past the listed ones, such as by email. */
   readonly assigneeSearch: ReadonlyArray<IssueCandidatesTarget>;
 }
 
 const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
   labels: [],
   assignees: [],
-  error: null,
+  failure: null,
   isPending: false,
   truncated: false,
   assigneeSearch: [],
 };
 
-/** Fans out like the merged listing: a scope that fails leaves the others' answers in place. */
+/**
+ * Fans out like the merged listing: a scope that fails leaves the others' answers in place.
+ * Retry skips scopes that already answered or still have a request in flight.
+ */
 export function createMergedIssueCandidatesAtoms<E>(
   candidates: (
     target: IssueCandidatesTarget,
   ) => Atom.Atom<AsyncResult.AsyncResult<IssueCandidates, E>>,
-  formatError: (cause: Cause.Cause<E>) => string,
 ) {
   const empty = Atom.make(NO_ISSUE_CANDIDATES).pipe(Atom.withLabel("issues:candidates:empty"));
-  const family = Atom.family((key: string) => {
-    const targets = decodeIssueCandidatesTargets(key);
-    return Atom.make((get): MergedIssueCandidates => {
+  const family = Atom.family((key: string) =>
+    Atom.make((get): MergedIssueCandidates => {
       const labels = new Map<string, IssueLabelCandidate>();
       const assignees = new Map<string, IssueAssigneeCandidate>();
-      let error: string | null = null;
+      let failure: Cause.Cause<unknown> | null = null;
       let isPending = false;
       let truncated = false;
       const assigneeSearch: Array<IssueCandidatesTarget> = [];
-      for (const target of targets) {
+      for (const target of JSON.parse(key) as ReadonlyArray<IssueCandidatesTarget>) {
         const result = get(candidates(target));
         isPending ||= result.waiting;
-        if (result._tag === "Failure" && error === null) error = formatError(result.cause);
+        if (result._tag === "Failure" && failure === null) failure = result.cause;
         const value = Option.getOrNull(AsyncResult.value(result));
         if (value === null) continue;
         truncated ||= value.truncated;
@@ -559,13 +729,13 @@ export function createMergedIssueCandidatesAtoms<E>(
       return {
         labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
         assignees: [...assignees.values()].sort((a, b) => a.login.localeCompare(b.login)),
-        error,
+        failure,
         isPending,
         truncated,
         assigneeSearch,
       };
-    }).pipe(Atom.withLabel(`issues:candidates:${key}`));
-  });
+    }).pipe(Atom.withLabel(`issues:candidates:${key}`)),
+  );
   return {
     atom: (targets: ReadonlyArray<IssueCandidatesTarget>) =>
       targets.length === 0 ? empty : family(JSON.stringify(targets)),

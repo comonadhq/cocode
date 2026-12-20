@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - The bridge runs in the client, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- The bridge runs in the client, outside an Effect runtime.
 import { MCP_APP_PROTOCOL_VERSION, type McpAppReference } from "@cocode/shared/mcpApp";
 import * as Base64 from "effect/encoding/Base64";
 import * as Predicate from "effect/Predicate";
@@ -152,6 +152,11 @@ function isMcpContentBlock(block: unknown): boolean {
   return fields !== undefined && fields.every((field) => typeof block[field] === "string");
 }
 
+/**
+ * The MCP Apps SDK rejects the whole notification or response over one field it
+ * does not accept: null for an absent field (Codex sends `_meta: null`), or a
+ * content block MCP does not define, such as an image whose bytes storage stripped.
+ */
 function normalizeMcpAppToolResult(result: McpAppCallToolResult): McpAppCallToolResult {
   return {
     content: Array.isArray(result.content) ? result.content.filter(isMcpContentBlock) : [],
@@ -485,6 +490,8 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       }),
     dispose: () => {
       disposed = true;
+      for (const finish of hostRequests.values()) finish();
+      hostRequests.clear();
     },
   };
   return hostHandle;

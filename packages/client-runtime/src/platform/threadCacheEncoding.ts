@@ -18,8 +18,14 @@ import {
   StoredOrchestrationThreadSnapshot,
 } from "./orchestrationCache.ts";
 
+// Keep the full format for web/desktop; older clients discard compact records. 8 can hold
+// deferred-turn folds, which a client that reads only 6 would open as work-only folds.
 export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 8 as const;
 
+/**
+ * A thread followed live keeps every item it streams, so its projection can grow
+ * to hundreds of MB. Larger ones are not cached; reopening loads the bounded window.
+ */
 const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
 const ROWS_PER_CHUNK = 32;
@@ -27,6 +33,7 @@ const WORK_SLICE_MS = 2;
 
 const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
   ...fields,
+  // 6 predates deferred-turn folds, so it still reads.
   schemaVersion: Schema.Literals([6, COMPACT_THREAD_CACHE_SCHEMA_VERSION]),
   snapshot: fields.snapshot.mapFields((snapshotFields) => ({
     ...snapshotFields,
@@ -80,6 +87,7 @@ const encodeCompactEnvelope = Schema.encodeEffect(
 );
 const encodeMessageChunk = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson.fields.messages);
 const encodeRunChunk = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson.fields.runs);
+// Projection array codecs also filter unknown union members on decode; encode known rows directly.
 const encodeTurnItemChunk = Schema.encodeEffect(Schema.Array(OrchestrationV2TurnItemJson));
 const encodeVisibleRowHeaders = Schema.encodeEffect(
   Schema.Array(
@@ -105,27 +113,59 @@ interface EncodedRow {
 }
 
 /**
+ * Whether a stored thread record is absent or older than `sequence`, without decoding it. A
+ * record leads with its ids, then its snapshot's sequence; quotes inside an id are escaped, so
+ * the first match is that field. A record with no readable sequence is not older: a reader
+ * discards it.
+ */
+export function storedThreadIsOlderThan(raw: unknown, sequence: number): boolean {
+  if (raw === undefined) return true;
+  if (typeof raw !== "string") return false;
+  const stored = /"snapshot":\{"snapshotSequence":(\d+)[,}]/.exec(raw);
+  return stored !== null && Number(stored[1]) < sequence;
+}
+
+/**
  * Thread saves yield while encoding, so they can finish after a later save, a
- * removal, or an environment clear. Each takes a ticket when it starts; a save
- * writes only while no newer ticket exists for its thread or environment.
+ * removal, or an environment clear. Those supersede any save still in flight
+ * for the thread or environment; only in-flight saves are tracked.
  */
 export function makeThreadCacheWriteOrder() {
-  let latest = 0;
-  const tickets = new Map<string, number>();
+  const inFlight = new Map<string, { readonly environmentId: string; current: boolean }>();
   const threadKey = (environmentId: string, threadId: string) =>
     `${environmentId}\u0000${threadId}`;
+  const supersede = (key: string) => {
+    const save = inFlight.get(key);
+    if (save === undefined) return;
+    save.current = false;
+    inFlight.delete(key);
+  };
   return {
-    beginSave: (environmentId: string, threadId: string) => {
-      const ticket = ++latest;
-      const key = threadKey(environmentId, threadId);
-      tickets.set(key, ticket);
-      return () => tickets.get(key) === ticket && (tickets.get(environmentId) ?? 0) < ticket;
-    },
+    save: <A, E, R>(
+      environmentId: string,
+      threadId: string,
+      run: (isLatest: () => boolean) => Effect.Effect<A, E, R>,
+    ) =>
+      Effect.suspend(() => {
+        const key = threadKey(environmentId, threadId);
+        supersede(key);
+        const save = { environmentId, current: true };
+        inFlight.set(key, save);
+        return run(() => save.current).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (inFlight.get(key) === save) inFlight.delete(key);
+            }),
+          ),
+        );
+      }),
     removeThread: (environmentId: string, threadId: string) => {
-      tickets.set(threadKey(environmentId, threadId), ++latest);
+      supersede(threadKey(environmentId, threadId));
     },
     clearEnvironment: (environmentId: string) => {
-      tickets.set(environmentId, ++latest);
+      for (const [key, save] of inFlight) {
+        if (save.environmentId === environmentId) supersede(key);
+      }
     },
   };
 }
@@ -191,13 +231,15 @@ export function makeStoredThreadSnapshotEncoder(options: {
     const encodeVisibleRowsChunk = Effect.fnUntraced(function* (
       rows: ReadonlyArray<Projection["visibleTurnItems"][number]>,
     ) {
+      // Reuse encoded turnItems only by exact object identity; inherited rows can share IDs.
       const reusedIndices: Array<number> = [];
       const reusedHeaders: Array<
         Omit<Projection["visibleTurnItems"][number], "item"> & { readonly item: unknown }
       > = [];
       const freshIndices: Array<number> = [];
       const freshRows: Array<Projection["visibleTurnItems"][number]> = [];
-      for (const [index, row] of rows.entries()) {
+      for (let index = 0; index < rows.length; index++) {
+        const row = rows[index]!;
         const cachedItem = encodedTurnItems.get(row.item);
         if (cachedItem !== undefined) {
           reusedIndices.push(index);
@@ -275,6 +317,7 @@ export function makeStoredThreadSnapshotEncoder(options: {
         },
       });
     }
+    // The rest of the projection is not budgeted row by row; a huge one still stays out.
     return payload.length > maxJsonLength ? Option.none<string>() : Option.some(payload);
   });
 }

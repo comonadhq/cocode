@@ -126,7 +126,7 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
       "https://github.com/cocode/cocode/issues/123",
       "https://git.cafe/pingdotgg/cocode/issues/23897",
       "https://git.cafe/pingdotgg/cocode/pull/abc",
-      "https://git.cafe/pingdotgg/t3code",
+      "https://git.cafe/pingdotgg/cocode",
       "https://github.com/cocode/cocode/commit/0a1b2c3",
       "https://github.com/cocode/cocode",
       "https://github.com/cocode/cocode/pull/abc",
@@ -143,6 +143,16 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
     ]) {
       expect(parse(link), link).toBeNull();
     }
+  });
+});
+
+describe("sourceControlClients.parseCommitUrl", () => {
+  it("leaves a GitLab group page to no host, not even an any-host route", () => {
+    expect(
+      sourceControlClients.parseCommitUrl(
+        "https://gitlab.com/groups/gitlab-org/-/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
+    ).toBeNull();
   });
 });
 

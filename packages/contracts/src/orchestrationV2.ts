@@ -4799,6 +4799,8 @@ export const OrchestrationV2ThreadHistoryPage = withRecordIdTable(
     subagents: Schema.optionalKey(Schema.Array(OrchestrationV2Subagent)),
     messages: Schema.optionalKey(Schema.Array(OrchestrationV2ConversationMessage)),
     deferredTurn: Schema.optionalKey(Schema.Literal(true)),
+    detached: Schema.optionalKey(Schema.Literal(true)),
+    hasEarlierUserMessage: Schema.optionalKey(Schema.Literal(true)),
     idTable: IdTableMarker,
   }),
   () => null,
@@ -4953,6 +4955,7 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
     projectId: ProjectId,
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    threadIdTaken: Schema.optional(Schema.Literal(true)),
   },
 ) {}
 

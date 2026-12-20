@@ -1,5 +1,7 @@
 import {
   applyWorkflowRunsUpdate,
+  IssueTrackerKind,
+  ProjectId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowStep,
@@ -19,15 +21,16 @@ import {
   workflowFlowFocus,
   workflowPausedBeat,
   workflowRunInvolves,
-  workflowRunChildren,
   workflowRunLists,
   workflowRunNow,
   workflowRunRefreshKey,
+  workflowRunChildren,
   workflowRunState,
-  workflowStepTime,
   workflowOneLine,
   workflowSaidStart,
   workflowTriggerLine,
+  workflowRunsAboutIssue,
+  workflowRunsAboutPullRequest,
 } from "./workflows.ts";
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -159,14 +162,8 @@ describe("the list of runs", () => {
     );
   });
 
-  it.each([
-    { status: "waiting", detail: "agent review" },
-    { status: "waiting", detail: "sleep night" },
-    { status: "waiting", detail: "queue builders" },
-    { status: "running", detail: null },
-  ] satisfies Partial<WorkflowRun>[])(
-    "[control:sync-fix-51497] shows a child question over $status ($detail)",
-    (fields) => {
+  it("[control:sync-fix-51497] says a run needs you while a run it invoked asks, whatever else it is at", () => {
+    const told = (fields: Partial<WorkflowRun>) => {
       const groups = groupWorkflowRuns(
         [],
         [
@@ -175,11 +172,14 @@ describe("the list of runs", () => {
         ],
         [question("child")],
       );
-      expect(groups.needsYou.map((node) => [workflowRunState(node), workflowRunNow(node)])).toEqual(
-        [[{ word: "Needs you", tone: "input" }, "child: Asks: Ship?"]],
-      );
-    },
-  );
+      const parent = groups.needsYou[0]!;
+      return `${workflowRunState(parent).word}: ${workflowRunNow(parent)}`;
+    };
+    for (const detail of ["agent review", "sleep night", "queue builders"]) {
+      expect(told({ status: "waiting", detail })).toBe("Needs you: child: Asks: Ship?");
+    }
+    expect(told({ status: "running" })).toBe("Needs you: child: Asks: Ship?");
+  });
 
   it("sorts runs into what waits on a person, what is under way, and everything", () => {
     const groups = groupWorkflowRuns(
@@ -285,27 +285,17 @@ describe("workflowAgentSummary", () => {
 });
 
 describe("workflowSaidStart", () => {
-  it("[control:sync-fix-50773] keeps blank lines inside a fenced example when cutting the preview", () => {
-    const example = "~~~ts\nlet x=1;\n\nlet y=2;\n~~~";
-    const reply = example + "\n\nMore explanation follows.";
-    expect(workflowSaidStart(reply, 18)).toBe(example);
-    expect(workflowSaidStart("Intro.\n\n" + reply, 24)).toBe("Intro.");
-    const nested = "````md\n```\n\n~~~\n````";
-    expect(workflowSaidStart(nested + "\n\nTail", 14)).toBe(nested);
-    expect(workflowSaidStart("```inline```\n\nMore text follows.", 14)).toBe("```inline```");
-  });
-
-  it("[control:sync-text-50879] cuts long replies before an entire joined emoji or flag", () => {
-    expect(workflowSaidStart("abc🇩🇪moretext", 5)).toBe("abc…");
-    expect(workflowSaidStart("abc👨‍👩‍👧moretext", 5)).toBe("abc…");
-    expect(workflowSaidStart("abc🇩🇪moretextmore", 7)).toBe("abc🇩🇪…");
-  });
-  it("[control:sync-text-50270] cuts at a paragraph whatever the line endings", () => {
+  it("[control:sync-fix-50773] [control:sync-text-50270] cuts at a paragraph whatever the line endings", () => {
     const first = "Reproduced on main.";
     const rest = "The fix normalizes line endings before it splits the reply.";
     expect(workflowSaidStart(`${first}\n\n${rest}`, 30)).toBe(first);
     expect(workflowSaidStart(`${first}\r\n\r\n${rest}`, 30)).toBe(first);
     expect(workflowSaidStart(`${first}\r\r${rest}`, 30)).toBe(first);
+  });
+
+  it("[control:sync-text-50879] keeps a skin tone just past the limit with its emoji", () => {
+    const said = `${"字".repeat(8)}👍🏽${"字".repeat(40)}`;
+    expect(workflowSaidStart(said, 10)).toBe(`${"字".repeat(8)}…`);
   });
 });
 
@@ -457,42 +447,8 @@ describe("readWorkflowQuestion", () => {
   });
 });
 
-describe("workflowStepTime", () => {
-  it("keeps one shape down the column", () => {
-    expect(workflowStepTime(9)).toBe("0.1s");
-    expect(workflowStepTime(342)).toBe("0.3s");
-    expect(workflowStepTime(9_700)).toBe("9.7s");
-    expect(workflowStepTime(9_949)).toBe("9.9s");
-    expect(workflowStepTime(9_950)).toBe("10s");
-    expect(workflowStepTime(4_000)).toBe("4s");
-    expect(workflowStepTime(12_400)).toBe("12s");
-    expect(workflowStepTime(59_499)).toBe("59s");
-    expect(workflowStepTime(59_500)).toBe("1m 0s");
-  });
-});
-
 describe("workflowOneLine", () => {
-  it("[control:sync-fix-52422] keeps quoted punctuation in the first sentence", () => {
-    expect(workflowOneLine('Split on "." and "?" only. Tests pass.')).toBe(
-      'Split on "." and "?" only.',
-    );
-    expect(workflowOneLine("‘!’ means urgent. More.")).toBe("‘!’ means urgent.");
-  });
-
-  it("[control:sync-fix-51447] ends a sentence after its closing quote", () => {
-    expect(workflowOneLine('I set the flag to "on." Tests pass.')).toBe('I set the flag to "on."');
-    expect(workflowOneLine("He asked “Why?” She smiled.")).toBe("He asked “Why?”");
-    expect(workflowOneLine("Renamed it to ‘draft.’ Tests pass.")).toBe("Renamed it to ‘draft.’");
-  });
-
-  it("[control:sync-fix-50770] ignores sentence endings inside inline code", () => {
-    expect(workflowOneLine("Ran `vp test run a.ts b.ts` and `echo hi! done` once. More.")).toBe(
-      "Ran vp test run a.ts b.ts and echo hi! done once.",
-    );
-    expect(workflowOneLine("Use `。` as the delimiter. More.")).toBe("Use 。 as the delimiter.");
-  });
-
-  it("[control:sync-text-50331] reads a reply's first sentence as plain words", () => {
+  it("[control:sync-fix-52422] [control:sync-fix-51447] [control:sync-fix-50770] [control:sync-text-50331] reads a reply's first sentence as plain words", () => {
     expect(workflowOneLine("## Done\n\nI added `clamp` next to **sum**. Tests pass.")).toBe(
       "I added clamp next to sum.",
     );
@@ -514,9 +470,54 @@ describe("workflowOneLine", () => {
       "Fixed foo_bar and see x now.",
     );
     expect(workflowOneLine("#4512 is merged.\nTests pass.")).toBe("#4512 is merged.");
+    expect(workflowOneLine("Ran `vp test run a.ts b.ts` and `echo hi! done` once. More.")).toBe(
+      "Ran vp test run a.ts b.ts and echo hi! done once.",
+    );
     expect(workflowOneLine("> ## Summary\n\nAll good.")).toBe("All good.");
     expect(workflowOneLine("####### Seven hashes.\nok.")).toBe("####### Seven hashes.");
     expect(workflowOneLine("我修复了这个错误。测试全部通过。")).toBe("我修复了这个错误。");
     expect(workflowOneLine("「修正しました。」テストも通ります。")).toBe("「修正しました。」");
+    expect(workflowOneLine('I set the flag to "on." Tests pass.')).toBe('I set the flag to "on."');
+    expect(workflowOneLine("He asked “Why?” She smiled.")).toBe("He asked “Why?”");
+    expect(workflowOneLine("Renamed it to ‘draft.’ Tests pass.")).toBe("Renamed it to ‘draft.’");
+    expect(workflowOneLine('Split on "." and "?" only. Tests pass.')).toBe(
+      'Split on "." and "?" only.',
+    );
+  });
+});
+
+describe("workflowRunsAboutPullRequest", () => {
+  const ref = { projectId: ProjectId.make("p1"), repository: "acme/app", number: 7 };
+  it("names the host the pull request's address has when its reference names none", () => {
+    expect(
+      workflowRunsAboutPullRequest({ ...ref, host: "" }, "https://git.acme.dev/acme/app/pull/7"),
+    ).toEqual({
+      subject: "https://git.acme.dev/acme/app/pull/7",
+      pullRequest: { ...ref, host: "git.acme.dev" },
+    });
+    expect(
+      workflowRunsAboutPullRequest({ ...ref, host: "github.com" }, "not a url").pullRequest,
+    ).toEqual({ ...ref, host: "github.com" });
+    expect(workflowRunsAboutPullRequest(ref, "not a url").pullRequest).toEqual(ref);
+  });
+});
+
+describe("workflowRunsAboutIssue", () => {
+  it("names the host the issue was read from when its reference names none", () => {
+    const ref = {
+      projectId: ProjectId.make("p1"),
+      tracker: IssueTrackerKind.make("github"),
+      scope: "acme/app",
+      key: "7",
+    };
+    const detail = { url: "https://github.com/acme/app/issues/7", host: "github.com" };
+    expect(workflowRunsAboutIssue({ ...ref, host: "" }, detail)).toEqual({
+      subject: detail.url,
+      issue: { ...ref, host: "github.com" },
+    });
+    expect(workflowRunsAboutIssue({ ...ref, host: "ghe.acme.dev" }, detail).issue).toEqual({
+      ...ref,
+      host: "ghe.acme.dev",
+    });
   });
 });

@@ -27,7 +27,7 @@ it("delivers borrowed decoded frames, reports presentation failure, and discards
   vi.stubGlobal("EncodedVideoChunk", vi.fn());
   vi.stubGlobal(
     "WebSocket",
-    class extends EventTarget {
+    class {
       close() {}
     },
   );

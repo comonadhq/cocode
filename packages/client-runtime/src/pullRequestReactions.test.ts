@@ -1,7 +1,10 @@
-import type { PullRequestReaction, PullRequestReactionContent } from "@cocode/contracts";
+import { type PullRequestReaction, type PullRequestReactionContent } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyPendingPullRequestReactions } from "./pullRequestReactions.ts";
+import {
+  applyPendingPullRequestReactions,
+  retainPendingPullRequestReactions,
+} from "./pullRequestReactions.ts";
 
 function reaction(overrides: Partial<PullRequestReaction> = {}): PullRequestReaction {
   return {
@@ -47,5 +50,24 @@ describe("pending reactions", () => {
         pending([["heart", false]]),
       ),
     ).toEqual([]);
+  });
+
+  it("keeps in-flight toggles and saved toggles the host has not reported yet", () => {
+    const retained = retainPendingPullRequestReactions(
+      [reaction({ viewerHasReacted: true }), reaction({ content: "rocket" })],
+      new Map([
+        ["heart", { reacted: true }],
+        ["rocket", { reacted: true }],
+        ["eyes", { reacted: true, saved: true }],
+        ["laugh", { reacted: false }],
+        ["thumbs-up", { reacted: false, saved: true }],
+      ]),
+    );
+    expect([...retained]).toEqual([
+      ["heart", { reacted: true }],
+      ["rocket", { reacted: true }],
+      ["eyes", { reacted: true, saved: true }],
+      ["laugh", { reacted: false }],
+    ]);
   });
 });

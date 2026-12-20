@@ -1,4 +1,5 @@
-import { graphemePrefix } from "@cocode/shared/String";
+import { mSource, msg, part, plural } from "gt-i18n";
+import type { M } from "gt-i18n";
 import {
   type IssueRef,
   type PullRequestRef,
@@ -9,6 +10,7 @@ import {
   type WorkflowRun,
   type WorkflowRunDetail,
   type WorkflowRunReference,
+  type WorkflowRunsAboutInput,
   type WorkflowRunsSnapshot,
   type WorkflowRunSubject,
   type WorkflowStep,
@@ -17,7 +19,8 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { markdownLinkDestinationScanner } from "@cocode/shared/markdownLinks";
-import { formatDuration } from "@cocode/shared/orchestrationTiming";
+import { formatDuration } from "@cocode/shared/orchestrationTimingCopy";
+import { graphemeCutIndex } from "@cocode/shared/String";
 import { parseUrl } from "@cocode/shared/url";
 
 export interface WorkflowQuestionChoice {
@@ -278,12 +281,12 @@ export function defaultWorkflowRunId(groups: WorkflowRunGroups): string | null {
 }
 
 /** What starts a workflow, in words. */
-export function workflowTriggerLine(section: WorkflowSection): string {
-  if (section.triggers === null) return "No longer registered on this server";
-  if (section.invokedOnly) return "Runs as part of other workflows";
+export function workflowTriggerLine(section: WorkflowSection, resolve: M = mSource): string {
+  if (section.triggers === null) return resolve(msg("No longer registered on this server"));
+  if (section.invokedOnly) return resolve(msg("Runs as part of other workflows"));
   return section.triggers.length === 0
-    ? "Started by hand"
-    : `Starts on ${section.triggers.join(", ")}`;
+    ? resolve(msg("Started by hand"))
+    : resolve(msg`Starts on ${{ triggers: section.triggers.join(", ") }}`);
 }
 
 export type WorkflowListTab = "needs-you" | "running" | "all";
@@ -416,85 +419,90 @@ export function defaultWorkflowListTab(groups: WorkflowRunGroups): WorkflowListT
 const CHIP_TONES = 5;
 const CHIP_WORDS = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 
+// graphemeCutIndex walks back over a cluster on every call, so scan a bounded prefix: a chip shows at
+// most two graphemes, and real ones (ZWJ families with skin tones) stay well under this many code points.
+const CHIP_SCAN_CODE_POINTS = 32;
+
 function firstGraphemes(value: string, count: number): string {
-  let prefix = "";
-  let points = 0;
-  for (const char of value) {
-    prefix += char;
-    if (++points === 32) break;
-  }
+  const characters = [...value].slice(0, CHIP_SCAN_CODE_POINTS);
   let end = 0;
-  for (const char of prefix) {
-    end += char.length;
-    if (graphemePrefix(prefix, end).length === end && --count === 0) break;
+  for (let taken = 0; taken < count && end < characters.length; taken += 1) {
+    end += 1;
+    while (end < characters.length && graphemeCutIndex(characters, end) !== end) {
+      end += 1;
+    }
   }
-  return prefix.slice(0, end);
+  return characters.slice(0, end).join("");
 }
 
 /** A workflow's mark in the list: two letters and one of a few colours, the same every time. */
 export function workflowChip(name: string): { readonly letters: string; readonly tone: number } {
-  const [first, second] = name.match(CHIP_WORDS) ?? [];
+  const parts = name.match(CHIP_WORDS) ?? [];
   const letters =
-    first && second
-      ? firstGraphemes(first, 1) + firstGraphemes(second, 1)
-      : firstGraphemes(first ?? name, 2);
+    parts.length > 1
+      ? `${firstGraphemes(parts[0]!, 1)}${firstGraphemes(parts[1]!, 1)}`
+      : firstGraphemes(parts[0] ?? name, 2);
   let hash = 0;
-  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 9973;
+  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) % 9973;
   return { letters: letters.toUpperCase(), tone: hash % CHIP_TONES };
 }
 
 export type WorkflowRunTone = "input" | "failed" | "working" | "quiet" | "done";
 
 /** A run's state as the one word the thread list would use for it. */
-export function workflowRunState(node: WorkflowRunNode): {
+export function workflowRunState(
+  node: WorkflowRunNode,
+  resolve: M = mSource,
+): {
   readonly word: string;
   readonly tone: WorkflowRunTone;
 } {
   const { run } = node;
   const input = {
-    word: "Needs you",
+    word: resolve(msg({ context: "workflow run status: it waits on a person" })`Needs you`),
     tone: "input",
   } as const;
   const working = {
-    word: "Working",
+    word: resolve(msg({ context: "workflow run status" })`Working`),
     tone: "working",
   } as const;
   if (node.questions.length > 0) return input;
   switch (run.status) {
     case "paused":
       return {
-        word: "Paused",
+        word: resolve(msg({ context: "workflow run status" })`Paused`),
         tone: "failed",
       };
     case "running":
     case "waiting": {
+      // Something below it holds it up; say that over what it does meanwhile.
       if (node.children.some(needsPerson)) return input;
       if (run.status === "running") return working;
       const detail = run.detail ?? "";
       if (detail.startsWith("agent ")) return working;
       if (detail.startsWith("sleep ")) {
         return {
-          word: "Sleeping",
+          word: resolve(msg({ context: "workflow run status" })`Sleeping`),
           tone: "quiet",
         };
       }
       if (detail.startsWith("queue ")) {
         return {
-          word: "Queued",
+          word: resolve(msg({ context: "workflow run status: it waits for a free place" })`Queued`),
           tone: "quiet",
         };
       }
-      return { word: "Waiting", tone: "quiet" };
+      return { word: resolve(msg({ context: "workflow run status" })`Waiting`), tone: "quiet" };
     }
     case "completed":
-      return { word: "Done", tone: "done" };
+      return { word: resolve(msg({ context: "workflow run status" })`Done`), tone: "done" };
     case "stopped":
-      return { word: "Stopped", tone: "quiet" };
+      return { word: resolve(msg({ context: "workflow run status" })`Stopped`), tone: "quiet" };
     case "skipped":
-      return { word: "Skipped", tone: "quiet" };
+      return { word: resolve(msg({ context: "workflow run status" })`Skipped`), tone: "quiet" };
     case "cancelled":
       return {
-        word: "Cancelled",
+        word: resolve(msg({ context: "workflow run status" })`Cancelled`),
         tone: "quiet",
       };
   }
@@ -503,14 +511,16 @@ export function workflowRunState(node: WorkflowRunNode): {
 const firstLine = (text: string) => text.trim().split("\n", 1)[0]!.trim();
 
 /** What a run is at right now, as the line under its title. */
-export function workflowRunNow(node: WorkflowRunNode): string {
+export function workflowRunNow(node: WorkflowRunNode, resolve: M = mSource): string {
   const { run } = node;
   const detail = run.detail?.trim() ?? "";
   const asked = node.questions[0];
   if (asked !== undefined) {
     const more = node.questions.length - 1;
     const question = readWorkflowQuestion(asked).title;
-    return more > 0 ? `Asks: ${question} and ${more} more` : `Asks: ${question}`;
+    return more > 0
+      ? resolve(msg`Asks: ${{ question }} and ${{ more }} more`)
+      : resolve(msg`Asks: ${{ question }}`);
   }
   const below = flattenWorkflowRunNodes(node.children);
   const holding = below.find(
@@ -518,38 +528,50 @@ export function workflowRunNow(node: WorkflowRunNode): string {
   );
   switch (run.status) {
     case "paused":
-      return detail === "" ? "A step failed" : firstLine(detail);
+      return detail === "" ? resolve(msg("A step failed")) : firstLine(detail);
     case "running":
     case "waiting":
       if (holding !== undefined) {
-        return `${holding.run.title}: ${workflowRunNow(holding)}`;
+        return `${holding.run.title}: ${workflowRunNow(holding, resolve)}`;
       }
-      if (run.status === "running") return "Running its own steps";
+      if (run.status === "running") return resolve(msg("Running its own steps"));
       if (detail.startsWith("agent ")) {
-        return `${detail.slice(6)} is working`;
+        return resolve(msg`${{ step: detail.slice(6) }} is working`);
       }
       if (detail.startsWith("sleep ")) {
-        return `Sleeping at ${detail.slice(6)}`;
+        return resolve(msg`Sleeping at ${{ step: detail.slice(6) }}`);
       }
       if (detail.startsWith("queue ")) {
-        return `Queued for ${detail.slice(6)}`;
+        return resolve(msg`Queued for ${{ pool: detail.slice(6) }}`);
       }
       if (below.some((child) => child.run.endedAt === null)) {
         const open = below.filter((child) => child.run.endedAt === null);
-        return open.length === 1 ? `Runs ${open[0]!.run.title}` : `${open.length} runs under way`;
+        return open.length === 1
+          ? resolve(msg`Runs ${{ run: open[0]!.run.title }}`)
+          : resolve(
+              msg`${plural(
+                { count: open.length },
+                {
+                  one: part`${{ count: open.length }} run under way`,
+                  other: part`${{ count: open.length }} runs under way`,
+                },
+              )}`,
+            );
       }
-      return detail === "" ? "Waiting" : `Waiting for ${detail}`;
+      return detail === ""
+        ? resolve(msg({ context: "what a workflow run is doing now" })`Waiting`)
+        : resolve(msg`Waiting for ${{ step: detail }}`);
     case "completed": {
       const line = workflowResultLines(run.result)[0];
       if (line === undefined) {
-        return "Finished";
+        return resolve(msg({ context: "what a workflow run is doing now" })`Finished`);
       }
       return firstLine(line.label === null ? line.value : `${line.label}: ${line.value}`);
     }
     case "stopped":
     case "skipped":
     case "cancelled":
-      return detail === "" ? "Ended early" : firstLine(detail);
+      return detail === "" ? resolve(msg("Ended early")) : firstLine(detail);
   }
 }
 
@@ -908,36 +930,44 @@ export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">
 export function workflowSaidStart(said: string, limit: number): string | null {
   const normalized = said.replace(/\r\n?/g, "\n");
   if (normalized.length <= limit) return null;
+  // A blank line inside a fenced code block does not end a paragraph.
+  const parts = normalized.split(/(\n{2,})/);
   const paragraphs: string[] = [];
   let fence: string | null = null;
-  let paragraph = "";
-  for (const part of normalized.split(/(\n{2,})/)) {
-    if (part.startsWith("\n\n") && fence === null) {
-      paragraphs.push(paragraph);
-      paragraph = "";
-      continue;
-    }
-    paragraph += part;
+  for (let index = 0; index < parts.length; index += 2) {
+    const part = parts[index]!;
+    if (fence === null) paragraphs.push(part);
+    else paragraphs[paragraphs.length - 1] += `${parts[index - 1]}${part}`;
     for (const line of part.split("\n")) {
       const [, marker, rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-      if (!marker) continue;
+      if (marker === undefined) continue;
       if (fence === null) {
-        if (!marker.startsWith("`") || !rest.includes("`")) fence = marker;
-      } else if (marker.startsWith(fence) && !rest.trim()) {
+        if (!(marker[0] === "`" && rest.includes("`"))) fence = marker;
+      } else if (marker.startsWith(fence) && rest.trim() === "") {
         fence = null;
       }
     }
   }
-  paragraphs.push(paragraph);
-  let kept = paragraphs[0] ?? "";
+  let kept = paragraphs[0]!;
   for (const paragraph of paragraphs.slice(1)) {
     if (kept.length + paragraph.length + 2 > limit) break;
     kept = `${kept}\n\n${paragraph}`;
   }
   // One paragraph that runs on is cut at a word, which can still split markup but not a word.
+  // Text with no space before the limit, such as Chinese, is cut at the limit, never inside a
+  // character such as a flag or joined emoji.
   if (kept.length > limit * 2) {
     const space = kept.lastIndexOf(" ", limit);
-    kept = `${space > 0 ? kept.slice(0, space) : graphemePrefix(kept, limit)}…`;
+    if (space > 0) {
+      kept = `${kept.slice(0, space)}…`;
+    } else {
+      const characters = Array.from(kept.slice(0, Math.max(0, Math.ceil(limit)) + 2));
+      let end = 0;
+      for (let units = 0; units + characters[end]!.length <= limit; end++) {
+        units += characters[end]!.length;
+      }
+      kept = `${characters.slice(0, graphemeCutIndex(characters, end)).join("")}…`;
+    }
   }
   return kept === normalized ? null : kept;
 }
@@ -991,8 +1021,15 @@ export function workflowStepReferences(
 
 const tenthFormats = new Map<string | undefined, Intl.NumberFormat>();
 
-/** A step's time in one shape down a column: 0.3s, 9.7s, 12s, then minutes. */
-export function workflowStepTime(ms: number, locale?: string | undefined): string {
+/**
+ * A step's time in one shape down a column: 0.3s, 9.7s, 12s, then minutes. `locale` is the app's
+ * formatting locale; `undefined` follows the host's, like `Intl`.
+ */
+export function workflowStepTime(
+  ms: number,
+  resolve: M = mSource,
+  locale: string | undefined,
+): string {
   if (ms < 9_950 && ms % 1000 !== 0) {
     let format = tenthFormats.get(locale);
     if (!format) {
@@ -1004,11 +1041,11 @@ export function workflowStepTime(ms: number, locale?: string | undefined): strin
     }
     // Round with toFixed first: Intl rounds 1.45 up to 1.5, where the column has always read 1.4.
     const seconds = format.format(Number((Math.max(ms, 100) / 1000).toFixed(1)));
-    return `${seconds}s`;
+    return resolve(msg`${{ seconds }}s`);
   }
   const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  return formatDuration(ms);
+  if (seconds < 60) return resolve(msg`${{ seconds }}s`);
+  return formatDuration(ms, resolve);
 }
 
 function stripMarkdownLinks(text: string): string {
@@ -1120,7 +1157,54 @@ export function workflowOneLine(text: string): string {
       /(?<![/\\*])(?!\*\.[\p{L}\p{N}_{*])(\*{1,3})(?![*/])(\S(?:.*?\S)??)(?<![/\\*])\1(?!\*)/gu,
       "$2",
     );
+  // CJK sentences end in full-width marks with no space after them, before any closing quote.
+  // Code is still a placeholder here, so its punctuation never ends the sentence.
   const end = /(?<!(?:^|\s)["'“‘])[.!?]["'”’]?(?=\s|$)|[。！？]["'”’）」』]?/.exec(plain);
   const sentence = end === null ? plain : plain.slice(0, end.index + end[0].length);
   return sentence.replace(/\0(\d+)\0/g, (match, index: string) => code[Number(index)] ?? match);
+}
+
+/**
+ * What asks a server for the runs about a pull request: its web address and its reference, with
+ * the host that address names when the reference has none, as the server keeps subjects by host.
+ */
+export function workflowRunsAboutPullRequest(
+  ref: Pick<PullRequestRef, "projectId" | "repository" | "number"> & {
+    readonly host?: string | undefined;
+  },
+  url: string,
+): WorkflowRunsAboutInput {
+  const host = ref.host === undefined || ref.host === "" ? parseUrl(url)?.hostname : ref.host;
+  return {
+    subject: url,
+    pullRequest: {
+      projectId: ref.projectId,
+      repository: ref.repository,
+      number: ref.number,
+      ...(host === undefined || host === "" ? {} : { host }),
+    },
+  };
+}
+
+/**
+ * What asks a server for the runs about an issue: its web address and its reference, with the
+ * host the issue was read from when the reference has none.
+ */
+export function workflowRunsAboutIssue(
+  ref: Pick<IssueRef, "projectId" | "tracker" | "scope" | "key"> & {
+    readonly host?: string | undefined;
+  },
+  detail: { readonly url: string; readonly host: string },
+): WorkflowRunsAboutInput {
+  const host = ref.host === undefined || ref.host === "" ? detail.host : ref.host;
+  return {
+    subject: detail.url,
+    issue: {
+      projectId: ref.projectId,
+      tracker: ref.tracker,
+      scope: ref.scope,
+      key: ref.key,
+      ...(host === "" ? {} : { host }),
+    },
+  };
 }

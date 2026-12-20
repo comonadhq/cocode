@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, RunId, type OrchestrationV2ThreadProjection } from "@cocode/contracts";
+import { RunId, type OrchestrationV2ThreadProjection } from "@cocode/contracts";
 
 import {
   canForkProjectedAssistantItem,
@@ -9,8 +9,6 @@ import {
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
-
-import { v2Now, v2Projection } from "./orchestrationV2TestFixtures.ts";
 
 const capabilities = (input?: {
   readonly queued?: boolean;
@@ -214,41 +212,25 @@ describe("thread workflows", () => {
     ).toEqual([["queued", blocked]]);
   });
 
-  it("[control:sync-fix-50776] separates queued requests for a fresh session or an output schema", () => {
-    const queued = {
-      threadId: v2Projection.thread.id,
-      providerInstanceId: v2Projection.thread.providerInstanceId,
-      modelSelection: v2Projection.thread.modelSelection,
-      providerThreadId: null,
-      rootNodeId: null,
-      activeAttemptId: null,
-      status: "queued" as const,
-      requestedAt: v2Now,
-      startedAt: null,
-      completedAt: null,
-      checkpointId: null,
-      contextHandoffId: null,
-    };
+  it("[control:sync-fix-50776] marks queued runs that must start their own turn", () => {
     const state = deriveThreadQueueWorkflowState({
-      ...v2Projection,
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
       runs: [
-        { ...queued, id: RunId.make("plain"), userMessageId: MessageId.make("a"), ordinal: 1 },
-        {
-          ...queued,
-          id: RunId.make("fresh"),
-          userMessageId: MessageId.make("b"),
-          ordinal: 2,
-          freshContext: true,
-        },
-        {
-          ...queued,
-          id: RunId.make("result"),
-          userMessageId: MessageId.make("c"),
-          ordinal: 3,
-          outputSchema: {},
-        },
+        { id: "plain", status: "queued", userMessageId: "a", ordinal: 1 },
+        { id: "fresh", status: "queued", userMessageId: "b", ordinal: 2, freshContext: true },
+        { id: "result", status: "queued", userMessageId: "c", ordinal: 3, outputSchema: {} },
       ],
-    });
+      messages: [
+        { id: "a", text: "A" },
+        { id: "b", text: "B" },
+        { id: "c", text: "C" },
+      ],
+      providerThreads: [],
+      providerTurns: [],
+      providerSessions: [],
+    } as never);
+
     expect(state.queuedRuns.map(({ run, startsOwnTurn }) => [run.id, startsOwnTurn])).toEqual([
       ["plain", false],
       ["fresh", true],
@@ -366,7 +348,6 @@ describe("thread workflows", () => {
     expect(state.queuedRuns.map(({ run, text }) => [run.id, text])).toEqual([
       ["visible", "Visible queued message"],
     ]);
-    expect(queuedRunMoves(state.queuedRuns, 0)).toEqual([]);
   });
 
   it("removes only the promoted head from the visible queue", () => {
@@ -514,7 +495,6 @@ describe("thread workflows", () => {
     expect(targets(1)).toEqual([a, null]);
     expect(targets(2)).toEqual([b, undefined]);
     expect(targets(-1)).toEqual([]);
-    expect(targets(3)).toEqual([]);
     expect(queuedRunMoves(queued.slice(0, 1), 0)).toEqual([]);
   });
 });

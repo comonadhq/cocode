@@ -111,6 +111,7 @@ export function hiddenThreadKeys(
       hiddenByKey.set(key, hidden);
       return hidden;
     }
+    // Seed before following the parent so a malformed cycle ends visible.
     hiddenByKey.set(key, false);
     const hidden = isHidden(parentKey);
     hiddenByKey.set(key, hidden);

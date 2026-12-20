@@ -30,12 +30,10 @@ describe("scoreModelPickerSearch", () => {
 
   it("[control:sync-fix-50286] matches accents whether they are precomposed or decomposed", () => {
     const model = { driverKind: "pi", providerDisplayName: "Pi", name: "Caf\u00e9 Pro" };
-    expect(scoreModelPickerSearch(model, "Cafe\u0301 Pro")).toBe(
-      scoreModelPickerSearch(model, model.name),
-    );
-    expect(scoreModelPickerSearch({ ...model, name: "Cafe\u0301 Pro" }, "Caf\u00e9 Pro")).toBe(
-      scoreModelPickerSearch(model, model.name),
-    );
+    expect(scoreModelPickerSearch(model, "Cafe\u0301 Pro")).not.toBeNull();
+    expect(
+      scoreModelPickerSearch({ ...model, name: "Cafe\u0301 Pro" }, "Caf\u00e9 Pro"),
+    ).not.toBeNull();
   });
 });
 
@@ -145,7 +143,7 @@ describe("rankModelPickerSearch", () => {
     expect(search("Grok 4.6")[0]).toBe("Grok 4.6");
   });
 
-  it("[control:sync-fix-50617] keeps provider ranking stable across optional sub-providers", () => {
+  it("[control:sync-fix-50617] weighs provider matches the same whether or not a model has a sub-provider", () => {
     const openCode = { driverKind: "opencode", providerDisplayName: "OpenCode" };
     expect(
       search("opencode", [

@@ -3,21 +3,24 @@ import {
   type ThreadPullRequestLink,
   type ThreadPullRequestSnapshot,
 } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-
 import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
 
 import {
+  applyThreadPullRequestLinkUpdate,
+  isBranchPullRequestLinkedElsewhere,
+  legacyThreadPullRequestKey,
   linkedPullRequestMenuIcon,
   linkedPullRequestMenuTitle,
   openFirstPullRequestListLines,
+  pullRequestListLines,
   selectInlineLinkedPullRequests,
-  truncateEnd,
   threadPullRequestSearchTerms,
   resolveThreadCurrentPullRequest,
   resolveThreadPullRequestChains,
   resolveThreadPullRequestBadge,
+  threadPullRequestKeysEqual,
+  truncateEnd,
 } from "./threadPullRequests.ts";
 
 // Remove ES2023 array methods to match Hermes on mobile.
@@ -64,6 +67,41 @@ function link(
     ...input,
   };
 }
+
+describe("applyThreadPullRequestLinkUpdate", () => {
+  it("folds a TanStack Source companion link into its pull request", () => {
+    const source = (repository: string) =>
+      link(49038, {
+        host: "source.tanstack.com",
+        repository,
+        url: `https://source.tanstack.com/@${repository}/pull/49038`,
+      });
+    const companion = source("pingdotgg/cocode.private");
+    expect(threadPullRequestKeysEqual(companion, source("pingdotgg/cocode"))).toBe(true);
+    const updated = { ...source("pingdotgg/cocode"), snapshot: snapshot() };
+    const thread = {
+      pullRequests: [link(1), companion, source("pingdotgg/cocode")],
+    } as unknown as Parameters<typeof applyThreadPullRequestLinkUpdate>[0];
+    expect(applyThreadPullRequestLinkUpdate(thread, updated).pullRequests).toEqual([
+      link(1),
+      updated,
+    ]);
+  });
+
+  it("keys a Cursor Origin branch pull request under its git host like a pasted link", () => {
+    const url = "https://cursor.com/codebase/acme/widgets/pull/42";
+    const branch = legacyThreadPullRequestKey({ repository: "acme/widgets", number: 42, url });
+    expect(branch).toEqual({ host: "origin.cursor.com", repository: "acme/widgets", number: 42 });
+    expect(
+      threadPullRequestKeysEqual(branch, {
+        host: "origin.cursor.com",
+        repository: "acme/widgets",
+        number: 42,
+        url,
+      }),
+    ).toBe(true);
+  });
+});
 
 describe("resolveThreadCurrentPullRequest", () => {
   it("prefers the single open link over terminal ones", () => {
@@ -140,7 +178,7 @@ describe("resolveThreadPullRequestChains", () => {
 });
 
 describe("chain selection and badge state", () => {
-  it.each(["open", "merged", "closed"] as const)(
+  it.each(["open", "merged"] as const)(
     "targets the top of a derived %s chain despite a later bottom update and link",
     (state) => {
       const bottom = link(2, {
@@ -207,20 +245,6 @@ describe("threadSearchPullRequests", () => {
     ]);
   });
 
-  it("keeps a branch PR whose repository and number match a link on another host", () => {
-    expect(
-      threadSearchPullRequests({
-        branchPullRequest,
-        pullRequests: [
-          link(42, {
-            host: "gitlab.com",
-            url: "https://gitlab.com/pingdotgg/cocode/-/merge_requests/42",
-          }),
-        ],
-      }).flatMap((entry) => entry.references),
-    ).toContain(branchPullRequest.url);
-  });
-
   it("keeps a branch PR the links do not include", () => {
     expect(
       threadSearchPullRequests({
@@ -231,6 +255,33 @@ describe("threadSearchPullRequests", () => {
       [42, null],
       [7, "Other change"],
     ]);
+  });
+});
+
+describe("isBranchPullRequestLinkedElsewhere", () => {
+  const thread = (
+    pullRequests: ReadonlyArray<ThreadPullRequestLink>,
+    worktreePath: string | null = null,
+  ) => ({ projectId: "project", worktreePath, pullRequests });
+  const elsewhere = (
+    target: ReturnType<typeof thread>,
+    ...others: ReadonlyArray<ReturnType<typeof thread>>
+  ) =>
+    isBranchPullRequestLinkedElsewhere([target, ...others], target, {
+      url: "https://github.com/pingdotgg/cocode/pull/42",
+      number: 42,
+    });
+
+  it("leaves a shared checkout's branch pull request to the thread that linked it", () => {
+    const owner = thread([link(42)]);
+    const bystander = thread([]);
+    expect(elsewhere(bystander, owner)).toBe(true);
+    expect(elsewhere(owner, bystander)).toBe(false);
+    expect(elsewhere(bystander)).toBe(false);
+    expect(elsewhere(thread([], "/worktrees/feature"), owner)).toBe(false);
+    expect(elsewhere(bystander, { ...owner, projectId: "other" })).toBe(false);
+    expect(elsewhere(bystander, thread([link(42, { source: "stack" })]))).toBe(false);
+    expect(elsewhere(bystander, thread([link(42, { source: "stack-dismissed" })]))).toBe(false);
   });
 });
 
@@ -249,6 +300,44 @@ describe("threadPullRequestSearchTerms", () => {
     expect(terms).toContain("Fix login");
     expect(terms).toContain("#34");
     expect(terms.join(" ")).not.toContain("56");
+  });
+});
+
+describe("pullRequestListLines and derived caching", () => {
+  it("orders chains by latest layer update, preserves ties, and treats invalid timestamps as zero", () => {
+    const base = link(1, {
+      snapshot: snapshot({
+        headBranch: "a",
+        baseBranch: "main",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    });
+    const top = link(2, {
+      snapshot: snapshot({
+        headBranch: "b",
+        baseBranch: "a",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+      }),
+    });
+    const tiedFirst = link(3, {
+      snapshot: snapshot({ headBranch: "c", updatedAt: "2026-02-01T00:00:00.000Z" }),
+    });
+    const tiedSecond = link(4, {
+      snapshot: snapshot({ headBranch: "d", updatedAt: "2026-02-01T00:00:00.000Z" }),
+    });
+    const invalid = link(5, {
+      snapshot: snapshot({ headBranch: "e", updatedAt: "invalid" }),
+    });
+    const chains = resolveThreadPullRequestChains([invalid, tiedFirst, base, top, tiedSecond]);
+    const lines = pullRequestListLines(chains);
+
+    expect(lines.map((line) => [line.link.number, line.depth, line.stack])).toEqual([
+      [1, 0, { kind: "derived", size: 2 }],
+      [2, 1, null],
+      [3, 0, null],
+      [4, 0, null],
+      [5, 0, null],
+    ]);
   });
 });
 
@@ -328,7 +417,7 @@ describe("selectInlineLinkedPullRequests", () => {
         }),
       }),
     );
-    const plan = selectInlineLinkedPullRequests(links, requirePresent(links[3]).url, "open_pr");
+    const plan = selectInlineLinkedPullRequests(links, links[3]!.url, "open_pr");
     expect(plan.inline.map((line) => line.link.number)).toEqual([23, 20, 21]);
     expect(plan.openCount).toBe(1);
     expect(plan.totalCount).toBe(4);

@@ -1,13 +1,15 @@
+import { msg } from "gt-i18n";
+import { translatableMessage } from "../errors/translatable.ts";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
-  type ScopedThreadRef,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -15,7 +17,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
-import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
+import { arrayElementsEqual } from "./entities.ts";
 import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./runtime.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 
@@ -101,7 +103,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
       if (Option.isNone(session)) {
         return yield* new EnvironmentRpcUnavailableError({
           environmentId: supervisor.target.environmentId,
-          message: "The environment has no session.",
+          ...translatableMessage(msg("The environment has no session.")),
         });
       }
       // A config failure fails the read: an empty family would read as "the thread is gone".
@@ -140,11 +142,10 @@ export function createThreadFamilyAtoms<R, ER, E>(
     if (generation !== 0) registry.refresh(queryFor(environmentId, threadId, generation));
   };
 
-  const mountsAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make(EMPTY_MOUNTS).pipe(
-      Atom.keepAlive,
-      Atom.withLabel(`environment-thread-family-mounts:${environmentId}`),
-    ),
+  // Mounts can precede the first list subscriber. A debug label on this long-lived
+  // atom can retain the last merged snapshot through its captured stack.
+  const mountsAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make(EMPTY_MOUNTS).pipe(Atom.keepAlive),
   );
 
   const familyRowsAtom = Atom.family((key: string) =>
@@ -200,8 +201,59 @@ export function createThreadFamilyAtoms<R, ER, E>(
     return release;
   };
 
+  /**
+   * `read()` once the thread's family is merged in, or once its read fails or `timeoutMs` passes,
+   * for a handler that needs a row the shell left out (a finished subagent) once.
+   */
+  const readWithFamily = <A>(
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    read: () => A,
+    timeoutMs = 5_000,
+    signal?: AbortSignal,
+  ): Promise<A> => {
+    if (signal?.aborted) {
+      return Promise.resolve().then(read);
+    }
+    const release = mount(registry, environmentId, threadId);
+    return new Promise<A>((resolve, reject) => {
+      let done = false;
+      let unsubscribe: (() => void) | undefined;
+      let timeoutFiber: Fiber.Fiber<void> | undefined;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        signal?.removeEventListener("abort", finish);
+        if (timeoutFiber !== undefined) {
+          Effect.runFork(Fiber.interrupt(timeoutFiber));
+        }
+        unsubscribe?.();
+        try {
+          resolve(read());
+        } catch (error) {
+          reject(error);
+        } finally {
+          release();
+        }
+      };
+      signal?.addEventListener("abort", finish, { once: true });
+      timeoutFiber = Effect.runFork(
+        Effect.sleep(timeoutMs).pipe(Effect.andThen(Effect.sync(finish))),
+      );
+      unsubscribe = registry.subscribe(
+        familyAtom(familyKey(environmentId, threadId)),
+        (result) => {
+          if (threadFamilyRead(result) !== "pending") finish();
+        },
+        { immediate: true },
+      );
+      if (done) unsubscribe();
+    });
+  };
+
   const mountAtom = Atom.family((key: string) => {
-    const { environmentId, threadId } = parseThreadKey(key);
+    const [environmentId, threadId] = JSON.parse(key) as [EnvironmentId, ThreadId, string];
     return Atom.make((get) => {
       const release = mount(get.registry, environmentId, threadId);
       get.addFinalizer(release);
@@ -210,51 +262,54 @@ export function createThreadFamilyAtoms<R, ER, E>(
   });
 
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) => {
-    let previous: {
+    interface FamilySnapshot {
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly removedAt: ReadonlyMap<ThreadId, number>;
       readonly families: ReadonlyArray<OrchestrationV2ThreadFamily>;
       readonly merged: OrchestrationV2ShellSnapshot;
-    } | null = null;
-    return Atom.make((get): OrchestrationV2ShellSnapshot | null => {
+    }
+    const view = Atom.make((get): FamilySnapshot | null => {
       const state = shellStateValue(get(shellStateAtom(environmentId)));
       const snapshot = state === null ? null : Option.getOrNull(state.snapshot);
       const mounts = get(mountsAtom(environmentId));
-      if (snapshot === null || state === null || mounts.size === 0) return snapshot;
+      if (snapshot === null || state === null) return null;
+      const previous = Option.getOrNull(get.self<FamilySnapshot | null>());
       // A read from before the latest authoritative snapshot can hold threads removed before it,
       // and that snapshot cleared those removals; such reads (a cached search) wait for new ones.
       const cut = snapshot.olderSettled?.asOfSequence ?? 0;
-      const families = [...mounts.values()].flatMap(({ rows }) =>
-        get(rows).filter((read) => read.snapshotSequence >= cut),
-      );
+      const families =
+        mounts.size === 0
+          ? EMPTY_READS
+          : [...mounts.values()].flatMap(({ rows }) =>
+              get(rows).filter((read) => read.snapshotSequence >= cut),
+            );
       // Most shell updates move only the cursor. With the same rows, removals and families, keep
       // the merged rows so thread lists skip their rebuild.
-      const unchanged =
+      let merged = snapshot;
+      if (
         previous !== null &&
         previous.snapshot.threads === snapshot.threads &&
         previous.removedAt === state.removedAt &&
-        arrayElementsEqual(previous.families, families);
-      if (unchanged && previous !== null && previous.snapshot === snapshot) return previous.merged;
-      let merged: OrchestrationV2ShellSnapshot;
-      if (unchanged && previous !== null) {
-        merged =
-          previous.merged === previous.snapshot
-            ? snapshot
-            : { ...snapshot, threads: previous.merged.threads };
-      } else {
+        arrayElementsEqual(previous.families, families)
+      ) {
+        if (previous.snapshot === snapshot) return previous;
+        if (previous.merged !== previous.snapshot) {
+          merged = { ...snapshot, threads: previous.merged.threads };
+        }
+      } else if (families.length > 0) {
         const extras = threadFamilyRowsMissingFromShell({
           shellThreads: snapshot.threads,
           removedAt: state.removedAt,
           families,
         });
-        merged =
-          extras.length === 0
-            ? snapshot
-            : { ...snapshot, threads: [...snapshot.threads, ...extras] };
+        if (extras.length > 0) merged = { ...snapshot, threads: [...snapshot.threads, ...extras] };
       }
-      previous = { snapshot, removedAt: state.removedAt, families, merged };
-      return merged;
-    }).pipe(Atom.withLabel(`environment-snapshot-with-families:${environmentId}`));
+      return { snapshot, removedAt: state.removedAt, families, merged };
+    });
+    return view.pipe(
+      Atom.map((value) => value?.merged ?? null),
+      Atom.withLabel(`environment-snapshot-with-families:${environmentId}`),
+    );
   });
 
   return {
@@ -263,9 +318,12 @@ export function createThreadFamilyAtoms<R, ER, E>(
     /** The current generation's family read, for decisions that need a settled answer. */
     familyAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       familyAtom(familyKey(environmentId, threadId)),
-    mountAtom: (ref: ScopedThreadRef) => mountAtom(threadKey(ref)),
+    /** Atom that mounts a thread's family for as long as it has a subscriber (for `useAtomMount`). */
+    mountAtom: (environmentId: EnvironmentId, threadId: ThreadId, scope = "default") =>
+      mountAtom(JSON.stringify([environmentId, threadId, scope])),
     mount,
     mountRows,
+    readWithFamily,
     refresh,
   };
 }

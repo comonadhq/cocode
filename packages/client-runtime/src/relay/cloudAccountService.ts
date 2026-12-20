@@ -8,11 +8,22 @@ import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
 export interface CloudAccountSource {
   readonly addListener: (
     listener: (resources: {
+      readonly client?: { readonly id?: string | null | undefined } | null | undefined;
       readonly user?: { readonly id: string } | null | undefined;
-      readonly authConfirmed: boolean;
     }) => void,
   ) => () => void;
 }
+
+/**
+ * Clerk's load status cannot prove its API answered: offline it emits an
+ * id-less client, a failed launch fetch emits a "client_init" placeholder
+ * built from the session cookie, and Expo's resource cache starts empty with a
+ * "client_DUMMY_ID" placeholder. Only a real /v1/client response has an id.
+ */
+const PLACEHOLDER_CLIENT_IDS = new Set(["client_init", "client_DUMMY_ID"]);
+const isClientFromClerkApi = (
+  client: { readonly id?: string | null | undefined } | null | undefined,
+) => Boolean(client?.id) && !PLACEHOLDER_CLIENT_IDS.has(client?.id ?? "");
 
 interface CloudAccountSignIn {
   readonly _tag: "SignIn";
@@ -36,7 +47,7 @@ export type CloudAccountStep =
  * `previous` is undefined until Clerk's first emission. A first emission that
  * is signed out still cleans up, so data left by an account that signed out
  * while the app was closed does not linger. The service only plans that step
- * once the auth service has confirmed the sign-out.
+ * once Clerk's API has confirmed the sign-out.
  */
 function planCloudAccountStep(
   previous: string | null | undefined,
@@ -205,9 +216,15 @@ export function createCloudAccountService<S extends CloudAccountSource>(
           // still carry a user and count as signed in.
           if (resources.user === undefined) return;
           const next = resources.user?.id ?? null;
-          // An unreachable auth service at launch looks signed out; stay unobserved
-          // until it confirms the sign-out, so saved environments survive offline starts.
-          if (next === null && state._tag === "Unobserved" && !resources.authConfirmed) return;
+          // An unreachable Clerk API at launch looks signed out; stay unobserved
+          // until Clerk confirms it, so saved environments survive offline starts.
+          if (
+            next === null &&
+            state._tag === "Unobserved" &&
+            !isClientFromClerkApi(resources.client)
+          ) {
+            return;
+          }
           observe(source, next);
         }),
       };

@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   type EnvironmentId,
   ProjectId,
@@ -29,7 +31,7 @@ import {
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
-import { resolveWorkspaceFilePath } from "@cocode/shared/path";
+import { normalizeProjectPathForComparison, resolveWorkspaceFilePath } from "@cocode/shared/path";
 
 export type {
   CreateProjectInput,
@@ -74,11 +76,23 @@ export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProj
   { projectId: ProjectId },
 ) {
   override get message(): string {
-    return "The folder for threads without a project has not reached this device yet. Try again.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [
+      msg("The folder for threads without a project has not reached this device yet. Try again."),
+    ];
   }
 }
 
 const FILE_CACHE_IDLE_TTL_MS = 5 * 60_000;
+
+// Kept alive so a swept node does not reset the count and fake a refresh. Only directories a
+// diff preview has read are ever created.
+const fileWriteRevisions = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+export const projectFileWriteRevision = (environmentId: EnvironmentId, cwd: string) =>
+  fileWriteRevisions(JSON.stringify([environmentId, normalizeProjectPathForComparison(cwd)]));
 
 export function createProjectEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
@@ -91,6 +105,7 @@ export function createProjectEnvironmentAtoms<R, E>(
   const fileScheduler = createAtomCommandScheduler();
   const optimisticFileFamily = Atom.family((key: string) =>
     Atom.make<OptimisticProjectFile | null>(null).pipe(
+      // A saved overlay outlives a closed preview as long as the stale read it covers.
       Atom.setIdleTTL(FILE_CACHE_IDLE_TTL_MS),
       Atom.withLabel(`environment-data:projects:optimistic-file:${key}`),
     ),
@@ -252,6 +267,13 @@ export function createProjectEnvironmentAtoms<R, E>(
         ),
       onSuccess: ({ environmentId, input }, registry, result) =>
         Effect.sync(() => {
+          // A diff can be rooted at a nested repository inside the editor's workspace.
+          let directory = input.cwd;
+          for (const segment of result.relativePath.split("/")) {
+            const revision = projectFileWriteRevision(environmentId, directory);
+            if (registry.getNodes().has(revision)) registry.update(revision, (count) => count + 1);
+            directory = resolveWorkspaceFilePath(segment, directory);
+          }
           for (const path of writtenFilePaths(input, result))
             fileMetadata.refreshPath(environmentId, path, registry);
         }),

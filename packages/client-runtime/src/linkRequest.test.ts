@@ -9,8 +9,6 @@ import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import {
   ANOTHER_ADDRESS,
-  type LinkableMachine,
-  type LinkPairingInput,
   linkableMachines,
   linkPairing,
   linkRequestAnswerInput,
@@ -242,6 +240,7 @@ describe("linkableMachines", () => {
     });
     expect(listed[2]).toMatchObject({ machine: "server", linked: true });
 
+    // A Connect record that publishes only a loopback address gives the machine none.
     const local = discovered("environment-local", "Local");
     const published = {
       ...local,
@@ -265,24 +264,25 @@ describe("linkPairing", () => {
   const saved = (
     connection: Partial<EnvironmentPresentation["connection"]> = {},
     enabled = true,
-  ): Pick<LinkableMachine, "saved"> => ({
+  ) => ({
     saved: {
       enabled,
-      connection: { phase: "connected", error: null, traceId: null, ...connection },
+      connection: { phase: "connected" as const, error: null, traceId: null, ...connection },
     },
   });
   const ready = {
     machine: saved(),
     needsAddress: false,
     prepared: true,
-    access: "granted",
+    access: "granted" as const,
     mintFailed: false,
     pasted: false,
     pasteChosen: false,
-  } satisfies LinkPairingInput;
+  };
 
   it("[control:sync-fix-52223-access] creates codes only on a saved machine at its own addresses, once it is ready", () => {
     expect(linkPairing(ready)).toEqual({ kind: "mint" });
+    // Anything can answer at a typed address, or as a machine this app has no session with.
     expect(linkPairing({ ...ready, needsAddress: true })).toEqual({
       kind: "manual",
       denied: false,
@@ -294,6 +294,7 @@ describe("linkPairing", () => {
     expect(linkPairing({ ...ready, machine: undefined }).kind).toBe("manual");
     expect(linkPairing({ ...ready, mintFailed: true }).kind).toBe("manual");
     expect(linkPairing({ ...ready, access: "denied" })).toEqual({ kind: "manual", denied: true });
+    // Still asking the machine is not a reason to ask the user for a code.
     expect(linkPairing({ ...ready, access: "pending" })).toEqual({ kind: "checking" });
     expect(linkPairing({ ...ready, prepared: false })).toEqual({ kind: "checking" });
   });
@@ -311,9 +312,11 @@ describe("linkPairing", () => {
     });
     expect(reason(saved({ phase: "error" }))).toMatchObject({ reason: "failed" });
     expect(reason(saved({ phase: "connecting" }))).toMatchObject({ reason: "connecting" });
+    // A failed attempt is not a reason to ask for a code while the machine is away.
     expect(
       linkPairing({ ...ready, machine: saved({ phase: "reconnecting" }), mintFailed: true }),
     ).toMatchObject({ kind: "unavailable" });
+    // A saved machine with no address yet still says it is away, so Reconnect can find one.
     expect(
       linkPairing({ ...ready, machine: saved({ phase: "reconnecting" }), needsAddress: true }),
     ).toMatchObject({ kind: "unavailable", reason: "offline" });
@@ -329,8 +332,10 @@ describe("linkPairing", () => {
     });
     expect(linkPairing({ ...offline, pasteChosen: true }).kind).toBe("manual");
     expect(linkPairing({ ...ready, pasteChosen: true })).toEqual({ kind: "mint" });
+    // Once codes can be created again the choice is dropped, so a later outage offers Reconnect.
     expect(staleLinkChoices({ ...ready, pasteChosen: true }).pasteChosen).toBe(true);
     expect(staleLinkChoices({ ...offline, pasteChosen: true }).pasteChosen).toBe(false);
+    // A failed code is dropped while the machine is away, even with a code typed meanwhile.
     expect(staleLinkChoices({ ...offline, mintFailed: true, pasted: true }).mintFailed).toBe(true);
     expect(staleLinkChoices({ ...ready, mintFailed: true }).mintFailed).toBe(false);
   });
@@ -349,6 +354,7 @@ describe("linkRequestTarget", () => {
   } as const;
 
   it("takes a machine from an address the agent gave only where this app already reaches it", () => {
+    // Anything can answer at an address as the box, so an id beside one is not trusted.
     const unfamiliar = {
       url: "https://other.example",
       environmentId: box.environmentId,
@@ -357,9 +363,11 @@ describe("linkRequestTarget", () => {
     expect(linkRequestTarget(unfamiliar, [box], null)).toEqual({ kind: "address" });
     expect(linkRequestTarget(unfamiliar, [box], box.environmentId)).toEqual({ kind: "address" });
     expect(linkRequestTargetName(unfamiliar)).toBe("https://other.example");
+    // A username in the address must not pass for the host the code goes to.
     expect(linkRequestTargetName({ url: "https://box.t3connect.example@other.example/x" })).toBe(
       "https://other.example",
     );
+    // A known address in another spelling is the box, linked at its own addresses only.
     expect(
       linkRequestTarget({ url: "https://BOX.t3connect.example:443/mcp" }, [box], null),
     ).toEqual({
@@ -376,6 +384,7 @@ describe("linkRequestTarget", () => {
     expect(linkRequestTarget({ url: "blob:https://box.t3connect.example/1" }, [box], null)).toEqual(
       { kind: "address" },
     );
+    // A private address two machines share names neither.
     const mini = { ...box, environmentId: EnvironmentId.make("environment-mini") };
     expect(linkRequestTarget({ url: "http://10.0.0.2:3773" }, [box, mini], null)).toEqual({
       kind: "address",

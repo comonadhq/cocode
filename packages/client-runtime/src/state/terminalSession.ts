@@ -208,12 +208,6 @@ export function applyTerminalAttachStreamEvent(
         event.snapshot.sessionGeneration !== undefined &&
         current.sessionGeneration === event.snapshot.sessionGeneration
       ) {
-        if (
-          event.snapshot.sequence !== undefined &&
-          current.lastSequence !== null &&
-          event.snapshot.sequence < current.lastSequence
-        )
-          return current;
         const alreadyApplied =
           event.snapshot.sequence !== undefined &&
           current.lastSequence !== null &&
@@ -236,6 +230,8 @@ export function applyTerminalAttachStreamEvent(
           lastSequence: nextSequence(current.lastSequence, event.snapshot.sequence),
         };
       }
+      // A later full snapshot is a new server attachment, as after a socket reconnect or eviction.
+      // It starts a new generation because viewers replay their measured grid once per generation.
       const reattached = {
         ...current,
         output: { ...current.output, generation: ++terminalAttachGeneration },
@@ -252,7 +248,6 @@ export function applyTerminalAttachStreamEvent(
       };
     case "output":
       if (
-        current.sessionGeneration !== null &&
         event.sequence !== undefined &&
         current.lastSequence !== null &&
         event.sequence <= current.lastSequence
@@ -273,6 +268,7 @@ export function applyTerminalAttachStreamEvent(
         output: clearOutput(current.output, maxBufferBytes, event.pendingControlSequence),
         error: null,
         version: current.version + 1,
+        // Clear rotates the server's generation; drop the old token until the next snapshot.
         sessionGeneration: null,
         lastSequence: null,
       };

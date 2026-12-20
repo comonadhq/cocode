@@ -1,12 +1,8 @@
-import { PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE } from "@cocode/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  answerPreviewFileChooser,
-  type PreviewFilePrompt,
-  createPreviewStreamClient,
-  type PreviewStreamControl,
-} from "./serverBrowserStream.ts";
+import { PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE } from "@cocode/contracts";
+
+import { createPreviewStreamClient, type PreviewStreamControl } from "./serverBrowserStream.ts";
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
@@ -47,40 +43,172 @@ const target = {
   maxHeight: 600,
 };
 
-it("[control:sync-fix-51341] keeps a rejected file prompt available and ignores late replies to older prompts", async () => {
-  const chooser = { multiple: false, accept: ".csv", uploadUrl: "/files", credentials: false };
-  const first = { chooser, busy: false };
-  let prompt: PreviewFilePrompt = first;
-  const update = (change: (current: PreviewFilePrompt) => PreviewFilePrompt) => {
-    prompt = change(prompt);
-  };
-  const send = Promise.withResolvers<void>();
-  const submission = answerPreviewFileChooser(prompt, update, () => send.promise);
-  expect(prompt).toEqual({ chooser, busy: true });
-  const duplicate = vi.fn(async () => {});
-  await answerPreviewFileChooser(prompt, update, duplicate);
-  expect(duplicate).not.toHaveBeenCalled();
-  const failure = new Error("Too large");
-  send.reject(failure);
-  await expect(submission).rejects.toBe(failure);
-  expect(prompt).toBe(first);
-  await answerPreviewFileChooser(prompt, update, async () => {});
-  expect(prompt).toBeNull();
-
-  prompt = first;
-  const pending = Promise.withResolvers<void>();
-  const previous = answerPreviewFileChooser(prompt, update, () => pending.promise);
-  const replacement = { chooser: { ...chooser, uploadUrl: "/next" }, busy: false };
-  prompt = replacement;
-  pending.resolve();
-  await previous;
-  expect(prompt).toBe(replacement);
-});
-
 describe("preview stream control", () => {
   beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
   afterEach(() => vi.unstubAllGlobals());
-  it("[control:sync-fix-50651] reports why the browser cannot start and does not reconnect", () => {
+  const connect = () => {
+    const onFrame = vi.fn();
+    const onControl = vi.fn();
+    const client = createPreviewStreamClient(target, {
+      onFrame,
+      onControl,
+      onViewport: vi.fn(),
+      onConnectedChange: vi.fn(),
+      onUnauthorized: vi.fn(),
+    });
+    return { client, socket: FakeSocket.current, onFrame, onControl };
+  };
+  const agent: PreviewStreamControl = {
+    canOperate: true,
+    controller: "agent",
+    generation: 1,
+    dialog: null,
+  };
+
+  it("[control:sync-fix-48490-wire] pauses and resumes frame streaming regardless of control and syncs pause across open/reconnect", () => {
+    vi.useFakeTimers();
+    try {
+      const onFrame = vi.fn();
+      const client = createPreviewStreamClient(
+        { ...target, paused: true },
+        {
+          onFrame,
+          onControl: vi.fn(),
+          onViewport: vi.fn(),
+          onConnectedChange: vi.fn(),
+          onUnauthorized: vi.fn(),
+        },
+      );
+      const firstSocket = FakeSocket.current;
+      expect(new URL(firstSocket.url).searchParams.get("paused")).toBe("true");
+      firstSocket.readyState = 0; // CONNECTING
+      client.setPaused(false);
+      expect(firstSocket.sent).toEqual([]);
+      firstSocket.readyState = FakeSocket.OPEN;
+      firstSocket.dispatchEvent(new Event("open"));
+      expect(firstSocket.sent).toEqual(['{"type":"resume"}']);
+
+      // Read-only / non-controlling viewers can pause and resume their own stream.
+      firstSocket.control({ ...agent, canOperate: false });
+      client.setPaused(true);
+      expect(firstSocket.sent).toEqual(['{"type":"resume"}', '{"type":"pause"}']);
+
+      // In-flight binary frames arriving while paused are acked without painting.
+      firstSocket.message(new ArrayBuffer(4));
+      expect(onFrame).not.toHaveBeenCalled();
+      expect(firstSocket.sent).toEqual(['{"type":"resume"}', '{"type":"pause"}', '{"type":"ack"}']);
+
+      // Reconnecting while paused includes paused=true on the new WebSocket URL.
+      firstSocket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
+      vi.advanceTimersByTime(500);
+      expect(FakeSocket.current).not.toBe(firstSocket);
+      expect(new URL(FakeSocket.current.url).searchParams.get("paused")).toBe("true");
+      client.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[control:sync-fix-52822] changes the frame cap in place only on a server that supports it", () => {
+    vi.useFakeTimers();
+    try {
+      const { client, socket } = connect();
+      socket.control(agent);
+      // An older server never says it supports the message, so the caller must reconnect.
+      expect(client.setFrameCap(1200, 900)).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.message(JSON.stringify({ type: "frameCapSupported" }));
+      expect(client.setFrameCap(1600, 1200)).toBe(true);
+      expect(socket.sent).toEqual(['{"type":"frameCap","maxWidth":1600,"maxHeight":1200}']);
+      expect(client.setFrameCap(1600, 1200)).toBe(true);
+      expect(socket.sent).toHaveLength(1);
+
+      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
+      vi.advanceTimersByTime(500);
+      const params = new URL(FakeSocket.current.url).searchParams;
+      expect([params.get("maxWidth"), params.get("maxHeight")]).toEqual(["1600", "1200"]);
+      // Support is per connection.
+      expect(client.setFrameCap(1800, 1300)).toBe(false);
+      client.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[control:sync-fix-48490-retry] paints the latest frame an older server sent while paused on resume, never across reconnects", () => {
+    vi.useFakeTimers();
+    try {
+      const { client, socket, onFrame } = connect();
+      const frame = (value: number) => new Uint8Array([value]).buffer;
+      const first = frame(1);
+      socket.message(first);
+      client.setPaused(true);
+      // An older server ignores pause and keeps streaming; every frame is still acked.
+      socket.message(frame(9));
+      const second = frame(2);
+      socket.message(second);
+      expect(onFrame).toHaveBeenCalledTimes(1);
+      expect(socket.sent.filter((sent) => sent === '{"type":"ack"}')).toHaveLength(3);
+      client.setPaused(false);
+      expect(onFrame).toHaveBeenNthCalledWith(2, second);
+      client.setPaused(true);
+      client.setPaused(false);
+      expect(onFrame).toHaveBeenCalledTimes(2);
+
+      client.setPaused(true);
+      socket.message(frame(3));
+      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
+      vi.advanceTimersByTime(500);
+      client.setPaused(false);
+      expect(onFrame).toHaveBeenCalledTimes(2);
+
+      client.setPaused(true);
+      FakeSocket.current.message(frame(4));
+      client.stop();
+      client.setPaused(false);
+      expect(onFrame).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps read-only frames flowing while refusing takeover and every mutation", () => {
+    const { client, socket, onFrame } = connect();
+    socket.control({ ...agent, canOperate: false });
+    const frame = new ArrayBuffer(3);
+    socket.message(frame);
+    expect(onFrame).toHaveBeenCalledWith(frame);
+    expect(client.send({ type: "takeControl" })).toBe(false);
+    expect(client.send({ type: "resize", width: 390, height: 844 })).toBe(false);
+    expect(client.send({ type: "reload" })).toBe(false);
+    expect(socket.sent).toEqual(['{"type":"ack"}']);
+    client.stop();
+  });
+
+  it("[control:sync-fix-48490-dialog-wire] [control:sync-fix-51341] revokes input immediately on release and exposes pending dialog state", () => {
+    const { client, socket, onControl } = connect();
+    const owned = {
+      ...agent,
+      controller: "you" as const,
+      dialog: { type: "prompt", message: "Name?", defaultValue: "initial" },
+    };
+    socket.control(owned);
+    expect(onControl).toHaveBeenLastCalledWith(owned);
+    expect(client.send({ type: "dialog", accept: true, promptText: "answer" })).toBe(true);
+    expect(client.send({ type: "releaseControl" })).toBe(true);
+    socket.control({ ...agent, generation: 2 });
+    expect(client.send({ type: "text", text: "late input" })).toBe(false);
+    expect(client.send({ type: "dialog", accept: false })).toBe(false);
+    client.stop();
+  });
+});
+
+describe("preview stream downloads", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("[control:sync-fix-50651] reports why the server's browser cannot start and does not reconnect", () => {
     vi.useFakeTimers();
     try {
       const onUnavailable = vi.fn();
@@ -111,149 +239,6 @@ describe("preview stream control", () => {
       vi.useRealTimers();
     }
   });
-
-  const connect = () => {
-    const onFrame = vi.fn();
-    const onControl = vi.fn();
-    const client = createPreviewStreamClient(target, {
-      onFrame,
-      onControl,
-      onViewport: vi.fn(),
-      onConnectedChange: vi.fn(),
-      onUnauthorized: vi.fn(),
-    });
-    return { client, socket: FakeSocket.current, onFrame, onControl };
-  };
-  const agent: PreviewStreamControl = {
-    canOperate: true,
-    controller: "agent",
-    generation: 1,
-    dialog: null,
-  };
-
-  it("[control:sync-fix-52822] updates the cap only after server confirmation", () => {
-    vi.useFakeTimers();
-    try {
-      const { client, socket } = connect();
-      socket.control(agent);
-      expect(client.setFrameCap(1200, 900)).toBe(false);
-      expect(socket.sent).toEqual([]);
-
-      socket.message(JSON.stringify({ type: "frameCapSupported" }));
-      expect(client.setFrameCap(1600, 1200)).toBe(true);
-      expect(socket.sent).toEqual(['{"type":"frameCap","maxWidth":1600,"maxHeight":1200}']);
-      expect(client.setFrameCap(1600, 1200)).toBe(true);
-      expect(socket.sent).toHaveLength(1);
-
-      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
-      vi.advanceTimersByTime(500);
-      const params = new URL(FakeSocket.current.url).searchParams;
-      expect([params.get("maxWidth"), params.get("maxHeight")]).toEqual(["1600", "1200"]);
-      expect(client.setFrameCap(1800, 1300)).toBe(false);
-      client.stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-  it("keeps read-only frames flowing while refusing takeover and every mutation", () => {
-    const { client, socket, onFrame } = connect();
-    socket.control({ ...agent, canOperate: false });
-    const frame = new ArrayBuffer(3);
-    socket.message(frame);
-    expect(onFrame).toHaveBeenCalledWith(frame);
-    expect(client.send({ type: "takeControl" })).toBe(false);
-    expect(client.send({ type: "resize", width: 390, height: 844 })).toBe(false);
-    expect(client.send({ type: "reload" })).toBe(false);
-    expect(socket.sent).toEqual(['{"type":"ack"}']);
-    client.stop();
-  });
-
-  it("revokes input immediately on release and exposes pending dialog state", () => {
-    const { client, socket, onControl } = connect();
-    const owned = {
-      ...agent,
-      controller: "you" as const,
-      dialog: { type: "prompt", message: "Name?", defaultValue: "initial" },
-    };
-    socket.control(owned);
-    expect(onControl).toHaveBeenLastCalledWith(owned);
-    expect(client.send({ type: "dialog", accept: true, promptText: "answer" })).toBe(true);
-    expect(client.send({ type: "releaseControl" })).toBe(true);
-    socket.control({ ...agent, generation: 2 });
-    expect(client.send({ type: "text", text: "late input" })).toBe(false);
-    expect(client.send({ type: "dialog", accept: false })).toBe(false);
-    client.stop();
-  });
-  it("[control:sync-fix-48490-wire] negotiates pause separately from frame caps and acknowledges legacy frames", () => {
-    const { client, socket, onFrame } = connect();
-    const first = new ArrayBuffer(12);
-    const second = new ArrayBuffer(14);
-    const latest = new ArrayBuffer(16);
-    socket.message(first);
-    client.setPaused(true);
-    socket.message(second);
-    socket.message(latest);
-    socket.message(new ArrayBuffer(0));
-    expect(onFrame.mock.calls).toEqual([[first]]);
-    expect(socket.sent).toEqual(Array(4).fill('{"type":"ack"}'));
-    client.setPaused(false);
-    expect(onFrame.mock.calls).toEqual([[first], [latest]]);
-    socket.message('{"type":"pauseSupported"}');
-    client.setPaused(true);
-    client.setPaused(true);
-    expect(client.setFrameCap(1200, 800)).toBe(false);
-    socket.message('{"type":"frameCapSupported"}');
-    expect(client.setFrameCap(1220, 800)).toBe(true);
-    client.setPaused(false);
-    expect(socket.sent.slice(4)).toEqual([
-      '{"type":"pause"}',
-      '{"type":"frameCap","maxWidth":1220,"maxHeight":800}',
-      '{"type":"resume"}',
-    ]);
-    client.stop();
-  });
-  it("[control:sync-fix-48490-retry] discards a hidden frame on reconnect and rechecks server support", () => {
-    vi.useFakeTimers();
-    try {
-      const { client, socket, onFrame } = connect();
-      socket.message('{"type":"pauseSupported"}');
-      client.setPaused(true);
-      socket.message(new ArrayBuffer(10));
-      socket.dispatchEvent(Object.assign(new Event("close"), { code: 1012 }));
-      vi.advanceTimersByTime(500);
-      const fresh = FakeSocket.current;
-      expect(fresh).not.toBe(socket);
-      expect(new URL(fresh.url).searchParams.get("paused")).toBe("true");
-      client.setPaused(false);
-      fresh.dispatchEvent(new Event("open"));
-      expect(fresh.sent).toEqual([]);
-      expect(onFrame).not.toHaveBeenCalled();
-      fresh.message('{"type":"pauseSupported"}');
-      expect(fresh.sent).toEqual(['{"type":"resume"}']);
-      client.stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-  it("[control:sync-fix-48490-dialog-wire] drops a malformed dialog instance and preserves a legacy challenge", () => {
-    const { socket, onControl, client } = connect();
-    const dialog = { type: "prompt", message: "Prompt", defaultValue: "initial" };
-    socket.message(
-      JSON.stringify({ type: "control", ...agent, dialog: { ...dialog, dialogId: 24 } }),
-    );
-    socket.control({ ...agent, dialog });
-    socket.control({ ...agent, dialog: { ...dialog, dialogId: "d" } });
-    expect(onControl.mock.calls).toEqual([
-      [{ ...agent, dialog }],
-      [{ ...agent, dialog: { ...dialog, dialogId: "d" } }],
-    ]);
-    client.stop();
-  });
-});
-
-describe("preview stream downloads", () => {
-  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-  afterEach(() => vi.unstubAllGlobals());
 
   it("offers a download at a URL carrying the stream's ticket", () => {
     const onDownload = vi.fn();

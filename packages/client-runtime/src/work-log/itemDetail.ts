@@ -3,17 +3,69 @@ import type {
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
 } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { commandItemOutput } from "@cocode/shared/commandOutput";
 import { MCP_APP_OUTPUT_KEY } from "@cocode/shared/mcpApp";
-import { collectToolFilePaths } from "@cocode/shared/toolActivity";
+import { viewedImagePreviewPath } from "@cocode/shared/mediaPreview";
 import {
+  collectToolFilePaths,
+  isJavaScriptReplTool,
+  truncatedCommandNotificationPrefix,
+} from "@cocode/shared/toolActivity";
+import {
+  compactDynamicToolOutput,
   mcpToolResultOutput,
   toolOutputImageBlocks,
   toolOutputImages,
 } from "@cocode/shared/toolOutput";
+import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
+import { replaceThreadLinks, threadLinkCandidates } from "@cocode/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
+
+export function threadReadTarget(
+  item: OrchestrationV2TurnItem | undefined,
+  sourceEnvironmentId: EnvironmentId,
+) {
+  if (
+    item?.type !== "dynamic_tool" ||
+    resolveCoCodeMcpToolId(item.toolName) !== "cocode_thread_read"
+  ) {
+    return null;
+  }
+  const input = isRecord(item.input) ? item.input : undefined;
+  const args = isRecord(input?.args) ? input.args : input;
+  const output = compactDynamicToolOutput(item.output, item.toolName);
+  const returned = output?.isError ? undefined : output?.thread;
+  const id = typeof args?.threadId === "string" ? args.threadId.trim() : "";
+  const threadId = id ? ThreadId.make(id) : returned ? ThreadId.make(returned.threadId) : null;
+  if (threadId === null) return null;
+  const thread = returned?.threadId === threadId ? returned : undefined;
+  let linkedEnvironmentId: EnvironmentId | null = null;
+  if (thread?.link) {
+    replaceThreadLinks(thread.link, (link) => {
+      if (
+        link.environmentId !== null &&
+        threadLinkCandidates(link, sourceEnvironmentId).some((ref) => ref.threadId === threadId)
+      ) {
+        linkedEnvironmentId ??= link.environmentId;
+      }
+      return undefined;
+    });
+  }
+  const inputEnvironment = typeof args?.environmentId === "string" ? args.environmentId.trim() : "";
+  const environmentId = inputEnvironment
+    ? EnvironmentId.make(inputEnvironment)
+    : (linkedEnvironmentId ?? sourceEnvironmentId);
+  return {
+    ref: { environmentId, threadId },
+    title:
+      linkedEnvironmentId === null || linkedEnvironmentId === environmentId
+        ? (thread?.title ?? null)
+        : null,
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -49,7 +101,9 @@ function textFromBlocks(
     if (typeof resource.text === "string") return resource.text;
     if (typeof resource.uri === "string") return resource.uri;
   }
-  const keys = Object.keys(value).filter((key) => key !== "isError" && key !== "is_error");
+  const keys = Object.keys(value).filter(
+    (key) => key !== "isError" && key !== "is_error" && key !== "_meta",
+  );
   if (keys.length === 1 && keys[0] === "content")
     return textFromBlocks(value.content, depth + 1, imageBlocks);
   if (keys.length === 2 && keys.includes("content") && keys.includes("structuredContent")) {
@@ -78,6 +132,7 @@ function parseJson(text: string): unknown {
 export function isJsonToolText(text: string): boolean {
   if (parseJson(text) !== undefined) return true;
   const trimmed = text.trim();
+  if (!/^[[{"\dntf-]/.test(trimmed)) return false;
   const documents = trimmed.split(/\n\s*\n/);
   if (documents.length > 1 && documents.every((document) => parseJson(document) !== undefined)) {
     return true;
@@ -87,18 +142,78 @@ export function isJsonToolText(text: string): boolean {
     .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
 }
 
-// Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
-const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
+interface ToolArgument {
+  readonly key: string;
+  readonly text: string;
+  readonly inlineJson: boolean;
+}
 
-function hasLossyJsonNumber(json: string): boolean {
-  for (const [token, mantissa] of json.matchAll(JSON_STRING_OR_NUMBER)) {
+export function toolArgumentLanguage(
+  argument: ToolArgument,
+  tool?: Pick<
+    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+    "toolName" | "nativeItemRef"
+  >,
+): "html" | "typescript" | "json" | null {
+  const { key, inlineJson } = argument;
+  if (inlineJson) return "json";
+  if (key === "html") return "html";
+  if (
+    key === "code" &&
+    (isJavaScriptReplTool(tool?.toolName) ||
+      (tool?.toolName === "execute" && tool.nativeItemRef?.driver === "opencode"))
+  ) {
+    return "typescript";
+  }
+  const text = argument.text.trim();
+  return (/^[[{]/.test(text) || text.includes("\n")) && isJsonToolText(text) ? "json" : null;
+}
+
+// Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
+
+/** Normalizes a decimal to `<sign><digits>e<exponent>` so `1.50` and `15e-1` compare equal. */
+function decimalKey(number: string): string {
+  const [, sign = "", whole = "", fraction = "", exponent = "0"] =
+    /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const digits = (whole + fraction).replace(/^0+/, "");
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") end--;
+  if (end === 0) return "0";
+  return `${sign}${digits.slice(0, end)}e${Number(exponent) - fraction.length + digits.length - end}`;
+}
+
+/**
+ * Keep raw JSON when parsing would drop a repeated key or change a number's value, or when
+ * stringifying would move a key: array-index keys always come first, in ascending order.
+ */
+function hasLossyJson(json: string): boolean {
+  const objectKeys: Array<{ keys: Set<unknown>; lastIndex: number } | null> = [];
+  for (const [token, string, colon, mantissa] of json.matchAll(JSON_TOKEN)) {
+    if (token === "{" || token === "[") {
+      objectKeys.push(token === "{" ? { keys: new Set(), lastIndex: -1 } : null);
+    } else if (token === "}" || token === "]") objectKeys.pop();
+    else if (string !== undefined && colon !== undefined) {
+      const object = objectKeys.at(-1);
+      if (object) {
+        const key = parseJson(string);
+        if (object.keys.has(key)) return true;
+        object.keys.add(key);
+        const index =
+          typeof key === "string" && /^(?:0|[1-9]\d*)$/.test(key) && Number(key) < 2 ** 32 - 1
+            ? Number(key)
+            : Infinity;
+        if (index < object.lastIndex) return true;
+        object.lastIndex = index;
+      }
+    }
     if (mantissa === undefined) continue;
     const value = Number(token);
     if (
       !Number.isFinite(value) ||
       Object.is(value, -0) ||
       (Number.isInteger(value) && !Number.isSafeInteger(value)) ||
-      (value === 0 && /[1-9]/.test(mantissa))
+      decimalKey(token) !== decimalKey(String(value))
     ) {
       return true;
     }
@@ -111,13 +226,16 @@ function prettyJsonText(text: string): string {
   if (!/^[[{]/.test(trimmed)) return text;
   const whole = parseJson(trimmed);
   if (whole !== undefined) {
-    return hasLossyJsonNumber(trimmed) ? text : JSON.stringify(whole, null, 2);
+    return hasLossyJson(trimmed) ? text : JSON.stringify(whole, null, 2);
   }
-  const lines = trimmed.split("\n").filter((line) => line.trim());
-  const documents = lines.map((line) => parseJson(line.trim()));
-  if (documents.some((document) => document === undefined) || hasLossyJsonNumber(trimmed)) {
-    return text;
+  const documents: unknown[] = [];
+  for (const line of trimmed.split("\n")) {
+    if (!line.trim()) continue;
+    const document = parseJson(line.trim());
+    if (document === undefined) return text;
+    documents.push(document);
   }
+  if (hasLossyJson(trimmed)) return text;
   return documents.map((document) => JSON.stringify(document, null, 2)).join("\n\n");
 }
 
@@ -140,7 +258,13 @@ function formatToolValue(
   previewedImageBlocks = toolOutputImageBlocks(value),
 ): string | null {
   if (value === undefined || value === null) return null;
-  if (hasImagePreview && isRecord(value) && value.type === "image") return null;
+  if (hasImagePreview && isRecord(value)) {
+    if (value.type === "image") return null;
+    // Claude pairs a structured Read image with the tool_result blocks it came from.
+    if (isRecord(value.structuredContent) && value.structuredContent.type === "image") {
+      return formatToolValue(value.content, true, previewedImageBlocks);
+    }
+  }
   const text = textFromBlocks(value, 0, previewedImageBlocks);
   if (text !== null) return text.trim() ? prettyJsonText(text) : null;
   return formatJsonValue(value);
@@ -151,7 +275,7 @@ export function toolCallLines(input: {
   readonly args?: unknown;
 }): {
   readonly command: string | null;
-  readonly args: ReadonlyArray<readonly [string, string]> | null;
+  readonly args: ReadonlyArray<ToolArgument> | null;
   readonly argsText: string | null;
 } {
   if (input.command !== undefined) {
@@ -160,20 +284,26 @@ export function toolCallLines(input: {
   }
   const args = input.args;
   if (isRecord(args) && !isSummarizedValue(args)) {
-    const entries = Object.entries(args).flatMap(
-      ([key, value]): Array<readonly [string, string]> => {
-        if (value === undefined) return [];
-        // An empty string or null can be the point of a call (a clear or reset), so show it.
-        return [
-          [
-            key,
+    const entries = Object.entries(args).flatMap(([key, value]): ToolArgument[] => {
+      if (value === undefined) return [];
+      // An empty string or null can be the point of a call (a clear or reset), so show it.
+      return [
+        {
+          key,
+          text:
             typeof value === "string" && value !== ""
               ? value
               : (JSON.stringify(value) ?? String(value)),
-          ],
-        ];
-      },
-    );
+          inlineJson:
+            value === null ||
+            typeof value === "boolean" ||
+            typeof value === "number" ||
+            (key === "include" &&
+              Array.isArray(value) &&
+              value.every((item) => typeof item === "string")),
+        },
+      ];
+    });
     return { command: null, args: entries.length > 0 ? entries : null, argsText: null };
   }
   return { command: null, args: null, argsText: formatToolValue(args) };
@@ -210,95 +340,28 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
       return item.outputOmitted === true;
     case "dynamic_tool":
       return item.outputOmitted === true || isSummarizedValue(item.input);
+    case "notification":
+      return (
+        item.detailTruncated === true ||
+        (!item.detail?.trim() &&
+          item.runId !== null &&
+          truncatedCommandNotificationPrefix(item) !== undefined)
+      );
     default:
       return false;
   }
 }
 
+// App calls store the provider result beside the app reference; its images get no preview.
 function dynamicToolOutputText(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
 ): string | null {
   const output = item.output;
   if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
-    return formatToolValue(output, item.viewedImagePath !== undefined);
+    return formatToolValue(output, viewedImagePreviewPath(item.viewedImagePath) !== undefined);
   }
   const result = output.result;
   return formatToolValue(isRecord(result) ? mcpToolResultOutput(result) : result, false, []);
-}
-
-export interface FileSearchResultGroup {
-  readonly fileName: string;
-  readonly results: ReadonlyArray<OrchestrationV2FileSearchResult>;
-}
-
-/** Results under one heading per file, in first-seen order, the way `rg --heading` prints them. */
-export function groupFileSearchResults(
-  results: ReadonlyArray<OrchestrationV2FileSearchResult>,
-): ReadonlyArray<FileSearchResultGroup> {
-  const groups = new Map<string, OrchestrationV2FileSearchResult[]>();
-  for (const result of results) {
-    const group = groups.get(result.fileName);
-    if (group) group.push(result);
-    else groups.set(result.fileName, [result]);
-  }
-  return Array.from(groups, ([fileName, grouped]) => ({ fileName, results: grouped }));
-}
-
-function fileSearchResultsText(results: ReadonlyArray<OrchestrationV2FileSearchResult>): string {
-  const groups = groupFileSearchResults(results).map((group) => [
-    group.fileName,
-    ...group.results.flatMap((result) => {
-      const preview = result.preview?.trimEnd() ?? "";
-      if (result.line === undefined) return preview.trim() ? [preview] : [];
-      const position = `${result.line}${result.column === undefined ? "" : `:${result.column}`}`;
-      return [`${position}: ${preview}`.trimEnd()];
-    }),
-  ]);
-  // A plain file list stays one path per line; files with matches get a blank line between them.
-  return groups.every((lines) => lines.length === 1)
-    ? groups.map(([fileName]) => fileName).join("\n")
-    : groups.map((lines) => lines.join("\n")).join("\n\n");
-}
-
-export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {
-  switch (item.type) {
-    case "command_execution": {
-      const output = commandItemOutput(item);
-      return output?.trim() ? output : null;
-    }
-    case "dynamic_tool":
-      return item.outputOmitted === true ? null : dynamicToolOutputText(item);
-    case "file_search":
-      return item.results?.length ? fileSearchResultsText(item.results) : null;
-    case "web_search":
-      return item.results?.length
-        ? item.results
-            .map((result) =>
-              [
-                result.title?.trim() || result.url,
-                result.title ? result.url : undefined,
-                result.snippet?.trim(),
-              ]
-                .filter(Boolean)
-                .join("\n"),
-            )
-            .join("\n\n")
-        : null;
-    default:
-      return null;
-  }
-}
-
-export function turnItemOutputImages(
-  item: OrchestrationV2TurnItem,
-): ReadonlyArray<Extract<AssetResource, { readonly _tag: "tool-output-image" }>> {
-  if (item.type !== "dynamic_tool" || item.outputOmitted === true) return [];
-  return toolOutputImages(item.output).map((_, index) => ({
-    _tag: "tool-output-image",
-    threadId: item.threadId,
-    itemId: item.id,
-    index,
-  }));
 }
 
 const MAX_FILE_READ_LINES = 2_000;
@@ -458,7 +521,10 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
   }
   if (!path) return null;
 
-  const eof = /\r?\n\r?\n\(End of file - total (\d+) lines\)([\s\S]*)$/.exec(raw);
+  const eof =
+    /\r?\n\r?\n\(End of file - total (\d+) lines\)(?:\r?\n\r?\n(<system-reminder>[\s\S]*<\/system-reminder>))?\r?\n?$/.exec(
+      raw,
+    );
   const continuation =
     /\r?\n\r?\n(\[(?:Showing lines (\d+)-\d+ of \d+(?: \([^)\r\n]*\))?\.|\d+ more lines in file\.) Use offset=\d+ to continue\.\]|\((?:Output capped at [^)\r\n]+\. )?Showing lines (\d+)-\d+(?: of \d+)?\. Use offset=\d+ to continue\.\)(?:\r?\n\r?\n<system-reminder>[\s\S]*<\/system-reminder>)?)\r?\n?$/.exec(
       raw,
@@ -492,6 +558,110 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
   return { path, startLine, lines, ...(note ? { note } : {}) };
 }
 
+export interface FileSearchResultGroup {
+  readonly fileName: string;
+  readonly results: ReadonlyArray<OrchestrationV2FileSearchResult>;
+}
+
+/** Results under one heading per file, in first-seen order, the way `rg --heading` prints them. */
+export function groupFileSearchResults(
+  results: ReadonlyArray<OrchestrationV2FileSearchResult>,
+): ReadonlyArray<FileSearchResultGroup> {
+  const groups = new Map<string, OrchestrationV2FileSearchResult[]>();
+  for (const result of results) {
+    const group = groups.get(result.fileName);
+    if (group) group.push(result);
+    else groups.set(result.fileName, [result]);
+  }
+  return Array.from(groups, ([fileName, grouped]) => ({ fileName, results: grouped }));
+}
+
+function fileSearchResultsText(results: ReadonlyArray<OrchestrationV2FileSearchResult>): string {
+  const groups = groupFileSearchResults(results).map((group) => [
+    group.fileName,
+    ...group.results.flatMap((result) => {
+      const preview = result.preview?.trimEnd() ?? "";
+      if (result.line === undefined) return preview.trim() ? [preview] : [];
+      const position = `${result.line}${result.column === undefined ? "" : `:${result.column}`}`;
+      return [`${position}: ${preview}`.trimEnd()];
+    }),
+  ]);
+  // A plain file list stays one path per line; files with matches get a blank line between them.
+  return groups.every((lines) => lines.length === 1)
+    ? groups.map(([fileName]) => fileName).join("\n")
+    : groups.map((lines) => lines.join("\n")).join("\n\n");
+}
+
+export function fileSearchFailureText(
+  item: Extract<OrchestrationV2TurnItem, { type: "file_search" }>,
+): string | null {
+  if (item.status !== "failed" || item.results?.length !== 1) return null;
+  const result = item.results[0];
+  if (!result || result.line !== undefined || result.column !== undefined) return null;
+  // Adapters record unstructured failures as a single preview under the search root.
+  const preview = result.preview?.trim();
+  if (!preview) return null;
+  const error = preview.startsWith("{") ? parseJson(preview) : undefined;
+  return isRecord(error) &&
+    Object.keys(error).length === 1 &&
+    typeof error.message === "string" &&
+    error.message.trim()
+    ? error.message.trim()
+    : preview;
+}
+
+export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {
+  switch (item.type) {
+    case "notification":
+      return item.detail?.trim() || null;
+    case "command_execution": {
+      const output = commandItemOutput(item);
+      return output?.trim() ? output : null;
+    }
+    case "dynamic_tool":
+      return item.outputOmitted === true ? null : dynamicToolOutputText(item);
+    case "file_search":
+      return (
+        fileSearchFailureText(item) ??
+        (item.results?.length ? fileSearchResultsText(item.results) : null)
+      );
+    case "web_search":
+      return item.results?.length
+        ? item.results
+            .map((result) =>
+              [
+                result.title?.trim() || result.url,
+                result.title ? result.url : undefined,
+                result.snippet?.trim(),
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            )
+            .join("\n\n")
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function turnItemOutputImages(
+  item: OrchestrationV2TurnItem,
+): ReadonlyArray<Extract<AssetResource, { readonly _tag: "tool-output-image" }>> {
+  if (
+    item.type !== "dynamic_tool" ||
+    item.outputOmitted === true ||
+    viewedImagePreviewPath(item.viewedImagePath) !== undefined
+  ) {
+    return [];
+  }
+  return toolOutputImages(item.output).map((_, index) => ({
+    _tag: "tool-output-image",
+    threadId: item.threadId,
+    itemId: item.id,
+    index,
+  }));
+}
+
 export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
   switch (item.type) {
     case "reasoning":
@@ -519,7 +689,7 @@ export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
     case "user_input_request":
       return item.questions.length > 0;
     case "notification":
-      return Boolean(item.detail?.trim());
+      return Boolean(item.detail?.trim()) || turnItemNeedsDetailFetch(item);
     case "system_notice":
       return item.message.trim().length > 0;
     case "error":
