@@ -48,6 +48,22 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": ".coderabbit.config.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": ".github/scripts/thread-transfer-report.cjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": ".github/scripts/validate-stapled-app.test.cjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": ".github/scripts/vercel-deployment-output.test.cjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": ".github/workflows/ci.yml",
       "obligation": "V17-SELECTION"
     },
@@ -13996,6 +14012,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "apps/web/public/schema/cocode.json",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "apps/web/scripts/build-libghostty-wasm.sh",
       "obligation": "V17-SELECTION"
     },
@@ -21736,7 +21756,23 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "evals/mcp-tool-use/compare-arms.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/devices.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "evals/mcp-tool-use/devices.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/regrade.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.test.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -21744,11 +21780,155 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "evals/mcp-tool-use/trim-capture.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/shared/proxy.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/thread-titles/run.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/fixtures/replay-keeps-in-a-module.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/fixtures/replay-keeps-what-it-read.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/fixtures/replay-reads-outside-a-step.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/fixtures/scheduled-agent-then-approval.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/fixtures/webhook-filter-and-dedupe.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/run.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/run.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "infra/relay/alchemy.run.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/scripts/android-push-smoke.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/scripts/android-push-watch.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/scripts/migrate-postgres.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/ApnsClient.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/ApnsDeliveries.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/ApnsProviderTokens.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/FcmClient.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/apnsJwt.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/auth/CliLogin.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/auth/DpopProofs.verifyAndConsume.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/auth/RelayTokens.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/clientConfig.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentConnector.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentLinker.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentPublishSignatures.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/environments/ManagedEndpointReaper.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/hooks/HeldHooks.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/hooks/HookForwarder.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
       "path": "infra/relay/src/http/Api.test.ts",
       "obligation": "V17-FORK-CONTRACTS"
     },
     {
+      "path": "infra/relay/src/http/Api.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/sentry.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/sharedContext/accountSelections.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.test.ts",
+      "obligation": "V17-FORK-CONTRACTS"
+    },
+    {
       "path": "knip.jsonc",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "native/kde-snap-shot/src/activate.test.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -26876,6 +27056,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "packages/tailscale/src/tailscale.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "packages/tailscale/src/tailscale.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27052,6 +27236,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/cocode-rename.mjs",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/dev-runner.test.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27068,6 +27256,10 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/install.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/knip-check.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27077,6 +27269,10 @@
     },
     {
       "path": "scripts/lib/cached-tests.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/cli-executable-imports.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27096,11 +27292,27 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/lib/dev-runner-lock.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/dev-share.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/lib/mac-update-assets.test.ts",
       "obligation": "V17-SELECTION"
     },
     {
       "path": "scripts/lib/mac-update-assets.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/public-config.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/public-config.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27116,6 +27328,14 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/lib/tagged-source-version.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/lib/tagged-source-version.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/lib/third-party-licenses.test.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27128,7 +27348,19 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/linux-glibc.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/linux-glibc.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/macos-after-pack.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/merge-update-manifests.test.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27140,7 +27372,15 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/metrics/core/run.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/metrics/web/client-metrics.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/metrics/web/client-metrics.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27172,6 +27412,18 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/mobile-showcase-environment.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/mobile-showcase.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/mock-update-server.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/npm-launcher/cocode.mjs",
       "obligation": "V17-SELECTION"
     },
@@ -27188,11 +27440,59 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/scenarios/acp-failed-compaction-drops-cleared-summary.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-location-only-update-names-edited-file.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-refresh-keeps-deleted-session-removed.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-refused-model-keeps-native-session.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-title-uses-replacement-after-clear.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/browser-history-keeps-visits-from-both-tabs.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/browser-tab-follows-page-title.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/chat-link-modifiers.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/clone-failure-after-dismissing-progress.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/scenarios/closed-linked-thread-stays-closed-during-pairing.e2e.ts",
       "obligation": "V17-SELECTION"
     },
     {
       "path": "scripts/scenarios/cocode.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/corrected-telemetry-url-can-be-tested.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/dismissed-machine-clone-keeps-new-dialog.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/dismissed-palette-clone-keeps-reopened-palette.e2e.ts",
       "obligation": "V17-SELECTION"
     },
     {
@@ -27208,6 +27508,18 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/scenarios/hermes-wrapper-keeps-background-reply.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/home-path-tool-rows-show-as-written.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/linear-settings-name-another-team.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/scenarios/linked-thread-connects-before-fallback-timeout.e2e.ts",
       "obligation": "V17-SELECTION"
     },
@@ -27216,11 +27528,55 @@
       "obligation": "V17-SELECTION"
     },
     {
+      "path": "scripts/scenarios/opencode-background-result-wakes-thread.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/orphan-worktree-cleanup-refreshes-size.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/pending-read-image-shows-loading-frame.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/pi-catalog-gap-keeps-chosen-model.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/server-preview-app-link-stops-loading.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/start-app.test.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/start-app.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/stopped-question-keeps-preparing-image.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
       "path": "scripts/scenarios/unborn-commit-dialog-shows-net-counts.e2e.ts",
       "obligation": "V17-SELECTION"
     },
     {
       "path": "scripts/scenarios/utf16-merge-conflict-blocks-commit.e2e.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/setup-worktree.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/smoke-desktop-app.ts",
+      "obligation": "V17-SELECTION"
+    },
+    {
+      "path": "scripts/sync-third-party-license-notices.ts",
       "obligation": "V17-SELECTION"
     },
     {
