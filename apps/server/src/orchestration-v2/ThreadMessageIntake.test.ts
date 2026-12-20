@@ -252,126 +252,140 @@ it.effect("sends a guest message with the guest's files, never ones the client n
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
-it.effect("a queued /logout edit without provider management must keep an attachment", () =>
-  Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("thread-sign-out-edit");
-    const image = {
-      type: "image" as const,
-      id: ChatAttachmentId.make(createAttachmentId(threadId)!),
-      name: "shot.png",
-      mimeType: "image/png",
-      sizeBytes: 3,
-    };
-    const config = yield* ServerConfig.ServerConfig;
-    NodeFS.writeFileSync(
-      NodePath.join(config.attachmentsDir, `${image.id}.png`),
-      new Uint8Array([1, 2, 3]),
-    );
-    const captured: Array<OrchestrationV2ServerCommand> = [];
+it.effect(
+  "[control:sync-audit-intake-missing-attachment] a queued /logout edit without provider management must keep an attachment",
+  () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-sign-out-edit");
+      const image = {
+        type: "image" as const,
+        id: ChatAttachmentId.make(createAttachmentId(threadId)!),
+        name: "shot.png",
+        mimeType: "image/png",
+        sizeBytes: 3,
+      };
+      const config = yield* ServerConfig.ServerConfig;
+      NodeFS.writeFileSync(
+        NodePath.join(config.attachmentsDir, `${image.id}.png`),
+        new Uint8Array([1, 2, 3]),
+      );
+      const captured: Array<OrchestrationV2ServerCommand> = [];
 
-    yield* Effect.gen(function* () {
-      const sink = yield* EventSink.EventSinkV2;
-      const attachedRunId = RunId.make("attached");
-      const bareRunId = RunId.make("bare");
-      const attachedMessageId = MessageId.make("attached");
-      const bareMessageId = MessageId.make("bare");
-      const thread = makeThread(threadId, now);
-      yield* sink.write({
-        events: [
-          threadCreatedEvent("intake:logout:thread", thread, now),
-          messageUpdatedEvent(
-            "intake:logout:msg:attached",
-            makeMessage(threadId, attachedMessageId, now, {
-              runId: attachedRunId,
-              role: "user",
-              text: "first",
-              attachments: [image],
-            }),
-            now,
-          ),
-          messageUpdatedEvent(
-            "intake:logout:msg:bare",
-            makeMessage(threadId, bareMessageId, now, {
-              runId: bareRunId,
-              role: "user",
-              text: "second",
-              attachments: [],
-            }),
-            now,
-          ),
-          runEvent(
-            "intake:logout:run:attached",
-            "run.created",
-            makeRun(threadId, attachedRunId, now, {
-              ordinal: 1,
-              userMessageId: attachedMessageId,
-              status: "queued",
-              startedAt: null,
-              completedAt: null,
-            }),
-            now,
-          ),
-          runEvent(
-            "intake:logout:run:bare",
-            "run.created",
-            makeRun(threadId, bareRunId, now, {
-              ordinal: 2,
-              userMessageId: bareMessageId,
-              status: "queued",
-              startedAt: null,
-              completedAt: null,
-            }),
-            now,
-          ),
-        ],
-      });
-      // Record an accepted command receipt for a run that already left the queue.
-      yield* sink.commitCommand({
-        commandId: CommandId.make("edit-replayed-false"),
-        commandType: "queued-run.edit",
-        threadId,
-        acceptedAt: now,
-        effects: [],
-        events: [
-          {
-            id: EventId.make("intake:logout:replayed-receipt"),
-            type: "thread.metadata-updated",
-            threadId,
-            occurredAt: now,
-            payload: thread,
-          },
-        ],
-      });
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const attachedRunId = RunId.make("attached");
+        const bareRunId = RunId.make("bare");
+        const attachedMessageId = MessageId.make("attached");
+        const bareMessageId = MessageId.make("bare");
+        const thread = makeThread(threadId, now);
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("intake:logout:thread", thread, now),
+            messageUpdatedEvent(
+              "intake:logout:msg:attached",
+              makeMessage(threadId, attachedMessageId, now, {
+                runId: attachedRunId,
+                role: "user",
+                text: "first",
+                attachments: [image],
+              }),
+              now,
+            ),
+            messageUpdatedEvent(
+              "intake:logout:msg:bare",
+              makeMessage(threadId, bareMessageId, now, {
+                runId: bareRunId,
+                role: "user",
+                text: "second",
+                attachments: [],
+              }),
+              now,
+            ),
+            runEvent(
+              "intake:logout:run:attached",
+              "run.created",
+              makeRun(threadId, attachedRunId, now, {
+                ordinal: 1,
+                userMessageId: attachedMessageId,
+                status: "queued",
+                startedAt: null,
+                completedAt: null,
+              }),
+              now,
+            ),
+            runEvent(
+              "intake:logout:run:bare",
+              "run.created",
+              makeRun(threadId, bareRunId, now, {
+                ordinal: 2,
+                userMessageId: bareMessageId,
+                status: "queued",
+                startedAt: null,
+                completedAt: null,
+              }),
+              now,
+            ),
+          ],
+        });
+        // Record an accepted command receipt for a run that already left the queue.
+        yield* sink.commitCommand({
+          commandId: CommandId.make("edit-replayed-false"),
+          commandType: "queued-run.edit",
+          threadId,
+          acceptedAt: now,
+          effects: [],
+          events: [
+            {
+              id: EventId.make("intake:logout:replayed-receipt"),
+              type: "thread.metadata-updated",
+              threadId,
+              occurredAt: now,
+              payload: thread,
+            },
+          ],
+        });
 
-      // The edit omits `attachments`, as an older client's does, so the queued ones stay.
-      const edit = (run: string, managesProviders: boolean) =>
-        dispatchCommand(
-          {
-            type: "queued-run.edit",
-            commandId: CommandId.make(`edit-${run}-${managesProviders}`),
-            threadId,
-            runId: RunId.make(run),
-            text: " /LOGOUT ",
-          },
-          { managesProviders },
-        ).pipe(Effect.flip);
+        // The edit omits `attachments`, as an older client's does, so the queued ones stay.
+        const edit = (run: string, managesProviders: boolean) =>
+          dispatchCommand(
+            {
+              type: "queued-run.edit",
+              commandId: CommandId.make(`edit-${run}-${managesProviders}`),
+              threadId,
+              runId: RunId.make(run),
+              text: " /LOGOUT ",
+            },
+            { managesProviders },
+          ).pipe(Effect.flip);
 
-      expect((yield* edit("bare", false))._tag).toBe("EnvironmentAuthorizationError");
-      expect((yield* edit("started", false))._tag).toBe("EnvironmentAuthorizationError");
-      expect(captured).toEqual([]);
-      yield* edit("attached", false);
-      yield* edit("bare", true);
-      // A retry of an accepted edit reaches its receipt after its run left the queue.
-      yield* edit("replayed", false);
-      // The kept files are pinned, so an edit racing this one cannot strip them afterwards.
-      expect(captured).toMatchObject([
-        { runId: "attached", attachments: [image] },
-        { runId: "bare" },
-        { runId: "replayed" },
-      ]);
-      expect(captured[1]).not.toHaveProperty("attachments");
-      expect(captured[2]).not.toHaveProperty("attachments");
-    }).pipe(Effect.provide(makeIntakeRuntime(captured)));
-  }).pipe(Effect.provide(layerIntakeTest)),
+        expect((yield* edit("bare", false))._tag).toBe("EnvironmentAuthorizationError");
+        expect((yield* edit("started", false))._tag).toBe("EnvironmentAuthorizationError");
+        expect(captured).toEqual([]);
+        yield* edit("attached", false);
+        yield* edit("bare", true);
+        // A retry of an accepted edit reaches its receipt after its run left the queue.
+        yield* edit("replayed", false);
+        // The kept files are pinned, so an edit racing this one cannot strip them afterwards.
+        expect(captured).toMatchObject([
+          { runId: "attached", attachments: [image] },
+          { runId: "bare" },
+          { runId: "replayed" },
+        ]);
+        expect(captured[1]).not.toHaveProperty("attachments");
+        expect(captured[2]).not.toHaveProperty("attachments");
+
+        NodeFS.rmSync(NodePath.join(config.attachmentsDir, `${image.id}.png`));
+        const missingEdit = yield* dispatchCommand({
+          type: "queued-run.edit",
+          commandId: CommandId.make("edit-missing-attachment"),
+          threadId,
+          runId: attachedRunId,
+          text: "still referencing deleted file",
+          attachments: [image],
+        }).pipe(Effect.flip);
+        expect(missingEdit._tag).toBe("AttachmentClaimError");
+        expect(captured).toHaveLength(3);
+      }).pipe(Effect.provide(makeIntakeRuntime(captured)));
+    }).pipe(Effect.provide(layerIntakeTest)),
 );

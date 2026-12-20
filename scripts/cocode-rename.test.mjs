@@ -181,6 +181,33 @@ it("renames files and is idempotent on a fixture tree", () => {
   }
 });
 
+it("[control:cocode-brand-wordmark] rejects the upstream T3 wordmark SVG path in fork mode and skips it in mirror mode", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
+  try {
+    writeValidReadme(root);
+    NodeFS.writeFileSync(
+      NodePath.join(root, "wordmark.svg"),
+      '<svg viewBox="15.5309 37 94.3941 56.96"><path d="M33.4509 93V47.56H15.5309V37"/></svg>\n',
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(root, "drawable.xml"),
+      '<path android:pathData="M33.4509,93V47.56H15.5309V37" />\n',
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(root, "cocode.svg"),
+      '<svg viewBox="0 0 32 32"><path d="M23 9A10 10 0 1 0 23 23"/><circle cx="18.5" cy="16" r="3"/></svg>\n',
+    );
+    NodeAssert.deepEqual(findViolations(root, rules), [
+      "drawable.xml:1:25: upstream-t3-wordmark-svg: M33.4509,93V47.56H15.5309",
+      "wordmark.svg:1:15: upstream-t3-wordmark-svg: 15.5309 37 94.3941 56.96",
+      "wordmark.svg:1:50: upstream-t3-wordmark-svg: M33.4509 93V47.56H15.5309",
+    ]);
+    NodeAssert.deepEqual(findViolations(root, rules, { mode: "mirror" }), []);
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("rejects a discord reference", () => {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
   try {

@@ -388,7 +388,11 @@ it("keeps uppercase HTTP(S) link and image URLs by lowercasing the scheme before
     { href: "http://Example.com/B" },
     {},
     { src: "https://Example.com/Shot.png", alt: "shot", dataStandalone: true },
-    { src: "http://Example.com/Light.png", dataDarkSrc: "https://Example.com/Dark.png" },
+    {
+      src: "http://Example.com/Light.png",
+      dataDarkSrc: "https://Example.com/Dark.png",
+      dataStandalone: true,
+    },
   ]);
 });
 
@@ -419,6 +423,7 @@ it("keeps uppercase FILE link and image URLs by lowercasing the scheme before sa
       src: "file://host/tmp/Fallback.png",
       dataDarkSrc: "file:///tmp/Dark.png",
       dataLightSrc: "file:///tmp/Light.png",
+      dataStandalone: true,
     },
   ]);
   expect(chatMarkdownImageSources(markdown)).toHaveLength(4);
@@ -711,13 +716,27 @@ it("moves a <picture>'s color-scheme sources onto its <img>, which the renderer 
     "img",
   ]);
   expect(images(tree).map((image) => image.properties)).toEqual([
-    { src: "docs/light.webp", alt: "Studio", dataDarkSrc: "docs/dark.webp" },
-    { src: "docs/dark.webp" },
-    { dataLocalSrc: String.raw`C:\shots\light.png`, dataDarkSrc: "file:///C:/shots/dark.png" },
-    { src: "https://example.com/light.png", dataDarkSrc: "https://example.com/a\u00a0b.png" },
+    {
+      src: "docs/light.webp",
+      alt: "Studio",
+      dataDarkSrc: "docs/dark.webp",
+      dataStandalone: true,
+    },
+    { src: "docs/dark.webp", dataStandalone: true },
+    {
+      dataLocalSrc: String.raw`C:\shots\light.png`,
+      dataDarkSrc: "file:///C:/shots/dark.png",
+      dataStandalone: true,
+    },
+    {
+      src: "https://example.com/light.png",
+      dataDarkSrc: "https://example.com/a\u00a0b.png",
+      dataStandalone: true,
+    },
     {
       src: "https://example.com/dark.png",
       dataLightSrc: "https://example.com/\u00a0light\u00a0v2.png",
+      dataStandalone: true,
     },
   ]);
 });

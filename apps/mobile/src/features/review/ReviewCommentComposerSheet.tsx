@@ -3,12 +3,12 @@ import { TextInputWrapper } from "expo-paste-input";
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, ScrollView, View, useWindowDimensions } from "react-native";
+import { ScrollView, View, useWindowDimensions } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
-import { FitSheet } from "../../components/ui/FitSheet";
+import { KeyboardSheetBody } from "../../components/ui/KeyboardSheetBody";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { ControlPill } from "../../components/ui/ControlPill";
@@ -196,24 +196,16 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
 
   return (
     <View className="flex-1 bg-sheet">
-      <FitSheet
-        avoidsKeyboard
-        stickyFooter
-        keyboardShouldPersistTaps="always"
-        keyboardDismissMode="interactive"
-        contentContainerClassName="gap-4 px-5 pb-4 pt-2"
-        header={<SheetHeader title={gt`Add Comment`} onClose={dismissComposer} />}
-        footer={
+      <SheetHeader title={gt`Add Comment`} onClose={dismissComposer} />
+      <KeyboardSheetBody
+        toolbar={
           target ? (
-            <View className="flex-row items-center gap-3">
+            <>
               <ComposerAttachmentButton disabled={pickingImages} onPickMedia={handlePickImages}>
                 <ControlPill
                   disabled={pickingImages}
                   accessibilityLabel={gt`Add image`}
                   icon="plus"
-                  onPress={
-                    Platform.OS === "ios" ? undefined : () => void handlePickImages("library")
-                  }
                 />
               </ComposerAttachmentButton>
               <View className="flex-1" />
@@ -221,7 +213,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                 accessibilityLabel={gt({
                   context: "verb, quotes selected code into the prompt",
                 })`Quote`}
-                icon={{ ios: "quote.bubble", android: "chat_bubble" }}
+                icon="quote.bubble"
                 label={gt({ context: "verb, quotes selected code into the prompt" })`Quote`}
                 disabled={!canQuote}
                 onPress={handleQuote}
@@ -234,7 +226,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                 disabled={!canSubmit}
                 onPress={handleSubmit}
               />
-            </View>
+            </>
           ) : undefined
         }
       >
@@ -248,7 +240,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
             </Text>
           </View>
         ) : (
-          <View className="gap-4">
+          <View className="min-h-0 flex-1 gap-4">
             <View className="gap-1 px-1">
               <Text className="text-2xs font-cocode-bold uppercase text-foreground-muted">
                 {selectionLabel}
@@ -310,23 +302,23 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
               </ScrollView>
             </View>
 
-            <View className="gap-2">
+            <View className="min-h-0 flex-1 gap-2">
               <Text className="text-sm font-cocode-bold text-foreground">
                 <T context="noun, field label">Comment</T>
               </Text>
-              <View className="min-h-[132px] overflow-hidden rounded-[20px] border border-border bg-card">
-                <View className="px-4 py-3.5">
-                  <TextInputWrapper onPaste={handleNativePaste}>
+              <View className="min-h-[132px] flex-1 overflow-hidden rounded-[20px] border border-border bg-card">
+                <View className="min-h-0 flex-1 px-4 pt-3.5">
+                  <TextInputWrapper onPaste={handleNativePaste} style={{ flex: 1, minHeight: 0 }}>
                     <TextInput
                       autoFocus
                       multiline
-                      scrollEnabled={false}
+                      scrollEnabled
                       accessibilityLabel={gt({ context: "noun, field label" })`Comment`}
                       placeholder={gt`Leave a comment...`}
                       textAlignVertical="top"
                       value={commentText}
                       onChangeText={setCommentText}
-                      className="min-h-[104px] border-0 bg-transparent px-0 py-0 font-sans text-base"
+                      className="h-full min-h-0 flex-1 border-0 bg-transparent px-0 py-0 font-sans text-base"
                     />
                   </TextInputWrapper>
                 </View>
@@ -353,7 +345,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
             </View>
           </View>
         )}
-      </FitSheet>
+      </KeyboardSheetBody>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
     </View>
   );

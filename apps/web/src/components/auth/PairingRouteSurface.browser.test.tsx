@@ -18,10 +18,15 @@ vi.mock("../../hostedPairing", () => ({
 
 import { HostedPairingRouteSurface } from "./PairingRouteSurface";
 
-it("sends a link's pairing token only after the user confirms the backend", async () => {
+it("[control:cocode-brand-standalone-header] sends a link's pairing token only after the user confirms the backend", async () => {
   state.connect.mockReset();
   state.connect.mockResolvedValue(AsyncResult.success(undefined));
   await using screen = await render(<HostedPairingRouteSurface />);
+
+  const brand = screen.getByRole("img", { name: "CoCode" });
+  await expect.element(brand).toBeVisible();
+  expect(brand.element().textContent).toBe("CoCode");
+  expect(brand.element().querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 32 32");
 
   await expect.element(screen.getByText("https://backend.example.com")).toBeVisible();
   expect(state.connect).not.toHaveBeenCalled();

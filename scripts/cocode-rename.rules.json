@@ -254,6 +254,11 @@
       "id": "unscoped-npm-spec",
       "pattern": "([\"'`])cocode@(?:latest|next|nightly|preview|\\d[\\w.+-]*|\\$\\{[^}\\n]*\\})\\1(?=\\s*[,\\]])|\\$\\{[^}\\n]*\\}\\s+[\"']?cocode@|(?<![\\w-])npm:cocode(?![\\w/-])",
       "scope": "fork-only"
+    },
+    {
+      "id": "upstream-t3-wordmark-svg",
+      "pattern": "M33\\.4509(?:\\s+|,)93V47\\.56H15\\.5309|15\\.5309\\s+37\\s+94\\.3941\\s+56\\.96",
+      "scope": "fork-only"
     }
   ]
 }

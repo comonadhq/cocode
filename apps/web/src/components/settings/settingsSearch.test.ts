@@ -294,7 +294,13 @@ describe("settings search targets", () => {
       targets
         .filter(({ scope }) => isSettingsSearchScopeAvailable(scope, "project"))
         .map(({ id }) => id),
-    ).toEqual(["thread-group-tint", "broadcast-mode", "thread-popout-windows"]);
+    ).toEqual([
+      "boring-sidebar",
+      "thread-group-tint",
+      "boring-sidebar-multiline",
+      "broadcast-mode",
+      "thread-popout-windows",
+    ]);
     expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
       true,
     );

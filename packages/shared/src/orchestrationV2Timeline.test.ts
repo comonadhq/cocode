@@ -159,11 +159,20 @@ describe.each([
     { name: "other request", runId, nodeId, requests: [otherRunId], visible: false },
     { name: "null request", runId, nodeId, requests: [null], visible: false },
     { name: "paired request", runId, nodeId, requests: [runId], visible: true },
+    {
+      name: "cancelled request",
+      runId,
+      nodeId,
+      requests: [runId],
+      requestStatus: "cancelled" as const,
+      visible: false,
+    },
   ] satisfies ReadonlyArray<{
     name: string;
     runId: VisibilityInput["items"][number]["runId"];
     nodeId: VisibilityInput["items"][number]["nodeId"];
     requests: VisibilityInput["items"][number]["runId"][];
+    requestStatus?: "cancelled";
     visible: boolean;
   }>)("matches superseded roots and requests for $name results", (row) => {
     const item = { type: "run_interrupt_result", runId: row.runId, nodeId: row.nodeId } as const;
@@ -171,6 +180,7 @@ describe.each([
       type: "run_interrupt_request" as const,
       runId: requestRunId,
       nodeId: otherNodeId,
+      ...(row.requestStatus === undefined ? {} : { status: row.requestStatus }),
     }));
     for (const items of [
       [...requests, item],
