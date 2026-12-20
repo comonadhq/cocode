@@ -1,4 +1,5 @@
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
 import * as Story from "../testkit/story/Story.ts";
 
@@ -202,7 +203,7 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
   );
 
   it.effect(
-    "blocks mid-flight logout renewal without persistence and preserves manual bearer envs on sign-out",
+    "[control:auth-owner] blocks mid-flight logout renewal without persistence and preserves manual bearer envs on sign-out",
     () => {
       const relayBox = Story.Host.define("env-relay-auth", {
         label: "Cloud Box",
@@ -243,6 +244,120 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
       );
     },
   );
+
+  it.effect(
+    "shares a waiting credential across HTTP and socket checks until expiry, refusal or sign-out",
+    () => {
+      const box = Story.Host.define("env-approval", {
+        label: "Approval Box",
+        httpBaseUrl: "https://approval.example.test",
+        dpopEnabled: true,
+      });
+      const pending = { reason: "approval-pending", traceId: "trace-approval" } as const;
+      const wait = Story.Connection.setOAuthTokenBehavior(box, {
+        kind: "approval-pending",
+        traceId: pending.traceId,
+      });
+      const check = Auth.authorize(box, { mode: "dpop-http", expectFailure: pending });
+      return Story.make({
+        name: "relay-approval-credential-lifetime",
+        hosts: [box],
+      })(
+        Story.advance("10 seconds"),
+        Story.Relay.signIn("account-1"),
+        Story.Relay.linkHost(box),
+        Auth.rememberCounts(box),
+        wait,
+        check,
+        Story.advance("599999 millis"),
+        Auth.authorize(box, { mode: "dpop", expectFailure: pending }),
+        Auth.expectCounts(box, {
+          relayConnectsDelta: 1,
+          tokenExchangesDelta: 2,
+          descriptorFetchesDelta: 1,
+        }),
+        Story.do("spend the same credential with a fresh proof", (state) => {
+          const requests = state
+            .host(box)
+            .httpRequests.filter((r) => r.pathname === "/oauth/token");
+          const credentials = requests.map((r) =>
+            new URLSearchParams(r.body ?? "").get("subject_token"),
+          );
+          expect(credentials).toEqual(["relay-bootstrap-1", "relay-bootstrap-1"]);
+          expect(new Set(requests.map((r) => r.headers.dpop).filter(Boolean)).size).toBe(2);
+        }),
+        Story.advance("1 millis"),
+        check,
+        Auth.expectCounts(box, { relayConnectsDelta: 2, tokenExchangesDelta: 3 }),
+        Auth.setCloudState("signed-out"),
+        Story.Relay.signIn("account-1"),
+        check,
+        Auth.expectCounts(box, { relayConnectsDelta: 3, tokenExchangesDelta: 4 }),
+        Auth.expectDpopCache(box, { relayAbsent: true }),
+        Story.Connection.setOAuthTokenBehavior(box, "ok"),
+        Auth.setHostFault(box, { tokenExchange: { networkError: true, once: true } }),
+        Auth.authorize(box, { mode: "dpop-http", expectFailure: { reason: "network" } }),
+        Auth.setHostFault(box, { tokenExchange: { status: 401, once: true } }),
+        Auth.authorize(box, { mode: "dpop-http", saveTokenAs: "approved" }),
+        Auth.expectCounts(box, { relayConnectsDelta: 4, tokenExchangesDelta: 7 }),
+        Auth.expectDpopCache(box, { relaySameAs: "approved" }),
+      );
+    },
+  );
+
+  it.effect("replaces a waiting credential after a device key change or denial", () => {
+    const box = Story.Host.define("env-approval-key", {
+      label: "Approval Box",
+      httpBaseUrl: "https://approval-key.example.test",
+      dpopEnabled: true,
+    });
+    const check = Auth.authorize(box, {
+      mode: "dpop-http",
+      expectFailure: { reason: "approval-pending" },
+    });
+    return Story.make({
+      name: "relay-approval-key-rotation",
+      initialCloudAccount: { accountId: "account-1" },
+      hosts: [box],
+    })(
+      Story.Relay.linkHost(box),
+      Auth.rememberCounts(box),
+      Story.Connection.setOAuthTokenBehavior(box, {
+        kind: "approval-pending",
+        traceId: "trace-wait",
+      }),
+      check,
+      Story.do("rotate device key", ({ dpopSigner }) => {
+        dpopSigner.thumbprint = "thumbprint-2";
+      }),
+      check,
+      Auth.expectCounts(box, { relayConnectsDelta: 2, tokenExchangesDelta: 2 }),
+      Story.Host.configure(box, "deny approval", (host) => {
+        host.setHttpHandler("/oauth/token", () =>
+          Effect.succeed(
+            Response.json(
+              {
+                _tag: "EnvironmentConnectApprovalDeniedError",
+                code: "connect_approval_denied",
+                traceId: "trace-denied",
+              },
+              { status: 403 },
+            ),
+          ),
+        );
+      }),
+      Auth.authorize(box, {
+        mode: "dpop-http",
+        expectFailure: { reason: "approval-denied", traceId: "trace-denied" },
+      }),
+      Auth.expectCounts(box, { relayConnectsDelta: 2, tokenExchangesDelta: 3 }),
+      Auth.expectDpopCache(box, { relayAbsent: true }),
+      Story.Connection.setOAuthTokenBehavior(box, "ok"),
+      Auth.authorize(box, { mode: "dpop-http", saveTokenAs: "approved" }),
+      Auth.expectCounts(box, { relayConnectsDelta: 3, tokenExchangesDelta: 4 }),
+      Auth.expectDpopCache(box, { relaySameAs: "approved" }),
+    );
+  });
 
   it.effect(
     "[control:post-140-account-connections] adopts discovered relay environments, respects removal tombstones, and resets tombstones on sign-out",

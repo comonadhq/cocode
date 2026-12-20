@@ -41,7 +41,7 @@ export interface RecordedDpopProof {
 }
 
 export interface FakeDpopSigner {
-  readonly thumbprint: string;
+  thumbprint: string;
   readonly proofs: Array<RecordedDpopProof>;
   readonly layer: Layer.Layer<ManagedRelay.ManagedRelayDpopSigner>;
 }
@@ -50,7 +50,7 @@ export const makeFakeDpopSigner = (thumbprint = "thumbprint-1"): FakeDpopSigner 
   const proofs: Array<RecordedDpopProof> = [];
   let counter = 0;
   const service = ManagedRelay.ManagedRelayDpopSigner.of({
-    thumbprint: Effect.succeed(thumbprint),
+    thumbprint: Effect.sync(() => signer.thumbprint),
     createProof: (input) =>
       Effect.sync(() => {
         proofs.push({
@@ -61,11 +61,12 @@ export const makeFakeDpopSigner = (thumbprint = "thumbprint-1"): FakeDpopSigner 
         return `dpop-proof-${++counter}:${input.method}:${new URL(input.url).pathname}`;
       }),
   });
-  return {
+  const signer: FakeDpopSigner = {
     thumbprint,
     proofs,
     layer: Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, service),
   };
+  return signer;
 };
 
 export interface LinkedRelayEnvironment {
@@ -313,7 +314,7 @@ export const makeFakeRelay = Effect.fn("ClientTestkit.makeFakeRelay")(function* 
           environmentId: env.connectEnvironmentIdOverride ?? env.environmentId,
           endpoint: env.endpoint,
           credential: `relay-bootstrap-${++credentialSeq}`,
-          expiresAt: DateTime.formatIso(DateTime.makeUnsafe(now + 300_000)),
+          expiresAt: DateTime.formatIso(DateTime.makeUnsafe(now + 600_000)),
         };
         return Response.json(response);
       }
