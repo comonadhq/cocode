@@ -48,6 +48,14 @@
       "obligation": "MEMORY-SAVE"
     },
     {
+      "path": "apps/server/scripts/migrate-dev-db.test.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/scripts/migrate-dev-db.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
       "path": "apps/server/src/mcp/toolkits/sharedContext/tools.ts",
       "obligation": "MEMORY-OWNER"
     },

@@ -2,6 +2,7 @@
   "version": 1,
   "specs": [".astack/cross-harness-memory-contract.md"],
   "tests": [
+    "apps/server/scripts/migrate-dev-db.test.ts",
     "apps/server/src/sharedContext/SharedContext.test.ts",
     "apps/server/src/sharedContext/SharedContextStore.test.ts",
     "apps/server/src/sharedContext/brief.test.ts",
@@ -70,6 +71,7 @@
     {
       "criterion": "MEMORY-READ",
       "controls": [
+        "sync-fix-52391",
         "project-memory-cold",
         "sc-restore-local-hold",
         "sc-cursor-store-atomic-apply",
