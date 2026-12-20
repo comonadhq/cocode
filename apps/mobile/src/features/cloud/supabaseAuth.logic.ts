@@ -1,10 +1,64 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  isAuthRetryableFetchError,
+  type Session,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import {
   completeAuthCallback,
   requestGoogleSignIn,
   type GoogleSignInOutcome,
 } from "@cocode/client-runtime/google-sign-in";
 import { GOOGLE_SIGN_IN_DID_NOT_FINISH, readAuthCallback } from "@cocode/shared/auth";
+
+export interface AuthSessionState {
+  readonly session: Session | null;
+  readonly authConfirmed: boolean;
+}
+
+export function createSessionReader(auth: Pick<SupabaseClient["auth"], "getSession">) {
+  let userId: string | undefined;
+  let generation = 0;
+  let restoration: "idle" | "pending" | "confirmed" = "idle";
+
+  const observe = (session: Session | null) => {
+    restoration = "confirmed";
+    if (session === null || session.user.id !== userId) {
+      userId = session?.user.id;
+      generation++;
+    }
+  };
+
+  return {
+    observe,
+    reset() {
+      observe(null);
+      restoration = "idle";
+    },
+    async restore(publish: (next: AuthSessionState) => void) {
+      if (restoration !== "idle") return;
+      restoration = "pending";
+      const owner = generation;
+      const next = await auth.getSession().then(
+        ({ data, error }) => ({
+          session: data.session,
+          authConfirmed: !isAuthRetryableFetchError(error),
+        }),
+        () => ({ session: null, authConfirmed: false }),
+      );
+      if (generation !== owner) return;
+      if (next.authConfirmed) observe(next.session);
+      else restoration = "idle";
+      publish(next);
+    },
+    async getToken() {
+      const owner = generation;
+      const { data, error } = await auth.getSession();
+      if (generation !== owner) return null;
+      if (isAuthRetryableFetchError(error)) throw error;
+      return data.session?.access_token ?? null;
+    },
+  };
+}
 
 export interface GoogleSignInClient {
   readonly auth: Pick<
