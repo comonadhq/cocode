@@ -77,6 +77,7 @@ const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
     readonly version?: string;
     readonly archive?: Buffer;
     readonly sha256?: string;
+    readonly body?: Stream.Stream<Uint8Array>;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -106,7 +107,7 @@ const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
           requests.push(request.url);
           const response = HttpClientResponse.fromWeb(request, new Response(null));
           return Object.defineProperty(response, "stream", {
-            value: Stream.make(archive.subarray(0, 40), archive.subarray(40)),
+            value: options.body ?? Stream.make(archive.subarray(0, 40), archive.subarray(40)),
           });
         }),
       ),

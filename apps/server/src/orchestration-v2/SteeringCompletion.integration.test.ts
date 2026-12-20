@@ -57,6 +57,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import { checkpointWorkspace } from "@cocode/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@cocode/provider-core/server/ProviderContinuationRequests";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -687,7 +688,13 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   const layer = ProviderReplayHarness.layerWithRegistry(
     { name },
     ProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
-    { runEffectWorker: false },
+    {
+      runEffectWorker: false,
+      continuationRequests: Layer.succeed(
+        ProviderContinuationRequests.ProviderContinuationRequests,
+        { offer: () => Effect.void, take: Effect.never },
+      ),
+    },
   );
   const startFirstTurn = Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1513,10 +1520,7 @@ it.effect.each(["complete", "stop-before-end"] as const)(
             .toSorted((left, right) => (left.queuePosition ?? 0) - (right.queuePosition ?? 0));
           assert.deepEqual(
             queued.map((run) => [run.userMessageId, run.queueHeld === true]),
-            [
-              [MessageId.make("message:steer"), false],
-              [MessageId.make("message:queued-later"), false],
-            ],
+            [[MessageId.make("message:queued-later"), true]],
           );
           return;
         }
@@ -2839,9 +2843,13 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
           const sequence = yield* orchestrator.getThreadEventSequence(threadId);
           const error = yield* orchestrator.dispatch(command).pipe(Effect.flip);
           assert.instanceOf(error, Orchestrator.OrchestratorCommandRejectedError);
-          assert.equal(
-            userFacingDispatchErrorMessage(error),
-            "Message exceeds 120,000 characters after expanding quotes. Shorten it and try again.",
+          const message = userFacingDispatchErrorMessage(error);
+          if (typeof message !== "string") {
+            assert.fail("Expected a user-facing error message.");
+          }
+          assert.match(
+            message,
+            /^Message exceeds 120,000 characters after expanding quotes \(it has 128,\d{3}\)\. Shorten it and try again\.$/,
           );
           assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
           assert.deepEqual(yield* sink.readByCommandId({ commandId }).pipe(Stream.runCollect), []);
@@ -3590,18 +3598,15 @@ it.effect("promotes a queued goal by stopping the running turn", () =>
       const goalRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
         (run) => run.userMessageId === MessageId.make("message:goal"),
       )!;
-      const stalePromotion = yield* orchestrator
-        .dispatch({
-          type: "queued-message.promote-to-steer",
-          commandId: CommandId.make("promote-stale-target"),
-          threadId,
-          queuedRunId: goalRun.id,
-          targetRunId: RunId.make("former-target"),
-        })
-        .pipe(Effect.flip);
-      assert.equal(stalePromotion._tag, "OrchestratorDispatchError");
+      yield* orchestrator.dispatch({
+        type: "queued-message.promote-to-steer",
+        commandId: CommandId.make("promote-stale-target"),
+        threadId,
+        queuedRunId: goalRun.id,
+        targetRunId: RunId.make("former-target"),
+      });
       assert.deepEqual(yield* read(threadId), {
-        queue: ["queued", "/goal ship it"],
+        queue: ["/goal ship it", "queued"],
         started: ["first"],
         stopRequested: false,
       });

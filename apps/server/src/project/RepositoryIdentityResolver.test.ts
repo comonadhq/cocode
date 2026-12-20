@@ -33,7 +33,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:CoCodeTools/cocode.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:CoCode/cocode.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
@@ -45,9 +45,9 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(identity).not.toBeNull();
       expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
       expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(normalizeResolvedPath(resolvedCwd));
-      expect(identity?.displayName).toBe("CoCodeTools/cocode");
+      expect(identity?.displayName).toBe("CoCode/cocode");
       expect(identity?.provider).toBe("github");
-      expect(identity?.owner).toBe("CoCodeTools");
+      expect(identity?.owner).toBe("CoCode");
       expect(identity?.name).toBe("cocode");
       expect(yield* resolver.resolve(path.join(cwd, ".git"))).toBeNull();
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -117,12 +117,12 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "remote",
         "add",
         "upstream",
-        "https://x-access-token:upstream-secret@github.com/CoCodeTools/cocode.git?token=query-secret",
+        "https://x-access-token:upstream-secret@github.com/CoCode/cocode.git?token=query-secret",
       ]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
-      expect(identity?.locator.remoteUrl).toBe("https://github.com/CoCodeTools/cocode.git");
+      expect(identity?.locator.remoteUrl).toBe("https://github.com/CoCode/cocode.git");
       expect(identity?.origin?.remoteUrl).toBe("https://github.com/me/cocode.git");
       expect(JSON.stringify(identity)).not.toContain("secret");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -142,7 +142,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "config",
         "--add",
         "remote.origin.url",
-        "https://github.com/CoCodeTools/cocode.git",
+        "https://github.com/CoCode/cocode.git",
       ]);
       yield* git(cwd, ["config", "url.https://mirror.example/.insteadOf", "https://github.com/"]);
       // Git 2.46+ treats the empty value as a reset; older Git still fetches from the first URL.
@@ -170,7 +170,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* fileSystem.makeDirectory(nestedWorkspace, { recursive: true });
       yield* git(repoRoot, ["init"]);
-      yield* git(repoRoot, ["remote", "add", "origin", "git@github.com:CoCodeTools/cocode.git"]);
+      yield* git(repoRoot, ["remote", "add", "origin", "git@github.com:CoCode/cocode.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(nestedWorkspace);
@@ -273,12 +273,12 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(yield* sweep).toEqual([null, null, null, null]);
       expect(runs.map((args) => args[2])).toEqual(["remote", "config"]);
 
-      yield* git(localDir, ["remote", "add", "origin", "git@github.com:CoCodeTools/local.git"]);
+      yield* git(localDir, ["remote", "add", "origin", "git@github.com:CoCode/local.git"]);
       yield* git(worktreeConfigDir, [
         "config",
         "--worktree",
         "remote.origin.url",
-        "git@github.com:CoCodeTools/worktree.git",
+        "git@github.com:CoCode/worktree.git",
       ]);
       yield* git(globalDir, [
         "config",
@@ -292,7 +292,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "--file",
         includedConfig,
         "remote.origin.url",
-        "git@github.com:CoCodeTools/included.git",
+        "git@github.com:CoCode/included.git",
       ]);
       yield* TestClock.adjust("2 minutes");
       expect((yield* sweep).map((identity) => identity?.canonicalKey)).toEqual([
@@ -330,7 +330,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           "config",
           "--global",
           "remote.origin.url",
-          "git@github.com:CoCodeTools/cocode.git",
+          "git@github.com:CoCode/cocode.git",
         ],
         env: { ...process.env, ...env },
       });
@@ -351,7 +351,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         yield* git(cwd, ["init"]);
         yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/cocode.git"]);
         if (change === "replace") {
-          yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCodeTools/previous.git"]);
+          yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCode/previous.git"]);
         }
 
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -364,7 +364,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           "remote",
           change === "add" ? "add" : "set-url",
           "upstream",
-          "git@github.com:CoCodeTools/cocode.git",
+          "git@github.com:CoCode/cocode.git",
         ]);
         expect(yield* resolver.resolve(cwd)).toEqual(initialIdentity);
         const identity = yield* resolver.resolve(cwd, { refresh: true });
@@ -372,7 +372,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         expect(identity).not.toBeNull();
         expect(identity?.locator.remoteName).toBe("upstream");
         expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
-        expect(identity?.displayName).toBe("CoCodeTools/cocode");
+        expect(identity?.displayName).toBe("CoCode/cocode");
         expect(yield* resolver.resolve(cwd)).toEqual(identity);
       }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -386,13 +386,13 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/cocode-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCodeTools/cocode.git"]);
+      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCode/cocode.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
-      expect(identity?.displayName).toBe("CoCodeTools/cocode");
+      expect(identity?.displayName).toBe("CoCode/cocode");
       expect(identity?.origin).toEqual({
         canonicalKey: "github.com/julius/cocode-fork",
         remoteUrl: "git@github.com:julius/cocode-fork.git",
@@ -410,7 +410,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/cocode-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCodeTools/cocode.git"]);
+      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCode/cocode.git"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -429,20 +429,15 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, [
-        "remote",
-        "add",
-        "origin",
-        "git@gitlab.com:CoCodeTools/platform/cocode.git",
-      ]);
+      yield* git(cwd, ["remote", "add", "origin", "git@gitlab.com:CoCode/platform/cocode.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity).not.toBeNull();
       expect(identity?.canonicalKey).toBe("gitlab.com/cocode/platform/cocode");
-      expect(identity?.displayName).toBe("CoCodeTools/platform/cocode");
-      expect(identity?.owner).toBe("CoCodeTools");
+      expect(identity?.displayName).toBe("CoCode/platform/cocode");
+      expect(identity?.owner).toBe("CoCode");
       expect(identity?.name).toBe("cocode");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -458,7 +453,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           prefix: "cocode-repository-identity-timeout-test-",
         });
         yield* git(cwd, ["init"]);
-        yield* git(cwd, ["remote", "add", "origin", "git@github.com:CoCodeTools/cocode.git"]);
+        yield* git(cwd, ["remote", "add", "origin", "git@github.com:CoCode/cocode.git"]);
 
         const runner = yield* ProcessRunner.ProcessRunner;
         let stalled = false;

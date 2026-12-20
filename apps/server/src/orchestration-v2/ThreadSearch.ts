@@ -551,7 +551,9 @@ export const messageHitsQuery = (
                 WHERE items.thread_id = messages.thread_id
                   AND items.type IN ('user_message', 'assistant_message')
                   AND json_valid(items.payload_json)
-                  AND json_extract(items.payload_json, '$.messageId') = +messages.message_id
+                  AND CASE
+                    WHEN json_valid(items.payload_json) THEN json_extract(items.payload_json, '$.messageId')
+                  END = +messages.message_id
                   AND items.run_id = runs.run_id
                   AND (
                     json_extract(items.payload_json, '$.inputIntent') IS NOT 'queued_turn'

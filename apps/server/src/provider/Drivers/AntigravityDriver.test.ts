@@ -112,6 +112,7 @@ const makeTestInstallation = (
           ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
           ProviderDriverKind.make("antigravity"),
           version,
+          "0.1.19",
         ),
       ),
     resolveCompatiblePath: () => Effect.succeed(null),

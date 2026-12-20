@@ -79,11 +79,11 @@ const project: OrchestrationProjectShell = {
     locator: {
       source: "git-remote",
       remoteName: "origin",
-      remoteUrl: "git@github.com:CoCodeTools/CoCode.git",
+      remoteUrl: "git@github.com:CoCode/CoCode.git",
     },
     provider: SourceControlProviderKind.make("github"),
-    displayName: "CoCodeTools/CoCode",
-    owner: "CoCodeTools",
+    displayName: "CoCode/CoCode",
+    owner: "CoCode",
     name: "CoCode",
   },
   createdAt: "2026-08-01T00:00:00.000Z",
@@ -97,7 +97,7 @@ const detail: IssueDetail = {
   key: "7",
   displayKey: "#7",
   title: "Seven",
-  url: "https://github.com/CoCodeTools/CoCode/issues/7",
+  url: "https://github.com/CoCode/CoCode/issues/7",
   author: null,
   state: { category: "open", name: "open" },
   createdAt: "2026-08-01T00:00:00.000Z",
@@ -737,7 +737,7 @@ describe("issue toolkit handlers", () => {
       Effect.gen(function* () {
         const harness = yield* makeHarness();
         const result = yield* harness.call("link_issue", {
-          url: "https://github.com/CoCodeTools/CoCode/issues/7",
+          url: "https://github.com/CoCode/CoCode/issues/7",
         });
         expect(result).toEqual({
           projectId: PROJECT_ID,
@@ -745,7 +745,7 @@ describe("issue toolkit handlers", () => {
           host: "github.com",
           scope: "cocode/cocode",
           key: "7",
-          url: "https://github.com/CoCodeTools/CoCode/issues/7",
+          url: "https://github.com/CoCode/CoCode/issues/7",
           alreadyLinked: false,
         });
         expect(yield* Ref.get(harness.links)).toEqual([
@@ -758,7 +758,7 @@ describe("issue toolkit handlers", () => {
               scope: "cocode/cocode",
               key: "7",
             },
-            url: "https://github.com/CoCodeTools/CoCode/issues/7",
+            url: "https://github.com/CoCode/CoCode/issues/7",
             displayKey: detail.displayKey,
             title: detail.title,
             source: "agent",

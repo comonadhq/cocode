@@ -25,6 +25,7 @@ import {
   type TerminalSummary,
 } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames";
 import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
@@ -821,7 +822,12 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
       .execute({
         operation: "cleanup-test.list-checkpoints",
         cwd: repo,
-        args: ["for-each-ref", "--format=%(refname)", "refs/cocode/"],
+        args: [
+          "for-each-ref",
+          "--format=%(refname)",
+          "refs/cocode/",
+          ORCHESTRATION_CHECKPOINT_REFS_PREFIX,
+        ],
         maxOutputBytes: 16 * 1024 * 1024,
       })
       .pipe(Effect.map(({ stdout }) => stdout.trim().split("\n").filter(Boolean).sort()));
@@ -944,9 +950,21 @@ describe("checkpoint ref cleanup", () => {
         yield* service.runNow;
         expect(yield* scopes).toEqual([scopeId]);
         yield* command(repo, [...fileProtocol, "submodule", "update", "--init", "nested"]);
-        expect((yield* command(nested, ["for-each-ref", "refs/cocode/"])).stdout).toContain(ref);
+        expect(
+          (yield* command(nested, [
+            "for-each-ref",
+            "refs/cocode/",
+            ORCHESTRATION_CHECKPOINT_REFS_PREFIX,
+          ])).stdout,
+        ).toContain(ref);
         yield* service.runNow;
-        expect((yield* command(nested, ["for-each-ref", "refs/cocode/"])).stdout).toBe("");
+        expect(
+          (yield* command(nested, [
+            "for-each-ref",
+            "refs/cocode/",
+            ORCHESTRATION_CHECKPOINT_REFS_PREFIX,
+          ])).stdout,
+        ).toBe("");
         expect(yield* scopes).toEqual([]);
       }).pipe(Effect.provide(Sqlite.layerMemory)),
     ),

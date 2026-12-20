@@ -85,11 +85,11 @@ function makeProject(
     locator: {
       source: "git-remote",
       remoteName: "origin",
-      remoteUrl: "git@github.com:CoCodeTools/CoCode.git",
+      remoteUrl: "git@github.com:CoCode/CoCode.git",
     },
     provider: SourceControlProviderKind.make("github"),
-    displayName: "CoCodeTools/CoCode",
-    owner: "CoCodeTools",
+    displayName: "CoCode/CoCode",
+    owner: "CoCode",
     name: "CoCode",
   },
 ): OrchestrationProjectShell {
@@ -395,13 +395,13 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       Effect.gen(function* () {
         const harness = yield* makeHarness();
         const result = yield* harness.call("link_pull_request", {
-          url: "https://github.com/CoCodeTools/CoCode/pull/123/files",
+          url: "https://github.com/CoCode/CoCode/pull/123/files",
         });
         expect(result).toEqual({
           host: "github.com",
           repository: "cocode/cocode",
           number: 123,
-          url: "https://github.com/CoCodeTools/CoCode/pull/123/files",
+          url: "https://github.com/CoCode/CoCode/pull/123/files",
           alreadyLinked: false,
         });
         expect(yield* Ref.get(harness.commands)).toMatchObject([
@@ -451,7 +451,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       Effect.gen(function* () {
         const harness = yield* makeHarness();
         const result = yield* harness.call("link_pull_request", {
-          url: "https://github.com/CoCodeTools/CoCode/pull/123",
+          url: "https://github.com/CoCode/CoCode/pull/123",
           host: "vcs.example.com",
           repository: "team/project",
           number: 456,

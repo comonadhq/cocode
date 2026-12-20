@@ -1742,7 +1742,7 @@ describe("orchestration v2 provider switching", () => {
               (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
             );
             if (failure === "large-missed-request") {
-              assert.include(delta, "omitted 1 items");
+              assert.include(delta, "omitted 1 item");
               const missedRequest = retried.turnItems.find(
                 (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
               )!;
@@ -3054,10 +3054,7 @@ describe("orchestration v2 provider switching", () => {
             assert.include(delivered, "Request 2");
             assert.include(delivered, "Request 3");
           }
-          assert.deepEqual(
-            turns[1]?.attachments,
-            mode === "unknown" ? newAttachments : [originalImage, secondImage, currentImage],
-          );
+          assert.deepEqual(turns[1]?.attachments, [originalImage, ...newAttachments]);
           assert.deepEqual(turns[2]?.attachments, []);
         }).pipe(
           Effect.provide(

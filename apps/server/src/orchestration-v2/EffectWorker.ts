@@ -44,6 +44,7 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
   {
     effectId: Schema.String,
     effectType: Schema.String,
+    deliveryUnconfirmed: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -482,6 +483,9 @@ export const layerExecutor: Layer.Layer<
                     new OrchestrationEffectExecutionError({
                       effectId: effect.id,
                       effectType: effect.request.type,
+                      ...(isProviderTurnControlError(cause) && cause.deliveryUnconfirmed
+                        ? { deliveryUnconfirmed: true }
+                        : {}),
                       cause,
                     }),
                 ),
@@ -1051,11 +1055,17 @@ export const layerWithOptions = (
               willRetry: effect.attemptCount < maxAttempts,
             });
           }
+          const executionFailure = Option.getOrUndefined(
+            Cause.findErrorOption(exit.cause).pipe(
+              Option.filter(isOrchestrationEffectExecutionError),
+            ),
+          );
           const updated = nonRetryable
             ? yield* outbox
                 .succeed({ effectId: effect.id, workerId })
                 .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
-            : effect.attemptCount >= maxAttempts &&
+            : (executionFailure?.deliveryUnconfirmed === true ||
+                  effect.attemptCount >= maxAttempts) &&
                 (!ownsStartingRun(effect.request) || cannotSettleRun(exit.cause))
               ? yield* outbox
                   .fail({ effectId: effect.id, workerId, error })

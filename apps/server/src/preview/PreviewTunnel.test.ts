@@ -227,7 +227,10 @@ it.effect("answers a port nothing listens on with 403, marked as about the port"
         }),
     );
     const tunnel = yield* serveTunnel();
-    const client = yield* openTunnel(`${tunnel.origin}/api/preview/tunnel?port=${closed}`);
+    const { ticket } = yield* tunnel.ticketFor();
+    const client = yield* openTunnel(
+      `${tunnel.origin}/api/preview/tunnel?port=${closed}&wsTicket=${ticket}`,
+    );
     const response = yield* refusal(client);
     expect(response).toEqual({ status: 403, portRefused: true });
   }),
