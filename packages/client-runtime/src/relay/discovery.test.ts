@@ -67,6 +67,9 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
   const listedEnvironments =
     yield* Ref.make<ReadonlyArray<RelayClientEnvironmentRecord>>(environments);
   const listFailure = yield* Ref.make<ManagedRelay.ManagedRelayClientError | null>(null);
+  const listGate = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+  const tokenGate = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+  const relayGeneration = yield* Ref.make(0);
   const secondListCall = yield* Deferred.make<void>();
   const clerkToken = yield* Ref.make<string | null>("clerk-token");
   const sessionIdentity = { accountId: "account-1" };
@@ -109,6 +112,8 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
         const listed = yield* Ref.get(listedEnvironments);
         // Published after the reply is fixed, so a waiting test cannot change this call's answer.
         yield* SubscriptionRef.set(listCallCount, count);
+        const gate = yield* Ref.get(listGate);
+        if (gate) yield* Deferred.await(gate);
         if (failure) {
           return yield* failure;
         }
@@ -137,7 +142,10 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
     status: SubscriptionRef.get(networkStatus),
     changes: SubscriptionRef.changes(networkStatus),
   });
-  const layer = RelayEnvironmentDiscovery.layer.pipe(
+  const layer = Layer.effect(
+    RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+    RelayEnvironmentDiscovery.make({ readRelayGeneration: Ref.get(relayGeneration) }),
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ManagedRelay.ManagedRelayClient, client),
@@ -150,6 +158,11 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
               ),
             ),
             clerkToken: Ref.get(clerkToken).pipe(
+              Effect.tap(() =>
+                Ref.get(tokenGate).pipe(
+                  Effect.flatMap((gate) => (gate ? Deferred.await(gate) : Effect.void)),
+                ),
+              ),
               Effect.filterOrFail(
                 (token) => token !== null,
                 () =>
@@ -177,6 +190,9 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
 
   return {
     layer,
+    listGate,
+    tokenGate,
+    relayGeneration,
     listCalls,
     awaitListCalls: (count: number) =>
       SubscriptionRef.changes(listCallCount).pipe(
@@ -447,8 +463,8 @@ describe("RelayEnvironmentDiscovery", () => {
     }),
   );
 
-  it.effect.each(["application-active"] as const)(
-    "lists the account again when the app returns to the foreground (%s)",
+  it.effect.each(["application-active", "application-active-long"] as const)(
+    "[control:relay-resume] lists the account once when the app returns to the foreground (%s)",
     (reason) =>
       Effect.gen(function* () {
         const harness = yield* makeHarness();
@@ -484,6 +500,8 @@ describe("RelayEnvironmentDiscovery", () => {
           expect([...relisted.environments.keys()]).toEqual(
             environments.map((environment) => environment.environmentId),
           );
+          expect(yield* Ref.get(harness.listCalls)).toBe(2);
+          expect(yield* Ref.get(harness.statusCalls)).toBe(3);
         }).pipe(Effect.provide(harness.layer), Effect.scoped);
       }),
   );
@@ -664,6 +682,80 @@ describe("RelayEnvironmentDiscovery", () => {
       yield* discovery.refresh;
       return discovery;
     });
+
+    it.effect(
+      "shares one list across an online signal and activation before token resolution",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness();
+          yield* Effect.gen(function* () {
+            const discovery = yield* settle(harness);
+            yield* harness.wake("application-active-probe");
+            yield* SubscriptionRef.set(harness.networkStatus, "offline");
+            yield* TestClock.adjust(0);
+            expect((yield* SubscriptionRef.get(discovery.state)).offline).toBe(true);
+            expect(yield* Ref.get(harness.listCalls)).toBe(1);
+            const gate = yield* Deferred.make<void>();
+            yield* Ref.set(harness.tokenGate, gate);
+            yield* SubscriptionRef.set(harness.networkStatus, "online");
+            yield* TestClock.adjust(0);
+            yield* harness.wake("application-active-long");
+            yield* TestClock.adjust(0);
+            yield* Deferred.succeed(gate, undefined);
+            yield* TestClock.adjust(0);
+            expect((yield* SubscriptionRef.get(discovery.state)).offline).toBe(false);
+            expect(yield* Ref.get(harness.listCalls)).toBe(2);
+          }).pipe(Effect.provide(harness.layer), Effect.scoped);
+        }),
+    );
+
+    it.effect("drops the old status when the same host moves to another endpoint", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* Effect.gen(function* () {
+          const discovery = yield* settle(harness);
+          const moved = environments.map((host) => ({
+            ...host,
+            endpoint: { ...host.endpoint, httpBaseUrl: "https://moved.example.test" },
+          }));
+          yield* Ref.set(harness.listedEnvironments, moved);
+          yield* harness.wake("application-active-long");
+          yield* harness.awaitListCalls(2);
+          yield* TestClock.adjust(0);
+          const current = yield* SubscriptionRef.get(discovery.state);
+          for (const host of moved) {
+            const row = current.environments.get(host.environmentId);
+            expect(row?.environment.endpoint).toEqual(host.endpoint);
+            expect(row?.status).toEqual(Option.none());
+            expect(row?.availability).toBe("error");
+          }
+          expect(yield* Ref.get(harness.listCalls)).toBe(2);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+    );
+
+    it.effect("ignores a foreground list from before registry cleanup", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* Effect.gen(function* () {
+          const discovery = yield* settle(harness);
+          const before = yield* SubscriptionRef.get(discovery.state);
+          const gate = yield* Deferred.make<void>();
+          yield* Ref.set(harness.listGate, gate);
+          yield* Ref.set(harness.listedEnvironments, []);
+          yield* harness.wake("application-active-long");
+          yield* harness.awaitListCalls(2);
+          yield* Ref.update(harness.relayGeneration, (value) => value + 1);
+          yield* Deferred.succeed(gate, undefined);
+          yield* TestClock.adjust(0);
+          expect(yield* SubscriptionRef.get(discovery.state)).toBe(before);
+          yield* discovery.refresh;
+          const current = yield* SubscriptionRef.get(discovery.state);
+          expect(current.relayGeneration).toBe(1);
+          expect(current.environments.size).toBe(0);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+    );
 
     it.effect("answers a burst of focuses inside the cooldown with one check when it ends", () =>
       Effect.gen(function* () {

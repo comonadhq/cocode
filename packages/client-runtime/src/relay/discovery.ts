@@ -3,8 +3,8 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
+  RelayManagedEndpoint,
 } from "@cocode/contracts/relay";
-import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@cocode/contracts/relay";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -70,6 +70,14 @@ export function relayEnvironmentRegistration(
   return state.listed ? "unregistered" : "unknown";
 }
 
+function sameEndpoint(left: RelayManagedEndpoint, right: RelayManagedEndpoint): boolean {
+  return (
+    left.httpBaseUrl === right.httpBaseUrl &&
+    left.wsBaseUrl === right.wsBaseUrl &&
+    left.providerKind === right.providerKind
+  );
+}
+
 function validateStatus(
   environment: RelayClientEnvironmentRecord,
   status: RelayEnvironmentStatusResponse,
@@ -82,11 +90,7 @@ function validateStatus(
       }),
     );
   }
-  if (
-    status.endpoint.httpBaseUrl !== environment.endpoint.httpBaseUrl ||
-    status.endpoint.wsBaseUrl !== environment.endpoint.wsBaseUrl ||
-    status.endpoint.providerKind !== environment.endpoint.providerKind
-  ) {
+  if (!sameEndpoint(status.endpoint, environment.endpoint)) {
     return Effect.fail(
       new ConnectionBlockedError({
         reason: "configuration",
@@ -108,14 +112,6 @@ function validateStatus(
   return Effect.succeed(status);
 }
 
-const relayAccountId = Effect.fn("clientRuntime.discovery.relayAccountId")(function* (
-  clerkToken: string,
-) {
-  const claims = yield* decodeRelayJwt(clerkToken).pipe(Effect.option);
-  const sub = Option.isSome(claims) ? claims.value.sub : undefined;
-  return typeof sub === "string" && sub.length > 0 ? Option.some(sub) : Option.none<string>();
-});
-
 const FOCUS_CHECK_COOLDOWN_MS = 30_000;
 
 export interface RelayEnvironmentDiscoveryOptions {
@@ -132,15 +128,15 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const state = yield* SubscriptionRef.make(EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
   const refreshLock = yield* Semaphore.make(1);
-  const foregroundCheckLock = yield* Semaphore.make(1);
   const registrationCheckRequested = yield* Ref.make(false);
   const focusCheckRequested = yield* Ref.make(false);
   const focusCooldownEndsAtMs = yield* Ref.make(0);
   const focusCheckScheduled = yield* Ref.make(false);
   const hasRefreshed = yield* Ref.make(false);
   const accountGeneration = yield* Ref.make(0);
-  const activeAccountId = yield* Ref.make<Option.Option<string>>(Option.none());
-  const refreshGeneration = yield* Ref.make(0);
+  const listedOwner = yield* Ref.make<ClientCapabilities.CloudSessionIdentity | undefined>(
+    undefined,
+  );
   const offlineReportFingerprints = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
   const clearOfflineReport = Effect.fn("RelayEnvironmentDiscovery.clearOfflineReport")(function* (
@@ -157,13 +153,9 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   });
 
   const updateEnvironment = Effect.fn("RelayEnvironmentDiscovery.updateEnvironment")(function* (
-    generation: number,
     environmentId: string,
     update: (current: RelayDiscoveredEnvironment) => RelayDiscoveredEnvironment,
   ) {
-    if ((yield* Ref.get(accountGeneration)) !== generation) {
-      return;
-    }
     yield* SubscriptionRef.update(state, (current) => {
       const entry = current.environments.get(environmentId);
       if (entry === undefined) {
@@ -176,7 +168,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   });
 
   const refreshStatus = Effect.fn("RelayEnvironmentDiscovery.refreshStatus")(function* (
-    generation: number,
+    isCurrent: Effect.Effect<boolean>,
     clerkToken: string,
     environment: RelayClientEnvironmentRecord,
   ) {
@@ -192,6 +184,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         Effect.result,
       );
 
+    if (!(yield* isCurrent)) return;
     if (result._tag === "Success") {
       if (result.success.status === "offline") {
         const fingerprint = `${result.success.endpoint.httpBaseUrl}\n${result.success.error ?? ""}`;
@@ -213,7 +206,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         yield* clearOfflineReport(environment.environmentId);
       }
       const live = result.success.descriptor;
-      yield* updateEnvironment(generation, environment.environmentId, (current) => ({
+      yield* updateEnvironment(environment.environmentId, (current) => ({
         ...current,
         // CoCode Connect keeps the name from the last link; the host's signed answer has its current one.
         environment: live === undefined ? environment : { ...environment, label: live.label },
@@ -225,16 +218,15 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     }
 
     yield* clearOfflineReport(environment.environmentId);
-    yield* updateEnvironment(generation, environment.environmentId, (current) => ({
+    yield* updateEnvironment(environment.environmentId, (current) => ({
       ...current,
       availability: "error",
       error: Option.some(result.failure),
     }));
   });
 
-  // A list request answers every focus before it; a later one still needs its own check. The
-  // cooldown is dropped here so that only a check that finishes cleanly starts the next one.
   const beginList = Ref.set(focusCheckRequested, false).pipe(
+    Effect.andThen(Ref.set(registrationCheckRequested, false)),
     Effect.andThen(Ref.set(focusCooldownEndsAtMs, 0)),
   );
 
@@ -256,72 +248,95 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     );
   });
 
-  const refresh = refreshLock.withPermits(1)(
-    Effect.gen(function* () {
-      yield* Ref.set(hasRefreshed, true);
-      if ((yield* connectivity.status) === "offline") {
-        yield* SubscriptionRef.update(state, (current) => ({
-          ...current,
-          refreshing: false,
-          offline: true,
-        }));
-        return;
-      }
+  const list = Effect.fn("RelayEnvironmentDiscovery.list")(function* (
+    mode: "refresh" | "foreground",
+  ) {
+    if (mode === "foreground" && !(yield* Ref.get(hasRefreshed))) return;
+    yield* Ref.set(hasRefreshed, true);
+    if ((yield* connectivity.status) === "offline") {
+      yield* SubscriptionRef.update(state, (current) => ({
+        ...current,
+        refreshing: false,
+        offline: true,
+      }));
+      return;
+    }
 
-      let generation = yield* Ref.get(accountGeneration);
-      yield* Ref.set(refreshGeneration, generation);
-      const listingRelayGeneration =
-        options?.readRelayGeneration === undefined ? undefined : yield* options.readRelayGeneration;
+    const generation = yield* Ref.get(accountGeneration);
+    const owner = Option.getOrUndefined(yield* session.identity);
+    const registryGeneration = options?.readRelayGeneration;
+    const relayGeneration = registryGeneration ? yield* registryGeneration : undefined;
+    const isCurrent = Effect.gen(function* () {
+      return (
+        (yield* Ref.get(accountGeneration)) === generation &&
+        Option.getOrUndefined(yield* session.identity) === owner &&
+        (!registryGeneration || (yield* registryGeneration) === relayGeneration)
+      );
+    });
+    const previous = yield* SubscriptionRef.get(state);
+    const keepRows =
+      mode === "foreground" &&
+      previous.listed &&
+      owner !== undefined &&
+      owner === (yield* Ref.get(listedOwner)) &&
+      previous.relayGeneration === relayGeneration;
+    if (!keepRows) {
       yield* SubscriptionRef.set(state, {
-        environments: new Map(),
-        listed: false,
-        refreshing: true,
-        offline: false,
-        error: Option.none(),
-        ...(listingRelayGeneration === undefined
-          ? {}
-          : { relayGeneration: listingRelayGeneration }),
+        ...EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+        refreshing: owner !== undefined,
+        ...(relayGeneration === undefined ? {} : { relayGeneration }),
       });
+    }
+    if (owner === undefined) return;
 
-      // Sign-out triggers credentials-changed refreshes and must settle to an empty list.
-      // Only session-level missing credentials are benign; relay-side auth failures must surface.
-      const tokenResult = yield* Effect.result(session.clerkToken);
-      if (tokenResult._tag === "Failure") {
-        const failure = tokenResult.failure;
-        if (failure._tag === "ConnectionBlockedError" && failure.reason === "authentication") {
-          if ((yield* Ref.get(accountGeneration)) !== generation) {
-            return;
-          }
-          yield* SubscriptionRef.update(state, (current) => ({
-            ...current,
-            refreshing: false,
-          }));
+    const result = yield* Effect.gen(function* () {
+      const token = yield* Effect.result(session.clerkToken);
+      if (token._tag === "Failure") {
+        const failure = token.failure;
+        if (failure._tag === "ConnectionBlockedError" && failure.reason === "authentication")
           return;
-        }
         return yield* failure;
       }
-      const clerkToken = tokenResult.success;
-      if ((yield* Ref.get(accountGeneration)) !== generation) {
-        return;
-      }
-      const accountId = yield* relayAccountId(clerkToken);
-      const previousAccountId = yield* Ref.get(activeAccountId);
-      if (
-        Option.isSome(previousAccountId) &&
-        (!Option.isSome(accountId) || previousAccountId.value !== accountId.value)
-      ) {
-        generation = yield* Ref.updateAndGet(accountGeneration, (current) => current + 1);
-        yield* Ref.set(refreshGeneration, generation);
-      }
-      yield* Ref.set(activeAccountId, accountId);
-
+      if (!(yield* isCurrent)) return;
+      const clerkToken = token.success;
       yield* beginList;
       const environments = yield* relay
         .listEnvironments({ clerkToken })
         .pipe(Effect.mapError(mapManagedRelayError));
-      if ((yield* Ref.get(accountGeneration)) !== generation) {
-        return;
+      return { clerkToken, environments };
+    }).pipe(Effect.result);
+    if (!(yield* isCurrent)) {
+      if (!keepRows) yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
+      return;
+    }
+    if (result._tag === "Failure") {
+      if (keepRows) {
+        yield* Effect.logDebug("Relay foreground registration check failed", {
+          error: result.failure,
+        });
+      } else {
+        yield* SubscriptionRef.update(state, (current) => ({
+          ...current,
+          refreshing: false,
+          error: Option.some(result.failure),
+        }));
       }
+      return;
+    }
+
+    if (result.success === undefined) {
+      yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
+      return;
+    }
+    const { clerkToken, environments } = result.success;
+    const unchanged =
+      keepRows &&
+      environments.length === previous.environments.size &&
+      environments.every(({ environmentId, endpoint, linkedAt }) => {
+        const known = previous.environments.get(environmentId)?.environment;
+        return known?.linkedAt === linkedAt && sameEndpoint(known.endpoint, endpoint);
+      });
+    if (!unchanged) {
       const next = new Map<string, RelayDiscoveredEnvironment>();
       for (const environment of environments) {
         next.set(environment.environmentId, {
@@ -331,88 +346,32 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
           error: Option.none(),
         });
       }
+      yield* Ref.set(listedOwner, owner);
       yield* SubscriptionRef.update(state, (current) => ({
         ...current,
         environments: next,
         listed: true,
+        refreshing: true,
       }));
+    }
 
-      yield* Effect.forEach(
-        environments,
-        (environment) => refreshStatus(generation, clerkToken, environment),
-        {
-          concurrency: "unbounded",
-          discard: true,
-        },
-      );
-      if ((yield* Ref.get(accountGeneration)) !== generation) {
-        return;
-      }
-      yield* startFocusCooldown(generation);
-      yield* SubscriptionRef.update(state, (current) => ({
-        ...current,
-        refreshing: false,
-      }));
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          const generation = yield* Ref.get(refreshGeneration);
-          if ((yield* Ref.get(accountGeneration)) !== generation) {
-            return;
-          }
-          yield* SubscriptionRef.update(state, (current) => ({
-            ...current,
-            refreshing: false,
-            error: Option.some(error),
-          }));
-        }),
-      ),
-    ),
-  );
+    yield* Effect.forEach(
+      environments,
+      (environment) => refreshStatus(isCurrent, clerkToken, environment),
+      { concurrency: "unbounded", discard: true },
+    );
+    if (!(yield* isCurrent)) {
+      if (!unchanged) yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
+      return;
+    }
+    yield* startFocusCooldown(generation);
+    if (!unchanged) {
+      yield* SubscriptionRef.update(state, (current) => ({ ...current, refreshing: false }));
+    }
+  });
 
-  // Relists only when the account's registrations changed, so foregrounding keeps unchanged rows;
-  // their statuses are rechecked in place because a host may have been updated meanwhile.
-  const checkRegistrations = Effect.fn("RelayEnvironmentDiscovery.checkRegistrations")(
-    function* () {
-      if (
-        !(yield* Ref.get(hasRefreshed)) ||
-        (yield* connectivity.status) === "offline" ||
-        Option.isNone(yield* session.identity)
-      ) {
-        return;
-      }
-      const current = yield* SubscriptionRef.get(state);
-      if (!current.listed || current.refreshing || Option.isSome(current.error)) {
-        return yield* refresh;
-      }
-      const generation = yield* Ref.get(accountGeneration);
-      const clerkToken = yield* session.clerkToken;
-      yield* beginList;
-      const listed = yield* relay.listEnvironments({ clerkToken });
-      if ((yield* Ref.get(accountGeneration)) !== generation) {
-        return;
-      }
-      const known = (yield* SubscriptionRef.get(state)).environments;
-      if (
-        listed.length === known.size &&
-        listed.every((environment) => known.has(environment.environmentId))
-      ) {
-        // A refresh already holding the lock checks every status itself; one queued behind
-        // this recheck publishes after it, so a late reply never overwrites newer state.
-        return yield* refreshLock.withPermitsIfAvailable(1)(
-          Effect.forEach(
-            listed,
-            (environment) => refreshStatus(generation, clerkToken, environment),
-            { concurrency: "unbounded", discard: true },
-          ).pipe(Effect.andThen(startFocusCooldown(generation))),
-        );
-      }
-      yield* refresh;
-    },
-    Effect.catch((error) =>
-      Effect.logDebug("Relay foreground registration check failed", { error }),
-    ),
-  );
+  const refresh = refreshLock.withPermits(1)(list("refresh"));
+  const checkRegistrations = list("foreground");
   const focusCooldownRemainingMs = Effect.gen(function* () {
     const remaining = (yield* Ref.get(focusCooldownEndsAtMs)) - (yield* Clock.currentTimeMillis);
     // Capped so a wall clock set backwards cannot hold focus checks off for longer.
@@ -425,7 +384,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   const runRegistrationChecks: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
     while (true) {
       if (yield* Ref.getAndSet(registrationCheckRequested, false)) {
-        yield* checkRegistrations();
+        yield* checkRegistrations;
         continue;
       }
       if (!(yield* Ref.get(focusCheckRequested))) {
@@ -443,11 +402,10 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         return;
       }
       yield* Ref.set(focusCheckRequested, false);
-      yield* checkRegistrations();
+      yield* checkRegistrations;
     }
   });
-  const requestRegistrationChecks =
-    foregroundCheckLock.withPermitsIfAvailable(1)(runRegistrationChecks);
+  const requestRegistrationChecks = refreshLock.withPermits(1)(runRegistrationChecks);
 
   yield* connectivity.changes.pipe(
     Stream.changes,
@@ -458,9 +416,14 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
             refreshing: false,
             offline: true,
           }))
-        : Ref.get(hasRefreshed).pipe(
-            Effect.flatMap((shouldRefresh) => (shouldRefresh ? refresh : Effect.void)),
-          ),
+        : Effect.gen(function* () {
+            if (!(yield* Ref.get(hasRefreshed))) return;
+            yield* SubscriptionRef.update(state, (current) =>
+              current.offline ? { ...current, offline: false } : current,
+            );
+            yield* Ref.set(registrationCheckRequested, true);
+            yield* requestRegistrationChecks.pipe(Effect.forkScoped);
+          }),
     ),
     Effect.forkScoped,
   );
@@ -469,7 +432,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       reason === "credentials-changed"
         ? Effect.gen(function* () {
             yield* Ref.update(accountGeneration, (current) => current + 1);
-            yield* Ref.set(activeAccountId, Option.none());
+            yield* Ref.set(listedOwner, undefined);
             yield* Ref.set(offlineReportFingerprints, new Map());
             yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
             yield* refresh.pipe(Effect.forkScoped);
