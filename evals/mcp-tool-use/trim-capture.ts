@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Eval harness runs directly on Node filesystem and process APIs.
 /**
  * Turns a raw CLIProxyAPI capture of one CoCode turn into a template in `templates/`. Keeps only
  * what run.ts reads, and drops user data. Usage: `pnpm mcp-tool-use:trim-capture

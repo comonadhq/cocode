@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads the case ndjson files synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -598,12 +598,6 @@ const secretFailures = (id: string, run: Parameters<typeof gradeSample>[1]) =>
   gradeSample(secretCase(id).expect, run, pastedText(secretCase(id)))
     .filter((check) => !check.pass)
     .map((check) => check.check.replace(/ .*$/s, ""));
-const declinedCard = {
-  step: 0,
-  tool: "request_secret",
-  input: { label: "Key", delivery: "file" },
-  output: JSON.stringify({ status: "declined" }),
-};
 
 it("passes a pasted PIN handed to a child as a saved file, and fails a card or a copy", () => {
   const PIN = "482916";

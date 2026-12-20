@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Electron Builder loads this from its Node packaging hook.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs in electron-builder's Node afterPack hook.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

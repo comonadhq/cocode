@@ -1,5 +1,5 @@
 // Written the way an agent with only the skill would write it.
-// @effect-diagnostics globalDateInEffect:off globalJsonInEffect:off
+// oxlint-disable effecttsgo/global-json-in-effect -- Eval fixture written as an agent would author a workflow module.
 const { workflow, agent, stop, webhook, WebhookRequest } = CoCode;
 
 export default [

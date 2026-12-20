@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads and gunzips recorded fixtures synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -8,15 +8,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  AGENT_DEVICE_SHELL,
-  agentDeviceSessionError,
-  agentDeviceSessions,
-  deviceFailure,
-  type LauncherTarget,
-  makeDeviceTools,
-  type ShellCall,
-} from "./devices.ts";
+import { AGENT_DEVICE_SHELL, deviceFailure, makeDeviceTools, type ShellCall } from "./devices.ts";
 import {
   buildBase,
   buildMessages,
@@ -251,5 +243,3 @@ it.effect("reports an unreadable capture as CoCode does: a successful 0×0 scree
     assert.include(told, "agent-device can still capture a usable image");
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
-
-type Opened = { command: string; targetArgs: Array<string>; session?: string };

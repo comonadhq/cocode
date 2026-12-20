@@ -165,7 +165,7 @@ function formatBoundedViolation(violation) {
 }
 
 /** Replace preserved spans with tokens the replacement rules cannot match. */
-export function maskPreserved(text, rules, relativePath = undefined) {
+export function maskPreserved(text, rules, relativePath) {
   const compiled = compilePreserve(rules);
   const hits = [];
   for (const entry of compiled) {
@@ -217,7 +217,7 @@ function dedupeServerBin(text) {
   );
 }
 
-export function rewriteText(text, rules = loadRules(), relativePath = undefined) {
+export function rewriteText(text, rules = loadRules(), relativePath) {
   const masked = maskPreserved(text, rules, relativePath);
   let next = masked.text;
   for (const rule of rules.replacements) {

@@ -1,5 +1,5 @@
 // Written the way an agent with only the skill would write it.
-// @effect-diagnostics globalDateInEffect:off globalJsonInEffect:off
+// oxlint-disable effecttsgo/global-date-in-effect -- Eval fixture written as an agent would author a workflow module.
 // The mistake the replay case exists for: the time is read by the body, so a replay reads it again.
 const { workflow, wait, stop } = CoCode;
 
