@@ -866,7 +866,12 @@ export function projectMemoryDelivery(
     return empty(msg("Delivery unknown"));
   switch (delivery.kind) {
     case "sent": {
-      if (status.availability.mode !== "current") return empty(msg("Sync pending"));
+      if (
+        status.availability.mode !== "current" ||
+        status.availability.lastSyncedRevision === null ||
+        status.availability.lastSyncedRevision < overview.revision
+      )
+        return empty(msg("Sync pending"));
       const count = delivery.memories.length;
       return {
         label: count === 1 ? msg("1 memory sent") : mSource(msg`${{ count }} memories sent`),

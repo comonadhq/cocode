@@ -4472,6 +4472,19 @@ describe("project memory in a thread", () => {
       label: "1 memory sent",
       statements: [{ key: "r:1", text: "Use vp." }],
     });
+    const behind = checked(undefined, {
+      ...sent,
+      availability: {
+        kind: "active",
+        accountId: "account-a",
+        mode: "current",
+        lastSyncedRevision: 41,
+      },
+    });
+    expect(Page.projectMemoryDelivery(overview, thread, behind)).toEqual({
+      label: "Sync pending",
+      statements: [],
+    });
     expect(
       Page.projectMemoryDelivery(overview, thread, checked(undefined, { link: linked })),
     ).toEqual({ label: "Delivery unknown", statements: [] });
