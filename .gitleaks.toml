@@ -12,6 +12,7 @@ paths = [
   '''(^|/)dist/''',
   '''(^|/)dist-electron/''',
   '''(^|/)\.vite-plus/''',
+  '''(^|/)\.cocode/''',
 ]
 
 [[allowlists]]
@@ -38,8 +39,8 @@ description = "Anthropic message IDs in recorded Claude test transcripts"
 condition = "AND"
 targetRules = ["generic-api-key"]
 paths = [
-  '''(^|/)apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode/claude_transcript\.ndjson$''',
-  '''(^|/)apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/testkit/fixtures/claude_auto_mode/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript\.ndjson$''',
 ]
 regexTarget = "match"
 regexes = ['''^api_message_id":"msg_[A-Za-z0-9]+"$''']
@@ -65,6 +66,7 @@ paths = [
   '''(^|/)apps/server/src/httpResponseErrorGuard\.test\.ts$''',
   '''(^|/)apps/server/src/milestones/MilestoneEvents\.test\.ts$''',
   '''(^|/)apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner\.test\.ts$''',
+  '''(^|/)apps/server/src/orchestration-v2/Adapters/CodexAdapter\.test\.ts$''',
   '''(^|/)infra/relay/src/hooks/HeldHooks\.test\.ts$''',
   '''(^|/)infra/relay/src/hooks/HookForwarder\.test\.ts$''',
   '''(^|/)infra/relay/src/http/Api\.test\.ts$''',
@@ -82,6 +84,7 @@ regexes = [
   '''^(0123456789abcdef|fedcba9876543210)$''',
   '''^(3e45cfde9158185930d4cc7020a4e390895574fd54bd8f9631d23a336bbf94f0|d0e590e93fc9bd9353f2b993c0c287391cae505da2a78cb698b75418d2f5367e|85649de18e63305548b6407e185f708483727ee6189cc4bc9512ddb17e23e776)$''',
   '''^sk-test-SECRET123$''',
+  '''^aW1hZ2UtYnl0ZXMtbXVzdC1uZXZlci1yZWFjaC1jbGllbnRz$''',
 ]
 
 [[allowlists]]
@@ -118,3 +121,19 @@ targetRules = ["curl-auth-header"]
 paths = ['''(^|/)evals/mcp-tool-use/run\.test\.ts$''']
 regexTarget = "secret"
 regexes = ['''^dummy-openrouter$''']
+
+[[allowlists]]
+description = "Synthetic Stripe test placeholder in secret detector negative test"
+condition = "AND"
+targetRules = ["stripe-access-token"]
+paths = ['''(^|/)packages/client-runtime/src/secretRequest\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sk_test_RunIntegrationSuiteV2Final$''']
+
+[[allowlists]]
+description = "GT i18n 16-hex message keys adjacent to token/key/auth labels"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)apps/(web|mobile)/src/i18n/translations/en\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{16}$''']
