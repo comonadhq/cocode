@@ -1782,3 +1782,133 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect(
+  "skips scheduled dispatch when a pause or schedule edit commits before markRunning executes",
+  () =>
+    Effect.gen(function* () {
+      const baseSql = yield* SqlClient.SqlClient;
+      const runScenario = (mode: "pause" | "edit") =>
+        Effect.gen(function* () {
+          const dueWork = yield* Ref.make<Effect.Effect<void> | null>(null);
+          const beforeMarkRunning = yield* Deferred.make<void>();
+          const releaseMarkRunning = yield* Deferred.make<void>();
+          const runTaskFinished = yield* Deferred.make<void>();
+          const launched = yield* Ref.make(0);
+          const taskId = ScheduledTaskId.make(`task:race-before-mark-running-${mode}`);
+          const projectId = ProjectId.make(`project:race-${mode}`);
+          const tracer = Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan(options);
+              const end = span.end.bind(span);
+              span.end = (...args) => {
+                end(...args);
+                if (span.name === "ScheduledTaskService.runTask") {
+                  Deferred.doneUnsafe(runTaskFinished, Effect.void);
+                }
+              };
+              return span;
+            },
+          });
+          const interceptedSql: SqlClient.SqlClient = new Proxy(baseSql, {
+            apply(target, _thisArg, argArray: ReadonlyArray<unknown>) {
+              const [first, ...rest] = argArray;
+              if (
+                Array.isArray(first) &&
+                "raw" in first &&
+                first.some(
+                  (part) =>
+                    typeof part === "string" && part.includes("last_run_status = 'running'"),
+                )
+              ) {
+                const template: TemplateStringsArray = Object.assign([...first], {
+                  raw: Array.isArray(first.raw) ? [...first.raw] : [...first],
+                });
+                const statement = target(template, ...rest);
+                return Deferred.succeed(beforeMarkRunning, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseMarkRunning)),
+                  Effect.andThen(statement),
+                );
+              }
+              return Reflect.apply(target, baseSql, argArray);
+            },
+          });
+          const layer = makeScheduledTaskServiceLayer({
+            sql: interceptedSql,
+            scheduler: {
+              register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+                name === "scheduled-tasks"
+                  ? Effect.context<R>().pipe(
+                      Effect.flatMap((context) =>
+                        Ref.set(dueWork, work.pipe(Effect.orDie, Effect.provideContext(context))),
+                      ),
+                    )
+                  : Effect.void,
+            },
+            decorateLaunch: (real) => ({
+              ...real,
+              launch: (input) =>
+                Ref.update(launched, (count) => count + 1).pipe(
+                  Effect.as(makeStubLaunchResult(ThreadId.make(`thread:race-${mode}`), input)),
+                ),
+            }),
+          });
+          yield* Effect.gen(function* () {
+            const service = yield* ScheduledTaskService.ScheduledTaskService;
+            const { task } = yield* service.upsert({
+              id: taskId,
+              title: "Stale snapshot check",
+              prompt: "Original prompt",
+              enabled: true,
+              schedule: { type: "interval", everyMs: 60_000 },
+              projectId,
+              workspaceStrategy: { type: "root" },
+              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            });
+            yield* TestClock.adjust("61 seconds");
+            const work = yield* Ref.get(dueWork);
+            assert.isNotNull(work);
+            yield* work!;
+            yield* Deferred.await(beforeMarkRunning);
+
+            if (mode === "pause") {
+              const paused = yield* service.setEnabled({ id: task.id, enabled: false });
+              assert.isFalse(paused.task.enabled);
+            } else {
+              yield* TestClock.adjust("1 second");
+              yield* service.upsert({
+                id: task.id,
+                title: task.title,
+                prompt: "Updated prompt",
+                enabled: true,
+                schedule: { type: "interval", everyMs: 300_000 },
+                projectId,
+                workspaceStrategy: { type: "root" },
+                modelSelection: task.modelSelection,
+                runtimeMode: task.runtimeMode,
+                interactionMode: task.interactionMode,
+              });
+            }
+
+            yield* Deferred.succeed(releaseMarkRunning, undefined);
+            yield* Deferred.await(runTaskFinished);
+
+            assert.equal(yield* Ref.get(launched), 0);
+            const after = (yield* service.list()).tasks.find(
+              (candidate) => candidate.id === task.id,
+            );
+            assert.equal(after?.lastRunStatus, "never");
+            if (mode === "pause") {
+              assert.isFalse(after?.enabled);
+            } else {
+              assert.equal(after?.prompt, "Updated prompt");
+            }
+          }).pipe(Effect.provide(layer), Effect.withTracer(tracer));
+        });
+
+      yield* runScenario("pause");
+      yield* runScenario("edit");
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
