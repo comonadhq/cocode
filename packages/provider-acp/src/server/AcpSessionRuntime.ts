@@ -2924,52 +2924,58 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           Effect.acquireUseRelease(
             promptDispatchSemaphore.withPermit(
               Effect.gen(function* () {
-                const started = yield* getStartedState;
-                yield* closeActiveAssistantSegment({ queue: eventQueue, assistantSegmentRef });
-                yield* Ref.set(assistantUpdatesOpenRef, true);
-                const requestPayload = {
-                  sessionId: started.sessionId,
-                  ...payload,
-                } satisfies EffectAcpSchema.PromptRequest;
-                const completed = yield* Deferred.make<void>();
-                const queued = yield* Deferred.make<void>();
-                let active: AcpActivePrompt | undefined;
-                let exited = false;
-                const finishPrompt = Effect.suspend(() => {
-                  exited = true;
-                  return (active === undefined ? Effect.void : removeInFlightPrompt(active)).pipe(
-                    Effect.andThen(Deferred.succeed(completed, undefined)),
-                  );
-                });
-                const fiber = yield* runLoggedRequest(
-                  "session/prompt",
-                  requestPayload,
-                  acp.agent
-                    .prompt(requestPayload)
-                    .pipe(
-                      Effect.provideService(EffectAcpProtocol.AcpOutgoingQueued, queued),
-                      Effect.ensuring(Deferred.succeed(queued, undefined)),
-                    ),
-                ).pipe(Effect.ensuring(finishPrompt), Effect.forkIn(runtimeScope));
-                active = {
-                  sessionId: started.sessionId,
-                  fiber,
-                  completed,
-                  queued,
-                } satisfies AcpActivePrompt;
-                const registered = active;
-                if (!exited) {
-                  yield* Ref.update(inFlightPromptsRef, (current) => {
-                    const next = new Set(current);
-                    next.add(registered);
-                    return next;
-                  });
-                }
+                const active = yield* notificationSemaphore.withPermit(
+                  Effect.gen(function* () {
+                    const started = yield* getStartedState;
+                    yield* closeActiveAssistantSegment({ queue: eventQueue, assistantSegmentRef });
+                    yield* Ref.set(assistantUpdatesOpenRef, true);
+                    const requestPayload = {
+                      sessionId: started.sessionId,
+                      ...payload,
+                    } satisfies EffectAcpSchema.PromptRequest;
+                    const completed = yield* Deferred.make<void>();
+                    const queued = yield* Deferred.make<void>();
+                    let active: AcpActivePrompt | undefined;
+                    let exited = false;
+                    const finishPrompt = Effect.suspend(() => {
+                      exited = true;
+                      return (
+                        active === undefined ? Effect.void : removeInFlightPrompt(active)
+                      ).pipe(Effect.andThen(Deferred.succeed(completed, undefined)));
+                    });
+                    const fiber = yield* runLoggedRequest(
+                      "session/prompt",
+                      requestPayload,
+                      acp.agent
+                        .prompt(requestPayload)
+                        .pipe(
+                          Effect.provideService(EffectAcpProtocol.AcpOutgoingQueued, queued),
+                          Effect.ensuring(Deferred.succeed(queued, undefined)),
+                        ),
+                    ).pipe(Effect.ensuring(finishPrompt), Effect.forkIn(runtimeScope));
+                    active = {
+                      sessionId: started.sessionId,
+                      fiber,
+                      completed,
+                      queued,
+                    } satisfies AcpActivePrompt;
+                    const registered = active;
+                    if (!exited) {
+                      yield* Ref.update(inFlightPromptsRef, (current) => {
+                        const next = new Set(current);
+                        next.add(registered);
+                        return next;
+                      });
+                    }
+                    return active;
+                  }),
+                );
                 if (promptOptions?.dispatched) {
+                  yield* awaitPromptQueued(active);
                   yield* Deferred.succeed(promptOptions.dispatched, undefined);
                 }
                 return active;
-              }).pipe(notificationSemaphore.withPermit),
+              }),
             ),
             (activePrompt) => {
               const settled = joinPrompt(activePrompt.fiber).pipe(
