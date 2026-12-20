@@ -1,0 +1,25 @@
+# iOS startup and CoCode Connect recovery
+
+## Observable behavior
+
+- [criterion:IOS-START] The client calls `initializeGT` with `I18N_GT_CONFIG` after the polyfills and before the catalog creates a saved connection.
+- [criterion:IOS-PROFILE] On iOS, `AccountView` takes an `onClose` callback and renders an inline header without a route. The shared `IconButton` has a minimum size of 44 points.
+- [criterion:IOS-TOKEN] The `getToken` method of `createSessionReader` returns `Promise<string | null>`. A temporary failure rejects with the original error. A missing or obsolete session gives no token.
+- [criterion:IOS-RESUME] The `list` operation takes a refresh mode and updates `RelayEnvironmentDiscoveryState`. One foreground pass reads one list and requests each host status once. Only the current owner and registry can publish a reply.
+- [criterion:AUTH-CONNECT-WAIT-REEXCHANGE] Given an environment, session and device key, `exchangeDpopToken` reuses a live waiting credential. Each host check uses a fresh proof. Approval permits one socket. Denial prevents access.
+- [criterion:IOS-RECOVERY] A route change can restore an authorized connection. A late result cannot give access to another session or restore a removed environment.
+- [criterion:IOS-FAULTS] Independent controls distinguish startup, sheet, token, list and approval failures. Client request counts cannot identify the cause of an HTTP 500 response or a native hang.
+
+## Observations and limits
+
+Startup loads local configuration before the first catalog message. The sheet needs no network reply to close.
+Session restoration reads storage and can contact the account service. A temporary failure leaves restoration available.
+Discovery reads the owner and generation, requests a list, then compares the owner before each status update.
+
+Authorization examines the session, key and clock. A new credential needs a relay request and a matching host descriptor.
+The host must accept the proof before the client can save access. A pending result stays in memory.
+The client examines ownership before and after storage. It removes an obsolete write only if that value still owns the entry.
+
+Compare the result or first failure and the order of effects for each operation.
+The model uses one ownership change and one approval wait at a time.
+Runtime tests cover actual durations, host refusal, storage and distinct keys. Simulator checks cover presentation and touch size.

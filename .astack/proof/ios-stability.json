@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "change": "ios-stability",
+  "base": "42c3d1b91e99ce749cd9f68e6d6c0c95c42e51d7",
+  "scope": [
+    {
+      "path": "apps/mobile/index.ts",
+      "obligation": "IOS-START"
+    },
+    {
+      "path": "apps/mobile/src/i18n/I18nProvider.test.tsx",
+      "obligation": "IOS-START"
+    },
+    {
+      "path": "apps/mobile/src/i18n/I18nProvider.tsx",
+      "obligation": "IOS-START"
+    },
+    {
+      "path": "apps/mobile/src/i18n/initializeI18n.ts",
+      "obligation": "IOS-START"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/IconButton.tsx",
+      "obligation": "IOS-PROFILE"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/AccountView.test.tsx",
+      "obligation": "IOS-PROFILE"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/AccountView.tsx",
+      "obligation": "IOS-PROFILE"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+      "obligation": "IOS-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+      "obligation": "IOS-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+      "obligation": "IOS-TOKEN"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.test.ts",
+      "obligation": "IOS-RESUME"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.ts",
+      "obligation": "IOS-RESUME"
+    },
+    {
+      "path": "packages/client-runtime/src/authorization/service.ts",
+      "obligation": "AUTH-CONNECT-WAIT-REEXCHANGE"
+    },
+    {
+      "path": "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
+      "obligation": "AUTH-CONNECT-WAIT-REEXCHANGE"
+    },
+    {
+      "path": "packages/client-runtime/testkit/FakeRelay.ts",
+      "obligation": "AUTH-CONNECT-WAIT-REEXCHANGE"
+    },
+    {
+      "path": "packages/client-runtime/stories/Authorization.story.ts",
+      "obligation": "IOS-RECOVERY"
+    },
+    {
+      "path": ".astack/ios-stability-contract.md",
+      "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": ".astack/ios-stability-controls.json",
+      "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": ".astack/proof/ios-stability.json",
+      "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": ".astack/proof/brand-fix-and-sync-audit.json",
+      "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": ".astack/models/IosStability.tla",
+      "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": ".astack/models/IosStability.cfg",
+      "obligation": "IOS-FAULTS"
+    }
+  ],
+  "domain": {
+    "context": "CoCode Connect",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/client-runtime/src/relay/discovery.ts",
+      "symbol": "RelayEnvironmentDiscovery"
+    },
+    "terms": ["Relay", "Waiting credential", "Connect device approval", "Component sheet"],
+    "invariants": [
+      {
+        "name": "Translation starts before the catalog can format a connection message.",
+        "modelRef": "CatalogReady"
+      },
+      {
+        "name": "The account sheet requires no navigation route.",
+        "modelRef": "RouteFree"
+      },
+      {
+        "name": "A temporary failure still permits a successful read.",
+        "modelRef": "Recoverable"
+      },
+      {
+        "name": "Only the current owner can publish a list.",
+        "modelRef": "CurrentOwner"
+      },
+      {
+        "name": "One foreground pass requests the list at most once.",
+        "modelRef": "SingleList"
+      },
+      {
+        "name": "A waiting device reuses its live credential.",
+        "modelRef": "ConnectWaitNoMintWhileHeld"
+      },
+      {
+        "name": "Each lifetime permits one mint before denial.",
+        "modelRef": "ConnectWaitOneMintPerRequest"
+      },
+      {
+        "name": "A device needs approval to connect.",
+        "modelRef": "ConnectWaitConnectedTrusted"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0020-connect-device-trust-lives-in-the-environment.md",
+        "decision": "D6"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/ios-stability-controls.json",
+      "criteria": [
+        "IOS-START",
+        "IOS-PROFILE",
+        "IOS-TOKEN",
+        "IOS-RESUME",
+        "AUTH-CONNECT-WAIT-REEXCHANGE",
+        "IOS-RECOVERY",
+        "IOS-FAULTS"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "A saved client can start and resume with its own session and present Profile independently of navigation."
+    },
+    "objects": [
+      {
+        "name": "GT configuration",
+        "link": {
+          "path": "apps/mobile/src/i18n/initializeI18n.ts",
+          "symbol": "initializeGT"
+        }
+      },
+      {
+        "name": "Account sheet",
+        "link": {
+          "path": "apps/mobile/src/features/cloud/AccountView.tsx",
+          "symbol": "AccountView"
+        }
+      },
+      {
+        "name": "Cloud session",
+        "link": {
+          "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+          "symbol": "getToken"
+        }
+      },
+      {
+        "name": "Account registrations",
+        "link": {
+          "path": "packages/client-runtime/src/relay/discovery.ts",
+          "symbol": "list"
+        }
+      },
+      {
+        "name": "Device approval",
+        "link": {
+          "path": "packages/client-runtime/src/authorization/service.ts",
+          "symbol": "exchangeDpopToken"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "initializeGT",
+        "from": "GT configuration",
+        "to": "GT configuration",
+        "link": {
+          "path": "apps/mobile/src/i18n/initializeI18n.ts",
+          "symbol": "initializeGT"
+        },
+        "effects": []
+      },
+      {
+        "name": "AccountView",
+        "from": "Account sheet",
+        "to": "Account sheet",
+        "link": {
+          "path": "apps/mobile/src/features/cloud/AccountView.tsx",
+          "symbol": "AccountView"
+        },
+        "effects": []
+      },
+      {
+        "name": "getToken",
+        "from": "Cloud session",
+        "to": "Cloud session",
+        "link": {
+          "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+          "symbol": "getToken"
+        },
+        "effects": ["fs-read", "network"]
+      },
+      {
+        "name": "list",
+        "from": "Account registrations",
+        "to": "Account registrations",
+        "link": {
+          "path": "packages/client-runtime/src/relay/discovery.ts",
+          "symbol": "list"
+        },
+        "effects": ["network", "clock"]
+      },
+      {
+        "name": "exchangeDpopToken",
+        "from": "Device approval",
+        "to": "Device approval",
+        "link": {
+          "path": "packages/client-runtime/src/authorization/service.ts",
+          "symbol": "exchangeDpopToken"
+        },
+        "effects": ["clock", "network"]
+      }
+    ],
+    "composites": [],
+    "equality": "Compare the visible state, first error and order of network and storage operations for each client action.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "Each witness covers an independent client operation with no composed arrows."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "Each witness covers an independent client operation with no composed arrows."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "No witness regroups a sequence of arrows."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The operations define no functor."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The operations define no functor."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The artifact contract defines no monad."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The artifact contract defines no monad."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The artifact contract defines no monad."
+      }
+    ],
+    "typedWitness": ".astack/ios-stability-contract.md"
+  },
+  "abstraction": {
+    "hides": "The client owns initialization, sheet presentation, session recovery, discovery and pending approval state.",
+    "callersKnow": [
+      "A temporary error permits another session read.",
+      "An explicit refresh after a registration change needs a fresh list.",
+      "The host decides when to admit the device."
+    ],
+    "deletionTest": "Without the ownership comparison, a late list can restore entries after a sign-out.",
+    "alternatives": [
+      {
+        "name": "Repeat discovery when registrations change",
+        "rejectedBecause": "A second request can lose an already successful response."
+      },
+      {
+        "name": "Request a credential on every host check",
+        "rejectedBecause": "The waiting device would make 150 relay requests during one credential lifetime."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "apps/mobile/src/i18n/initializeI18n.ts",
+          "symbol": "initializeGT"
+        },
+        "modelAction": "InitializeGT"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/AccountView.tsx",
+          "symbol": "AccountView"
+        },
+        "modelAction": "ToggleProfile"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+          "symbol": "getToken"
+        },
+        "modelAction": "ReadSession"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/discovery.ts",
+          "symbol": "list"
+        },
+        "modelAction": "Reply"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/authorization/service.ts",
+          "symbol": "exchangeDpopToken"
+        },
+        "modelAction": "ConnectWaitCheck"
+      }
+    ],
+    "omitted": [
+      "The client tests cover storage, status errors and keys. Simulator runs cover touch targets and native dismissal."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/IosStability.tla",
+    "config": ".astack/models/IosStability.cfg",
+    "dependencies": [".astack/models/ConnectWaitPacing.tla"],
+    "bounds": [
+      "Two owner generations represent an account or registry change. One list can overlap that change.",
+      "Two wake signals can precede one request. A temporary read can recover.",
+      "One independent host has a three-tick credential lifetime and a five-tick horizon."
+    ],
+    "fairness": [],
+    "invariants": [
+      "ClientTypeOK",
+      "ConnectWaitTypeOK",
+      "CatalogReady",
+      "RouteFree",
+      "Recoverable",
+      "CurrentOwner",
+      "SingleList",
+      "ConnectWaitNoMintWhileHeld",
+      "ConnectWaitOneMintPerRequest",
+      "ConnectWaitConnectedTrusted"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/IosStability.tla",
+    "action": "Reply",
+    "original": "  /\\ published' = IF request = owner THEN request ELSE published",
+    "replacement": "  /\\ published' = request",
+    "defect": "Accepting a stale reply publishes a previous owner after an account change.",
+    "expect": {
+      "kind": "invariant",
+      "name": "CurrentOwner"
+    }
+  },
+  "limits": [
+    "This finite model proves safety and the availability of recovery. It cannot guarantee network progress.",
+    "The runtime tests cover two hosts and key replacement. The model abstracts their identity as one approval at a time.",
+    "The tests cannot attribute historical HTTP errors or native hangs without an operation or a matching trace."
+  ]
+}

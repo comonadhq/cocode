@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "specs": [".astack/ios-stability-contract.md"],
+  "tests": [
+    "apps/mobile/src/features/cloud/AccountView.test.tsx",
+    "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+    "apps/mobile/src/i18n/I18nProvider.test.tsx",
+    "packages/client-runtime/src/relay/discovery.test.ts",
+    "packages/client-runtime/stories/Authorization.story.ts",
+    "packages/client-runtime/stories/ConnectionLifecycle.story.ts"
+  ],
+  "links": [
+    {
+      "criterion": "IOS-START",
+      "controls": ["ios-cold-start"]
+    },
+    {
+      "criterion": "IOS-PROFILE",
+      "controls": ["ios-profile"]
+    },
+    {
+      "criterion": "IOS-TOKEN",
+      "controls": ["ios-token"]
+    },
+    {
+      "criterion": "IOS-RESUME",
+      "controls": ["relay-resume", "sync-fix-50719"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-WAIT-REEXCHANGE",
+      "controls": ["auth-connect-wait-reexchange"]
+    },
+    {
+      "criterion": "IOS-RECOVERY",
+      "controls": [
+        "auth-owner",
+        "sync-fix-53062-descriptor",
+        "sync-pair-relay",
+        "sync-pair-renew",
+        "sync-fix-49759-30",
+        "post-140-account-connections",
+        "post-140-environment-rename",
+        "sync-pins-49354",
+        "sync-fix-53062-removal",
+        "sync-fix-53817",
+        "sync-fix-53817-legacy",
+        "sync-fix-53062-learn",
+        "sync-fix-48446-route"
+      ]
+    },
+    {
+      "criterion": "IOS-FAULTS",
+      "controls": [
+        "ios-cold-start",
+        "ios-profile",
+        "ios-token",
+        "relay-resume",
+        "auth-connect-wait-reexchange"
+      ]
+    }
+  ]
+}
