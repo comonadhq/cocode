@@ -405,7 +405,9 @@ it.effect("lists Android devices without probing the host again once it reports 
               new Response(
                 request.url.endsWith("/api/devices")
                   ? JSON.stringify({ simulators: [], emulators: [] })
-                  : "ok",
+                  : request.url.endsWith("/grid/api")
+                    ? JSON.stringify({ devices: [] })
+                    : "ok",
               ),
             ),
           ),

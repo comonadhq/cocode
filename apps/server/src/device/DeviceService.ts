@@ -302,15 +302,20 @@ export class DeviceService extends Context.Service<
 >()("cocode/device/DeviceService") {}
 
 // Opening one pool model or AVD twice gives two devices; then the opened-as id names neither.
-const sessionsOpenedBy = (sessions: ReadonlyArray<DeviceSession>, deviceId: DeviceId) => {
+const sessionsOpenedBy = (
+  sessions: ReadonlyArray<DeviceSession>,
+  deviceId: DeviceId,
+  hostId?: DeviceHostId,
+) => {
   const exact = sessions.filter((session) => session.deviceId === deviceId);
-  if (exact.length > 0) return exact;
+  if (exact.some((session) => hostId === undefined || session.hostId === hostId)) return exact;
   const aliased = sessions.filter((session) => session.openedAs === deviceId);
-  return aliased.filter((session) =>
+  const unique = aliased.filter((session) =>
     aliased.every(
       (other) => other.hostId !== session.hostId || other.deviceId === session.deviceId,
     ),
   );
+  return [...exact, ...unique];
 };
 
 interface ServiceState {
@@ -1074,7 +1079,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         platform: device.platform,
         openedAt,
       };
-      yield* lifecycleLock.withPermit(
+      return yield* lifecycleLock.withPermit(
         Effect.gen(function* () {
           if (!(yield* readDeviceSettings).enabled)
             return yield* new DeviceHostUnavailableError({
@@ -1088,26 +1093,22 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               hostLabel: host.label,
               reason: "Host configuration changed. Retry the operation.",
             });
-          yield* publish((current) => {
-            const replaced = current.sessions.find(
-              (existing) =>
-                existing.threadId === session.threadId &&
-                existing.hostId === session.hostId &&
-                existing.deviceId === session.deviceId,
-            );
-            // Reopening by the booted id keeps the id the device was first opened as.
-            const openedAs = session.openedAs ?? replaced?.openedAs;
-            return {
-              ...current,
-              sessions: [
-                ...current.sessions.filter((existing) => existing !== replaced),
-                openedAs === undefined ? session : { ...session, openedAs },
-              ],
-            };
-          });
+          const sameSession = (existing: DeviceSession) =>
+            existing.threadId === session.threadId &&
+            existing.hostId === session.hostId &&
+            existing.deviceId === session.deviceId;
+          // Reopening by the booted id keeps the id the device was first opened as.
+          const openedAs =
+            session.openedAs ??
+            (yield* SynchronizedRef.get(stateRef)).state.sessions.find(sameSession)?.openedAs;
+          const opened = openedAs === undefined ? session : { ...session, openedAs };
+          yield* publish((current) => ({
+            ...current,
+            sessions: [...current.sessions.filter((existing) => !sameSession(existing)), opened],
+          }));
+          return opened;
         }),
       );
-      return session;
     },
   );
 
@@ -1430,6 +1431,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       sessionsOpenedBy(
         state.sessions.filter((session) => session.threadId === input.threadId),
         input.deviceId,
+        input.hostId,
       ),
     );
   });

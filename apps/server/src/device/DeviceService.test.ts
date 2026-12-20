@@ -345,6 +345,12 @@ const fixture = Effect.fn("fixture")(function* (
       if (request.url.endsWith("/grid/api/start")) {
         return HttpClientResponse.fromWeb(request, Response.json({ ok: true }));
       }
+      if (request.url.includes("/vendor/serve-emu/health")) {
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ ok: true, status: "streaming" }),
+        );
+      }
       if (request.url.endsWith("/grid/api")) {
         return HttpClientResponse.fromWeb(
           request,
@@ -394,7 +400,9 @@ const fixture = Effect.fn("fixture")(function* (
                 stderr: "",
               },
           )
-        : Ref.get(encoderResult);
+        : command === "adb" && args.includes("sys.boot_completed")
+          ? Effect.succeed({ code: 0, stdout: "1\n", stderr: "" })
+          : Ref.get(encoderResult);
   const hubDevices = makeDeviceHubOperations({
     hostId: LOCAL_DEVICE_HOST_ID,
     origin: "http://device.test",
@@ -1192,7 +1200,13 @@ it.effect.each(["shutdown", "close"] as const)(
         return yield* agentDeviceSession(open.threadId, LOCAL_DEVICE_HOST_ID, deviceId);
       }, Effect.provide(NodeCrypto.layer));
       const session = yield* bind(input);
+      // A thread that only has the device in its panel has no agent-device session to claim it.
+      yield* service.open(other);
+      expect(yield* service.agentClaims(target(threadId))).toEqual([]);
       yield* bind(other);
+      expect((yield* service.agentClaims(target(threadId))).map((claim) => claim.threadId)).toEqual(
+        [other.threadId],
+      );
       expect(capture).toBe(1);
       expect(launchers.size).toBe(2);
       if (operation === "shutdown") yield* service.shutdown(input);
@@ -1879,6 +1893,46 @@ describe("agent session release on close", () => {
       yield* service.close({ threadId, shutdown });
       expect((yield* service.state).sessions).toHaveLength(0);
       expect(requests.some((url) => url.endsWith("/shutdown"))).toBe(shutdown);
+    }),
+  );
+
+  it.effect("keeps an idle claim whose thread resumed while its release waited for the lock", () =>
+    Effect.gen(function* () {
+      const { service, closedSessions } = yield* fixture();
+      yield* service.configure({ enabled: true, agentAccessEnabled: true });
+      const holder = ThreadId.make("holder");
+      const claim = yield* openClaim(service, holder);
+      const running = yield* Ref.make(false);
+      const reads = yield* Ref.make(0);
+      const idle = Ref.update(reads, (count) => count + 1).pipe(
+        Effect.andThen(Ref.get(running)),
+        Effect.map((isRunning) => !isRunning),
+      );
+      const locked = yield* Deferred.make<void>();
+      const unlock = yield* Deferred.make<void>();
+      const blocker = yield* service
+        .withLifecycleLock(
+          Deferred.succeed(locked, undefined).pipe(Effect.andThen(Deferred.await(unlock))),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(locked);
+      const releasing = yield* service.releaseIdleClaim(claim, idle).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      expect(yield* Ref.get(reads)).toBe(0);
+      yield* Ref.set(running, true);
+      yield* Deferred.succeed(unlock, undefined);
+      yield* Fiber.join(blocker);
+      expect(yield* Fiber.join(releasing)).toBe(false);
+      expect((yield* service.state).sessions).toEqual([claim]);
+      expect(closedSessions).toEqual([]);
+
+      yield* service.close({ threadId: holder });
+      const reopened = yield* openClaim(service, holder, claim.deviceId);
+      yield* Ref.set(running, false);
+      expect(yield* service.releaseIdleClaim(claim, idle)).toBe(false);
+      expect(yield* service.releaseIdleClaim(reopened, idle)).toBe(true);
+      expect((yield* service.state).sessions).toEqual([]);
+      expect(closedSessions).toHaveLength(2);
     }),
   );
 });
