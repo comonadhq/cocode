@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 
 import {
+  GitRefName,
   TrimmedNonEmptyString,
   VcsProcessExitError,
   type SourceControlRepositoryVisibility,
@@ -321,6 +322,7 @@ export class GitLabCli extends Context.Service<
       readonly source?: SourceControlProvider.SourceControlRefSelector;
       readonly state: "open" | "closed" | "merged" | "all";
       readonly limit?: number;
+      /** `group/project` to list from instead of the project glab resolves for the checkout. */
       readonly repository?: string;
     }) => Effect.Effect<ReadonlyArray<GitLabMergeRequestSummary>, GitLabCliError>;
 
@@ -338,6 +340,7 @@ export class GitLabCli extends Context.Service<
       readonly cwd: string;
       readonly repository: string;
       readonly visibility: SourceControlRepositoryVisibility;
+      readonly expectedHost?: string;
     }) => Effect.Effect<GitLabRepositoryCloneUrls, GitLabCliError>;
 
     readonly createMergeRequest: (input: {
@@ -376,7 +379,7 @@ const RawGitLabRepositoryCloneUrlsSchema = Schema.Struct({
 });
 
 const RawGitLabDefaultBranchSchema = Schema.Struct({
-  default_branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  default_branch: Schema.optional(Schema.NullOr(GitRefName)),
 });
 
 const decodeGitLabMergeRequestProject = Schema.decodeEffect(
@@ -400,7 +403,7 @@ const decodeGitLabDefaultBranch = Schema.decodeEffect(
 const decodeGitLabNamespace = Schema.decodeEffect(Schema.fromJsonString(RawGitLabNamespaceSchema));
 
 function normalizeRepositoryCloneUrls(
-  raw: Schema.Schema.Type<typeof RawGitLabRepositoryCloneUrlsSchema>,
+  raw: typeof RawGitLabRepositoryCloneUrlsSchema.Type,
 ): GitLabRepositoryCloneUrls {
   return {
     nameWithOwner: raw.path_with_namespace,
@@ -480,15 +483,16 @@ function parseRepositoryLookup(repository: string): {
   }
 }
 
-// glab prints a missing project or merge request as a bare 404, and an expired
+// glab prints a missing project or merge request as `404 ... Not Found (HTTP 404)`, and an expired
 // OAuth login as an `invalid_grant` refresh failure without suggesting `glab auth login`.
+// A bare "404" is not enough: connection errors echo the request URL, which can contain those digits.
 const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null => {
   const normalized = stderr.toLowerCase();
   if (normalized.includes("glab auth login") || normalized.includes("invalid_grant")) {
     return "authentication";
   }
 
-  if (normalized.includes("not found") || normalized.includes("404")) {
+  if (normalized.includes("not found") || normalized.includes("(http 404)")) {
     return "not-found";
   }
 
@@ -644,6 +648,8 @@ export const make = Effect.gen(function* () {
       const items: GitLabMergeRequestSummary[] = [];
       const sourceProjectPaths = input.source?.owner ? new Map<number, string | null>() : null;
       while (items.length < limit) {
+        // `glab mr list --repo` resolves a bare path on glab's default host; `glab api` keeps
+        // the checkout's host, and lists the same JSON.
         const args =
           input.repository === undefined
             ? [
@@ -782,10 +788,20 @@ export const make = Effect.gen(function* () {
     }),
     createRepository: Effect.fn("GitLabCli.createRepository")(function (input) {
       const { namespacePath, projectPath } = parseRepositoryPath(input.repository);
+      // glab rejects ports and IPv6 in --hostname but accepts them in GITLAB_HOST.
+      const useEnvironment = input.expectedHost?.includes(":");
+      const api =
+        input.expectedHost && !useEnvironment ? ["api", "--hostname", input.expectedHost] : ["api"];
+      // Pinning the default must not relax the checkout's environment-token precautions.
+      const target = {
+        cwd: input.cwd,
+        host: useEnvironment ? input.expectedHost : undefined,
+        callerNamedHost: input.expectedHost === defaultGitLabHost ? undefined : input.expectedHost,
+      };
       const namespaceId: Effect.Effect<number | null, GitLabCliError> = namespacePath
         ? execute({
-            cwd: input.cwd,
-            args: ["api", `namespaces/${encodeURIComponent(namespacePath)}`],
+            ...target,
+            args: [...api, `namespaces/${encodeURIComponent(namespacePath)}`],
           }).pipe(
             Effect.map((result) => result.stdout.trim()),
             Effect.flatMap((raw) =>
@@ -809,9 +825,9 @@ export const make = Effect.gen(function* () {
       return namespaceId.pipe(
         Effect.flatMap((resolvedNamespaceId) =>
           execute({
-            cwd: input.cwd,
+            ...target,
             args: [
-              "api",
+              ...api,
               "--method",
               "POST",
               "projects",
@@ -846,6 +862,7 @@ export const make = Effect.gen(function* () {
       );
     }),
     createMergeRequest: Effect.fn("GitLabCli.createMergeRequest")(function* (input) {
+      // A confined glab (Snap) has a private /tmp, so it cannot open the server's body file.
       const description = yield* fileSystem.readFileString(input.bodyFile).pipe(
         Effect.mapError(
           (cause) =>

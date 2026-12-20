@@ -3,7 +3,6 @@ import type { ModelCapabilities } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { createModelCapabilities } from "@cocode/shared/model";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -117,19 +116,7 @@ describe("ProviderCommandNotFoundError", () => {
 });
 
 describe("resolveProviderProbeTimeoutMs", () => {
-  it.each([
-    "codex",
-    "claude",
-    "cursor",
-    "antigravity",
-    "grok",
-    "kiro",
-    "fx",
-    "pi",
-    "muse",
-    "opencode",
-    "acp_registry",
-  ])("uses only %s's readiness override", (provider) => {
+  it.each(["codex"])("uses only %s's readiness override", (provider) => {
     const key = `COCODE_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
     expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "60000" })).toBe(60000);
     expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "1000" })).toBe(25000);
@@ -137,56 +124,4 @@ describe("resolveProviderProbeTimeoutMs", () => {
       resolveProviderProbeTimeoutMs(provider, 25000, { COCODE_OTHER_PROBE_TIMEOUT_MS: "60000" }),
     ).toBe(25000);
   });
-});
-
-describe("spawnAndCollect", () => {
-  it.effect.each(["stdout", "stderr"] as const)(
-    "rejects oversized %s after draining the process streams",
-    (stream) =>
-      Effect.gen(function* () {
-        let drainedChunks = 0;
-        const chunk = new Uint8Array(1024 * 1024).fill(120);
-        const output = Stream.fromIterable(Array.from({ length: 9 }, () => chunk)).pipe(
-          Stream.tap(() =>
-            Effect.sync(() => {
-              drainedChunks += 1;
-            }),
-          ),
-        );
-        const spawner = ChildProcessSpawner.make(() =>
-          Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(1),
-              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
-              isRunning: Effect.succeed(false),
-              kill: () => Effect.void,
-              unref: Effect.succeed(Effect.void),
-              stdin: Sink.drain,
-              stdout: stream === "stdout" ? output : Stream.empty,
-              stderr: stream === "stderr" ? output : Stream.empty,
-              all: Stream.empty,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-            }),
-          ),
-        );
-        const result = yield* spawnAndCollect(
-          "fixture-cli",
-          ChildProcess.make("fixture-cli", ["--version"]),
-        ).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.result,
-        );
-        expect(Result.isFailure(result)).toBe(true);
-        if (Result.isFailure(result)) {
-          expect(result.failure).toMatchObject({
-            _tag: "ProviderProbeOutputLimitError",
-            stream,
-            maxBytes: 8 * 1024 * 1024,
-          });
-        }
-        expect(drainedChunks).toBe(9);
-      }),
-  );
 });

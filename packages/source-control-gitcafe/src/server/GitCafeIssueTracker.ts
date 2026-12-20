@@ -1,3 +1,4 @@
+/** GitCafe's issues over its REST API, read-only. */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -55,6 +56,8 @@ const CommentPage = Schema.Struct({
   next: Schema.NullOr(Schema.String),
 });
 
+const Principal = Schema.Struct({ actorId: TrimmedNonEmptyString, handle: TrimmedNonEmptyString });
+
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
 function issueState(issue: Issue): IssueState {
@@ -80,6 +83,7 @@ function toSummary(issue: Issue, target: IssueScopeTarget): TrackerIssueSummary 
     closedAt: issue.closedAt,
     assignees: issue.assignees.flatMap(({ actor }) => Json.toActor(actor, target.host) ?? []),
     labels: issue.labels.map(({ name, color }) => ({ name, color })),
+    // Listings carry no comment count.
     commentCount: 0,
   };
 }
@@ -135,7 +139,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
       target: IssueScopeTarget & { readonly key: string },
     ) {
       const comments: Array<IssueComment> = [];
-      const cursors = new Set<string>();
       let after: string | null = null;
       for (let page = 0; page < MAX_COMMENT_PAGES; page++) {
         const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
@@ -156,22 +159,19 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
           });
         }
         if (found.next === null) return comments;
-        if (cursors.has(found.next)) {
-          return yield* failure("getIssue", "failed", "GitCafe repeated a comment page.");
-        }
-        cursors.add(found.next);
         after = found.next;
       }
       return yield* failure("getIssue", "failed", "This issue has too many comments to show here.");
     });
 
-    // GitCafe matches any requested label ID. Narrow by one ID and check all names on each row.
+    /**
+     * The id of the first wanted label, to narrow GitCafe's query by, or null when the
+     * repository lacks one of them. GitCafe matches any of several ids, so one is enough.
+     */
     const labelToNarrowBy = Effect.fn("GitCafeIssueTracker.labelToNarrowBy")(function* (
       target: IssueScopeTarget,
       names: ReadonlyArray<string>,
     ) {
-      const [first] = names;
-      if (first === undefined) return undefined;
       const ids = new Map<string, string>();
       let after: string | null = null;
       for (let page = 0; page < MAX_LABEL_PAGES; page++) {
@@ -187,9 +187,8 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
           const name = names.find((wanted) => sameName(wanted, label.name));
           if (name !== undefined) ids.set(name.toLowerCase(), label.id);
         }
-        const firstId = ids.get(first.toLowerCase());
-        if (firstId !== undefined && names.every((name) => ids.has(name.toLowerCase()))) {
-          return firstId;
+        if (names.every((name) => ids.has(name.toLowerCase()))) {
+          return ids.get(names[0]!.toLowerCase())!;
         }
         if (found.next === null) return null;
         after = found.next;
@@ -213,7 +212,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
       },
 
       getViewer: (input) =>
-        read("getViewer", { host: input.host }, "/auth/principal", Json.Principal).pipe(
+        read("getViewer", { host: input.host }, "/auth/principal", Principal).pipe(
           Effect.map((viewer) => viewer.handle),
         ),
 
@@ -229,11 +228,12 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
         const text = input.query?.trim() ?? "";
         if (text.length > 0) query.set("q", text);
         if (input.involvement !== "all") {
-          const viewer = yield* read("listIssues", input, "/auth/principal", Json.Principal);
+          const viewer = yield* read("listIssues", input, "/auth/principal", Principal);
           query.set(input.involvement === "authored" ? "author" : "assignee", viewer.actorId);
         }
         const labels = input.labels ?? [];
         if (labels.length > 0) {
+          // Without the label list, the rows below still apply every label.
           const narrow = yield* labelToNarrowBy(input, labels).pipe(
             Effect.orElseSucceed(() => undefined),
           );
@@ -248,6 +248,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
           `/repos/${input.scope}/issues/?${query}`,
           IssuePage,
         );
+        // GitCafe filters by id, so label and assignee names are matched on the rows.
         const assignee = input.assignee ?? null;
         return {
           items: page.items
@@ -292,8 +293,9 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
         };
       }),
 
+      // The detail reads every comment, so it hands out no cursor to page with.
       getComments: () =>
-        Effect.fail(failure("getComments", "failed", "This issue has no further comment page.")),
+        Effect.fail(failure("getComments", "failed", "GitCafe issues show every comment at once.")),
     };
   },
 );

@@ -1,8 +1,7 @@
-import type { ListRunsOptions } from "@cursor/sdk";
+import type { ListRunsOptions, SDKAgent } from "@cursor/sdk";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId, ThreadId } from "@cocode/contracts";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -65,19 +64,11 @@ const cursorSdkMock = vi.hoisted(() => {
     send,
     close: agentClose,
   }));
-  const resumeRun = vi.fn(async () => {
-    runOperations.push("run.resume");
-    return {
-      id: "resumed-cursor-run",
-      agentId: "agent-cursor-agent-sdk-test",
-      wait: runWait,
-      cancel: runCancel,
-    };
-  });
+  const resumeTurn = vi.fn<NonNullable<SDKAgent["resumeTurn"]>>();
   const resume = vi.fn(async () => ({
     agentId: "agent-cursor-agent-sdk-test",
     send,
-    resumeTurn: resumeRun,
+    resumeTurn,
     close: agentClose,
   }));
   const listRuns = vi.fn(async (_agentId: string, options?: ListRunsOptions) => {
@@ -106,7 +97,7 @@ const cursorSdkMock = vi.hoisted(() => {
     create,
     listRuns,
     resume,
-    resumeRun,
+    resumeTurn,
     runOperations,
     runCancel,
     runSteer,
@@ -197,9 +188,9 @@ describe("CursorAgentSdkRunner", () => {
       assert.equal(session.agentId, agent.agentId);
       assert.deepStrictEqual(yield* session.listMessages, []);
       assert.strictEqual(yield* session.readContextUsage!, undefined);
-      const readCheckpoint = requirePresent(session.runCheckpointed);
-      assert.strictEqual(yield* readCheckpoint("missing-run"), undefined);
-      assert.isFalse(yield* readCheckpoint(run.runId));
+
+      // Cursor's conversation holds a run's request only once that run saved its own checkpoint.
+      assert.isFalse(yield* session.runCheckpointed!());
       yield* Effect.promise(() => platform.store.markRunStarting(agent.agentId, run.runId));
       yield* Effect.promise(() =>
         platform.store.patchCheckpoint(agent.agentId, run.runId, {
@@ -207,7 +198,7 @@ describe("CursorAgentSdkRunner", () => {
           storeKind: "local",
         }),
       );
-      assert.isTrue(yield* readCheckpoint(run.runId));
+      assert.isTrue(yield* session.runCheckpointed!());
       yield* Effect.promise(() =>
         platform.store.markRunTerminal(agent.agentId, run.runId, { status: "CANCELLED" }),
       );
@@ -217,13 +208,14 @@ describe("CursorAgentSdkRunner", () => {
       const followUp = yield* Effect.promise(() =>
         platform.store.createFollowUpRun(agent.agentId, {}),
       );
-      assert.isFalse(yield* readCheckpoint());
-      assert.isFalse(yield* readCheckpoint(followUp.runId));
+      assert.isFalse(yield* session.runCheckpointed!(), "the follow-up has no checkpoint yet");
+      assert.isTrue(yield* session.runCheckpointed!(run.runId));
+      assert.isFalse(yield* session.runCheckpointed!(followUp.runId));
       yield* session.close;
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("rewinds the original store to the first unwound run's exact checkpoint", () =>
+  it.effect("rewinds the agent to the state its first unwound run started from", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-rewind-" });
@@ -232,13 +224,11 @@ describe("CursorAgentSdkRunner", () => {
       );
       const sdk = loaders.loadCursorSdk();
       const store = new sdk.JsonlLocalAgentStore(workspace);
-      const storeCwd = `${workspace}/original`;
-      const cwd = `${workspace}/moved`;
       const platform = yield* Effect.promise(() =>
-        sdk.createAgentPlatform({ localStore: store, workspaceRef: storeCwd }),
+        sdk.createAgentPlatform({ localStore: store, workspaceRef: workspace }),
       );
       const { agent, run: first } = yield* Effect.promise(() =>
-        platform.store.createAgent({ agentId: "agent-rewind", workspaceRef: storeCwd }),
+        platform.store.createAgent({ agentId: "agent-rewind", workspaceRef: workspace }),
       );
       const finishRun = (runId: string, state: string) =>
         Effect.promise(async () => {
@@ -253,6 +243,7 @@ describe("CursorAgentSdkRunner", () => {
       const head = Effect.promise(
         async () => (await platform.store.getAgent(agent.agentId))?.latestCheckpointRef?.blobId,
       );
+
       const afterFirst = yield* finishRun(first.runId, "after first");
       const second = yield* followUp;
       yield* finishRun(second.runId, "after second");
@@ -268,40 +259,18 @@ describe("CursorAgentSdkRunner", () => {
       const session = yield* runner.open({
         operation: "resume",
         agentId: agent.agentId,
-        storeCwd,
-        options: { apiKey: "synthetic-cursor-key", local: { cwd, store } },
+        storeCwd: workspace,
+        options: { apiKey: "synthetic-cursor-key", local: { cwd: workspace, store } },
         threadId: ThreadId.make("rewind"),
         providerSessionId: ProviderSessionId.make("rewind"),
       });
-      const rewind = requirePresent(session.rewindAfterRun);
-      const unavailable = yield* rewind("run-from-another-agent").pipe(Effect.flip);
-      assert.equal(unavailable.method, "agent.rewind");
-      assert.equal(yield* head, afterThird);
-      yield* rewind(third.runId);
-      assert.equal(yield* head, afterThird);
-      yield* rewind(first.runId);
-      assert.equal(yield* head, afterFirst);
+
+      yield* session.rewindAfterRun!(third.runId);
+      assert.strictEqual(yield* head, afterThird, "nothing ran after the kept run");
+      yield* session.rewindAfterRun!(first.runId);
+      assert.strictEqual(yield* head, afterFirst);
       yield* session.close;
     }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("uses the SDK checkpoint resume operation without sending a new message", () =>
-    Effect.gen(function* () {
-      cursorSdkMock.runOperations.length = 0;
-      cursorSdkMock.setStoredRuns([]);
-      const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
-      const session = yield* runner.open({
-        operation: "resume",
-        agentId: "agent-cursor-agent-sdk-test",
-        options: {},
-        threadId: ThreadId.make("cursor-sdk-native-resume"),
-        providerSessionId: ProviderSessionId.make("cursor-sdk-native-resume"),
-      });
-      const run = yield* session.send({ message: "", resume: true });
-      assert.strictEqual(run.runId, "resumed-cursor-run");
-      assert.deepStrictEqual(cursorSdkMock.runOperations, ["run.resume"]);
-      yield* session.close;
-    }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("recovers abandoned sends and leaves native resume conflicts to the SDK", () =>
@@ -329,7 +298,7 @@ describe("CursorAgentSdkRunner", () => {
       });
       assert.deepStrictEqual(cursorSdkMock.runOperations, []);
       const busy = new Error("Agent agent-cursor-agent-sdk-test already has active run");
-      cursorSdkMock.resumeRun.mockRejectedValueOnce(busy);
+      cursorSdkMock.resumeTurn.mockRejectedValueOnce(busy);
       const failure = yield* session.send({ message: "", resume: true }).pipe(Effect.flip);
       assert.strictEqual(failure.cause, busy);
       assert.deepStrictEqual(cursorSdkMock.runOperations, []);

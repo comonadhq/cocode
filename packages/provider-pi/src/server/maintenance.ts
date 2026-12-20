@@ -33,6 +33,7 @@ const decodePiGlobalSettings = Schema.decodeUnknownOption(
   ),
 );
 
+// Pi runs PI_SELF_UPDATE_COMMAND or the global `selfUpdateCommand` setting for any install.
 const hasConfiguredSelfUpdateCommand = Effect.fn("PiMaintenance.hasConfiguredSelfUpdateCommand")(
   function* (context: ProviderMaintenanceResolutionContext) {
     if (context.env.PI_SELF_UPDATE_COMMAND?.trim()) return true;
@@ -46,10 +47,14 @@ const hasConfiguredSelfUpdateCommand = Effect.fn("PiMaintenance.hasConfiguredSel
       .readFileString(path.join(agentDir, "settings.json"))
       .pipe(Effect.orElseSucceed(() => ""));
     const command = Option.getOrUndefined(decodePiGlobalSettings(settings))?.selfUpdateCommand;
-    return Boolean(command?.[0]?.trim());
+    return (command?.length ?? 0) > 0;
   },
 );
 
+/**
+ * Pi's standalone bun-binary release ships export-html/ beside the executable (npm installs keep it
+ * under dist/). Distro packages launch it from a wrapper script that `exec`s the release binary.
+ */
 const isBunBinaryRelease = Effect.fn("PiMaintenance.isBunBinaryRelease")(function* (
   commandPath: string,
 ) {
@@ -72,6 +77,7 @@ const resolvePiProviderMaintenance = Effect.fn("resolvePiProviderMaintenance")(f
   context: ProviderMaintenanceResolutionContext | null,
 ) {
   const capabilities = yield* packageManaged.resolve(context);
+  // The package-managed resolver may follow a shim, so check the executable it will run.
   const update = capabilities.update;
   if (
     !context ||
@@ -81,6 +87,7 @@ const resolvePiProviderMaintenance = Effect.fn("resolvePiProviderMaintenance")(f
   ) {
     return capabilities;
   }
+  // `pi update --self` always refuses the bun-binary release.
   return makeManualOnlyProviderMaintenanceCapabilities({
     provider: DRIVER_KIND,
     packageName: NPM_PACKAGE_NAME,

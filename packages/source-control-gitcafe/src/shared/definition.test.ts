@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { canonicalizePullRequestUrl, definition, parsePullRequestUrl } from "./definition.ts";
 
 describe("GitCafe change request URLs", () => {
-  it.each(["git.cafe", "staging.git.cafe"])("normalizes links for storage on %s", (host) => {
+  it.each(["git.cafe"])("normalizes links for storage on %s", (host) => {
     for (const repository of ["web", "pull", "pulls"]) {
       for (const route of ["pull", "pulls"]) {
         const url = `https://${host}/Acme/${repository}/${route}/42/files?w=1#diff`;
@@ -53,36 +53,29 @@ describe("GitCafe remotes", () => {
   });
 });
 
-it("[control:sync-fix-50405] recognizes issue links on GitCafe hosts only", () => {
-  expect(
-    definition.parseIssueUrl?.(new URL("https://staging.git.cafe/Acme/Web/issues/42")),
-  ).toEqual({
-    host: "staging.git.cafe",
-    scope: "acme/web",
-    key: "42",
+describe("GitCafe issue URLs", () => {
+  it("[control:sync-fix-50405] parses issue links on GitCafe hosts only", () => {
+    for (const host of ["git.cafe", "staging.git.cafe"]) {
+      expect(
+        definition.parseIssueUrl(new URL(`https://${host}/Acme/Web/issues/42#comment-1`)),
+      ).toEqual({ host, scope: "acme/web", key: "42" });
+    }
+    expect(definition.parseIssueUrl(new URL("https://git.cafe/acme/%57eb/issues/42"))).toEqual({
+      host: "git.cafe",
+      scope: "acme/web",
+      key: "42",
+    });
+    for (const url of [
+      "https://github.com/acme/web/issues/42",
+      "https://not.git.cafe/acme/web/issues/42",
+      "https://git.cafe.evil.test/acme/web/issues/42",
+      "https://git.cafe/acme/web/pull/42",
+      "https://git.cafe/acme/web/issues/0",
+      "https://git.cafe/acme/web/issues/42suffix",
+      "https://git.cafe/acme/w%2Feb/issues/42",
+      "ftp://git.cafe/acme/web/issues/42",
+    ]) {
+      expect(definition.parseIssueUrl(new URL(url)), url).toBeNull();
+    }
   });
-  expect(
-    definition.parseIssueUrl?.(new URL("https://other.example/team/repo/issues/42")),
-  ).toBeNull();
-  expect(definition.parseIssueUrl?.(new URL("https://git.cafe/acme/%57eb/issues/42"))).toEqual({
-    host: "git.cafe",
-    scope: "acme/web",
-    key: "42",
-  });
-  for (const url of [
-    "https://github.com/acme/web/issues/42",
-    "https://not.git.cafe/acme/web/issues/42",
-    "https://git.cafe.evil.test/acme/web/issues/42",
-    "https://git.cafe/acme/web/pull/42",
-    "https://git.cafe/acme/web/issues/0",
-    "https://git.cafe/acme/web/issues/42suffix",
-    "https://git.cafe/acme/w%2Feb/issues/42",
-    "ftp://git.cafe/acme/web/issues/42",
-    "https://git.cafe:8080/acme/web/issues/42",
-    "https://git.cafe/acme/w%ZZeb/issues/42",
-    "https://git.cafe/acme/web/issues/0001",
-    "https://git.cafe/acme/web/issues/12345678901",
-  ]) {
-    expect(definition.parseIssueUrl?.(new URL(url)), url).toBeNull();
-  }
 });

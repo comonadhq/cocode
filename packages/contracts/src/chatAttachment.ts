@@ -16,6 +16,7 @@ export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 100;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES = 80 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** A person on a direct route (this machine or Tailscale) may send files past the usual cap. */
 export const PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES = 2 * 1024 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES = [
   "image/gif",
@@ -173,6 +174,7 @@ const chatFileAttachmentFields = (maxBytes: number) => ({
   source: Schema.optional(PastedTextAttachmentSource),
 });
 
+/** Files an agent tool may name stay within the usual cap. */
 export const AgentChatFileAttachment = Schema.Struct(
   chatFileAttachmentFields(PROVIDER_SEND_TURN_MAX_FILE_BYTES),
 );
@@ -180,7 +182,8 @@ export const AgentChatFileAttachment = Schema.Struct(
 const directFileAttachmentFields = chatFileAttachmentFields(
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
 );
-// Older clients reject the entire thread when sizeBytes exceeds 50 MiB.
+// Older clients and servers refuse a `sizeBytes` past the usual cap and fail the whole thread, so
+// a larger file is written with `sizeBytes` held at that cap and its real size in `fullSizeBytes`.
 export const ChatFileAttachment = Schema.Struct({
   ...directFileAttachmentFields,
   fullSizeBytes: Schema.optionalKey(directFileAttachmentFields.sizeBytes),

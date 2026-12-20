@@ -5,12 +5,7 @@ import {
 } from "@cocode/contracts";
 import { createModelCapabilities } from "@cocode/shared/model";
 import * as Predicate from "effect/Predicate";
-
-export const PI_ANTHROPIC_FAST_MODE_MODELS = [
-  "claude-fable-5-2",
-  "claude-mythos-5-2",
-  "claude-opus-5-5",
-] as const;
+import { PI_ANTHROPIC_FAST_MODE_MODELS } from "./mcpExtensionSource.ts";
 
 // xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -70,6 +65,8 @@ function thinkingDescriptor(
   };
 }
 
+// Pi has no service tier concept; provider extensions advertise `serviceTiers` on a model.
+// CoCode's injected extension sends the chosen id as `service_tier`, or Anthropic's Fast as `speed`.
 function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undefined {
   const tiers =
     recordField(model, "serviceTiers") ??

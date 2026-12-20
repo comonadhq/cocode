@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@cocode/contracts";
@@ -35,7 +36,7 @@ const layerTest = Layer.mergeAll(
     HttpClient.HttpClient,
     HttpClient.make(() => Effect.die("Unexpected HTTP")),
   ),
-).pipe(Layer.provideMerge(NodeServices.layer));
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const decodeRequest = Schema.decodeSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -223,7 +224,7 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
             ),
           ]),
           [
-            ["default", []],
+            ["default", known ? ["high"] : []],
             ["test/model", known ? ["high"] : []],
             ["other/model", []],
             ["test/other", []],
@@ -234,8 +235,10 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
 });
 
 it.layer(layerTest)("PiDriver maintenance", (it) => {
-  it.effect(
-    "[control:sync-fix-53846] omits self update for a packaged Pi release behind a wrapper",
+  // Arch-style packages ship Pi's standalone release under /usr/lib and launch it from a
+  // /usr/bin wrapper script; that build refuses `pi update --self`.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "[control:sync-fix-53846] does not offer `pi update --self` for a package-managed standalone release behind a wrapper",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -246,25 +249,15 @@ it.layer(layerTest)("PiDriver maintenance", (it) => {
         yield* fileSystem.makeDirectory(path.join(releaseDir, "export-html"), { recursive: true });
         yield* fileSystem.writeFileString(releaseBinary, "#!/bin/sh\n");
         yield* fileSystem.chmod(releaseBinary, 0o755);
-        const wrapper = path.join(
-          root,
-          "usr",
-          "bin",
-          (yield* HostProcess.Platform) === "win32" ? "pi.exe" : "pi",
-        );
+        const wrapper = path.join(root, "usr", "bin", "pi");
         yield* fileSystem.makeDirectory(path.dirname(wrapper), { recursive: true });
         yield* fileSystem.writeFileString(
           wrapper,
-          `#!/bin/sh\nexport PI_SKIP_VERSION_CHECK=1\nexec /usr/lib/pi-coding-agent/pi "$@"\n`,
+          `#!/bin/sh\nexport PI_SKIP_VERSION_CHECK=1\nexec ${releaseBinary} "$@"\n`,
         );
         yield* fileSystem.chmod(wrapper, 0o755);
         const { spawner } = yield* makePiSpawner();
         const instance = yield* create({ binaryPath: wrapper }).pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fileSystem,
-            realPath: (file) =>
-              fileSystem.realPath(file === "/usr/lib/pi-coding-agent/pi" ? releaseBinary : file),
-          }),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
 

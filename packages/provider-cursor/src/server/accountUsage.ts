@@ -44,7 +44,7 @@ export interface CursorAccountUsageReadResult {
 
 class CursorAccountUsageInvalidError extends Schema.TaggedError<CursorAccountUsageInvalidError>()(
   "CursorAccountUsageInvalidError",
-  { reason: Schema.String },
+  { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
 const invalid = (reason: string) => Effect.fail(new CursorAccountUsageInvalidError({ reason }));
@@ -220,8 +220,11 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
               .pipe(
                 Effect.provideService(FetchHttpClient.RequestInit, NO_REDIRECT),
                 Effect.mapError(
-                  () =>
-                    new CursorAccountUsageInvalidError({ reason: "Account usage request failed" }),
+                  (cause) =>
+                    new CursorAccountUsageInvalidError({
+                      reason: "Account usage request failed",
+                      cause,
+                    }),
                 ),
               );
             if (response.status === 401 || response.status === 403) {
@@ -237,7 +240,11 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
               return yield* invalid("Account usage request failed");
             const parsed: unknown = yield* response.json.pipe(
               Effect.mapError(
-                () => new CursorAccountUsageInvalidError({ reason: "Invalid account usage page" }),
+                (cause) =>
+                  new CursorAccountUsageInvalidError({
+                    reason: "Invalid account usage page",
+                    cause,
+                  }),
               ),
             );
             if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -288,6 +295,7 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
           if (!Array.isArray(events)) return events;
           const start = normalized.length;
           const firstTimestamp = object(events[0]).timestamp;
+          // Equal raw events must have equal timestamps; avoid canonicalizing disjoint pages.
           const mayOverlap =
             (typeof firstTimestamp !== "string" && typeof firstTimestamp !== "number") ||
             previousEvents.some((event) => object(event).timestamp === firstTimestamp);
@@ -373,6 +381,7 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
         if (total !== undefined && rawCount < total)
           return yield* invalid("Incomplete account usage pages");
         let removalsRemaining = total === undefined ? 0 : rawCount - total;
+        // The final count proves which boundary copies to remove, including non-token events.
         for (const page of pages) {
           const removalCount = Math.min(removalsRemaining, page.overlap);
           removalsRemaining -= removalCount;

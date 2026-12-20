@@ -1,22 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
 
 const encode = (value: unknown) => JSON.stringify(value);
-const decodeGraphql = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      query: Schema.String,
-      variables: Schema.Struct({ cursor: Schema.NullOr(Schema.String) }),
-    }),
-  ),
-);
 
 const ISSUE = {
   iid: 42,
@@ -57,7 +47,7 @@ function answer(path: string): string {
       },
       {
         id: 8,
-        body: "closed",
+        body: "unassigned @theo",
         author: { username: "theo" },
         created_at: "2026-07-03T00:00:00Z",
         system: true,
@@ -87,6 +77,14 @@ function answer(path: string): string {
         user: { username: "theo" },
         label: { name: "bug" },
       },
+    ]);
+  }
+  if (path.startsWith("projects/acme%2Fweb/issues/42/resource_state_events")) {
+    const event = { user: { username: "theo" }, resource_type: "Issue" };
+    return encode([
+      { ...event, id: 4, state: "closed", created_at: "2026-07-01T02:00:00Z" },
+      { ...event, id: 5, state: "reopened", created_at: "2026-07-01T03:00:00Z" },
+      { ...event, id: 6, state: "closed", created_at: "2026-07-03T00:00:00Z" },
     ]);
   }
   if (path.startsWith("projects/acme%2Fweb/issues/42/closed_by")) {
@@ -119,11 +117,8 @@ function answer(path: string): string {
       },
     ]);
   }
-  if (path === "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1") {
-    return `HTTP/2 200 OK\r\nx-next-page: 2\r\n\r\n${encode([{ id: 11, name: "eyes", user: { username: "theo" } }])}`;
-  }
-  if (path === "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2") {
-    return `HTTP/2 200 OK\r\nx-next-page:\r\n\r\n${encode([{ id: 12, name: "eyes", user: { username: "julius" } }])}`;
+  if (path.startsWith("projects/acme%2Fweb/issues/42/award_emoji")) {
+    return encode([{ id: 11, name: "eyes", user: { username: "theo" } }]);
   }
   if (path === "graphql") {
     return encode({
@@ -157,13 +152,17 @@ function tracker(
   onExecute: (
     args: ReadonlyArray<string>,
     input: { readonly host?: string | undefined; readonly stdin?: string },
-  ) => string,
+  ) => string | ReturnType<typeof TestSourceControlHost.processOutput>,
 ) {
   return GitLabIssueTracker.make.pipe(
     Effect.provide(
       Layer.mock(GitLabCli.GitLabCli)({
-        execute: (input) =>
-          Effect.succeed(TestSourceControlHost.processOutput(onExecute(input.args, input))),
+        execute: (input) => {
+          const output = onExecute(input.args, input);
+          return Effect.succeed(
+            typeof output === "string" ? TestSourceControlHost.processOutput(output) : output,
+          );
+        },
       }),
     ),
   );
@@ -173,35 +172,26 @@ describe("GitLabIssueTracker", () => {
   it.effect("joins the detail's endpoints into the neutral issue shape", () =>
     Effect.gen(function* () {
       const hosts = new Set<string | undefined>();
-      const awardCursors: Array<string | null> = [];
-      const issueAwardRequests: string[] = [];
+      const awardCursors: unknown[] = [];
       const api = yield* tracker((args, input) => {
         hosts.add(input.host);
-        const path = requirePresent(args[1]);
-        if (path === "graphql") {
-          const request = decodeGraphql(requirePresent(input.stdin));
+        if (args[1] === "graphql") {
+          const request = JSON.parse(input.stdin!);
+          // gitlab.com's schema has no `Issue.awardEmoji`; glab exits 1 on such a query.
           const issueFields = /issue\(iid: \$iid\) \{([\s\S]*?)notes\(/.exec(request.query)?.[1];
-          if (issueFields?.includes("awardEmoji"))
-            throw new Error("Field 'awardEmoji' does not exist on type 'Issue'");
+          if (issueFields?.includes("awardEmoji")) {
+            throw new Error("Field 'awardEmoji' doesn't exist on type 'Issue'");
+          }
           awardCursors.push(request.variables.cursor);
         }
-        if (path.includes("/award_emoji?")) {
-          expect(args).toContain("GET");
-          expect(args).toContain("--include");
-          issueAwardRequests.push(path);
-        }
-        return answer(path);
+        return answer(args[1]!);
       });
       const target = { cwd: "/w", host: "gitlab.example.com", scope: "acme/web", key: "42" };
       const issue = yield* api.getIssue(target);
       // A later page of comments carries its own awards, found by the cursor's second half.
-      const later = yield* api.getComments({ ...target, cursor: "2:before-100" });
+      const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
       expect(later.comments.map((comment) => comment.reactions?.[0]?.count)).toEqual([2]);
-      expect(awardCursors).toEqual([null, "before-100"]);
-      expect(issueAwardRequests).toEqual([
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1",
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2",
-      ]);
+      expect(awardCursors).toEqual([null, "after-100"]);
       // Every request names the tracker's own host rather than leaving glab to pick one.
       expect([...hosts]).toEqual(["gitlab.example.com"]);
       expect(issue).toMatchObject({
@@ -219,7 +209,7 @@ describe("GitLabIssueTracker", () => {
         viewer: "julius",
         viewerPermissions: { setState: true, edit: true, labels: true, assignees: true },
         commentsCursor: null,
-        reactions: [{ content: "eyes", count: 2, actors: ["theo"], viewerHasReacted: true }],
+        reactions: [{ content: "eyes", count: 1, actors: ["theo"], viewerHasReacted: false }],
       });
       expect(issue.comments).toEqual([
         {
@@ -231,9 +221,12 @@ describe("GitLabIssueTracker", () => {
           reactions: [{ content: "thumbs-up", count: 2, actors: ["theo"], viewerHasReacted: true }],
         },
       ]);
-      // System notes become events; label notes are dropped in favour of the label events.
+      // System notes become events; labels and state changes come from their own events.
       expect(issue.events.map((event) => [event.kind, event.detail])).toEqual([
         ["labeled", "bug"],
+        ["closed", null],
+        ["reopened", null],
+        ["unassigned", "theo"],
         ["closed", null],
         ["referenced", "merge request api!51"],
       ]);
@@ -253,168 +246,92 @@ describe("GitLabIssueTracker", () => {
     }),
   );
 
-  it.effect("loads the detail without comment reactions where GitLab has no Note.awardEmoji", () =>
+  it.effect("keeps issue label changes from later resource event pages", () =>
     Effect.gen(function* () {
-      // GitLab before 16.1 has no `Note.awardEmoji`; glab exits 1 on any query naming it.
-      const api = yield* GitLabIssueTracker.make.pipe(
-        Effect.provide(
-          Layer.mock(GitLabCli.GitLabCli)({
-            execute: (input) =>
-              input.args[1] === "graphql"
-                ? Effect.fail(
-                    new GitLabCli.GitLabCliCommandError({
-                      operation: "execute",
-                      command: "glab",
-                      cwd: input.cwd,
-                      cause: new Error("glab: Field 'awardEmoji' doesn't exist on type 'Note'"),
-                    }),
-                  )
-                : Effect.succeed(TestSourceControlHost.processOutput(answer(input.args[1]!))),
-          }),
-        ),
-      );
-      const target = { cwd: "/w", host: "gitlab.example.com", scope: "acme/web", key: "42" };
-      const issue = yield* api.getIssue(target);
-      expect(issue.comments.map((comment) => [comment.id, comment.reactions])).toEqual([["7", []]]);
-      expect(issue.reactions).toEqual([
-        { content: "eyes", count: 2, actors: ["theo"], viewerHasReacted: true },
-      ]);
-      const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
-      expect(later.comments.map((comment) => comment.reactions)).toEqual([[]]);
-    }),
-  );
-
-  it.effect("keeps system events after the first hundred notes in the issue timeline", () =>
-    Effect.gen(function* () {
-      const firstPage = Array.from({ length: 100 }, (_, index) => ({
-        id: index + 1000,
-        body: "Discussion",
-        author: { username: "julius" },
-        created_at: "2026-07-02T00:00:00Z",
-      }));
+      const visited: Array<string> = [];
       const api = yield* tracker((args) => {
-        const path = requirePresent(args[1]);
-        if (path.includes("/notes?")) {
-          const page = new URLSearchParams(path.split("?")[1]).get("page");
-          if (page === "1") return encode(firstPage);
-          if (page === "2") {
-            return encode([
-              {
-                id: 1100,
-                body: "closed",
-                system: true,
-                author: { username: "theo" },
-                created_at: "2026-07-03T00:00:00Z",
-              },
+        const path = args[1]!;
+        if (!path.includes("/resource_label_events?")) return answer(path);
+        visited.push(path);
+        const next = path.endsWith("&page=1") ? "2" : "";
+        const body = next
+          ? answer(path)
+          : encode([
+              { id: 7, action: "add", created_at: "2026-07-04T00:00:00Z", label: { name: "p1" } },
             ]);
-          }
-          return encode([]);
-        }
-        return answer(path);
+        return args.includes("--include")
+          ? `HTTP/2 200\r\nX-Next-Page: ${next}\r\n\r\n${body}`
+          : body;
       });
-      const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
-      const issue = yield* api.getIssue(target);
-      let cursor = issue.commentsCursor;
-      while (cursor !== null) {
-        cursor = (yield* api.getComments({ ...target, cursor })).nextCursor;
-      }
-      expect(issue.events).toContainEqual(
-        expect.objectContaining({ id: "note-1100", kind: "closed" }),
-      );
-    }),
-  );
-
-  it.effect("shows the latest notes and pages back with matching reactions", () =>
-    Effect.gen(function* () {
-      const notes = (next: string, rows: ReadonlyArray<unknown>) =>
-        `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Next-Page: ${next}\r\nX-Page: 1\r\n\r\n${encode(rows)}`;
-      const comments = [1, 2, 3].map((id) => ({
-        id,
-        body: `Comment ${id}`,
-        author: { username: "julius" },
-        created_at: `2026-07-0${id}T00:00:00Z`,
-      }));
-      const api = yield* tracker((args, input) => {
-        const path = requirePresent(args[1]);
-        if (path === "graphql") {
-          const request = decodeGraphql(requirePresent(input.stdin));
-          const backward = request.query.includes("before: $cursor");
-          if (backward) {
-            expect(request.query).toContain(
-              "pageInfo { hasNextPage: hasPreviousPage endCursor: startCursor }",
-            );
-          }
-          const firstPage = request.variables.cursor === null;
-          const [initialIds, continuationIds] = backward ? [[2, 3], [1]] : [[1, 2], [3]];
-          const cursor = backward ? "before-2" : "after-2";
-          return encode({
-            data: {
-              currentUser: { username: "julius" },
-              project: {
-                mergeRequest: {
-                  notes: {
-                    pageInfo: {
-                      hasNextPage: firstPage,
-                      endCursor: firstPage ? cursor : null,
-                    },
-                    nodes: (firstPage ? initialIds : continuationIds).map((id) => ({
-                      id: `gid://gitlab/Note/${id}`,
-                      awardEmoji: {
-                        nodes: [
-                          { name: id === 3 ? "eyes" : "thumbsup", user: { username: "julius" } },
-                        ],
-                      },
-                    })),
-                  },
-                },
-              },
-            },
-          });
-        }
-        if (path.includes("/notes?")) {
-          const params = new URLSearchParams(path.split("?")[1]);
-          const firstPage = params.get("page") === "1";
-          if (params.get("activity_filter") === "only_activity") {
-            return firstPage
-              ? notes("2", [])
-              : notes("", [
-                  {
-                    id: 300,
-                    body: "closed",
-                    system: true,
-                    author: { username: "theo" },
-                    created_at: "2026-07-03T00:00:00Z",
-                  },
-                ]);
-          }
-          const ordered = params.get("sort") === "desc" ? comments.toReversed() : comments;
-          return firstPage ? notes("2", ordered.slice(0, 2)) : notes("", ordered.slice(2));
-        }
-        return answer(path);
-      });
-      const target = {
+      const issue = yield* api.getIssue({
         cwd: "/w",
-        host: "gitlab.com",
+        host: "gitlab.example.com",
         scope: "acme/web",
         key: "42",
-      };
-      const issue = yield* api.getIssue(target);
-      expect(
-        issue.comments.map((comment) => [comment.id, comment.reactions?.[0]?.content]),
-      ).toEqual([
-        ["2", "thumbs-up"],
-        ["3", "eyes"],
-      ]);
-      expect(issue.commentsCursor).toBe("2:before-2");
-      const older = yield* api.getComments({
-        ...target,
-        cursor: requirePresent(issue.commentsCursor),
+      });
+      expect(issue.events).toContainEqual(
+        expect.objectContaining({ kind: "labeled", detail: "p1" }),
+      );
+      expect(visited.map((path) => path.split("&page=")[1])).toEqual(["1", "2"]);
+    }),
+  );
+
+  it.effect("keeps issue state transitions from later resource event pages", () =>
+    Effect.gen(function* () {
+      const visited: Array<string> = [];
+      const api = yield* tracker((args) => {
+        const path = args[1]!;
+        if (!path.includes("/resource_state_events?")) return answer(path);
+        visited.push(path);
+        const next = path.endsWith("&page=1") ? "2" : "";
+        const event = next
+          ? { id: 4, state: "closed", created_at: "2026-07-01T02:00:00Z" }
+          : { id: 5, state: "reopened", created_at: "2026-07-01T03:00:00Z" };
+        const body = encode([event]);
+        return args.includes("--include")
+          ? `HTTP/2 200\r\nX-Next-Page: ${next}\r\n\r\n${body}`
+          : body;
+      });
+      const issue = yield* api.getIssue({
+        cwd: "/w",
+        host: "gitlab.example.com",
+        scope: "acme/web",
+        key: "42",
       });
       expect(
-        older.comments.map((comment) => [comment.id, comment.reactions?.[0]?.content]),
-      ).toEqual([["1", "thumbs-up"]]);
-      expect(older.nextCursor).toBeNull();
-      expect(issue.events.map((event) => event.id)).toEqual(["label-3", "note-300"]);
+        issue.events.filter((event) => event.id.startsWith("state-")).map((event) => event.kind),
+      ).toEqual(["closed", "reopened"]);
+      expect(visited.map((path) => path.split("&page=")[1])).toEqual(["1", "2"]);
+    }),
+  );
+
+  it.effect("counts raw state events when pagination headers are missing", () =>
+    Effect.gen(function* () {
+      const visited: Array<string> = [];
+      const api = yield* tracker((args) => {
+        const path = args[1]!;
+        if (!path.includes("/resource_state_events?")) return answer(path);
+        visited.push(path);
+        return path.endsWith("&page=1")
+          ? encode(
+              Array.from({ length: 100 }, (_, id) => ({
+                id,
+                state: "unknown",
+                created_at: "2026-07-01T00:00:00Z",
+              })),
+            )
+          : encode([{ id: 101, state: "reopened", created_at: "2026-07-02T00:00:00Z" }]);
+      });
+      const issue = yield* api.getIssue({
+        cwd: "/w",
+        host: "gitlab.example.com",
+        scope: "acme/web",
+        key: "42",
+      });
+      expect(
+        issue.events.filter((event) => event.id.startsWith("state-")).map((event) => event.id),
+      ).toEqual(["state-101"]);
+      expect(visited.map((path) => path.split("&page=")[1])).toEqual(["1", "2"]);
     }),
   );
 
@@ -422,7 +339,7 @@ describe("GitLabIssueTracker", () => {
     Effect.gen(function* () {
       const paths: string[] = [];
       const api = yield* tracker((args) => {
-        paths.push(requirePresent(args[1]));
+        paths.push(args[1]!);
         return encode([ISSUE]);
       });
       const page = yield* api.listIssues({
@@ -463,37 +380,60 @@ describe("GitLabIssueTracker", () => {
     }),
   );
 
-  it.effect("removes the viewer's own award by id, paging until it is found", () =>
+  it.effect.each([
+    { reason: "only the batch is too large", limit: 512, expected: ["8474", "8475", "8476"] },
+    { reason: "one issue is too large on its own", limit: 256, expected: ["8475", "8476"] },
+  ])("recovers linked issue summaries when $reason", ({ limit, expected }) =>
     Effect.gen(function* () {
-      const calls: string[] = [];
+      // Captured from gitlab-org/cli. Only the middle issue exceeds 256 bytes on its own.
+      const rows = [
+        {
+          iid: 8476,
+          title: "Avoid write contention when writing to keyring",
+          web_url: "https://gitlab.com/gitlab-org/cli/-/work_items/8476",
+          state: "closed",
+          created_at: "2026-07-28T19:14:39.974Z",
+          updated_at: "2026-11-11T00:08:10.978Z",
+        },
+        {
+          iid: 8474,
+          title:
+            "glab api silently drops gh-style key[subkey] bracket keys instead of nesting or erroring",
+          web_url: "https://gitlab.com/gitlab-org/cli/-/work_items/8474",
+          state: "closed",
+          created_at: "2026-07-27T02:10:09.951Z",
+          updated_at: "2026-09-15T12:29:41.046Z",
+        },
+        {
+          iid: 8475,
+          title: "Bulk Git repositories update/pull",
+          web_url: "https://gitlab.com/gitlab-org/cli/-/work_items/8475",
+          state: "opened",
+          created_at: "2026-07-28T15:14:47.516Z",
+          updated_at: "2026-10-29T13:53:51.211Z",
+        },
+      ];
+      const seen = new Set<string>();
       const api = yield* tracker((args) => {
-        const path = requirePresent(args[1]);
-        calls.push(args.includes("DELETE") ? `DELETE ${path}` : path);
-        if (path === "user") return encode({ username: "julius" });
-        if (path.endsWith("page=1")) {
-          return encode([{ id: 1, name: "thumbsup", user: { username: "theo" } }]);
-        }
-        if (path.endsWith("page=2") && path.includes("/notes/7/")) {
-          return encode([{ id: 9, name: "thumbsup", user: { username: "julius" } }]);
-        }
-        return "[]";
+        const keys = new URLSearchParams(args[1]!.split("?")[1]).getAll("iids[]");
+        if (seen.size === 0) expect(keys).toHaveLength(rows.length);
+        // Fail immediately if a truncated singleton is retried.
+        const batch = keys.join(",");
+        expect(seen.has(batch)).toBe(false);
+        seen.add(batch);
+        const bytes = Buffer.from(encode(rows.filter((row) => keys.includes(String(row.iid)))));
+        return {
+          ...TestSourceControlHost.processOutput(bytes.subarray(0, limit).toString()),
+          stdoutTruncated: bytes.length > limit,
+        };
       });
-      const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
-      yield* requirePresent(api.setReaction)({
-        ...target,
-        subjectId: "7",
-        content: "thumbs-up",
-        reacted: false,
+      const summaries = yield* api.getIssueSummaries!({
+        cwd: "/w",
+        host: "gitlab.com",
+        scope: "gitlab-org/cli",
+        keys: rows.map((row) => String(row.iid)),
       });
-      expect(calls.at(-1)).toBe("DELETE projects/acme%2Fweb/issues/42/notes/7/award_emoji/9");
-      // Nothing to delete is success, with no DELETE sent.
-      calls.length = 0;
-      yield* requirePresent(api.setReaction)({ ...target, content: "thumbs-up", reacted: false });
-      expect(calls).toEqual([
-        "user",
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1",
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2",
-      ]);
+      expect(summaries.map((issue) => issue.key).sort()).toEqual(expected);
     }),
   );
 
@@ -502,7 +442,7 @@ describe("GitLabIssueTracker", () => {
       const calls: string[] = [];
       const bodies: string[] = [];
       const api = yield* tracker((args, input) => {
-        const path = requirePresent(args[1]);
+        const path = args[1]!;
         calls.push(path);
         if (input.stdin !== undefined) bodies.push(input.stdin);
         if (path === "users?username=theo") return encode([{ id: 2, username: "theo" }]);
@@ -511,12 +451,10 @@ describe("GitLabIssueTracker", () => {
       });
       const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
       // The issue's own assignee comes back by login; a newly picked one by id.
-      yield* requirePresent(api.update)({ ...target, assignees: ["theo", "7"] });
+      yield* api.update!({ ...target, assignees: ["theo", "7"] });
       expect(calls).toEqual(["users?username=theo", "projects/acme%2Fweb/issues/42"]);
-      expect(JSON.parse(requirePresent(bodies.at(-1)))).toEqual({ assignee_ids: [2, 7] });
-      const error = yield* Effect.flip(
-        requirePresent(api.update)({ ...target, assignees: ["nobody"] }),
-      );
+      expect(JSON.parse(bodies.at(-1)!)).toEqual({ assignee_ids: [2, 7] });
+      const error = yield* Effect.flip(api.update!({ ...target, assignees: ["nobody"] }));
       expect(error.reason).toBe("failed");
     }),
   );
@@ -529,12 +467,10 @@ describe("GitLabIssueTracker", () => {
         return "{}";
       });
       const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
-      yield* requirePresent(api.setState)({ ...target, state: "Closed" });
-      yield* requirePresent(api.setState)({ ...target, state: "Open" });
+      yield* api.setState!({ ...target, state: "Closed" });
+      yield* api.setState!({ ...target, state: "Open" });
       // The category is not a state name: nothing is sent for it.
-      const error = yield* Effect.flip(
-        requirePresent(api.setState)({ ...target, state: "closed" }),
-      );
+      const error = yield* Effect.flip(api.setState!({ ...target, state: "closed" }));
       expect(error).toMatchObject({ operation: "setState", reason: "failed" });
       expect(writes).toEqual([
         ["projects/acme%2Fweb/issues/42", { state_event: "close" }],

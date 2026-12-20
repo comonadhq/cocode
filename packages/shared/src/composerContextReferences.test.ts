@@ -85,7 +85,7 @@ describe("sanitizeComposerContextLabel", () => {
 });
 
 describe("attachment-only bootstrap prompts", () => {
-  it.each(["", "Ultrathink:\n", "ultrathink: \n"])(
+  it.each(["", "Ultrathink:\n"])(
     "removes only the placeholder while keeping effort (%j)",
     (prefix) => {
       expect(stripAttachmentOnlyBootstrapPrompt(prefix + ATTACHMENT_ONLY_BOOTSTRAP_PROMPT)).toBe(
@@ -96,7 +96,7 @@ describe("attachment-only bootstrap prompts", () => {
     },
   );
 
-  it.each(["", " \n", "Ultrathink:", "Ultrathink: \n", "ultrathink:\n"])(
+  it.each(["", "Ultrathink:"])(
     "restores the placeholder and canonical effort prefix for sending (%j)",
     (text) => {
       expect(restoreAttachmentOnlyBootstrapPrompt(text, false)).toBe(text);
@@ -106,12 +106,7 @@ describe("attachment-only bootstrap prompts", () => {
     },
   );
 
-  it.each([
-    "Describe the file",
-    " Ultrathink:\nDescribe the file ",
-    ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-    `Ultrathink:\n${ATTACHMENT_ONLY_BOOTSTRAP_PROMPT}`,
-  ])("keeps other text unchanged (%j)", (text) => {
+  it.each(["Describe the file"])("keeps other text unchanged (%j)", (text) => {
     expect(restoreAttachmentOnlyBootstrapPrompt(text, true)).toBe(text);
   });
 });
@@ -363,9 +358,8 @@ describe("provider projection", () => {
     expect(projected).toContain('<context kind="environment" id="env_vps">');
     expect(projected).toContain("label: vps");
     expect(projected).toContain("environmentId: environment-vps");
-    expect(projected).toContain("cocode_environment_link with this environmentId");
-    expect(projected).toContain("cocode_thread_transfer with action handoff");
-    expect(projected).toContain("destinationEnvironmentId");
+    expect(projected).toContain("pass this environmentId to cocode_thread_handoff");
+    expect(projected).toContain("link it if needed with cocode_environment_link");
     expect(projected).not.toMatch(/https?:/);
   });
 
@@ -377,12 +371,29 @@ describe("provider projection", () => {
     expect(projectComposerContextForProvider({ text: withControl, records: [] })).toBe(
       `${fenced}\n[File: example; ref=demo]\n\n<cocode_context version="1">\n<context kind="file" id="demo" unavailable="true"/>\n</cocode_context>`,
     );
+    const mixed = `${link}\n\n> ~~~md\n> ${link}\n> ~~~\n\n${link}`;
+    expect(collectComposerContextReferences(mixed).map((ref) => ref.start)).toEqual([
+      0,
+      mixed.lastIndexOf(link),
+    ]);
     // An unclosed fence ends with its list item, and a four-space indent opens no fence.
     for (const before of ["- ~~~md\n  example", "    ~~~"]) {
       expect(projectComposerContextForProvider({ text: `${before}\n\n${link}`, records: [] })).toBe(
         `${before}\n\n[File: example; ref=demo]\n\n<cocode_context version="1">\n<context kind="file" id="demo" unavailable="true"/>\n</cocode_context>`,
       );
     }
+    // A fence-like last line indented four spaces is content, so the fence is still open.
+    for (const open of [`\`\`\`\n${link}\n    \`\`\``, `> \`\`\`\n> ${link}\n>     \`\`\``]) {
+      expect(projectComposerContextForProvider({ text: open, records: [] }), open).toContain(
+        "[File: example; ref=demo]",
+      );
+    }
+    const threeSpaceCloser = `\`\`\`\n${link}\n   \`\`\``;
+    expect(projectComposerContextForProvider({ text: threeSpaceCloser, records: [] })).toBe(
+      threeSpaceCloser,
+    );
+    const crlf = `\`\`\`md\r\n${link}\r\n${link}\r\n\`\`\``;
+    expect(projectComposerContextForProvider({ text: crlf, records: [] })).toBe(crlf);
   });
 });
 

@@ -1,3 +1,10 @@
+/**
+ * Decoders for GitLab issues as `glab api` answers them. REST enums are decoded as plain strings
+ * and normalized here, so a GitLab release that adds a state or a label action never fails a
+ * whole payload; a row that cannot be read is skipped rather than failing its page.
+ *
+ * @module source-control-gitlab/server/gitLabIssueJson
+ */
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -71,6 +78,13 @@ const RawLabelEventSchema = Schema.Struct({
   label: Schema.optional(Schema.NullOr(Schema.Struct({ name: Schema.optional(Schema.String) }))),
 });
 
+const RawStateEventSchema = Schema.Struct({
+  id: Schema.Int,
+  state: Schema.String,
+  created_at: Schema.String,
+  user: Schema.optional(Schema.NullOr(RawUserSchema)),
+});
+
 const RawLinkedMergeRequestSchema = Schema.Struct({
   iid: Schema.Int,
   title: Schema.String,
@@ -104,6 +118,7 @@ const decodeIssueList = decodeJsonResult(Schema.Array(RawIssueSchema));
 const decodeIssueEntry = Schema.decodeUnknownExit(RawIssueSchema);
 const decodeNoteEntry = Schema.decodeUnknownExit(RawNoteSchema);
 const decodeLabelEventEntry = Schema.decodeUnknownExit(RawLabelEventSchema);
+const decodeStateEventEntry = Schema.decodeUnknownExit(RawStateEventSchema);
 const decodeLinkedMergeRequestEntry = Schema.decodeUnknownExit(RawLinkedMergeRequestSchema);
 const decodeProjectLabelEntry = Schema.decodeUnknownExit(RawProjectLabelSchema);
 const decodeUserEntry = Schema.decodeUnknownExit(RawUserSchema);
@@ -240,7 +255,7 @@ function toSystemEvent(
   }
   // GitLab 17.11+ uses HTML <code class="idiff"> diffs; older notes used **…** with {-…-}/{+…+}.
   if (/^<(?:p|div)>changed title\b/.test(text)) {
-    const html = / to <code class="idiff">(.*?)<\/code><\/(?:p|div)>$/.exec(text)?.[1];
+    const html = / to <code class="idiff">(.*?)<\/code><\/(?:p|div)>$/s.exec(text)?.[1];
     const detail = html
       ?.replace(/<[^<>]*>/g, "")
       .replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITY[m.slice(1, -1)] ?? m);
@@ -356,11 +371,9 @@ export function decodeIssueNotesJson(raw: string): Result.Result<GitLabIssueNote
   });
 }
 
-export function decodeLabelEventsJson(
-  raw: string,
-): Result.Result<ReadonlyArray<IssueEvent>, DecodeFailure> {
-  return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
+export function decodeLabelEventsJson(raw: string) {
+  return Result.map(decodeUnknownList(raw), (rows) => ({
+    events: rows.flatMap((entry): ReadonlyArray<IssueEvent> => {
       const event = decodeLabelEventEntry(entry);
       if (Exit.isFailure(event)) return [];
       const action = event.value.action.trim().toLowerCase();
@@ -368,14 +381,29 @@ export function decodeLabelEventsJson(
       return [
         {
           id: `label-${event.value.id}`,
-          kind: action === "add" ? ("labeled" as const) : ("unlabeled" as const),
+          kind: action === "add" ? "labeled" : "unlabeled",
           actor: toActor(event.value.user),
           createdAt: event.value.created_at,
           detail: trimmed(event.value.label?.name),
         },
       ];
     }),
-  );
+    rawCount: rows.length,
+  }));
+}
+
+/** Closes and reopens. Only GitLab before 13.2 recorded these as system notes. */
+export function decodeStateEventsJson(raw: string) {
+  return Result.map(decodeUnknownList(raw), (rows) => ({
+    events: rows.flatMap((entry): ReadonlyArray<IssueEvent> => {
+      const event = decodeStateEventEntry(entry);
+      if (Exit.isFailure(event)) return [];
+      const { id, state, user, created_at: createdAt } = event.value;
+      if (state !== "closed" && state !== "reopened") return [];
+      return [{ id: `state-${id}`, kind: state, actor: toActor(user), createdAt, detail: null }];
+    }),
+    rawCount: rows.length,
+  }));
 }
 
 function toPullRequestState(value: string | null | undefined): PullRequestState {
@@ -491,13 +519,17 @@ export function decodeTemplateJson(
   }));
 }
 
-/** GitLab GraphQL exposes note awards, while issue awards are available through REST. */
-export const ISSUE_NOTE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!, $cursor: String) {
+/**
+ * Awards on every note of the issue, shaped like the merge request query so its decoder answers
+ * for both: `mergeRequest` is an alias for the issue field. GitLab's `Issue` type has no
+ * `awardEmoji`, so the issue's own awards are read from REST `award_emoji` instead.
+ */
+export const ISSUE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!, $cursor: String) {
   currentUser { username }
   project(fullPath: $fullPath) {
     mergeRequest: issue(iid: $iid) {
-      notes(last: ${PAGE_SIZE}, before: $cursor) {
-        pageInfo { hasNextPage: hasPreviousPage endCursor: startCursor }
+      notes(first: ${PAGE_SIZE}, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
         nodes { id awardEmoji { nodes { name user { username } } } }
       }
     }

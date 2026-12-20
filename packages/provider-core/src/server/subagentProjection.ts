@@ -1,4 +1,5 @@
-import { graphemePrefix } from "@cocode/shared/String";
+import { graphemeSegmenter } from "./graphemes.ts";
+
 import type {
   EventId,
   MessageId,
@@ -23,6 +24,7 @@ import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2Pen
 import { runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
 import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@cocode/contracts";
 
@@ -42,7 +44,12 @@ export function subagentThreadTitle(input: {
     return `${input.parentTitle} subagent ${input.ordinal}`;
   }
   if (detail.length <= 72) return detail;
-  return `${graphemePrefix(detail, 69)}...`;
+  let prefix = "";
+  for (const { segment } of graphemeSegmenter().segment(detail)) {
+    if (prefix.length + segment.length > 69) break;
+    prefix += segment;
+  }
+  return `${prefix}...`;
 }
 
 export function makeSubagentChildThread(input: {
@@ -58,7 +65,13 @@ export function makeSubagentChildThread(input: {
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
-  const { delegatedFrom: _delegatedFrom, handoff: _handoff, ...inherited } = input.parentThread;
+  // Nor does a subagent take part in its parent's move, or join its group.
+  const {
+    delegatedFrom: _delegatedFrom,
+    handoff: _handoff,
+    group: _group,
+    ...inherited
+  } = input.parentThread;
   return {
     ...inherited,
     createdBy: input.createdBy,
@@ -69,6 +82,7 @@ export function makeSubagentChildThread(input: {
     titleRenamed: false,
     linkedPullRequest: null,
     pullRequests: [],
+    issues: [],
     historyOrigin: undefined,
     providerInstanceId: input.providerInstanceId,
     modelSelection: input.modelSelection,
@@ -177,21 +191,25 @@ export function makeSubagentConversationArtifacts(input: {
 
 const THINKING_LEVEL_SUFFIXES = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
 
+/** Some agents (e.g. Antigravity) report the model ID with its thinking level appended. */
+function reportsRequestedModel(requestedModel: string, executedModel: string): boolean {
+  if (executedModel === requestedModel) return true;
+  const prefix = `${requestedModel}-`;
+  return (
+    executedModel.startsWith(prefix) &&
+    THINKING_LEVEL_SUFFIXES.has(executedModel.slice(prefix.length))
+  );
+}
+
 /** A delegated result, led by a note when the provider reported running another model than requested. */
 export function withExecutedModelNote(
   result: string,
   requestedModel: string,
   executedModel: string | null | undefined,
 ): string {
-  if (executedModel == null || executedModel === requestedModel) return result;
-  const prefix = `${requestedModel}-`;
-  if (
-    executedModel.startsWith(prefix) &&
-    THINKING_LEVEL_SUFFIXES.has(executedModel.slice(prefix.length))
-  ) {
-    return result;
-  }
-  return `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
+  return executedModel == null || reportsRequestedModel(requestedModel, executedModel)
+    ? result
+    : `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
 }
 
 /** Run signal of the notice that carries a provider's stop reason on a completed run. */
@@ -506,6 +524,18 @@ export const endOrphanedNativeSubagent = Effect.fn("subagentProjection.endOrphan
       occurredAt: now,
     };
     const events: Array<OrchestrationV2DomainEvent> = [];
+    // An idle worker is already settled. Only the live session could still attest it was waiting.
+    if (subagent.parked === true && subagent.status === "idle") {
+      if (writtenIds(input.emitted, "subagent.updated").has(subagentId)) return events;
+      events.push({
+        ...scope,
+        id: yield* input.allocateEventId(),
+        type: "subagent.updated",
+        driver: subagent.driver,
+        payload: { ...Struct.omit(subagent, ["parked"]), updatedAt: now },
+      });
+      return events;
+    }
     if (
       isOrchestrationV2WorkActive(subagent.status) &&
       !writtenIds(input.emitted, "subagent.updated").has(subagentId)

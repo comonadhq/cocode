@@ -92,6 +92,7 @@ export type DesktopUpdateStatus =
   | "checking"
   | "up-to-date"
   | "available"
+  | "manual"
   | "downloading"
   | "downloaded"
   | "error";
@@ -107,6 +108,7 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
   "checking",
   "up-to-date",
   "available",
+  "manual",
   "downloading",
   "downloaded",
   "error",
@@ -286,6 +288,7 @@ export interface DesktopRuntimeInfo {
 }
 
 export interface DesktopUpdateState {
+  /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
   status: DesktopUpdateStatus;
   channel: DesktopUpdateChannel;
@@ -363,6 +366,8 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
   pathSetup: Schema.optionalKey(Schema.Struct({ file: Schema.String, added: Schema.Boolean })),
   /** The app's bundled `cocode` launcher, which runs without Node or a PATH entry. */
   launcherPath: Schema.NullOr(Schema.String),
+  /** In WSL-only mode the command is installed in this distro, where the app's server runs. */
+  wslDistro: Schema.optionalKey(Schema.String),
 });
 export type DesktopCliCommandState = typeof DesktopCliCommandStateSchema.Type;
 
@@ -1187,6 +1192,9 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  isCustomFrontend?: () => boolean;
+  restoreBundledFrontend?: () => Promise<void>;
+  chooseCustomFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   getPathForFile: (file: File) => string;
@@ -1195,6 +1203,7 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  onSystemResume: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /**
@@ -1572,6 +1581,7 @@ export interface LocalApi {
       items: readonly ContextMenuItem<T>[],
       position?: { x: number; y: number },
       source?: ContextMenuSource,
+      options?: { minWidth: number },
     ) => Promise<T | null>;
     close: () => Promise<void>;
   };

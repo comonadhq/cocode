@@ -178,10 +178,10 @@ index 6a2a205f95c1001f3fdf6fb835815fa7c4c02c16..4f42b64349966fb1438f72439cec8256
 +
  }
 diff --git a/ios/Shared/MenuViewImplementation.swift b/ios/Shared/MenuViewImplementation.swift
-index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87cfdc425d4 100644
+index 5c4e0da4292b15d3a27b5ea1555f11452a470815..8f6669e16193b30a0cbfaa46e48abef73047f11a 100644
 --- a/ios/Shared/MenuViewImplementation.swift
 +++ b/ios/Shared/MenuViewImplementation.swift
-@@ -60,17 +60,138 @@ public class MenuViewImplementation: UIButton {
+@@ -60,17 +60,140 @@ public class MenuViewImplementation: UIButton {
      }
     
      public override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
@@ -249,8 +249,8 @@ index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87c
 +            return nil
 +        }
 +        return super.contextMenuInteraction(interaction, previewForDismissingMenuWithConfiguration: configuration)
-     }
- 
++    }
++
 +    public override func didMoveToWindow() {
 +        super.didMoveToWindow()
 +        if window == nil {
@@ -264,6 +264,8 @@ index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87c
 +        hiddenPreviewContent = nil
 +    }
 +
++    // Morph from a detached snapshot instead of targeting the live view: on iOS 26+ Liquid Glass,
++    // targeting a live view lets UIKit's presentation portal keep hiding it for ~1–1.6s when dismissed early.
 +    private func contentPreview() -> UITargetedPreview? {
 +        guard #available(iOS 26.0, *) else {
 +            return nil
@@ -311,8 +313,8 @@ index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87c
 +            view = child
 +        }
 +        return nil
-+    }
-+
+     }
+ 
 +    private var isMenuPresented = false
 +    private var pendingMenu: UIMenu?
 +    private var usedDetachedPreview = false
@@ -322,7 +324,7 @@ index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87c
      func setup () {
          let menu = UIMenu(title: _title,
              identifier: nil,
-@@ -86,8 +207,102 @@ public class MenuViewImplementation: UIButton {
+@@ -86,8 +209,102 @@ public class MenuViewImplementation: UIButton {
              }
          }
  
@@ -425,7 +427,7 @@ index 5c4e0da4292b15d3a27b5ea1555f11452a470815..a5848859423e6f9d4cbf8ba49ff5d87c
      }
  
      public override func reactSetFrame(_ frame: CGRect) {
-@@ -124,4 +339,8 @@ public class MenuViewImplementation: UIButton {
+@@ -124,4 +341,8 @@ public class MenuViewImplementation: UIButton {
      @objc func sendMenuOpen() {
          // NO-OP (should be overriden by parent)
      }

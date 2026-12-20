@@ -50,7 +50,7 @@ const makeRuntime = Effect.gen(function* () {
       }),
     connectToOpenCodeServer: unusedRuntimeMethod,
     runOpenCodeCommand: unusedRuntimeMethod,
-    createOpenCodeSdkClient: () => ({}) as never,
+    createOpenCodeSdkClient: () => Effect.succeed({} as never),
     loadOpenCodeInventory: unusedRuntimeMethod,
     loadOpenCodeSkills: unusedRuntimeMethod,
   };
@@ -86,7 +86,7 @@ it.effect("shares concurrent borrowers and closes after the idle TTL", () =>
 );
 
 it.effect(
-  "[control:sync-fix-51876-idle] closes idle servers once and leaves borrowed servers running",
+  "[control:sync-fix-51876-idle] closeIdle stops an idle server at once but leaves a borrowed one running",
   () =>
     Effect.gen(function* () {
       const testRuntime = yield* makeRuntime;
@@ -106,7 +106,6 @@ it.effect(
 
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.join(borrowed);
-          yield* owner.closeIdle;
           yield* owner.closeIdle;
           expect(yield* Ref.get(testRuntime.closes)).toBe(1);
 
@@ -162,7 +161,7 @@ it.effect("replaces a dead cached process before its exit watcher runs", () =>
         }),
       connectToOpenCodeServer: unusedRuntimeMethod,
       runOpenCodeCommand: unusedRuntimeMethod,
-      createOpenCodeSdkClient: () => ({}) as never,
+      createOpenCodeSdkClient: () => Effect.succeed({} as never),
       loadOpenCodeInventory: unusedRuntimeMethod,
       loadOpenCodeSkills: unusedRuntimeMethod,
     };
@@ -215,7 +214,7 @@ it.effect("cleans up an interrupted startup and allows a retry", () =>
         }),
       connectToOpenCodeServer: unusedRuntimeMethod,
       runOpenCodeCommand: unusedRuntimeMethod,
-      createOpenCodeSdkClient: () => ({}) as never,
+      createOpenCodeSdkClient: () => Effect.succeed({} as never),
       loadOpenCodeInventory: unusedRuntimeMethod,
       loadOpenCodeSkills: unusedRuntimeMethod,
     };

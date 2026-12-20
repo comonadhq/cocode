@@ -1,10 +1,6 @@
 import { trimOptionalString } from "@cocode/source-control-core/server/pullRequestUtils";
-import * as DateTime from "effect/DateTime";
-import * as Exit from "effect/Exit";
+import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { PositiveInt, TrimmedNonEmptyString } from "@cocode/contracts";
-import { decodeJsonResult } from "@cocode/shared/schemaJson";
 
 export interface NormalizedGitHubPullRequestRecord {
   readonly number: number;
@@ -23,36 +19,34 @@ export interface NormalizedGitHubPullRequestRecord {
   readonly headRepositoryOwnerLogin?: string | null;
 }
 
-const GitHubPullRequestSchema = Schema.Struct({
-  number: PositiveInt,
-  title: TrimmedNonEmptyString,
-  url: TrimmedNonEmptyString,
-  baseRefName: TrimmedNonEmptyString,
-  headRefName: TrimmedNonEmptyString,
-  headRefOid: Schema.optional(Schema.NullOr(Schema.String)),
-  state: Schema.optional(Schema.NullOr(Schema.String)),
-  isDraft: Schema.optional(Schema.Boolean),
-  closedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  mergedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  updatedAt: Schema.optional(Schema.OptionFromNullOr(Schema.DateTimeUtcFromString)),
-  isCrossRepository: Schema.optional(Schema.Boolean),
+interface GitHubPullRequestInput {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly baseRefName: string;
+  readonly headRefName: string;
+  readonly headRefOid?: string | null | undefined;
+  readonly state?: string | null | undefined;
+  readonly isDraft?: boolean | undefined;
+  readonly closedAt?: string | null | undefined;
+  readonly mergedAt?: string | null | undefined;
+  readonly updatedAt?: Option.Option<DateTime.Utc> | undefined;
+  readonly isCrossRepository?: boolean | undefined;
   // gh < 2.47 omits headRepository.nameWithOwner.
-  headRepository: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        nameWithOwner: Schema.optional(Schema.NullOr(Schema.String)),
-        name: Schema.optional(Schema.NullOr(Schema.String)),
-      }),
-    ),
-  ),
-  headRepositoryOwner: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        login: Schema.optional(Schema.NullOr(Schema.String)),
-      }),
-    ),
-  ),
-});
+  readonly headRepository?:
+    | {
+        readonly nameWithOwner?: string | null | undefined;
+        readonly name?: string | null | undefined;
+      }
+    | null
+    | undefined;
+  readonly headRepositoryOwner?:
+    | {
+        readonly login?: string | null | undefined;
+      }
+    | null
+    | undefined;
+}
 
 function normalizeGitHubPullRequestState(input: {
   state?: string | null | undefined;
@@ -72,7 +66,7 @@ function normalizeGitHubPullRequestState(input: {
 }
 
 export function normalizeGitHubPullRequestRecord(
-  raw: Schema.Schema.Type<typeof GitHubPullRequestSchema>,
+  raw: GitHubPullRequestInput,
 ): NormalizedGitHubPullRequestRecord {
   const explicitNameWithOwner = trimOptionalString(raw.headRepository?.nameWithOwner);
   const headRepositoryName = trimOptionalString(raw.headRepository?.name);
@@ -105,6 +99,3 @@ export function normalizeGitHubPullRequestRecord(
     ...(headRepositoryOwnerLogin ? { headRepositoryOwnerLogin } : {}),
   };
 }
-
-const decodeGitHubPullRequestList = decodeJsonResult(Schema.Array(Schema.Unknown));
-const decodeGitHubPullRequestEntry = Schema.decodeUnknownExit(GitHubPullRequestSchema);

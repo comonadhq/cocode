@@ -8,7 +8,6 @@ import {
   parseChangeRequestPath,
   parseIssuePath,
   parseCommitPath,
-  projectChangeRequestHost,
   remoteWebOrigin,
 } from "@cocode/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
@@ -44,8 +43,7 @@ function repositoryKeyFromRemote(key: string): string | null {
     /^(ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)\/v3\/([^/]+)\/([^/]+)\/([^/]+)$/u.exec(key);
   if (match === null) {
     // Azure takes a name as written, so its keys keep the `.git` other hosts drop.
-    const [host] = key.split("/", 1);
-    return host !== undefined && isAzureHostname(host) ? key : null;
+    return isAzureHostname(key.split("/", 1)[0]!) ? key : null;
   }
   const [, host, organization, project, repository] = match;
   return host === "ssh.dev.azure.com"
@@ -119,7 +117,11 @@ export const definition = defineSourceControl({
     return buildCommitUrl({ ...input, host, repository: path.join("/") }, "commit");
   },
   parseCommitUrl: (url) => parseCommitPath(url, COMMIT_PATH),
-  parseChangeRequestUrl: (url) => parseChangeRequestPath(url, CHANGE_REQUEST_PATH),
+  // Servers on different ports are different servers, so a port stays in the link.
+  parseChangeRequestUrl: (url) => {
+    const link = parseChangeRequestPath(url, CHANGE_REQUEST_PATH);
+    return link === null || url.port === "" ? link : { ...link, authority: url.host.toLowerCase() };
+  },
   // A project named with spaces arrives percent-encoded; the binding it is matched against is not.
   parseIssueUrl: (url) => {
     const legacy = url.hostname.toLowerCase().endsWith(".visualstudio.com");
@@ -156,9 +158,13 @@ export const definition = defineSourceControl({
     const args = CHECKOUT_COMMAND.exec(input)?.[1];
     return args ? checkoutCommandId(args) : null;
   },
-  isChangeRequestReference: (reference) => {
-    const url = URL.parse(reference);
-    return url !== null && parseChangeRequestPath(url, CHANGE_REQUEST_PATH) !== null;
+  // A project or repository named with spaces is pasted as written; its URL encodes them.
+  isChangeRequestReference: (url) => {
+    try {
+      return parseChangeRequestPath(new URL(url), CHANGE_REQUEST_PATH) !== null;
+    } catch {
+      return false;
+    }
   },
   checkoutChangeRequestHost: () => null,
   recognizeRemote: ({ host, hostname }) =>
@@ -174,6 +180,9 @@ export const definition = defineSourceControl({
     const name = identity.name || segments.at(-1);
     return name ? decodeUrlPathSegment(name) : null;
   },
+  // Work items belong to the project: `organization/project` out of the remote's
+  // `organization/project/_git/repository`. A shorter path depends on the host: `acme/_git/web`
+  // is a project named after its repository on dev.azure.com and a bare project on a legacy host.
   issueScope: (identity) => {
     const segments = (identity.displayName ?? "")
       .split("/")
@@ -183,7 +192,7 @@ export const definition = defineSourceControl({
     if (at === 2) return segments.slice(0, at).join("/");
     const repository = segments[at + 1];
     if ((at !== 0 && at !== 1) || repository === undefined) return null;
-    const host = projectChangeRequestHost(identity, KIND);
+    const host = identity.canonicalKey?.split("/", 1)[0]?.toLowerCase() ?? "";
     const legacy = host.endsWith(".visualstudio.com");
     const [first = ""] = segments;
     if (at === 0) return legacy ? repository : null;

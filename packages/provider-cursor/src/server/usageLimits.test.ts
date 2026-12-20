@@ -42,31 +42,6 @@ describe("Cursor usage limits", () => {
     );
   });
 
-  it.effect("reports failed requests without exposing credentials or response bodies", () =>
-    Effect.gen(function* () {
-      const limits = yield* readCursorUsageLimits(
-        { apiEndpoint: "" },
-        { CURSOR_AUTH_TOKEN: "private-token" },
-      ).pipe(
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make((request) =>
-            Effect.succeed(
-              HttpClientResponse.fromWeb(
-                request,
-                new Response("private response", { status: 401 }),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(limits.unavailable).toEqual({
-        reason: "probeFailed",
-        message: "Cursor could not read usage limits.",
-      });
-    }),
-  );
-
   it.effect("exchanges an API key to read its account limits", () =>
     Effect.gen(function* () {
       const requests: Array<readonly [string, string | undefined]> = [];

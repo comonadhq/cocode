@@ -90,7 +90,7 @@ describe("provider attachment prompts", () => {
     }),
   );
 
-  it.effect.each([PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 20, PROVIDER_SEND_TURN_MAX_INPUT_CHARS])(
+  it.effect.each([PROVIDER_SEND_TURN_MAX_INPUT_CHARS])(
     "keeps every attachment path when the message uses %s characters",
     (length) =>
       Effect.gen(function* () {

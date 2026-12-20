@@ -73,7 +73,7 @@ describe("pi CoCode MCP injection", () => {
         launchArgs: [],
         environment: {},
         extensionPath: "/tmp/extension.ts",
-        mcpSession: { ...mcpSession, capabilities: new Set(preview ? ["preview"] : []) },
+        mcpSession: { ...mcpSession, capabilities: new Set(preview ? ["preview" as const] : []) },
       });
       assert.equal(gated.env[COCODE_MCP_BROWSER_TOOLS_ENV], preview ? "1" : "0");
     }

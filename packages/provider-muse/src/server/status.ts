@@ -27,14 +27,13 @@ import {
   type ProviderProbeResult,
 } from "@cocode/provider-core/server/snapshotProbe";
 
-const musePresentation = (supportsAutoReview = false) => ({
+const MUSE_PRESENTATION = {
   displayName: "Muse Code",
   showInteractionModeToggle: false,
   reportsContextWindow: true,
-  supportedRuntimeModes: supportsAutoReview
-    ? (["approval-required", "auto", "full-access"] as const)
-    : (["approval-required", "full-access"] as const),
-});
+  // Muse has no accept-edits mode.
+  supportedRuntimeModes: ["approval-required", "auto", "full-access"],
+} as const;
 
 const FALLBACK_CAPABILITIES = museModelCapabilities();
 
@@ -42,7 +41,7 @@ export const makePendingMuseProvider = Effect.fn("makePendingMuseProvider")(func
   settings: MuseSettings,
 ) {
   return buildServerProvider({
-    presentation: musePresentation(),
+    presentation: MUSE_PRESENTATION,
     enabled: settings.enabled,
     checkedAt: DateTime.formatIso(yield* DateTime.now),
     models: providerModelsFromSettings([], settings.customModels, FALLBACK_CAPABILITIES),
@@ -68,13 +67,9 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
   if (!settings.enabled) return yield* makePendingMuseProvider(settings);
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const museEnvironment = providerProbeEnvironment(environment ?? makeMuseEnvironment());
-  const snapshot = (
-    probe: ProviderProbeResult,
-    models: ReadonlyArray<ServerProviderModel> = [],
-    supportsAutoReview = false,
-  ) =>
+  const snapshot = (probe: ProviderProbeResult, models: ReadonlyArray<ServerProviderModel> = []) =>
     buildServerProvider({
-      presentation: musePresentation(supportsAutoReview),
+      presentation: MUSE_PRESENTATION,
       enabled: true,
       checkedAt,
       models: providerModelsFromSettings(models, settings.customModels, FALLBACK_CAPABILITIES),
@@ -139,6 +134,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
 
   const catalog = yield* discoverMuseModels(settings, museEnvironment, cwd, createHost).pipe(
     Effect.scoped,
+    // Startup shares the override, so the catalog keeps its 4 seconds on top of it.
     Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4_000),
     Effect.result,
   );
@@ -152,7 +148,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
         "Muse Code SDK could not read the model catalog. Check your Muse installation and run `muse login` on this CoCode server host.",
     });
   }
-  const { models, supportsAutoReview } = catalog.success.value;
+  const models = catalog.success.value;
   // MSP has no auth signal and serves cached models while logged out; failures surface on first turn.
   return snapshot(
     {
@@ -168,6 +164,5 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
           }),
     },
     models,
-    supportsAutoReview,
   );
 });

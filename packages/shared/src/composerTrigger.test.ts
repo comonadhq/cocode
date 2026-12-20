@@ -43,6 +43,17 @@ describe("detectComposerTrigger", () => {
     }
   });
 
+  it("finds the last space before a mention in long unbroken text", () => {
+    const lengths = [1, 1022, 1023, 1024, 1025, 2047, 2048, 2049];
+    for (const before of lengths) {
+      for (const after of lengths) {
+        const prefix = `${"b".repeat(before)} `;
+        const text = `${prefix}@${"a".repeat(after)}`;
+        expect(detectComposerTrigger(text, text.length)?.rangeStart).toBe(prefix.length);
+      }
+    }
+  });
+
   it.each([
     ["Run /tmp/build.sh", "Run /tmp/build.sh".length],
     ["/etc/hosts", "/etc/hosts".length],
@@ -87,21 +98,32 @@ describe("detectComposerTrigger", () => {
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
-  it.each([
-    ["", "", ""],
-    ["Compare ", "8737", ""],
-    ["Compare (", "", ")"],
-    ["Compare(", "fix-name", ")"],
-    ["((", "fix_name", "))"],
-    ["[", "8737", "]"],
-    ["{", "8737", "}"],
-    ["【", "修正", "】"],
-  ])("keeps brackets outside the PR range after %j", (prefix, query, suffix) => {
-    const text = `${prefix}#${query}`;
-    expect(detectComposerTrigger(`${text}${suffix}`, text.length)).toEqual({
-      kind: "pull-request",
-      query,
-      rangeStart: prefix.length,
+  it.each([["Compare ", "8737", ""]])(
+    "keeps brackets outside the PR range after %j",
+    (prefix, query, suffix) => {
+      const text = `${prefix}#${query}`;
+      expect(detectComposerTrigger(`${text}${suffix}`, text.length)).toEqual({
+        kind: "pull-request",
+        query,
+        rangeStart: prefix.length,
+        rangeEnd: text.length,
+      });
+    },
+  );
+
+  it.each(["# Heading", "https://example.com/#123"])(
+    "does not detect a pull request in %j",
+    (text) => {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    },
+  );
+
+  it.each(["$", ":"])("detects %s skill prefixes and their source range", (prefix) => {
+    const text = `Use ${prefix}review`;
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "skill",
+      query: "review",
+      rangeStart: 4,
       rangeEnd: text.length,
     });
   });
@@ -161,11 +183,14 @@ describe("detectComposerTrigger", () => {
     "£20+VAT/month",
     "£2e6",
     "raise $10k.",
+    "at 12:30",
+    "smile :)",
+    "pause :...",
   ])("[control:sync-suggestions-52703] does not open the skill menu for the amount in %j", (text) =>
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
-  it.each(["$", "$1password", "$2fa"])("still detects the skill prefix %j", (text) => {
+  it.each(["$", ":", ":2fa", ":123"])("still detects the skill prefix %j", (text) => {
     expect(detectComposerTrigger(text, text.length)).toMatchObject({
       kind: "skill",
       query: text.slice(1),
@@ -204,6 +229,8 @@ describe("parseSideChatCommand", () => {
       prompt: "why does this fail?\nline two",
     });
     expect(parseSideChatCommand("/btw check @src/a.ts")).toEqual({ prompt: "check @src/a.ts" });
+    expect(parseSideChatCommand("/btw /BTW why?")).toEqual({ prompt: "why?" });
+    expect(parseSideChatCommand("/side /btw returns 404")).toEqual({ prompt: "/btw returns 404" });
   });
 
   it("[control:sync-text-50059] keeps the first line's indentation of a fragment on the lines after /side", () => {

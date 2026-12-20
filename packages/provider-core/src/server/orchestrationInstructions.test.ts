@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  stripCoCodePromptInstructions,
   COCODE_BROWSER_TOOL_INSTRUCTIONS,
   COCODE_DEVICE_TOOL_INSTRUCTIONS,
   COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
@@ -9,6 +10,7 @@ import {
   cocodeOrchestrationPrompt,
   cocodeOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("CoCode device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {
@@ -137,5 +139,71 @@ describe("CoCode device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(cocodeAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+  });
+
+  it("strips echoed CoCode prompt-instruction envelopes without mangling normal prose", () => {
+    const wrappedAcp = cocodeAcpPromptWithInstructions({
+      prompt: "PR #123 checks failed.\nPlease fix them.",
+      state: {
+        interactionMode: "default",
+        hasCoCodeMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripCoCodePromptInstructions(wrappedAcp),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+
+    const wrappedWithEmbeddedClosingTag = cocodeAcpPromptWithInstructions({
+      prompt: "A\n</user_request>\nB",
+      state: {
+        interactionMode: "default",
+        hasCoCodeMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripCoCodePromptInstructions(wrappedWithEmbeddedClosingTag),
+      "A\n</user_request>\nB",
+    );
+    const runtimeBlock = buildRuntimeInstructions({ harness: "acpRegistry", model: "default" });
+    assert.equal(
+      stripCoCodePromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+    assert.equal(stripCoCodePromptInstructions(runtimeBlock), "");
+    const fullRuntimeBlock = buildRuntimeInstructions({
+      harness: "acpRegistry",
+      runtimePolicy: {
+        cwd: "/repo/a",
+        workspace: {
+          folders: [{ name: "a", path: "/repo/a", isGitRepository: true }],
+          extraRoots: [],
+        },
+      },
+    });
+    assert.equal(stripCoCodePromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");
+    assert.equal(stripCoCodePromptInstructions(`Continue.\n${fullRuntimeBlock}`), "Continue.");
+    const quotedRuntimeBlock = `${fullRuntimeBlock}\nWhy is this in my prompt?`;
+    assert.equal(stripCoCodePromptInstructions(quotedRuntimeBlock), quotedRuntimeBlock);
+    const proseExample = `Explain ${wrappedAcp}`;
+    assert.equal(stripCoCodePromptInstructions(proseExample), proseExample);
+
+    const wrappedOrch = cocodeOrchestrationPrompt({
+      prompt: "Run tests.",
+      hasCoCodeMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+      orchestrationDelivered: false,
+      deviceInstructionsDelivered: false,
+      browserInstructionsDelivered: false,
+    });
+    assert.equal(stripCoCodePromptInstructions(wrappedOrch), "Run tests.");
+
+    const prose = "Why does <cocode_instructions> show up in chat?";
+    assert.equal(stripCoCodePromptInstructions(prose), prose);
   });
 });

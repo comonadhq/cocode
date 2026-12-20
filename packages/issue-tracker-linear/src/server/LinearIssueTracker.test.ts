@@ -2,9 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { IssueTrackerKind } from "@cocode/contracts";
+import type { StandaloneIssueTrackerApi } from "@cocode/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@cocode/source-control-core/server/IssueTrackerHost";
 
 import * as LinearApi from "./LinearApi.ts";
@@ -57,10 +57,9 @@ const issue = (
   creator: JULIUS,
   botActor: null,
   assignee: THEO,
-  labels: {
-    nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }],
-    pageInfo: { hasNextPage: false, endCursor: null },
-  },
+  labels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
+  // The detail query's own read of every label; a listing ignores it.
+  allLabels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
   ...overrides,
 });
 
@@ -72,15 +71,6 @@ const bareDetail = (identifier: string) =>
     attachments: { nodes: [] },
     history: { nodes: [] },
   });
-
-const decodeGraphqlRequest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      query: Schema.String,
-      variables: Schema.Record(Schema.String, Schema.Unknown),
-    }),
-  ),
-);
 
 /** Answers each GraphQL document by its operation name, the way Linear would. */
 function fakeLinear(
@@ -100,7 +90,7 @@ function fakeLinear(
         const body = request.body;
         const text =
           body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : String(body._tag);
-        const parsed = decodeGraphqlRequest(text);
+        const parsed = JSON.parse(text) as { query: string; variables: Record<string, unknown> };
         const operation = /^(?:query|mutation) (\w+)/.exec(parsed.query)?.[1] ?? "?";
         requests.push({
           authorization: request.headers.authorization,
@@ -140,7 +130,9 @@ function fakeLinear(
       },
     }),
   );
+  // Every optional write is implemented here; the type says so for the calls below.
   const tracker = LinearIssueTracker.make.pipe(
+    Effect.map((api) => api as Required<StandaloneIssueTrackerApi>),
     Effect.provide(LinearApi.layer.pipe(Layer.provide(Layer.merge(http, host)))),
   );
   return { tracker, requests };
@@ -149,46 +141,6 @@ function fakeLinear(
 const target = { cwd: "/w/web", host: "linear.app", scope: "ENG" };
 
 describe("LinearIssueTracker", () => {
-  it.effect("matches a numeric issue identifier in its named team", () =>
-    Effect.gen(function* () {
-      const filters: unknown[] = [];
-      const { tracker } = fakeLinear({
-        CoCodeIssues: (variables) => {
-          filters.push(variables.filter);
-          return { issues: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } };
-        },
-      });
-      const api = yield* tracker;
-      const cases = [
-        { scope: " eng ", team: "ENG", query: "eng-42", matchNumber: true },
-        { scope: "DESIGN", team: "DESIGN", query: "eng-42", matchNumber: false },
-        { scope: "DESIGN", team: "DESIGN", query: "42", matchNumber: true },
-        { scope: "DESIGN", team: "DESIGN", query: "#42", matchNumber: true },
-      ];
-      for (const { scope, query } of cases) {
-        yield* api.listIssues({
-          ...target,
-          scope,
-          query,
-          state: "all",
-          involvement: "all",
-          limit: 10,
-          sort: "updated",
-        });
-      }
-      expect(filters).toEqual(
-        cases.map(({ team, query, matchNumber }) => ({
-          team: { key: { eq: team } },
-          or: [
-            { title: { containsIgnoreCase: query } },
-            { description: { containsIgnoreCase: query } },
-            ...(matchNumber ? [{ number: { eq: 42 } }] : []),
-          ],
-        })),
-      );
-    }),
-  );
-
   it.effect("parses Linear issue links with their workspace and team", () =>
     Effect.gen(function* () {
       const api = yield* fakeLinear({}).tracker;
@@ -314,83 +266,6 @@ describe("LinearIssueTracker", () => {
     }),
   );
 
-  it.effect.each([51, 250, 251])(
-    "[control:sync-fix-51269] preserves unrelated labels when editing an issue with %i labels",
-    (count) =>
-      Effect.gen(function* () {
-        const labels = Array.from({ length: count }, (_, index) => ({
-          id: `label_${index}`,
-          name: `Label ${index}`,
-          color: "#f00",
-        }));
-        const pageInfo = { hasNextPage: false, endCursor: null };
-        const updates: Array<unknown> = [];
-        const { tracker } = fakeLinear({
-          CoCodeViewer: () => ({
-            viewer: JULIUS,
-            organization: { urlKey: "acme" },
-            teams: { nodes: [] },
-          }),
-          CoCodeIssue: ({ labelCount }) => {
-            const limit = typeof labelCount === "number" ? labelCount : 50;
-            return {
-              issue: {
-                ...bareDetail("ENG-7"),
-                labels: {
-                  nodes: labels.slice(0, limit),
-                  pageInfo: { hasNextPage: count > limit, endCursor: null },
-                },
-              },
-            };
-          },
-          CoCodeTeam: () => ({
-            teams: {
-              nodes: [
-                {
-                  id: "team_eng",
-                  key: "ENG",
-                  name: "Engineering",
-                  states: { nodes: [], pageInfo },
-                  labels: {
-                    nodes: labels.map((label) => ({ ...label, description: null })),
-                    pageInfo,
-                  },
-                  members: { nodes: [], pageInfo },
-                  templates: { nodes: [] },
-                },
-              ],
-            },
-            issueLabels: { nodes: [], pageInfo },
-          }),
-          CoCodeIssueUpdate: (variables) => {
-            updates.push(variables.input);
-            return { issueUpdate: { success: true } };
-          },
-        });
-        const api = yield* tracker;
-        const detail = yield* api.getIssue({ ...target, key: "ENG-7" });
-        const update = api.update({
-          ...target,
-          key: "ENG-7",
-          labels: detail.labels
-            .filter((label) => label.name !== "Label 0")
-            .map((label) => label.name),
-        });
-        if (count > 250) {
-          const failure = yield* Effect.flip(update);
-          expect(failure.detail).toBe(
-            "Linear did not return all labels. Edit this issue’s labels in Linear.",
-          );
-          expect(updates).toEqual([]);
-          yield* api.update({ ...target, key: "ENG-7", title: "Keep labels" });
-          expect(updates).toEqual([{ title: "Keep labels" }]);
-          return;
-        }
-        yield* update;
-        expect(updates).toEqual([{ labelIds: labels.slice(1).map((label) => label.id) }]);
-      }),
-  );
-
   it.effect("reads an issue with its comments, reactions, history and linked pull requests", () =>
     Effect.gen(function* () {
       const { tracker } = fakeLinear({
@@ -491,6 +366,68 @@ describe("LinearIssueTracker", () => {
       const missing = yield* Effect.flip(api.getIssue({ ...target, key: "123" }));
       expect(missing.reason).toBe("not-found");
     }),
+  );
+
+  it.effect(
+    "[control:sync-fix-51269] reads every label before the label picker replaces the issue's labels",
+    () =>
+      Effect.gen(function* () {
+        const labels = Array.from({ length: 51 }, (_, index) => ({
+          id: `label_${index}`,
+          name: `Label ${index}`,
+          color: "#f00",
+        }));
+        const pageInfo = { hasNextPage: false, endCursor: null };
+        const updates: Array<unknown> = [];
+        const { tracker } = fakeLinear({
+          CoCodeViewer: () => ({
+            viewer: JULIUS,
+            organization: { urlKey: "acme" },
+            teams: { nodes: [] },
+          }),
+          CoCodeIssue: () => ({
+            issue: {
+              ...bareDetail("ENG-7"),
+              labels: { nodes: labels.slice(0, 50) },
+              allLabels: { nodes: labels },
+            },
+          }),
+          CoCodeTeam: () => ({
+            teams: {
+              nodes: [
+                {
+                  id: "team_eng",
+                  key: "ENG",
+                  name: "Engineering",
+                  states: { nodes: [], pageInfo },
+                  labels: {
+                    nodes: labels.map((label) => ({ ...label, description: null })),
+                    pageInfo,
+                  },
+                  members: { nodes: [], pageInfo },
+                  templates: { nodes: [] },
+                },
+              ],
+            },
+            issueLabels: { nodes: [], pageInfo },
+          }),
+          CoCodeIssueUpdate: (variables) => {
+            updates.push(variables.input);
+            return { issueUpdate: { success: true } };
+          },
+        });
+        const api = yield* tracker;
+        const detail = yield* api.getIssue({ ...target, key: "ENG-7" });
+        // Both clients remove a picked label from the names in the issue detail, then replace all labels.
+        yield* api.update({
+          ...target,
+          key: "ENG-7",
+          labels: detail.labels
+            .filter((label) => label.name !== "Label 0")
+            .map((label) => label.name),
+        });
+        expect(updates).toEqual([{ labelIds: labels.slice(1).map((label) => label.id) }]);
+      }),
   );
 
   it.effect("closes through the team's completed state, without a key or outside the team", () =>

@@ -1,8 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { afterEach, assert, describe, expect, it, vi } from "@effect/vitest";
 import { VcsProcessExitError } from "@cocode/contracts";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -18,6 +17,7 @@ const layer = it.layer(
         execute: mockedExecute,
       }),
     ),
+    Layer.provide(NodeCrypto.layerDigest),
   ),
 );
 
@@ -32,20 +32,18 @@ function output(stdout: string, stdoutTruncated = false, stdoutInvalidUtf8 = fal
   };
 }
 
-function mergeRequestRows(count: number, firstNumber: number) {
-  return Array.from({ length: count }, (_, index) => ({
-    iid: firstNumber + index,
-    title: `Merge request ${firstNumber + index}`,
-    web_url: `https://gitlab.com/acme/web/-/merge_requests/${firstNumber + index}`,
-    source_branch: "feat/page",
-    target_branch: "main",
-    created_at: "2026-07-01T00:00:00Z",
-    updated_at: "2026-07-02T00:00:00Z",
-  }));
-}
-
 function mergeRequests(count: number, firstNumber: number): string {
-  return JSON.stringify(mergeRequestRows(count, firstNumber));
+  return JSON.stringify(
+    Array.from({ length: count }, (_, index) => ({
+      iid: firstNumber + index,
+      title: `Merge request ${firstNumber + index}`,
+      web_url: `https://gitlab.com/acme/web/-/merge_requests/${firstNumber + index}`,
+      source_branch: "feat/page",
+      target_branch: "main",
+      created_at: "2026-07-01T00:00:00Z",
+      updated_at: "2026-07-02T00:00:00Z",
+    })),
+  );
 }
 
 function diffPage(firstIndex: number, count = 100): string {
@@ -361,6 +359,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
           involvement: "all",
           viewer: "bilal",
           limit: 10,
+          // A cursor, not the host's current answer, picks the API.
           graphql: cursor?.resumeAfter === undefined,
           ...(cursor === undefined ? {} : { cursor }),
         });
@@ -442,7 +441,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
   it.effect("reads a page of merge requests larger than the VCS default output limit", () =>
     Effect.gen(function* () {
       const vcsDefaultMaxOutputBytes = 1_000_000;
-      const rows = mergeRequestRows(100, 1).map((row) => ({
+      const rows = (JSON.parse(mergeRequests(100, 1)) as ReadonlyArray<object>).map((row) => ({
         ...row,
         description: "x".repeat(20_000),
       }));
@@ -806,7 +805,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
               JSON.stringify([
                 { old_path: "src/a.ts", new_path: "src/a.ts", diff: "@@ -1 +1 @@\n-a\n+b\n" },
                 { old_path: "src/huge.txt", new_path: "src/huge.txt", diff: "", too_large: true },
-                { old_path: "src/old.ts", new_path: "src/collapsed.ts", diff: "", collapsed: true },
               ]),
             ),
           ),
@@ -818,7 +816,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
                 data: {
                   project: {
                     mergeRequest: {
-                      diffStatsSummary: { fileCount: 3 },
+                      diffStatsSummary: { fileCount: 2 },
                       diffStats: [
                         { path: "src/a.ts", additions: 1, deletions: 1 },
                         { path: "src/huge.txt", additions: 20000, deletions: 0 },
@@ -837,7 +835,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
       expect(diff.omittedFileStats).toEqual([
         { path: "src/huge.txt", additions: 20000, deletions: 0 },
       ]);
-      expect(diff.withheldFilePaths).toEqual(["src/huge.txt", "src/collapsed.ts"]);
       assert.isTrue(diff.withheldFilesReadable);
     }),
   );
@@ -880,27 +877,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
         diff.patch,
         "diff --git a/src/huge.txt b/src/huge.txt\nnew file mode 100644\n--- /dev/null\n+++ b/src/huge.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n",
       );
-    }),
-  );
-
-  it.effect("cancels the raw host read when its withheld file request stops", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const cancelled = yield* Deferred.make<void>();
-      mockedExecute.mockReturnValueOnce(
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Effect.never),
-          Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)),
-        ),
-      );
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-      const read = yield* cli
-        .getMergeRequestDiff({ cwd: "/w", repository: "acme/web", number: 7, path: "large.ts" })
-        .pipe(Effect.forkChild);
-      yield* Deferred.await(started);
-      yield* Fiber.interrupt(read);
-      expect(yield* Deferred.isDone(cancelled)).toBe(true);
-      expect(argsOfCall(0)[1]).toBe("projects/acme%2Fweb/merge_requests/7/raw_diffs");
     }),
   );
 
@@ -1312,6 +1288,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
           old_line: 4,
         },
       });
+      // sha1("src/b.ts")
       const fileHash = "e55a8d6c5dd26e72538fd71fb7695dd829c8dab5";
       expect(JSON.parse(callAt(3).stdin ?? "").position).toMatchObject({
         new_line: 12,

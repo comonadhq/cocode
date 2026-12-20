@@ -20,23 +20,6 @@ describe("speech PCM request framing", () => {
     expect(decodeSpeechPcmRequest(pool.subarray(3))).toEqual({ pcm, options });
   });
 
-  it("[control:sync-fix-52990] decodes signed samples from either byte alignment and rejects an incomplete sample", () => {
-    const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
-    const s16le = new Uint8Array([0, 128, 0, 0, 0, 64, 255, 127]);
-    const body = encodeSpeechPcmRequest({ s16le }, options);
-    const header = new DataView(body.buffer).getUint32(0, true);
-    expect(header).toBeGreaterThan(SPEECH_MAX_OPTIONS_BYTES);
-    const shifted = new Uint8Array(body.byteLength + 1);
-    shifted.set(body, 1);
-    for (const frame of [body, shifted.subarray(1)]) {
-      const { pcm } = decodeSpeechPcmRequest(frame);
-      expect(pcm).toEqual(new Uint8Array(new Float32Array([-1, 0, 0.5, 32767 / 32768]).buffer));
-    }
-    expect(() => decodeSpeechPcmRequest(body.subarray(0, -1))).toThrow(
-      "Invalid 16-bit PCM audio length.",
-    );
-  });
-
   it("rounds and clamps Float32 to the PCM16 the live stream sends", () => {
     const pcm16 = encodeSpeechPcm16(new Float32Array([0.5, -1, 2]));
     expect([...new Int16Array(pcm16.buffer)]).toEqual([16384, -32768, 32767]);
@@ -62,6 +45,23 @@ describe("speech PCM request framing", () => {
     });
   });
 
+  it("[control:sync-fix-52990] widens 16-bit PCM, which a server that reads only Float32 rejects as oversized options", () => {
+    const s16le = new Uint8Array(new Int16Array([0, 16384, -32768]).buffer);
+    const body = encodeSpeechPcmRequest({ s16le }, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+    expect(new DataView(body.buffer).getUint32(0, true)).toBeGreaterThan(SPEECH_MAX_OPTIONS_BYTES);
+    // The samples start on an even byte in one of these frames and an odd byte in the other.
+    const pool = new Uint8Array(body.length + 1);
+    pool.set(body, 1);
+    for (const frame of [body, pool.subarray(1)]) {
+      expect(decodeSpeechPcmRequest(frame).pcm).toEqual(
+        new Uint8Array(new Float32Array([0, 0.5, -1]).buffer),
+      );
+    }
+    expect(() => decodeSpeechPcmRequest(body.subarray(0, -1))).toThrow(
+      "Invalid 16-bit PCM audio length.",
+    );
+  });
+
   it("rejects truncated frames, oversized option lengths and missing audio", () => {
     expect(() => decodeSpeechPcmRequest(new Uint8Array(3))).toThrow();
     const oversized = new Uint8Array(5);
@@ -84,9 +84,9 @@ describe("resolveSpeechVocabulary", () => {
     const resolved = resolveSpeechVocabulary({
       personal,
       project: [{ term: "effect", aliases: ["a fact"] }],
-      hints: ["  Project   Vocabulary ", "word1", "", "x".repeat(51), "project vocabulary"],
+      hints: ["  CoCode   Code ", "word1", "", "x".repeat(51), "cocode code"],
     });
-    expect(resolved.speechHints).toEqual(["Project Vocabulary"]);
+    expect(resolved.speechHints).toEqual(["CoCode Code"]);
     expect(resolved.speechCustomWords).toHaveLength(100);
     expect(resolved.speechCustomWords.slice(0, 2)).toEqual([
       { term: "effect", aliases: ["a fact"] },
@@ -96,74 +96,30 @@ describe("resolveSpeechVocabulary", () => {
   });
 });
 
-it("recommends measured options for all selected languages at the effective tier", () => {
-  const benchmark = (id: string, errorPercent: number, wait: number, languages = ["en", "de"]) => ({
-    id,
-    languages,
-    benchmark: {
-      accuracy: Object.fromEntries(
-        languages.map((language) => [language, { grade: "A" as const, errorPercent }]),
-      ),
-      secondsPer30s: { accelerated: wait },
-    },
-  });
-  const models = [
-    benchmark("balanced", 6, 4),
-    benchmark("fast", 8, 1),
-    benchmark("accurate", 5, 8),
-    benchmark("one-language", 1, 1, ["en"]),
-  ];
-  expect([...recommendSpeechModels(models, ["en", "de"], "accelerated")]).toEqual([
-    ["balanced", "recommended"],
-    ["fast", "faster"],
-    ["accurate", "accurate"],
-  ]);
-  expect([...recommendSpeechModels(models, ["en", "de"], "cpu")]).toEqual([]);
-  expect([...recommendSpeechModels(models, [], "accelerated")]).toEqual([]);
-});
-
 describe("chooseSetupSpeechModel", () => {
   const model = (
     id: string,
     languages: string[],
     supportsLanguageDetection: boolean,
     recommended: boolean,
-  ) => ({ id, languages, supportsLanguageDetection, recommended });
+  ) => ({
+    id,
+    languages,
+    supportsLanguageDetection,
+    recommended,
+    benchmark: {
+      accuracy: Object.fromEntries(
+        languages.map((language) => [language, { errorPercent: recommended ? 4 : 10 }]),
+      ),
+      secondsPer30s: { accelerated: 2, cpu: 3 },
+    },
+  });
   const catalog = [
     model("unrecommended", ["en", "de", "es"], true, false),
     model("english", ["en"], false, true),
     model("fixed", ["en", "de"], false, true),
     model("detecting", ["en", "de", "fr"], true, true),
   ];
-
-  it("uses the current environment's benchmark tier for an unselected model", () => {
-    const portable = {
-      ...model("portable", ["de"], false, false),
-      benchmark: {
-        accuracy: { de: { grade: "B" as const, errorPercent: 7 } },
-        secondsPer30s: { cpu: 1, accelerated: 2 },
-      },
-    };
-    const accelerated = {
-      ...model("accelerated", ["de"], false, true),
-      benchmark: {
-        accuracy: { de: { grade: "A" as const, errorPercent: 4 } },
-        secondsPer30s: { cpu: 9, accelerated: 1 },
-      },
-    };
-    const choice = {
-      selectedModelId: "unavailable",
-      intent: "de",
-      preferred: [] as const,
-    };
-    const candidates = [accelerated, portable];
-    expect(chooseSetupSpeechModel(candidates, { ...choice, benchmarkTier: "cpu" })?.model.id).toBe(
-      "portable",
-    );
-    expect(
-      chooseSetupSpeechModel(candidates, { ...choice, benchmarkTier: "accelerated" })?.model.id,
-    ).toBe("accelerated");
-  });
 
   it.each([
     [
@@ -187,44 +143,85 @@ describe("chooseSetupSpeechModel", () => {
       ["en"],
       { id: "fixed", language: "de" },
     ],
-    [
-      "keeps a selected model that transcribes the language",
-      "unrecommended",
-      "auto",
-      ["de"],
-      { id: "unrecommended", language: "de" },
-    ],
-    [
-      "moves on to the next preferred language a model transcribes",
-      "english",
-      "auto",
-      ["ja", "fr"],
-      { id: "detecting", language: "fr" },
-    ],
-    [
-      "falls back to a model that is not recommended",
-      "english",
-      "auto",
-      ["es"],
-      { id: "unrecommended", language: "es" },
-    ],
     ["offers nothing when no model transcribes the language", "english", "auto", ["ja"], undefined],
-    [
-      "offers the selected model without a language recommendation when Auto has no preferences",
-      "fixed",
-      "auto",
-      [],
-      { id: "fixed", language: null },
-    ],
-    [
-      "does not guess another model when Auto has no preferences or selection",
-      "gone",
-      "auto",
-      [],
-      undefined,
-    ],
   ] as const)("%s", (_, selectedModelId, intent, preferred, expected) => {
-    const choice = chooseSetupSpeechModel(catalog, { selectedModelId, intent, preferred });
+    const choice = chooseSetupSpeechModel(catalog, {
+      selectedModelId,
+      intent,
+      preferred,
+      benchmarkTier: "accelerated",
+    });
     expect(choice && { id: choice.model.id, language: choice.language }).toEqual(expected);
+  });
+});
+
+describe("recommendSpeechModels", () => {
+  const model = (
+    id: string,
+    errors: Record<string, number>,
+    wait: number | null,
+    cpu: number | null,
+  ) => ({
+    id,
+    languages: Object.keys(errors),
+    benchmark: {
+      accuracy: Object.fromEntries(
+        Object.entries(errors).map(([language, errorPercent]) => [language, { errorPercent }]),
+      ),
+      secondsPer30s: { accelerated: wait, cpu },
+    },
+  });
+  const models = [
+    model("balanced", { en: 4, de: 16 }, 2, 7),
+    model("fast", { en: 7, de: 7 }, 1, 3),
+    model("accurate", { en: 2, de: 2 }, 8, 20),
+    model("incomplete", { en: 1 }, 1, 1),
+  ];
+
+  it("balances all requested languages and assigns each model its first role", () => {
+    expect([...recommendSpeechModels(models.slice(0, 3), ["en"], "accelerated")]).toEqual([
+      ["balanced", "recommended"],
+      ["fast", "faster"],
+      ["accurate", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models, ["en", "de", "de"], "accelerated")]).toEqual([
+      ["fast", "recommended"],
+      ["accurate", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models.slice(0, 3), ["en"], "cpu")]).toEqual([
+      ["fast", "recommended"],
+      ["balanced", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models, ["en", "de"], "cpu")]).toEqual([
+      ["fast", "recommended"],
+    ]);
+  });
+
+  it("weighs the worst language, small waits and streaming like the catalog methodology", () => {
+    const pick = (
+      candidates: (ReturnType<typeof model> & { supportsStreaming?: boolean })[],
+      languages = ["en"],
+    ) =>
+      [...recommendSpeechModels(candidates, languages, "accelerated")].find(
+        ([, role]) => role === "recommended",
+      )?.[0];
+    expect(
+      pick(
+        [model("uneven", { en: 2, de: 18 }, 1, 1), model("even", { en: 7, de: 7 }, 1, 1)],
+        ["en", "de"],
+      ),
+    ).toBe("even");
+    expect(pick([model("slower", { en: 4 }, 3, 3), model("quicker", { en: 4.4 }, 1, 1)])).toBe(
+      "quicker",
+    );
+    expect(
+      pick([
+        model("batch", { en: 4.9 }, 1, 1),
+        { ...model("streaming", { en: 5 }, 1, 1), supportsStreaming: true },
+      ]),
+    ).toBe("streaming");
+    expect(pick([model("within", { en: 3 }, 9, 9), model("beyond", { en: 1 }, 11, 11)])).toBe(
+      "within",
+    );
   });
 });

@@ -1,3 +1,10 @@
+/**
+ * Decoders for Azure DevOps work items as `az boards` and the `wit` REST area answer them. Azure
+ * keeps everything under `fields`, keyed by reference name, and a project may add fields of its
+ * own, so only the ones every work item type carries are read.
+ *
+ * @module source-control-azure-devops/server/azureDevOpsIssueJson
+ */
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -120,9 +127,8 @@ function browserUrl(
   );
   if (match === null) return null;
   const [, origin, host, organization] = match;
-  if (origin === undefined || host === undefined) return null;
   // A legacy organization is its hostname, so whatever the path starts with is a project.
-  const base = host.toLowerCase().endsWith(".visualstudio.com")
+  const base = host!.toLowerCase().endsWith(".visualstudio.com")
     ? origin
     : organization === undefined
       ? null
@@ -431,8 +437,7 @@ export function decodeUpdatesJson(
 export function pullRequestNumberOf(relation: typeof Relation.Type): number | null {
   if (relation.rel !== "ArtifactLink") return null;
   const match = /^vstfs:\/\/\/Git\/PullRequestId\/(.+)$/.exec(relation.url);
-  const artifact = match?.[1];
-  if (artifact === undefined) return null;
-  const number = decodeURIComponent(artifact).split("/").at(-1) ?? "";
+  if (match === null) return null;
+  const number = decodeURIComponent(match[1]!).split("/").at(-1) ?? "";
   return /^[1-9]\d{0,9}$/.test(number) ? Number(number) : null;
 }

@@ -44,21 +44,7 @@ export const KIRO_MODEL_CONFIG_ID = "model";
  */
 export const KIRO_EFFORT_CONFIG_ID = "effortLevel";
 
-/**
- * Kiro's agent session option. Kiro V3 offers its agents (the bundled ones,
- * `~/.kiro/agents`, and the workspace's `.kiro/agents`) as the choices of its
- * `mode` select, and the thread's choice is stored under the same id.
- */
-export const KIRO_AGENT_CONFIG_ID = "mode";
-
-/**
- * Kiro offers two permission postures, Supervised and Autopilot, which CoCode's
- * Supervised and Full access select. Any other mode runs Supervised.
- */
-export const KIRO_SUPPORTED_RUNTIME_MODES = [
-  "approval-required",
-  "full-access",
-] as const satisfies ReadonlyArray<RuntimeMode>;
+export { KIRO_AGENT_CONFIG_ID, KIRO_SUPPORTED_RUNTIME_MODES } from "./constants.ts";
 
 /**
  * Autopilot is on only for an unrestricted Full access thread. An explicit
@@ -131,12 +117,16 @@ export function kiroPermissionDisposition(
   return disposition === "allow" && !offersOnce ? "ask" : disposition;
 }
 
+/**
+ * Surfaces Kiro's `_meta.kiro.files` on end-of-turn "Review changes" cards and falls back to
+ * `_meta.kiro.consent.resource` when a consent request arrives without tracked tool paths.
+ */
 export function kiroApprovalPresentation(
   request: EffectAcpSchema.RequestPermissionRequest,
   parsed: AcpPermissionRequest,
 ): AcpApprovalPresentation | undefined {
   const kiro = unknownRecord(unknownRecord(request._meta)?.kiro);
-  if (kiro === undefined || request.subject?.type === "command") return undefined;
+  if (kiro === undefined) return undefined;
 
   if (kiro.type === "turn_approval") {
     const files: Array<string> = [];
@@ -174,7 +164,12 @@ export function kiroApprovalPresentation(
         : capability === "fs_read"
           ? ("file-read" as const)
           : undefined;
+  const hasSubjectCommand =
+    request.subject?.type === "command" &&
+    typeof request.subject.command === "string" &&
+    request.subject.command.trim().length > 0;
   const hasStructuredDetail =
+    hasSubjectCommand ||
     parsed.toolCall?.command !== undefined ||
     ((parsed.kind === "read" ||
       parsed.kind === "edit" ||

@@ -356,6 +356,7 @@ const CONVERSATION_PAGES = 10;
 const DIFF_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const DIFF_TIMEOUT_MS = 60_000;
 const WITHHELD_FILE_DIFF_MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+// Withheld files are often generated or minified, where one line can be megabytes.
 const WITHHELD_FILE_MAX_LINE_LENGTH = 1_000;
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 const DIFF_FILE_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -377,6 +378,7 @@ export interface GitLabMergeRequestListBatch {
   readonly cursorAdvance: number;
   /** GitLab's GraphQL cursor past the last row, when the page was read through GraphQL. */
   readonly resumeAfter?: string;
+  /** Present when the read already carried each row's approval and pipeline state. */
   readonly listStates?: ReadonlyMap<number, GitLabMergeRequestListState>;
 }
 
@@ -385,7 +387,6 @@ export interface GitLabMergeRequestDiffSlice {
   readonly truncated: boolean;
   readonly nextCursor: string | null;
   readonly omittedFileStats?: ReadonlyArray<PullRequestOmittedFileStat>;
-  readonly withheldFilePaths?: ReadonlyArray<string>;
   readonly withheldFilesReadable?: boolean;
 }
 
@@ -408,9 +409,14 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly query?: string | undefined;
       readonly cursor?: ProviderListCursor | undefined;
       readonly filters?: PullRequestListFilters | undefined;
+      /**
+       * Read a first page through GraphQL, which narrows more filters; see `supportsGraphqlList`.
+       * A cursor keeps the API that handed it out.
+       */
       readonly graphql?: boolean;
     }) => Effect.Effect<GitLabMergeRequestListBatch, GitLabPullRequestCliError>;
 
+    /** Whether this host's GraphQL list takes every filter the REST list does. */
     readonly supportsGraphqlList: (input: {
       readonly cwd: string;
       readonly host?: string | undefined;
@@ -421,7 +427,9 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly host?: string | undefined;
       readonly repository: string;
       readonly number: number;
+      /** `false` skips the stage and trigger job reads, as write permission checks do. */
       readonly downstreamChecks?: boolean;
+      /** `false` skips a fork's maintainer edits permission read, for views that never show it. */
       readonly maintainerEdits?: boolean;
     }) => Effect.Effect<GitLabMergeRequestDetail, GitLabPullRequestCliError>;
 
@@ -503,6 +511,7 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly number: number;
       readonly cursor?: string | undefined;
       readonly commit?: string | undefined;
+      /** Reads one file a page withheld as too large; ignores `cursor`. */
       readonly path?: string | undefined;
     }) => Effect.Effect<GitLabMergeRequestDiffSlice, GitLabPullRequestCliError>;
 
@@ -735,6 +744,11 @@ function gitLabDiffHeader(oldPath: string, newPath: string): string {
   return `diff --git ${quoteGitPatchPath(`a/${oldPath}`)} ${quoteGitPatchPath(`b/${newPath}`)}\n`;
 }
 
+/**
+ * The old and new line counters GitLab's diff parser holds at a changed line. An added line
+ * keeps the old counter where it stands, and a removed line the new one, so neither side of a
+ * changed line's `line_code` is known without walking its hunk.
+ */
 function gitLabLineCounters(
   patch: string,
   header: string,
@@ -772,6 +786,11 @@ function gitLabLineCounters(
   return undefined;
 }
 
+/**
+ * One end of a ranged comment. GitLab labels the range from `old_line`/`new_line` and `type`,
+ * the way its own UI sends them (`type` is null on a context line), and finds the lines to
+ * highlight by `line_code`, which needs both counters from the diff.
+ */
 function gitLabLineRangeEnd(
   fileHash: string,
   position: PullRequestReviewPosition,
@@ -803,7 +822,7 @@ const gitLabLineRange = Effect.fn("GitLabPullRequestCli.lineRange")(function* (
     gitLabLineCounters(patch, header, comment.position),
   );
   return first.line_code === last.line_code ? {} : { line_range: { start: first, end: last } };
-}, Effect.provide(Digest.layerWebCrypto));
+});
 
 function stateParam(state: PullRequestListState): string {
   return state === "open" ? "opened" : state;
@@ -945,6 +964,7 @@ function graphqlListQuery(input: {
   };
 }
 
+/** The list cursor carries GitLab's own position only when it fits the cursor's alphabet. */
 const RESUME_AFTER_PATTERN = /^[\w.:~+-]{1,128}$/u;
 
 function diffCursorPage(cursor: string): number | null {
@@ -1065,6 +1085,7 @@ function actionArgs(
 /** @public */
 export const make = Effect.gen(function* () {
   const gitlab = yield* GitLabCli.GitLabCli;
+  const digest = yield* Digest.Digest;
 
   const api = (input: {
     readonly cwd: string;
@@ -1291,6 +1312,7 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  /** Reads diff pages only until every header is found, for the files ranged comments sit on. */
   const patchCovering = (
     input: {
       readonly cwd: string;
@@ -1508,6 +1530,8 @@ export const make = Effect.gen(function* () {
           remove_source_branch: true,
         }),
       ).pipe(
+        // Leaving the branch behind would make every retry fail on creating it again. Runs on
+        // interruption too, which a cancelled request or a dropped socket causes.
         Effect.onError(() =>
           api({
             cwd: input.cwd,
@@ -1907,6 +1931,8 @@ export const make = Effect.gen(function* () {
       decode: decodeMergeRequestFileStatsJson,
     });
 
+  // GitLab has no per-file diff, so a withheld file is cut from the whole raw diff here and
+  // only its section reaches the client. `/raw_diffs` needs GitLab 17.9 or newer.
   const withheldFileDiff = (input: {
     readonly cwd: string;
     readonly host?: string | undefined;
@@ -1987,6 +2013,7 @@ export const make = Effect.gen(function* () {
     readonly collected: ReadonlyArray<GitLabMergeRequestListItem>;
     readonly states: ReadonlyMap<number, GitLabMergeRequestListState>;
     readonly cursorAdvance: number;
+    /** Bounds the walk when whole pages fail to decode. */
     readonly reads: number;
   }): Effect.Effect<GitLabMergeRequestListBatch, GitLabPullRequestCliError> =>
     graphqlRead({
@@ -2176,6 +2203,7 @@ export const make = Effect.gen(function* () {
               return stat === undefined ? [] : [{ repository: read.repository, number, ...stat }];
             }),
           ),
+          // One failed read costs its own rows their counts, not every other read's on the page.
           Effect.catchIf(isOptionalReadFailure, (cause) =>
             Effect.logWarning("GitLab merge request line count read failed", {
               repository: read.repository,
@@ -2433,6 +2461,8 @@ export const make = Effect.gen(function* () {
         );
         const labeled = { ...read, labels: colourLabels(read.labels, extras.labels) };
         const viewerCanEditLabels = extras.viewerCanEditLabels;
+        // Only a closed or merged merge request offers its branch for deletion, and only an open
+        // fork's has maintainer edits to change, so each extra read is skipped elsewhere.
         const detail =
           labeled.state === "open"
             ? input.maintainerEdits === false || labeled.maintainerCanModify === undefined
@@ -2461,6 +2491,7 @@ export const make = Effect.gen(function* () {
                 ),
               };
         if (input.downstreamChecks === false || detail.headPipeline === undefined) return detail;
+        // The stages already carry each trigger job's downstream pipeline.
         const stages = yield* pipelineStageChecks({ ...input, url: detail.url });
         if (stages !== null) return { ...detail, checks: stages };
         const downstream = yield* triggerJobChecks({
@@ -2607,6 +2638,7 @@ export const make = Effect.gen(function* () {
       if (page === null)
         return yield* new GitLabDiffCursorError({ command: "glab", cwd: input.cwd });
       const { withheldPaths, legacy, ...slice } = yield* diffPage({ ...target, page });
+      // A commit's diff has no per-file counts or raw diff to read a withheld file from.
       if (input.commit !== undefined) return slice;
       const readable = page === 1 && !legacy ? { withheldFilesReadable: true } : {};
       if (withheldPaths.length === 0) return { ...slice, ...readable };
@@ -2624,7 +2656,6 @@ export const make = Effect.gen(function* () {
       return {
         ...slice,
         ...readable,
-        withheldFilePaths: withheldPaths,
         ...(omittedFileStats.length === 0 ? {} : { omittedFileStats }),
       };
     }),
@@ -2783,7 +2814,7 @@ export const make = Effect.gen(function* () {
         path: `projects/${projectPath(input.repository)}/merge_requests/${input.number}`,
         method: "PUT",
         // GitLab label names cannot contain a comma.
-        // @effect-diagnostics-next-line globalJsonInEffect:off -- Serializes the typed label request body.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect
         stdin: JSON.stringify({
           [input.applied ? "add_labels" : "remove_labels"]: input.labels.join(","),
         }),
@@ -2909,6 +2940,7 @@ export const make = Effect.gen(function* () {
           // The other actions run `glab mr`, which prints prose rather than the merge request.
           const decoded = decodeMergeRequestDetailJson(result.stdout.trim());
           if (Result.isFailure(decoded)) return;
+          // The decoder fills absent counts with zeros, which would be guesses here.
           const {
             additions: _additions,
             deletions: _deletions,
@@ -2949,6 +2981,8 @@ export const make = Effect.gen(function* () {
             input.mergeMethod === "rebase" ? refs.headSha : (input.expectedHeadSha ?? refs.headSha),
           );
           if (input.removeAgentCreditsOnMerge === true) {
+            // Read after the SHA guard, so a push since then fails the merge instead of
+            // merging commits whose credits these messages don't cover.
             const messages = yield* graphqlRead({
               cwd: input.cwd,
               host: input.host,
@@ -3081,6 +3115,7 @@ export const make = Effect.gen(function* () {
           input.comments,
           (comment) =>
             gitLabLineRange(patch, comment).pipe(
+              Effect.provideService(Digest.Digest, digest),
               Effect.flatMap((lineRange) =>
                 api({
                   cwd: input.cwd,
@@ -3115,7 +3150,7 @@ export const make = Effect.gen(function* () {
           host: input.host,
           path: `${mergeRequest}/notes`,
           method: "POST",
-          // @effect-diagnostics-next-line globalJsonInEffect:off -- Serializes a typed GitLab comment body.
+          // oxlint-disable-next-line effecttsgo/global-json-in-effect -- serializes a fixed literal body from an already typed string for the CLI's stdin
           stdin: JSON.stringify({ body: input.body }),
         });
       }
@@ -3128,7 +3163,7 @@ export const make = Effect.gen(function* () {
           // GitLab answers 409 when `sha` is no longer the merge request's head.
           ...(input.expectedHeadSha === undefined
             ? {}
-            : // @effect-diagnostics-next-line globalJsonInEffect:off
+            : // oxlint-disable-next-line effecttsgo/global-json-in-effect -- serializes a fixed literal body from an already typed string for the CLI's stdin
               { stdin: JSON.stringify({ sha: input.expectedHeadSha }) }),
         });
       }

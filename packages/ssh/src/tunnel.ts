@@ -9,6 +9,12 @@ import type {
 } from "@cocode/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@cocode/shared/httpReadiness";
 import { cliReleaseDownloadBaseUrl } from "@cocode/shared/cliRelease";
+import {
+  DATABASE_MIGRATION_PROGRESS_MESSAGE,
+  DATABASE_MIGRATIONS_FINISHED_MESSAGE,
+  DATABASE_MIGRATIONS_STARTED_MESSAGE,
+} from "@cocode/shared/databaseMigrationLog";
+import { redactConfiguredUrl } from "@cocode/shared/httpObservability";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as NetService from "@cocode/shared/Net";
 import { extractJsonObject, fromLenientJson } from "@cocode/shared/schemaJson";
@@ -64,7 +70,9 @@ const SSH_TUNNEL_READY_PROBE_TIMEOUT_MS = 5_000;
 const TUNNEL_SHUTDOWN_TIMEOUT_MS = 2_000;
 const TUNNEL_STDERR_TAIL_CHARS = 16_384;
 const REMOTE_READY_TIMEOUT_MS = 60_000;
+const REMOTE_MIGRATION_GRACE_MS = 120_000;
 const REMOTE_LAUNCH_BASE_TIMEOUT_MS = 90_000;
+// Matches the node-script launch command's ssh run without the launch lock wait.
 const SSH_TUNNEL_CONNECT_TIMEOUT_MS = REMOTE_LAUNCH_BASE_TIMEOUT_MS;
 const SSH_TUNNEL_FORWARD_PROBE_INTERVAL_MS = 100;
 // Cold archive launches download and extract ~70 MB and may wait on an install lock.
@@ -76,20 +84,29 @@ const REMOTE_ARCHIVE_LOCK_WAIT_SECONDS = 360;
 const REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS = 900_000;
 const REMOTE_REUSE_READY_TIMEOUT_MS = 2_000;
 const REMOTE_PID_EXIT_WAIT_MS = 2_000;
+// The server answers HTTP before it writes server-runtime.json, which is how
+// a launch for another alias finds it.
 const REMOTE_RUNTIME_RECORD_WAIT_SECONDS = 10;
+// The desktop update wait runs under the home lock. Its last poll and the
+// adoption after it each add a reuse probe, and the poll adds one sleep.
 const REMOTE_UPDATE_WAIT_MS =
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS +
   2 * (REMOTE_REUSE_READY_TIMEOUT_MS + SSH_READY_PROBE_TIMEOUT_MS) +
   1_000;
+// A launch waits this long for a server that holds the home to answer; its
+// last poll adds a reuse probe.
 const REMOTE_OWNER_WAIT_MS =
   REMOTE_READY_TIMEOUT_MS + REMOTE_REUSE_READY_TIMEOUT_MS + SSH_READY_PROBE_TIMEOUT_MS;
-export const SSH_LAUNCH_LOCK = ".launch.lock";
+// The lock covers two reuse probes, readiness, migration grace, three server exit waits,
+// the runtime record wait, the update wait and the owner wait. Each probe can overrun
+// its deadline by one request.
 const REMOTE_LAUNCH_LOCK_WAIT_SECONDS = Math.ceil(
   (REMOTE_READY_TIMEOUT_MS +
+    REMOTE_MIGRATION_GRACE_MS +
     2 * REMOTE_REUSE_READY_TIMEOUT_MS +
     3 * REMOTE_PID_EXIT_WAIT_MS +
     REMOTE_RUNTIME_RECORD_WAIT_SECONDS * 1000 +
-    4 * SSH_READY_PROBE_TIMEOUT_MS +
+    5 * SSH_READY_PROBE_TIMEOUT_MS +
     REMOTE_UPDATE_WAIT_MS +
     REMOTE_OWNER_WAIT_MS) /
     1000,
@@ -98,6 +115,7 @@ const REMOTE_LAUNCH_TIMEOUT_MS =
   REMOTE_LAUNCH_LOCK_WAIT_SECONDS * 1000 +
   REMOTE_UPDATE_WAIT_MS +
   REMOTE_OWNER_WAIT_MS +
+  REMOTE_MIGRATION_GRACE_MS +
   REMOTE_LAUNCH_BASE_TIMEOUT_MS;
 
 export interface RemoteCoCodeRunnerOptions {
@@ -186,6 +204,10 @@ export interface SshEnvironmentManagerShape {
   ) => Effect.Effect<void, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
   /** Closes every tunnel, as the manager's scope finalizer does. */
   readonly closeAllTunnels: Effect.Effect<void>;
+  /**
+   * After a system sleep, an open tunnel's ssh may hold a dead connection it has not noticed
+   * yet. Until each open tunnel answers a probe again, one that does not is replaced.
+   */
   readonly markTunnelsUnverified: Effect.Effect<void>;
 }
 
@@ -346,6 +368,7 @@ function probe() {
         response.once("end", () => {
           resolve(response.statusCode >= 200 && response.statusCode < 300 ? "ready" : "not-ready");
         });
+        response.once("close", () => resolve("not-ready"));
       },
     );
     request.once("timeout", () => {
@@ -492,6 +515,7 @@ fi
 # Self-contained release archive: no Node, npm, or compiler on the remote.
 # Unpacked into the pinned-runtime layout so \`cocode service install\` reuses it.
 COCODE_RELEASE_BASE_URL=@@COCODE_RELEASE_BASE_URL@@
+COCODE_RELEASE_BASE_URL_SHOWN=@@COCODE_RELEASE_BASE_URL_SHOWN@@
 COCODE_RUNTIME_DIR="$HOME/.cocode/runtime/versions/$COCODE_ARCHIVE_VERSION"
 cocode_runtime_ready() {
   [ -x "$COCODE_RUNTIME_DIR/cocode" ] && [ "$(cat "$COCODE_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$COCODE_ARCHIVE_VERSION" ]
@@ -547,7 +571,7 @@ if ! cocode_runtime_ready; then
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$COCODE_ARCHIVE" >&2; exit 1
     fi || {
-      printf 'Could not download cocode %s from %s. If this host cannot reach it, install cocode %s on it with https://code.comonad.co.uk/install.sh (COCODE_VERSION=%s; COCODE_RELEASE_BASE_URL selects a mirror).\\n' "$COCODE_ARCHIVE_VERSION" "$1" "$COCODE_ARCHIVE_VERSION" "$COCODE_ARCHIVE_VERSION" >&2
+      printf 'Could not download cocode %s from %s. If this host cannot reach it, install cocode %s on it with https://code.comonad.co.uk/install.sh (COCODE_VERSION=%s; COCODE_RELEASE_BASE_URL selects a mirror).\\n' "$COCODE_ARCHIVE_VERSION" "$COCODE_RELEASE_BASE_URL_SHOWN" "$COCODE_ARCHIVE_VERSION" "$COCODE_ARCHIVE_VERSION" >&2
       exit 1
     }
   }
@@ -586,8 +610,33 @@ fi
 exec "$COCODE_RUNTIME_DIR/cocode" "$@"
 `;
 
-const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `managed_server_running() {
+// kill -0 also passes for a zombie, a thread ID, and for root any account's process, so a PID
+// counts only while both its real and effective uid are this account's: ps, else /proc
+// (BusyBox ps has no -p), else not at all. A managed server must also run the serve command.
+const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `pid_ours() {
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  OWN_UID="$(id -u 2>/dev/null || true)"
+  [ -n "$OWN_UID" ] || return 1
+  if OWNER_STAT="$(ps -o stat= -p "$1" 2>/dev/null)" &&
+    OWNER_UID="$(ps -o ruid= -o uid= -p "$1" 2>/dev/null)"; then
+    case "$OWNER_STAT" in
+      "" | *Z*) return 1 ;;
+    esac
+  elif [ -r "/proc/$1/status" ]; then
+    OWNER_STAT="$(sed -n 's/^State:[[:space:]]*\\([A-Za-z]\\).*/\\1/p' "/proc/$1/status" 2>/dev/null || true)"
+    OWNER_UID="$(sed -n 's/^Uid:[[:space:]]*\\([0-9]*\\)[[:space:]]*\\([0-9]*\\).*/\\1 \\2/p' "/proc/$1/status" 2>/dev/null || true)"
+    # A thread has a status file too, under its process's Tgid.
+    [ "$(sed -n 's/^Tgid:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null || true)" = "$1" ] || return 1
+    case "$OWNER_STAT" in
+      "" | Z | X) return 1 ;;
+    esac
+  else
+    return 1
+  fi
+  [ "$(printf '%s' "$OWNER_UID" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')" = "$OWN_UID $OWN_UID" ]
+}
+managed_server_running() {
+  pid_ours "$1" || return 1
   if MANAGED_ARGS="$(ps -ww -o args= -p "$1" 2>/dev/null)"; then
     case "$MANAGED_ARGS" in
       *" serve --host 127.0.0.1 --port "[0-9]*) return 0 ;;
@@ -603,7 +652,11 @@ const REMOTE_ENSURE_COCODE_HOME_SCRIPT = `if [ -L "$HOME/.cocode" ] && [ ! -e "$
   (cd "$HOME" && mkdir -p "$(readlink .cocode)")
 fi`;
 
+// The desktop app on the host also takes .launch.lock while it takes the home back from a managed server (DesktopHomeOwner.ts).
 const REMOTE_LAUNCH_SCRIPT = `set -eu
+# sh -s executes complete commands as they arrive. Parse the entire launch before
+# taking the lock, then exit without waiting for SSH to deliver EOF.
+{
 @@COCODE_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
@@ -616,7 +669,7 @@ MANAGED_FILE="$STATE_DIR/managed"
 LOG_FILE="$STATE_DIR/server.log"
 RUNNER_FILE="$STATE_DIR/run-cocode.sh"
 RUNNER_NEXT="$STATE_DIR/run-cocode.next.$$"
-LAUNCH_LOCK="$DEFAULT_SERVER_HOME/ssh-launch/${SSH_LAUNCH_LOCK}"
+LAUNCH_LOCK="$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock"
 LAUNCH_BREAK_LOCK="$LAUNCH_LOCK.break"
 @@COCODE_ENSURE_COCODE_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -650,6 +703,8 @@ elif ! ensure_remote_node_path; then
   fi
   exit 1
 fi
+# Writing the owner runs only once noclobber has created the file, so a failed
+# write (a full disk) removes this launch's own empty lock and never another's.
 claim_launch_lock() {
   (set -C; { printf '%s\\n' "$$" || { rm -f "$1"; exit 1; }; } >"$1") 2>/dev/null
 }
@@ -722,9 +777,7 @@ RUNNER_CHANGED=0
 if [ ! -f "$RUNNER_FILE" ] || ! cmp -s "$RUNNER_NEXT" "$RUNNER_FILE"; then
   RUNNER_CHANGED=1
 fi
-PROBE_RUNNER="$RUNNER_NEXT"
-RUNNING_RUNNER="$RUNNER_FILE"
-MANAGED_SIBLING=""
+mv "$RUNNER_NEXT" "$RUNNER_FILE"
 # Desktops with the same connection details share this record. A server
 # another desktop launched is only borrowed: it is neither replaced nor
 # claimed here, and that desktop's ID stays on record.
@@ -737,7 +790,7 @@ elif [ -n "$LAUNCHER_ID" ]; then
 fi
 pick_port() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper pick-port "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@"
+    "$RUNNER_FILE" __ssh-helper pick-port "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@"
     return
   fi
   node - "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@" <<'NODE'
@@ -746,7 +799,7 @@ NODE
 }
 wait_ready() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
+    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
     return
   fi
   node - "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" <<'NODE'
@@ -769,20 +822,28 @@ server_running() {
     *Z*) return 1 ;;
   esac
 }
-@@COCODE_MANAGED_SERVER_RUNNING_SCRIPT@@
-archive_policy() {
-  [ "$COCODE_ARCHIVE_MODE" = "1" ] && [ -x "$RUNNING_RUNNER" ] || return 0
-  POLICY="$("$RUNNING_RUNNER" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" "$REMOTE_PORT" @@COCODE_REQUESTED_ARCHIVE_VERSION@@ 2>/dev/null || true)"
-  case "$POLICY" in
-    keep|replace|stale) ;;
-    *) POLICY="$("$PROBE_RUNNER" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" "$REMOTE_PORT" @@COCODE_REQUESTED_ARCHIVE_VERSION@@ 2>/dev/null || true)" ;;
-  esac
-  case "$POLICY" in keep|replace|stale) printf '%s' "$POLICY" ;; esac
+# Only a fresh launch owns this log. A migration can take minutes before HTTP starts.
+server_migrating() {
+  server_running "$REMOTE_PID" &&
+    grep -Fq -e ${shellSingleQuote(DATABASE_MIGRATIONS_STARTED_MESSAGE)} -e ${shellSingleQuote(DATABASE_MIGRATION_PROGRESS_MESSAGE)} "$LOG_FILE" &&
+    ! grep -Fq ${shellSingleQuote(DATABASE_MIGRATIONS_FINISHED_MESSAGE)} "$LOG_FILE"
 }
+wait_for_new_server() {
+  wait_ready "@@COCODE_READY_TIMEOUT_MS@@" && return 0
+  server_migrating && wait_ready "@@COCODE_MIGRATION_GRACE_MS@@"
+}
+# An older client replacing a same-or-newer server would run below the database's migrations.
+keeps_running_server() {
+  [ "$COCODE_ARCHIVE_MODE" = "1" ] &&
+    "$RUNNER_FILE" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" >/dev/null 2>&1
+}
+@@COCODE_MANAGED_SERVER_RUNNING_SCRIPT@@
 # The server publishes its runtime record only after it answers, so one that
 # has published and now refuses every connection has closed its listener to
 # shut down; a starting server has not published yet. Exit 2 means refused.
+# READY_STATUS 0 means it just answered, so reuse need not wait again.
 managed_server_stopping() {
+  READY_STATUS=1
   [ "$DEFAULT_RUNTIME_PID" = "$REMOTE_PID" ] || return 1
   READY_STATUS=0
   wait_ready "@@COCODE_REUSE_READY_TIMEOUT_MS@@" || READY_STATUS=$?
@@ -794,14 +855,13 @@ managed_server_stopping() {
 # it stops or idles behind another server.
 home_owned() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
+    "$RUNNER_FILE" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
     return
   fi
   node - "$DEFAULT_SERVER_HOME" 2>/dev/null <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const home = process.argv[2];
 const held = (file) => {
   if (!fs.existsSync(file)) return false;
   const db = new DatabaseSync(file);
@@ -814,13 +874,54 @@ const held = (file) => {
     db.close();
   }
 };
-process.exitCode = held(path.join(home, "runtime", "service-serving.lock")) ||
-  held(path.join(home, "userdata", "server-owner.sqlite")) ? 0 : 1;
+const home = process.argv[2];
+process.exitCode =
+  held(path.join(home, "runtime", "service-serving.lock")) ||
+  held(path.join(home, "userdata", "server-owner.sqlite"))
+    ? 0
+    : 1;
+NODE
+}
+# A home shared between machines has one owner lock for all of them. The server
+# also locks a file named <boot and PID namespace>@<hostname> (serverOwnerMachine.ts),
+# so one held under another machine's name is a server that no PID or loopback
+# port here reaches. Prints that hostname. Linux only.
+owner_elsewhere() {
+  if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
+    "$RUNNER_FILE" __ssh-helper owner-elsewhere "$DEFAULT_SERVER_HOME" 2>/dev/null
+    return
+  fi
+  node - "$DEFAULT_SERVER_HOME/userdata/server-owner-machines" 2>/dev/null <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const dir = process.argv[2];
+const machine = (
+  fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() +
+  "-" +
+  fs.readlinkSync("/proc/self/ns/pid")
+).replace(/[^a-z0-9-]/gi, "");
+for (const entry of fs.readdirSync(dir)) {
+  const at = entry.indexOf("@");
+  if (at <= 0 || !entry.endsWith(".sqlite") || entry.slice(0, at) === machine) continue;
+  let db;
+  try {
+    db = new DatabaseSync(path.join(dir, entry), { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 0; SELECT 1 FROM sqlite_schema;");
+  } catch (error) {
+    if (error?.errcode === 5) {
+      process.stdout.write(entry.slice(at + 1, -".sqlite".length));
+      break;
+    }
+  } finally {
+    db?.close();
+  }
+}
 NODE
 }
 resolve_default_runtime_port() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
+    "$RUNNER_FILE" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
     return
   fi
   node - "$DEFAULT_RUNTIME_FILE" <<'NODE'
@@ -853,7 +954,7 @@ NODE
 # This script ships with the SSH client; older clients do not honor this marker.
 update_remaining() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$PROBE_RUNNER" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@"
+    "$RUNNER_FILE" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@"
     return
   fi
   node - "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@" <<'NODE'
@@ -872,22 +973,28 @@ NODE
 REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
 REMOTE_MANAGED="$(cat "$MANAGED_FILE" 2>/dev/null || true)"
+# The loopback address the server listens on: 127.0.0.1, or ::1 for an adopted server.
 REMOTE_HOST="127.0.0.1"
 adopt_default_server() {
 DEFAULT_RUNTIME_INFO="$(resolve_default_runtime_port 2>/dev/null || true)"
 DEFAULT_RUNTIME_PID=""
 DEFAULT_REMOTE_PORT=""
+DEFAULT_REMOTE_HOST="127.0.0.1"
 ADOPTED_PID=""
 REMOTE_HOST="127.0.0.1"
-if [ -n "$DEFAULT_RUNTIME_INFO" ]; then
+if [ -n "$DEFAULT_RUNTIME_INFO" ] && pid_ours "\${DEFAULT_RUNTIME_INFO%% *}"; then
   DEFAULT_RUNTIME_PID="\${DEFAULT_RUNTIME_INFO%% *}"
   DEFAULT_REMOTE_PORT="\${DEFAULT_RUNTIME_INFO#* }"
   case "$DEFAULT_REMOTE_PORT" in
     *" "*)
-      REMOTE_HOST="\${DEFAULT_REMOTE_PORT#* }"
+      DEFAULT_REMOTE_HOST="\${DEFAULT_REMOTE_PORT#* }"
       DEFAULT_REMOTE_PORT="\${DEFAULT_REMOTE_PORT%% *}"
       ;;
   esac
+  REMOTE_HOST="$DEFAULT_REMOTE_HOST"
+else
+  # Once its server is gone, another OS account can listen on the recorded port.
+  DEFAULT_RUNTIME_INFO=""
 fi
 # The managed server runs on the default home, so it writes the default
 # runtime file too. When that file names the PID this launcher recorded as
@@ -939,12 +1046,14 @@ if adopt_default_server && [ -n "$ADOPTED_PID" ] && [ -n "$LAUNCHER_ID" ]; then
     [ "$(cat "$SIBLING_DIR/launcher" 2>/dev/null || true)" = "$LAUNCHER_ID" ] || break
     REMOTE_PID="$ADOPTED_PID"
     REMOTE_MANAGED="managed"
-    MANAGED_SIBLING="$SIBLING_DIR"
-    RUNNING_RUNNER="$SIBLING_DIR/run-cocode.sh"
+    printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
+    printf 'managed\\n' >"$MANAGED_FILE"
+    printf 'external\\n' >"$SIBLING_DIR/managed"
+    rm -f "$SIBLING_DIR/pid"
     printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
     FOREIGN_LAUNCHER=0
     RUNNER_CHANGED=1
-    if cmp -s "$RUNNER_NEXT" "$RUNNING_RUNNER"; then
+    if cmp -s "$RUNNER_FILE" "$SIBLING_DIR/run-cocode.sh"; then
       RUNNER_CHANGED=0
     fi
     break
@@ -955,35 +1064,26 @@ if [ "$REMOTE_MANAGED" = "external" ]; then
   # it again could catch a momentary stall and launch a second server beside it.
   if server_running "$ADOPTED_PID"; then
     :
-  elif [ -z "$REMOTE_PORT" ] || ! wait_ready "@@COCODE_REUSE_READY_TIMEOUT_MS@@"; then
+  else
+    # Only a live runtime record, adopted above, shows this account's server still owns the
+    # recorded port. Once that server is gone, another OS account can listen there.
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""
   fi
 elif [ -n "$REMOTE_PORT" ] && managed_server_running "$REMOTE_PID"; then
-  if [ "$RUNNER_CHANGED" -eq 1 ] && [ "$FOREIGN_LAUNCHER" -eq 0 ]; then
-    ARCHIVE_POLICY="$(archive_policy)"
-    if [ "$ARCHIVE_POLICY" = "keep" ]; then
-      cp "$RUNNING_RUNNER" "$RUNNER_NEXT"
-      RUNNER_CHANGED=0
-    elif [ "$ARCHIVE_POLICY" = "stale" ]; then
-      printf 'The managed CoCode runtime record is stale. Retry once the current server publishes its record.\\n' >&2
-      exit 1
-    fi
-  fi
-  if [ "$RUNNER_CHANGED" -eq 1 ] && [ "$FOREIGN_LAUNCHER" -eq 0 ]; then
-    if managed_server_running "$REMOTE_PID"; then kill "$REMOTE_PID" 2>/dev/null || true; fi
+  # Reconnect owns the local tunnel, not the lifetime of an already running
+  # server. A changed runner is the update path and replaces an older server.
+  if [ "$RUNNER_CHANGED" -eq 1 ] && [ "$FOREIGN_LAUNCHER" -eq 0 ] && ! keeps_running_server; then
+    kill "$REMOTE_PID" 2>/dev/null || true
     wait_for_pid_exit "$REMOTE_PID"
-    if managed_server_running "$REMOTE_PID"; then
-      printf 'Remote CoCode is still stopping. Retry the connection once it has stopped.\\n' >&2
-      exit 1
-    fi
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""
   elif managed_server_stopping; then
     wait_for_pid_exit "$REMOTE_PID"
-    if [ "$FOREIGN_LAUNCHER" -eq 0 ] && managed_server_running "$REMOTE_PID"; then
+    # A server already in its teardown ignores another SIGTERM and has no exit deadline.
+    if managed_server_running "$REMOTE_PID"; then
       kill -9 "$REMOTE_PID" 2>/dev/null || true
       wait_for_pid_exit "$REMOTE_PID"
     fi
@@ -994,7 +1094,7 @@ elif [ -n "$REMOTE_PORT" ] && managed_server_running "$REMOTE_PID"; then
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""
-  elif ! wait_ready "@@COCODE_READY_TIMEOUT_MS@@"; then
+  elif [ "$READY_STATUS" -ne 0 ] && ! wait_ready "@@COCODE_READY_TIMEOUT_MS@@"; then
     printf 'Remote CoCode server is still running but did not become ready. Retry the connection; the server was left running.\\n' >&2
     exit 1
   elif [ "$FOREIGN_LAUNCHER" -eq 1 ]; then
@@ -1049,22 +1149,30 @@ if [ -z "$REMOTE_PORT" ]; then
     REMOTE_MANAGED=""
   fi
 fi
-if [ -z "$REMOTE_PORT" ]; then
-  OWNER_WAITED=0
-  OWNER_DEADLINE=$(($(date +%s) + @@COCODE_READY_TIMEOUT_SECONDS@@))
-  while home_owned; do
-    if adopt_default_server; then break; fi
-    REMOTE_PID=""
-    REMOTE_PORT=""
-    REMOTE_MANAGED=""
-    if [ "$OWNER_WAITED" -ge @@COCODE_READY_TIMEOUT_SECONDS@@ ] || [ "$(date +%s)" -ge "$OWNER_DEADLINE" ]; then
-      printf 'A CoCode server or boot service holds %s but did not become ready. Retry once it starts.\\n' "$DEFAULT_SERVER_HOME" >&2
-      exit 1
-    fi
-    sleep 1
-    OWNER_WAITED=$((OWNER_WAITED + 1))
-  done
-fi
+# A server that holds the home without answering yet is still starting, and a
+# boot service holds it between two servers while it updates. A second server
+# would lose the home to it or take the home from it, so wait while the home is
+# held and start one only once it is free. The managed server an update just
+# stopped may still be exiting. The sleep count bounds a host clock that stops.
+OWNER_WAITED=0
+OWNER_DEADLINE=$(($(date +%s) + @@COCODE_READY_TIMEOUT_SECONDS@@))
+while [ -z "$REMOTE_PORT" ] && ! managed_server_running "$(cat "$PID_FILE" 2>/dev/null || true)" && home_owned; do
+  if adopt_default_server; then break; fi
+  REMOTE_PID=""
+  REMOTE_PORT=""
+  REMOTE_MANAGED=""
+  OWNER_HOST="$(owner_elsewhere || true)"
+  if [ -n "$OWNER_HOST" ]; then
+    printf 'The CoCode server that holds %s runs on %s, which shares this home directory, so no server was started here. To use CoCode on both machines, stop that server and replace %s with a symlink to a directory on a disk the machines do not share. Each machine then has its own CoCode home.\\n' "$DEFAULT_SERVER_HOME" "$OWNER_HOST" "$DEFAULT_SERVER_HOME" >&2
+    exit 1
+  fi
+  if [ "$OWNER_WAITED" -ge @@COCODE_READY_TIMEOUT_SECONDS@@ ] || [ "$(date +%s)" -ge "$OWNER_DEADLINE" ]; then
+    printf 'A CoCode server or boot service holds %s but did not become ready, so no second server was started. Retry once it has started.\\n' "$DEFAULT_SERVER_HOME" >&2
+    exit 1
+  fi
+  sleep 1
+  OWNER_WAITED=$((OWNER_WAITED + 1))
+done
 if [ -z "$REMOTE_PORT" ]; then
   REMOTE_HOST="127.0.0.1"
   REMOTE_PORT="$(pick_port)" || true
@@ -1079,8 +1187,6 @@ if [ -z "$REMOTE_PORT" ]; then
   # Start this launch's log empty. Unlink rather than truncate: a process from an
   # earlier launch can still hold the old log open and keep writing to it.
   rm -f "$LOG_FILE"
-  mv "$RUNNER_NEXT" "$RUNNER_FILE"
-  PROBE_RUNNER="$RUNNER_FILE"
   (umask 077 && : >"$LOG_FILE")
   nohup env COCODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
   REMOTE_PID="$!"
@@ -1093,7 +1199,11 @@ if [ -z "$REMOTE_PORT" ]; then
   else
     rm -f "$STATE_DIR/launcher"
   fi
-  if ! wait_ready "@@COCODE_READY_TIMEOUT_MS@@"; then
+  if ! wait_for_new_server; then
+    if server_migrating; then
+      printf 'The remote CoCode server is still upgrading its database. It was left running. Retry the connection later.\\n' >&2
+      exit 1
+    fi
     printf 'Remote CoCode server did not become ready on 127.0.0.1:%s.\\n' "$REMOTE_PORT" >&2
     if [ -s "$LOG_FILE" ]; then
       tail -n 80 "$LOG_FILE" >&2 2>/dev/null || true
@@ -1128,18 +1238,13 @@ if [ -z "$REMOTE_PORT" ]; then
     sleep 0.1
   done
 fi
-[ ! -f "$RUNNER_NEXT" ] || mv "$RUNNER_NEXT" "$RUNNER_FILE"
-if [ -n "$MANAGED_SIBLING" ] && [ "$REMOTE_MANAGED" = "managed" ]; then
-  printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
-  printf 'managed\\n' >"$MANAGED_FILE"
-  printf 'external\\n' >"$MANAGED_SIBLING/managed"
-  rm -f "$MANAGED_SIBLING/pid"
-fi
 REMOTE_HOST_FIELD=""
 if [ "$REMOTE_HOST" = "::1" ]; then
   REMOTE_HOST_FIELD='"remoteHost":"::1",'
 fi
 printf '{"remotePort":%s,%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}"
+exit 0
+}
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
@@ -1148,18 +1253,12 @@ DEFAULT_SERVER_HOME="$HOME/.cocode"
 RUNNER_FILE="$STATE_DIR/run-cocode.sh"
 @@COCODE_ENSURE_COCODE_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
-@@COCODE_MANAGED_SERVER_RUNNING_SCRIPT@@
-if [ -x "$RUNNER_FILE" ] && [ "$(cat "$STATE_DIR/managed" 2>/dev/null || true)" = "managed" ] &&
-    managed_server_running "$(cat "$STATE_DIR/pid" 2>/dev/null || true)"; then
-  exec "$RUNNER_FILE" auth pairing create --base-dir "$DEFAULT_SERVER_HOME" --json
-fi
-PAIRING_RUNNER="$STATE_DIR/pair-cocode.$$"
-trap 'rm -f "$PAIRING_RUNNER"' EXIT
-cat >"$PAIRING_RUNNER" <<'SH'
+cat >"$RUNNER_FILE" <<'SH'
 @@COCODE_RUNNER_SCRIPT@@
 SH
-chmod 700 "$PAIRING_RUNNER"
-"$PAIRING_RUNNER" auth pairing create --base-dir "$DEFAULT_SERVER_HOME" --json
+chmod 700 "$RUNNER_FILE"
+PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
+"$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
@@ -1180,11 +1279,12 @@ REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 if [ "$REMOTE_MANAGED" != "external" ] && managed_server_running "$REMOTE_PID"; then
   kill "$REMOTE_PID" 2>/dev/null || true
   WAIT_COUNT=0
-  while kill -0 "$REMOTE_PID" 2>/dev/null && [ "$WAIT_COUNT" -lt 20 ]; do
+  # An exited server that nobody reaps still passes kill -0.
+  while managed_server_running "$REMOTE_PID" && [ "$WAIT_COUNT" -lt 20 ]; do
     WAIT_COUNT=$((WAIT_COUNT + 1))
     sleep 0.1
   done
-  if kill -0 "$REMOTE_PID" 2>/dev/null; then
+  if managed_server_running "$REMOTE_PID"; then
     printf 'Remote CoCode server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\n' "$REMOTE_PID" >&2
     exit 1
   fi
@@ -1243,6 +1343,9 @@ export function buildRemoteCoCodeRunnerScript(input?: RemoteCoCodeRunnerOptions)
       COCODE_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
       COCODE_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
       COCODE_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
+      // The download error reaches the desktop's error and trace, so it names the mirror
+      // without its credentials.
+      COCODE_RELEASE_BASE_URL_SHOWN: shellSingleQuote(redactConfiguredUrl(releaseBaseUrl)),
       COCODE_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
       COCODE_ARCHIVE_DOWNLOAD_SECONDS: String(REMOTE_ARCHIVE_DOWNLOAD_SECONDS),
       COCODE_ARCHIVE_CHECKSUMS_SECONDS: String(REMOTE_ARCHIVE_CHECKSUMS_SECONDS),
@@ -1260,13 +1363,12 @@ export function buildRemoteNodeEnvScript(input?: RemoteCoCodeRunnerOptions): str
   );
 }
 
-function buildRemoteLaunchScript(input?: RemoteCoCodeRunnerOptions): string {
+export function buildRemoteLaunchScript(input?: RemoteCoCodeRunnerOptions): string {
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
     COCODE_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     COCODE_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     COCODE_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
     COCODE_ARCHIVE_MODE: isNodeScriptRunner(input) ? "0" : "1",
-    COCODE_REQUESTED_ARCHIVE_VERSION: shellSingleQuote(input?.archiveVersion?.trim() || ""),
     COCODE_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     COCODE_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteCoCodeRunnerScript(input)),
     COCODE_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
@@ -1276,7 +1378,8 @@ function buildRemoteLaunchScript(input?: RemoteCoCodeRunnerOptions): string {
     COCODE_DEFAULT_REMOTE_PORT: String(DEFAULT_REMOTE_PORT),
     COCODE_REMOTE_PORT_SCAN_WINDOW: String(REMOTE_PORT_SCAN_WINDOW),
     COCODE_READY_TIMEOUT_MS: String(REMOTE_READY_TIMEOUT_MS),
-    COCODE_READY_TIMEOUT_SECONDS: String(Math.ceil(REMOTE_READY_TIMEOUT_MS / 1000)),
+    COCODE_MIGRATION_GRACE_MS: String(REMOTE_MIGRATION_GRACE_MS),
+    COCODE_READY_TIMEOUT_SECONDS: String(REMOTE_READY_TIMEOUT_MS / 1000),
     COCODE_REUSE_READY_TIMEOUT_MS: String(REMOTE_REUSE_READY_TIMEOUT_MS),
     COCODE_READY_PROBE_TIMEOUT_MS: String(SSH_READY_PROBE_TIMEOUT_MS),
     COCODE_PID_EXIT_WAIT_TICKS: String(REMOTE_PID_EXIT_WAIT_MS / 100),
@@ -1289,7 +1392,6 @@ function buildRemotePairingScript(stateKey: string, input?: RemoteCoCodeRunnerOp
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     COCODE_STATE_KEY: stateKey,
     COCODE_ENSURE_COCODE_HOME_SCRIPT: REMOTE_ENSURE_COCODE_HOME_SCRIPT,
-    COCODE_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
     COCODE_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteCoCodeRunnerScript(input)),
   });
 }
@@ -1348,9 +1450,10 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     const result = yield* runSshCommand(target, {
       remoteCommandArgs: remoteLoginShellArgs(launchArgs),
       stdin: buildRemoteLaunchScript(runner),
+      // The fixed archive budget must cover migration grace for the lock holder and our launch.
       timeoutMs: isNodeScriptRunner(runner)
         ? REMOTE_LAUNCH_TIMEOUT_MS
-        : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS,
+        : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS,
       ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
       ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
       ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
@@ -1881,15 +1984,13 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         });
       }),
     ),
-    Effect.onExit((exit) =>
-      Exit.isSuccess(exit)
-        ? Effect.void
-        : child
-            .kill({
-              killSignal: "SIGTERM",
-              forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
-            })
-            .pipe(Effect.ignore),
+    Effect.onError(() =>
+      child
+        .kill({
+          killSignal: "SIGTERM",
+          forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
+        })
+        .pipe(Effect.ignore),
     ),
   );
   return tunnelEntry;
@@ -1946,8 +2047,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     pendingClaims.delete(entry);
     if (!pending.retained && tunnels.get(entry.key) === entry) {
       // An alias can move during onboarding. Close this forward without dialing the alias again.
+      // Keep the preferred local port so a later rebuild reuses it and stored loopback URLs stay valid.
       tunnels.delete(entry.key);
-      preferredPorts.delete(entry.key);
       yield* closeTunnelEntry(entry);
     }
   });
@@ -2157,11 +2258,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           ),
         );
       },
-    }).pipe(
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit) ? Effect.void : Scope.close(entryScope, Exit.void).pipe(Effect.ignore),
-      ),
-    );
+    }).pipe(Effect.onError(() => Scope.close(entryScope, Exit.void).pipe(Effect.ignore)));
     tunnels.set(input.key, tunnelEntry);
     preferredPorts.set(input.key, localPort);
     const spawnerService = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -2252,31 +2349,36 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         answered = true;
       });
       const client = yield* HttpClient.HttpClient;
-      const readinessExit = yield* Effect.exit(
-        waitForHttpReady({
-          baseUrl: entry.httpBaseUrl,
-          timeoutMs: SSH_TUNNEL_READY_PROBE_TIMEOUT_MS,
-        }).pipe(
-          Effect.provideService(
-            HttpClient.HttpClient,
-            client.pipe(
-              HttpClient.transform((request) =>
-                request.pipe(
-                  Effect.tap(() => markAnswered),
-                  Effect.tapError(() => markAnswered),
+      // Once ssh exits, its local port is free and another OS account may listen there, so
+      // whatever answers on a forward whose ssh is gone is never probed or reused.
+      const sshRunning = yield* entry.process.isRunning.pipe(Effect.orElseSucceed(() => false));
+      const readinessExit = sshRunning
+        ? yield* Effect.exit(
+            waitForHttpReady({
+              baseUrl: entry.httpBaseUrl,
+              timeoutMs: SSH_TUNNEL_READY_PROBE_TIMEOUT_MS,
+            }).pipe(
+              Effect.provideService(
+                HttpClient.HttpClient,
+                client.pipe(
+                  HttpClient.transform((request) =>
+                    request.pipe(
+                      Effect.tap(() => markAnswered),
+                      Effect.tapError(() => markAnswered),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      );
+          )
+        : Exit.fail(new SshReadinessError({ message: "The SSH tunnel process exited." }));
       // ssh closes the channel when nothing listens remotely, so a forward that
       // is up but got no answer leads to a live server that is only slow.
       const keepSlowForward =
         Exit.isFailure(readinessExit) &&
         !answered &&
+        sshRunning &&
         !unverifiedTunnels.has(entry) &&
-        (yield* entry.process.isRunning.pipe(Effect.orElseSucceed(() => false))) &&
         (yield* (yield* NetService.NetService).hasListenerOnHost(entry.localPort, "127.0.0.1"));
       if (keepSlowForward) {
         yield* Effect.logWarning("ssh.environment.tunnel.existing.slow", {

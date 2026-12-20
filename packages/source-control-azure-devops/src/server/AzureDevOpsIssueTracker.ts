@@ -1,5 +1,9 @@
+/**
+ * Azure DevOps work items as an issue tracker, over `az`. Work items belong to a project, so the
+ * scope is `organization/project` and every call names the organization. Listing is a WIQL
+ * query paged by a `(changedDate, id)` keyset cursor, because WIQL has no offset.
+ */
 import * as Cache from "effect/Cache";
-import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -51,6 +55,11 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
+/**
+ * Everything granted. Azure states no permission anywhere `az boards` reaches: the answer lives
+ * in the security namespaces, behind identity descriptors that would be several calls per work
+ * item to resolve. Controls stay live and a viewer who may not use one is told so by Azure.
+ */
 const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   setState: true,
   comment: true,
@@ -68,12 +77,6 @@ const UPDATE_PAGE_LIMIT = 5;
 const LINKED_PULL_REQUEST_LIMIT = 10;
 /** Which work item type a new issue is filed as, in order of preference across the stock processes. */
 const CREATE_TYPES = ["Issue", "Bug", "Task", "User Story", "Product Backlog Item"];
-
-class WorkflowKey extends Data.Class<{
-  readonly cwd: string;
-  readonly organization: string;
-  readonly project: string;
-}> {}
 
 const LIST_FIELDS = [
   "System.Id",
@@ -119,7 +122,7 @@ const decodeMembers = Schema.decodeUnknownResult(
         uniqueName: Schema.String,
         displayName: Schema.optional(Schema.NullOr(Schema.String)),
         imageUrl: Schema.optional(Schema.NullOr(Schema.String)),
-        isContainer: Schema.optional(Schema.Boolean),
+        isContainer: Schema.optional(Schema.NullOr(Schema.Boolean)),
       }),
     }),
   ),
@@ -147,8 +150,7 @@ function parseScope(
     return project === undefined ? null : { organization: `https://${host}`, project };
   }
   if (parts.length !== 2) return null;
-  const [organization, project] = parts;
-  if (organization === undefined || project === undefined) return null;
+  const [organization, project] = parts as [string, string];
   return { organization: `https://${host}/${encodeURIComponent(organization)}`, project };
 }
 
@@ -190,9 +192,7 @@ function stateClause(state: "all" | "open" | "closed", closedStates: ClosedState
 /** `<iso date the list is sorted by>|<id>` of the last row handed over, where the next page starts. */
 function parseCursor(cursor: string): { readonly date: string; readonly id: number } | null {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([1-9]\d{0,9})$/.exec(cursor);
-  const date = match?.[1];
-  const id = match?.[2];
-  return date === undefined || id === undefined ? null : { date, id: Number(id) };
+  return match === null ? null : { date: match[1]!, id: Number(match[2]) };
 }
 
 function reasonFor(error: AzureDevOpsCli.AzureDevOpsCliError): IssueTrackerError["reason"] {
@@ -277,16 +277,15 @@ export const make: Effect.Effect<
         Effect.mapError(fail(input.operation)),
       );
 
+  /** One answer of `azure.executeAll`, as `run` would have returned it. */
   const ran = (
     operation: string,
-    result: Effect.Success<ReturnType<typeof azure.executeAll>>[number] | undefined,
+    result: Effect.Success<ReturnType<typeof azure.executeAll>>[number],
   ) =>
-    result === undefined
-      ? Effect.fail(unreadable(operation, "Missing Azure read result"))
-      : Effect.fromResult(result).pipe(
-          Effect.map((output) => output.stdout.trim()),
-          Effect.mapError(fail(operation)),
-        );
+    Effect.fromResult(result).pipe(
+      Effect.map((output) => output.stdout.trim()),
+      Effect.mapError(fail(operation)),
+    );
 
   const decoded =
     <A>(operation: string, decode: (raw: string) => Result.Result<A, unknown>) =>
@@ -382,33 +381,28 @@ export const make: Effect.Effect<
 
   // Shares one in-flight workflow read per project; only a success replaces the cached states.
   const workflowReads = yield* Cache.makeWith(
-    (key: WorkflowKey) =>
-      workItemTypes({
-        cwd: key.cwd,
-        organization: key.organization,
-        project: key.project,
-        operation: "listIssues",
-      }).pipe(
+    (key: string) => {
+      const [cwd, organization, project] = JSON.parse(key) as [string, string, string];
+      return workItemTypes({ cwd, organization, project, operation: "listIssues" }).pipe(
         Effect.map(closedStateNames),
         Effect.tap((closed) => Cache.set(listClosedStates, key, closed)),
-      ),
+      );
+    },
     { capacity: Infinity, timeToLive: () => Duration.zero },
   );
   // Each `az` call costs seconds of startup, and a project's states rarely change.
-  const listClosedStates: Cache.Cache<WorkflowKey, ClosedStates, IssueTrackerError> =
-    yield* Cache.makeWith((key: WorkflowKey) => Cache.get(workflowReads, key), {
+  const listClosedStates: Cache.Cache<string, ClosedStates, IssueTrackerError> =
+    yield* Cache.makeWith((key: string) => Cache.get(workflowReads, key), {
       capacity: 256,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? CLOSED_STATES_TTL : Duration.zero),
     });
 
+  // Details that load together share one in-flight workflow read per project; none is kept.
   const detailTypes = yield* Cache.makeWith(
-    (key: WorkflowKey) =>
-      workItemTypes({
-        cwd: key.cwd,
-        organization: key.organization,
-        project: key.project,
-        operation: "getIssue",
-      }),
+    (key: string) => {
+      const [cwd, organization, project] = JSON.parse(key) as [string, string, string];
+      return workItemTypes({ cwd, organization, project, operation: "getIssue" });
+    },
     { capacity: Infinity, timeToLive: () => Duration.zero },
   );
 
@@ -584,10 +578,13 @@ export const make: Effect.Effect<
                         url: pullRequest.url,
                         state: pullRequest.state,
                         isDraft: pullRequest.isDraft,
+                        // Azure links a pull request to a work item but never says whether completing
+                        // it resolves the item; that lives in a completion option nothing reports.
                         closesIssue: false,
                       },
                     ],
               ),
+              // A link to a pull request this account cannot see is left out, not a failed detail.
               Effect.catchIf(
                 (error) => error.reason === "not-found",
                 () => Effect.succeed([]),
@@ -670,11 +667,7 @@ export const make: Effect.Effect<
       const dateField = created ? "[System.CreatedDate]" : "[System.ChangedDate]";
       return yield* scoped("listIssues", input).pipe(
         Effect.flatMap((scope) => {
-          const key = new WorkflowKey({
-            cwd: input.cwd,
-            organization: scope.organization,
-            project: scope.project,
-          });
+          const key = JSON.stringify([input.cwd, scope.organization, scope.project]);
           const refresh = cursor === undefined && input.refresh === true;
           const closed = refresh ? Cache.get(workflowReads, key) : Cache.get(listClosedStates, key);
           return closed.pipe(Effect.map((closed) => ({ scope, closed })));
@@ -760,19 +753,14 @@ export const make: Effect.Effect<
     getIssue: (input) =>
       target("getIssue", input).pipe(
         Effect.flatMap(
-          Effect.fn("AzureDevOpsIssueTracker.getIssue")(function* (scope) {
+          Effect.fnUntraced(function* (scope) {
             const at = { ...scope, cwd: input.cwd, operation: "getIssue" };
             const typesRead = yield* Effect.cached(
-              Cache.get(
-                detailTypes,
-                new WorkflowKey({
-                  cwd: input.cwd,
-                  organization: scope.organization,
-                  project: scope.project,
-                }),
-              ),
+              Cache.get(detailTypes, encodeJson([input.cwd, scope.organization, scope.project])),
             );
             const closed = Effect.map(typesRead, closedStateNames);
+            // Every `az` call costs seconds of startup, so nothing that needs only the id waits on
+            // another read. A failed workflow read still decides the error, then the item's own.
             const [types, [itemRead, conversationRead], eventsRead] = yield* Effect.all(
               [
                 typesRead,
@@ -805,8 +793,10 @@ export const make: Effect.Effect<
             });
             return {
               ...item,
+              // Its type's own entry, so the category is the one that type gives the name.
               state: states.find((state) => state.name === item.state.name) ?? item.state,
               states,
+              // Nothing cheap names the viewer here; the service already read it per host.
               viewer: null,
               viewerPermissions: VIEWER_PERMISSIONS,
               comments: conversation.comments,
@@ -921,9 +911,7 @@ export const make: Effect.Effect<
 
     update: (input) =>
       target("update", input).pipe(
-        Effect.flatMap((scope) =>
-          fieldArgs("update", input).pipe(Effect.map((fields) => ({ scope, fields }))),
-        ),
+        Effect.zipWith(fieldArgs("update", input), (scope, fields) => ({ scope, fields })),
         // `az` names a work item by id alone, so the read proves the item is the scope's own; it
         // also names the field the item keeps its text in.
         Effect.flatMap(({ scope, fields }) =>
@@ -984,10 +972,9 @@ export const make: Effect.Effect<
             operation: "setState",
             closed: Effect.succeed(new Set()),
           }).pipe(
-            Effect.flatMap((item) =>
-              workItemTypes({ ...scope, cwd: input.cwd, operation: "setState" }).pipe(
-                Effect.map((types) => workItemStates(types, item)),
-              ),
+            Effect.zipWith(
+              workItemTypes({ ...scope, cwd: input.cwd, operation: "setState" }),
+              (item, types) => workItemStates(types, item),
             ),
             Effect.filterOrFail(
               (states) => states.some((state) => state.name === input.state),

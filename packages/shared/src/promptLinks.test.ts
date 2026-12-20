@@ -12,7 +12,6 @@ import {
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
-import { LEGACY_APP_SCHEME, UPSTREAM_REPOSITORY_NAME } from "./legacyNames.ts";
 import { hostedThreadLink } from "./threadLinks.ts";
 
 describe("sanitizeLinkedPrompt", () => {
@@ -27,7 +26,8 @@ describe("sanitizeLinkedPrompt", () => {
       hiddenCharacters: 0,
     });
   });
-  it("[control:sync-linked-indentation] keeps code indentation and trims a one-line prompt", () => {
+
+  it("[control:sync-linked-indentation] keeps the first line's indentation of a multiline prompt", () => {
     expect(sanitizeLinkedPrompt('\n    if ready:\n        print("go")\n')).toEqual({
       text: '    if ready:\n        print("go")',
       hiddenCharacters: 0,
@@ -87,15 +87,7 @@ describe("parseNewThreadLink", () => {
     expect(parseThreadLinkPrompt("?prompt=%E2%80%8B").ok).toBe(false);
     expect(parseNewThreadLink("?prompt=x&repo=a/b", noSourceControl).ok).toBe(false);
     expect(parseNewThreadLink("?pr=a/b/1", noSourceControl).ok).toBe(false);
-    const longPrompt = `?prompt=${"x".repeat(8_001)}`;
-    expect(parseNewThreadLink(longPrompt, noSourceControl, "de-DE")).toEqual({
-      ok: false,
-      error: "This prompt is longer than 8.000 characters, so CoCode did not open it.",
-    });
-    expect(parseThreadLinkPrompt(longPrompt, "en-US")).toEqual({
-      ok: false,
-      error: "This prompt is longer than 8,000 characters, so CoCode did not open it.",
-    });
+    expect(parseNewThreadLink(`?prompt=${"x".repeat(8_001)}`, noSourceControl).ok).toBe(false);
   });
 });
 
@@ -156,7 +148,6 @@ describe("link round trips", () => {
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cocode://new?prompt=hi")).toBe("/new?prompt=hi");
-    expect(promptLinkAppPath(`${LEGACY_APP_SCHEME}://new?prompt=hi`)).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("cocode-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
@@ -167,10 +158,23 @@ describe("link round trips", () => {
     expect(promptLinkAppPath("https://code.comonad.co.uk/threads/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
+    // The web app's own thread route, reloaded, is no link.
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1")).toBeNull();
     expect(promptLinkAppPath("https://code.comonad.co.uk/threads/env-1")).toBeNull();
     expect(promptLinkAppPath("https://code.comonad.co.uk/settings/general")).toBeNull();
     expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
     expect(promptLinkAppPath("cocode://app/index.html")).toBeNull();
+  });
+
+  it("maps links in browsers without URL.canParse, such as Safari before 17", () => {
+    const canParse = URL.canParse;
+    Reflect.deleteProperty(URL, "canParse");
+    try {
+      expect(promptLinkAppPath("https://code.comonad.co.uk/new?prompt=hi")).toBe("/new?prompt=hi");
+      expect(promptLinkAppPath("https://code.comonad.co.uk/")).toBeNull();
+      expect(promptLinkAppPath("not a url")).toBeNull();
+    } finally {
+      URL.canParse = canParse;
+    }
   });
 });

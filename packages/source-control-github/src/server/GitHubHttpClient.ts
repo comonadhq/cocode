@@ -82,6 +82,7 @@ export const layer = Layer.effect(
       }),
     );
   }).pipe(
+    // Resolve the gh CLI socket concurrently with server boot; only GitHub requests await it.
     Effect.forkScoped,
     Effect.map((configuredClient) =>
       HttpClient.makeWith(

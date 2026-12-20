@@ -145,6 +145,7 @@ export function diffFileSection(patch: string, path: string): string | null {
   while (start !== -1) {
     const end = nextEntry(patch, start);
     const section = end === -1 ? patch.slice(start) : patch.slice(start, end);
+    // Only the header names the file; hunks can be megabytes.
     const hunk = section.indexOf("\n@@");
     const [entry] = parseEntries(hunk === -1 ? section : section.slice(0, hunk));
     if (entry !== undefined && (entry.newPath ?? entry.oldPath) === path) return section;
@@ -155,6 +156,16 @@ export function diffFileSection(patch: string, path: string): string | null {
 
 /** Cuts hunk lines past `maxLength` and says how much was cut; headers stay whole. */
 export function truncateLongDiffLines(patch: string, maxLength: number): string {
+  // Jump across groups of short lines without allocating a string per line.
+  if (Number.isSafeInteger(maxLength) && maxLength >= 0) {
+    let start = 0;
+    while (start + maxLength + 1 < patch.length) {
+      const newline = patch.lastIndexOf("\n", start + maxLength + 1);
+      if (newline < start) break;
+      start = newline + 1;
+    }
+    if (patch.length - start <= maxLength + 1) return patch;
+  }
   let inBody = false;
   return patch
     .split("\n")

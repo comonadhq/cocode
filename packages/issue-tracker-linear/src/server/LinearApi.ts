@@ -1,3 +1,8 @@
+/**
+ * Linear's GraphQL API, signed with the API key saved in Settings. The operations live in
+ * `LinearApi.graphql` and their client is generated (`vp run generate`). A rate-limit refusal
+ * arrives as HTTP 429 or as a `RATELIMITED` GraphQL error on a 400; both map to `rate-limited`.
+ */
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -22,7 +27,7 @@ import type {
   IssueCreateInput,
   IssueFilter,
   IssueUpdateInput,
-} from "../../schema/generated/linear.graphql.ts";
+} from "../../schema/linear.graphql.ts";
 import {
   LinearApiGraphQLGroup,
   type Attachment,
@@ -35,16 +40,16 @@ import {
   type CoCodeIssue,
   type CoCodeTeam,
   type Template,
-} from "./generated/LinearApi.graphql.ts";
+} from "./LinearApi.graphql.ts";
 
-export type { IssueFilter } from "../../schema/generated/linear.graphql.ts";
+export type { IssueFilter } from "../../schema/linear.graphql.ts";
 export type {
   LinearComment,
   LinearIssue,
   LinearReaction,
   LinearUser,
-} from "./generated/LinearApi.graphql.ts";
-export type { LinearWorkflowState } from "./generated/LinearApi.graphql.ts";
+} from "./LinearApi.graphql.ts";
+export type { LinearWorkflowState } from "./LinearApi.graphql.ts";
 export type LinearAttachment = Attachment;
 export type LinearHistoryEntry = IssueHistory;
 
@@ -73,7 +78,7 @@ export interface LinearTemplate extends Omit<Template, "templateData"> {
 }
 
 type LinearTeamDetail = CoCodeTeam.Result["teams"]["nodes"][number];
-type LinearIssueDetail = NonNullable<CoCodeIssue.Result["issue"]>;
+type LinearIssueDetail = Omit<NonNullable<CoCodeIssue.Result["issue"]>, "allLabels">;
 
 /** The team with the workspace-wide labels that any of its issues may also carry. */
 export interface LinearTeamScope {
@@ -301,7 +306,6 @@ export const make = Effect.gen(function* () {
   const listIssues: LinearApi["Service"]["listIssues"] = (input) =>
     call("listIssues", (linear) =>
       linear.CoCodeIssues({
-        labelCount: 50,
         first: input.first,
         after: input.after ?? null,
         filter: input.filter,
@@ -315,10 +319,9 @@ export const make = Effect.gen(function* () {
     );
 
   const getIssue: LinearApi["Service"]["getIssue"] = (identifier, comments) =>
-    call("getIssue", (linear) =>
-      linear.CoCodeIssue({ id: identifier, comments, labelCount: 250 }),
-    ).pipe(
-      Effect.map((data) => data.issue),
+    call("getIssue", (linear) => linear.CoCodeIssue({ id: identifier, comments })).pipe(
+      // Label edits replace the whole set, so the detail carries every label, not the first 50.
+      Effect.map(({ issue: { allLabels, ...issue } }) => ({ ...issue, labels: allLabels })),
       // Linear answers an unknown identifier with an error and no data, not with null.
       Effect.catchIf(
         (error) => error.reason === "failed" && /not found/i.test(error.detail),

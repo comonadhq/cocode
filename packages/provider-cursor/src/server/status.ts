@@ -27,7 +27,7 @@ import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
 import packageJson from "../../package.json" with { type: "json" };
 
 const CURSOR_PRESENTATION = {
-  displayName: "Cursor",
+  displayName: "Grok Build",
   supportsConversationRollback: true,
   showInteractionModeToggle: true,
 } as const;
@@ -55,7 +55,7 @@ export const buildInitialCursorProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Cursor is disabled in CoCode settings.",
+        message: "Grok Build is disabled in CoCode settings.",
       },
     });
   }
@@ -197,10 +197,10 @@ function cursorSdkAuth(user: SDKUser | undefined, type: "api-key" | "browser"): 
     type,
     label:
       type === "browser"
-        ? "Cursor account"
+        ? "Grok Build account"
         : apiKeyName
-          ? `Cursor API key (${apiKeyName})`
-          : "Cursor API key",
+          ? `Grok Build API key (${apiKeyName})`
+          : "Grok Build API key",
     ...(email ? { email } : {}),
   };
 }
@@ -223,7 +223,7 @@ function joinProviderMessages(...messages: ReadonlyArray<string | undefined>): s
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-export function buildCursorProviderSnapshot(input: {
+function buildCursorProviderSnapshot(input: {
   readonly checkedAt: string;
   readonly cursorSettings: CursorSettings;
   readonly parsed: CursorProviderProbeResult;
@@ -271,7 +271,7 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Cursor is disabled in CoCode settings.",
+        message: "Grok Build is disabled in CoCode settings.",
       },
     });
   }
@@ -288,7 +288,7 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
         version: null,
         status: "error",
         auth: { status: "unauthenticated" },
-        message: "Sign in with Cursor or add CURSOR_API_KEY in provider settings.",
+        message: "Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
       },
     });
   }
@@ -299,9 +299,14 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
     CURSOR_SDK_CATALOG_TIMEOUT_MS,
     environment,
   );
-  const catalogResult = yield* sdkCatalog
-    .read(sdkApiKey)
-    .pipe(Effect.timeoutOption(timeoutMs), Effect.result);
+  const readCatalog = Effect.suspend(() => sdkCatalog.read(sdkApiKey)).pipe(
+    Effect.timeoutOption(timeoutMs),
+  );
+  // api.cursor.com latency is intermittent; one slow read should not flip the provider to error.
+  const catalogResult = yield* readCatalog.pipe(
+    Effect.filterOrElse(Option.isSome, () => readCatalog),
+    Effect.result,
+  );
 
   if (Result.isFailure(catalogResult)) {
     yield* Effect.logWarning("Cursor SDK catalog probe failed", {
@@ -312,13 +317,13 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
     if (failure.authenticationFailure) {
       message =
         authenticationType === "browser"
-          ? "Cursor sign-in expired or was rejected. Sign in again in provider settings."
+          ? "Grok Build sign-in expired or was rejected. Sign in again in provider settings."
           : "Cursor SDK authentication failed. Check CURSOR_API_KEY.";
     } else if (failure.planRequired) {
       message =
         authenticationType === "browser"
-          ? "Cursor needs a paid plan to run in CoCode. Upgrade this account or sign in with a different one."
-          : "Cursor needs a paid plan to run in CoCode. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.";
+          ? "Grok Build needs a paid plan to run in CoCode. Upgrade this account or sign in with a different one."
+          : "Grok Build needs a paid plan to run in CoCode. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.";
     }
     return buildServerProvider({
       presentation: CURSOR_PRESENTATION,

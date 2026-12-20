@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { CliArgsString, isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
 import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
 
@@ -27,7 +27,7 @@ export const ManagedProviderInstance = Schema.Struct({
     ),
   ),
   binaryPath: Schema.optionalKey(TrimmedNonEmptyString),
-  launchArgs: Schema.optionalKey(TrimmedNonEmptyString),
+  launchArgs: Schema.optionalKey(CliArgsString.check(isNonBlank)),
 });
 export type ManagedProviderInstance = typeof ManagedProviderInstance.Type;
 
@@ -64,6 +64,8 @@ export const ManagedPolicyLimits = Schema.Struct({
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   /** `false` turns a project's `worktreeLayout` commands off: none runs, approved or not. */
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
+  /** `false` turns links to other environments off, existing ones included; they can still be unlinked. */
+  linkedEnvironments: Schema.optionalKey(Schema.Boolean),
   providers: Schema.optionalKey(ManagedProviderLimits),
   updates: Schema.optionalKey(ManagedUpdatesPolicy),
 });
@@ -83,6 +85,7 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
   browserExtensions: Schema.optionalKey(Schema.Boolean),
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
+  linkedEnvironments: Schema.optionalKey(Schema.Boolean),
   providers: Schema.optionalKey(
     Schema.Struct({
       allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
@@ -120,6 +123,11 @@ export type ManagedPolicySummary = typeof ManagedPolicySummary.Type;
 /** The message every surface shows when the policy stops an update. */
 export function managedUpdatesMessage(organization: string): string {
   return `${organization} manages CoCode updates.`;
+}
+
+/** The message when the policy allows only stable releases. */
+export function managedNightlyDeniedMessage(organization: string): string {
+  return `${managedUpdatesMessage(organization)} Only stable releases can be installed.`;
 }
 
 /** Whether the policy locks `path`, a setting that holds it, or a setting inside it. */
@@ -183,6 +191,7 @@ const CAPABILITY_LABELS = {
   browserExtensions: "installing or running browser extensions",
   previewTunnel: "opening this machine's local servers on other devices",
   worktreeLayoutCommands: "project worktree layout commands",
+  linkedEnvironments: "linked environments",
 } as const;
 
 /** Why a capability is unavailable on an environment with `summary`, or undefined when allowed. */

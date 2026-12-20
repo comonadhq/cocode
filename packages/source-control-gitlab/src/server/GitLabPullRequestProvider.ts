@@ -1,9 +1,10 @@
 import { removeAgentCredits } from "@cocode/source-control-core/server/mergeMessage";
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { SourceControlProviderKind, VcsProcessExitError } from "@cocode/contracts";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import type {
   PullRequestActor,
   PullRequestCapabilities,
@@ -56,6 +57,12 @@ const UNAVAILABLE_REQUIREMENT = {
   unauthenticated: "GitLab CLI is not authenticated. Run `glab auth login` and retry.",
 };
 
+/**
+ * The actions `user.can_merge` answers for. Rebasing writes to the source branch rather than to
+ * the target, so it is not literally the same permission — but GitLab reports nothing narrower,
+ * and someone it will not let land this change has no business rewriting its branch either.
+ * Reverting pushes a branch to the target project, which the same permission covers.
+ */
 const MERGE_ACTIONS: ReadonlySet<string> = new Set([
   "merge",
   "update-branch",
@@ -96,7 +103,10 @@ const MERGE_REQUEST_DETAIL_TTL = Duration.minutes(1);
 /** A project's merge methods change in its settings, which nobody does between page views. */
 const PROJECT_MERGE_CAPABILITIES_TTL = Duration.minutes(15);
 const READ_CACHE_CAPACITY = 256;
+/** A host's GitLab version only changes on upgrade. */
 const GRAPHQL_LIST_SUPPORT_TTL = Duration.hours(1);
+
+const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 
 function gitLabProviderFailure(
   error: GitLabPullRequestCli.GitLabPullRequestCliError,
@@ -105,6 +115,13 @@ function gitLabProviderFailure(
   if (error._tag === "GitLabCliAuthenticationError") return { reason: "unauthenticated" };
   if (error._tag === "GitLabCliRateLimitError") return { reason: "rate-limited" };
   if (error._tag === "GitLabMergeRequestNotFoundError") return { reason: "not-found" };
+  if (
+    error._tag === "GitLabCliCommandError" &&
+    isVcsProcessExitError(error.cause) &&
+    error.cause.failureKind === "not-found"
+  ) {
+    return { reason: "not-found" };
+  }
   return { reason: "failed" };
 }
 
@@ -137,6 +154,7 @@ export const make = Effect.gen(function* () {
   const graphqlListSupport = yield* Cache.makeWith(
     (key: string) => {
       const [cwd, host] = JSON.parse(key) as [string, string | undefined];
+      // A host whose version read fails keeps failing it; remember REST rather than ask each poll.
       return cli.supportsGraphqlList({ cwd, host }).pipe(
         Effect.catchIf(
           (cause) =>
@@ -250,6 +268,7 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  // The rows were already read, so even a rate limit only leaves their states unknown.
   const listStates = (input: Parameters<typeof cli.getListStates>[0]) =>
     cli.getListStates(input).pipe(
       Effect.catch((error) =>
@@ -296,6 +315,7 @@ export const make = Effect.gen(function* () {
 
     listChangeRequests: (input) =>
       Cache.get(graphqlListSupport, JSON.stringify([input.cwd, input.host])).pipe(
+        // Without a known version the REST list still answers, only with fewer filters.
         Effect.orElseSucceed(() => false),
         Effect.flatMap((graphql) =>
           cli.listMergeRequests({
@@ -432,6 +452,7 @@ export const make = Effect.gen(function* () {
             editedAtByNoteId: new Map<string, string>(),
             botLogins: new Set<string>(),
           }),
+          // Fresh, not the cached detail: refs from before a push would mark every thread outdated.
           recoverRead(
             cli.getMergeRequestDetail({ ...input, downstreamChecks: false }).pipe(
               Effect.map((mergeRequest) => ({

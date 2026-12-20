@@ -1,6 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- writes template files into a real temp git checkout synchronously
 import * as NodeFS from "node:fs";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -57,8 +56,7 @@ const withRepository = <A, E>(
       git,
       write,
       commit,
-      readTemplate: (treeish = "main") =>
-        requirePresent(provider.readChangeRequestTemplate)({ cwd, treeish }),
+      readTemplate: (treeish = "main") => provider.readChangeRequestTemplate!({ cwd, treeish }),
     });
   }).pipe(
     Effect.scoped,

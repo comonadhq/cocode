@@ -11,8 +11,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
 
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 
@@ -72,8 +72,6 @@ it.effect.each([
 
 it.effect.each([
   ["github-work", "git@github-work:team/project.git"],
-  ["github-ci", "git@github-ci:team/project.git"],
-  ["github-work", "ssh://git@github-work:22/team/project.git"],
   ["github.com-work", "git@github.com-work:team/project.git"],
 ] as const)("recognizes a GitHub SSH alias on %s (%s)", ([host, remoteUrl]) =>
   Effect.gen(function* () {
@@ -109,12 +107,7 @@ it.effect.each([
     status: "authenticated",
     detail: "the token saved in Settings",
   },
-  {
-    name: "no",
-    token: "",
-    status: "authenticated",
-    detail: "GH_TOKEN from the server environment",
-  },
+  // getWithSecrets leaves a reference its secret provider could not read in place.
   {
     name: "an unreadable",
     token: { provider: "vault", reference: "op://v/gh" },

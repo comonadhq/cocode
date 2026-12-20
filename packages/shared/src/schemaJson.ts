@@ -42,10 +42,6 @@ const fromLenientJsonString = new SchemaTransformation.Transformation(
   SchemaGetter.stringifyJson(),
 );
 
-const prettyJsonString = SchemaGetter.parseJson<string>().pipe(
-  SchemaGetter.compose(SchemaGetter.stringifyJson({ space: 2 })),
-);
-
 export const fromLenientJson = <S extends Schema.Top>(schema: S) =>
   Schema.String.pipe(Schema.decodeTo(schema, fromLenientJsonString));
 
@@ -87,6 +83,7 @@ export function extractJsonObject(raw: string): string {
   }
 
   let firstObject: string | undefined;
+  let firstEmpty: string | undefined;
   for (let start = firstStart; start >= 0; start = trimmed.indexOf("{", start + 1)) {
     if (start !== firstStart && !/^\s*["/},]/.test(trimmed.slice(start + 1))) continue;
     const end = balancedObjectEnd(trimmed, start);
@@ -94,19 +91,18 @@ export function extractJsonObject(raw: string): string {
       continue;
     }
     const candidate = trimmed.slice(start, end + 1);
-    if (Exit.isSuccess(decodeLenientUnknown(candidate))) {
-      return candidate;
+    const decoded = decodeLenientUnknown(candidate);
+    if (Exit.isSuccess(decoded) && typeof decoded.value === "object" && decoded.value !== null) {
+      if (Object.keys(decoded.value).length > 0) {
+        return candidate;
+      }
+      firstEmpty ??= candidate;
     }
     firstObject ??= candidate;
   }
 
-  return firstObject ?? trimmed.slice(firstStart);
+  return firstEmpty ?? firstObject ?? trimmed.slice(firstStart);
 }
 
 export const fromJsonStringPretty = <S extends Schema.Top>(schema: S) =>
-  Schema.fromJsonString(schema).pipe(
-    Schema.encode({
-      decode: prettyJsonString,
-      encode: prettyJsonString,
-    }),
-  );
+  Schema.fromJsonString(schema, { space: 2 });

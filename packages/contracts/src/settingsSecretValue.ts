@@ -18,12 +18,11 @@ export type SettingsSecretValue = typeof SettingsSecretValue.Type;
 
 export const isSecretReference = Schema.is(SecretReference);
 
+/** Whether a reference appears anywhere in `value`, such as a settings patch or an RPC payload. */
 export function containsSecretReference(value: unknown): boolean {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    (isSecretReference(value) || Object.values(value).some(containsSecretReference))
-  );
+  if (value === null || typeof value !== "object") return false;
+  if (isSecretReference(value)) return true;
+  return Object.values(value).some(containsSecretReference);
 }
 
 /** The literal a credential setting holds, or `""` when it names a secret instead. */
@@ -72,6 +71,10 @@ interface SecretReferenceField {
   readonly keyed: boolean;
 }
 
+/**
+ * Fields of a settings struct typed `SettingsSecretValue`, or a record of it such as one value
+ * per host; any other schema has none.
+ */
 function secretReferenceSettingsFields(schema: Schema.Top): ReadonlyArray<SecretReferenceField> {
   if (!SchemaAST.isObjects(schema.ast)) return [];
   return schema.ast.propertySignatures.flatMap<SecretReferenceField>(({ name, type }) => {

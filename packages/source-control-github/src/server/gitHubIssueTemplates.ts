@@ -6,7 +6,7 @@ import { parse as parseYaml } from "yaml";
 import { IssueTrackerKind, TrimmedNonEmptyString, type IssueTemplate } from "@cocode/contracts";
 import { IssueTrackerError } from "@cocode/source-control-core/server/IssueTracker";
 
-import type * as Issues from "./generated/issues.graphql.ts";
+import type * as Issues from "./issues.graphql.ts";
 import { toIssueTemplates } from "./gitHubIssueJson.ts";
 
 const YamlScalar = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]).pipe(

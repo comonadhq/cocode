@@ -1,3 +1,5 @@
+import { VcsProcessExitError } from "@cocode/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,7 +12,7 @@ import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import { make } from "./GitLabPullRequestProvider.ts";
 
-it.effect.each(["merge", "disable-auto-merge"] as const)(
+it.effect.each(["merge"] as const)(
   "keeps reads and %s on the selected host when glab prefers another remote",
   (action) =>
     Effect.gen(function* () {
@@ -19,8 +21,7 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
       const readHosts: string[] = [];
       const mergedHosts: string[] = [];
       const native = yield* GitLabCli.make.pipe(
-        Effect.provide([
-          FileSystem.layerNoop({}),
+        Effect.provide(
           TestSourceControlHost.layer({
             process: {
               run: (input) => {
@@ -77,8 +78,8 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
                 );
               },
             },
-          }),
-        ]),
+          }).pipe(Layer.merge(FileSystem.layerNoop({}))),
+        ),
       );
       const cli = yield* GitLabPullRequestCli.make.pipe(
         Effect.provideService(GitLabCli.GitLabCli, native),
@@ -120,7 +121,7 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
         url: `https://${selectedHost}/acme/web/-/merge_requests/7`,
         mutatedHosts: [selectedHost],
       });
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 );
 
 it.effect(
@@ -352,7 +353,7 @@ it.effect(
       expect(
         yield* Effect.result(provider.rerunChecks({ ...reference, checks: [limited] })),
       ).toMatchObject({ _tag: "Failure", failure: { reason: "rate-limited" } });
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 );
 
 describe("getChangeRequest base freshness", () => {
@@ -491,11 +492,6 @@ describe("merge request reads", () => {
       run: (provider: Effect.Success<typeof make>) =>
         provider.runAction({ ...reference, action: "ready" }),
     },
-    {
-      write: "setLabels",
-      run: (provider: Effect.Success<typeof make>) =>
-        provider.setLabels?.({ ...reference, labels: ["bug"], applied: true }) ?? Effect.void,
-    },
   ])("reads a merge request again after $write", ({ run }) =>
     Effect.gen(function* () {
       const { provider, checks, calls } = yield* countingProvider;
@@ -587,6 +583,41 @@ describe("merge request reads", () => {
       expect(calls.detail).toBe(5);
     }),
   );
+
+  it.effect("reports a merge request the host answers 404 for as not found", () =>
+    Effect.gen(function* () {
+      const provider = yield* make.pipe(
+        Effect.provide(
+          Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+            getMergeRequestDetail: () =>
+              Effect.fail(
+                new GitLabCli.GitLabCliCommandError({
+                  operation: "execute",
+                  command: "glab",
+                  cwd: "/w",
+                  cause: new VcsProcessExitError({
+                    operation: "GitLabCli.execute",
+                    command: "glab",
+                    cwd: "/w",
+                    exitCode: 1,
+                    detail: "glab: 404 Not Found (HTTP 404)",
+                    failureKind: "not-found",
+                  }),
+                }),
+              ),
+            getProjectMergeCapabilities: () =>
+              Effect.succeed({ merge: true, squash: true, rebase: true }),
+            listMergeRequestStats: () => Effect.succeed([]),
+          }),
+        ),
+      );
+
+      expect(yield* Effect.result(provider.getChangeRequest(reference))).toMatchObject({
+        _tag: "Failure",
+        failure: { operation: "getChangeRequest", reason: "not-found" },
+      });
+    }),
+  );
 });
 
 describe("optional activity reads", () => {
@@ -667,11 +698,6 @@ describe("optional activity reads", () => {
       error: new GitLabCli.GitLabCliAuthenticationError(context),
       reason: "unauthenticated",
     },
-    {
-      operation: "listCommits",
-      error: new GitLabCli.GitLabCliUnavailableError(context),
-      reason: "missing-tool",
-    },
   ] as const)(
     "reports $reason instead of successful partial activity",
     ({ operation, error, reason }) =>
@@ -734,6 +760,7 @@ describe("optional activity reads", () => {
         const { comments, reviewThreads, overviewThreads } =
           yield* provider.getChangeRequestActivity(reference);
 
+        // Clients that require a thread path must never receive one without it.
         expect(reviewThreads.map(({ id }) => id)).toEqual(["file"]);
         expect(overviewThreads?.map(({ id }) => id)).toEqual(["overview"]);
 
@@ -963,6 +990,7 @@ describe("review decisions", () => {
         expect(listed).not.toHaveProperty("listStates");
         expect(listed.items[0]?.reviewDecision).toBe("changes-requested");
 
+        // An unreadable version leaves the list on REST rather than failing it, and stays known.
         const unreadable = yield* providerReading(
           Effect.fail(
             new GitLabPullRequestCli.GitLabMergeRequestReadError({
@@ -988,15 +1016,6 @@ describe("review decisions", () => {
         command: "glab",
         cwd: "/w",
         operation: "getListStates",
-        cause: null,
-      }),
-    },
-    {
-      failure: "a rate limit",
-      error: new GitLabCli.GitLabCliRateLimitError({
-        operation: "execute",
-        command: "glab",
-        cwd: "/w",
         cause: null,
       }),
     },

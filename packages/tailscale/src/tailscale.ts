@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot remove an empty directory nonrecursively.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem.remove cannot remove an empty directory nonrecursively.
 import * as NodeFSP from "node:fs/promises";
 import { ExecutionEnvironmentDescriptor } from "@cocode/contracts";
 import { isWindowsRenameLock } from "@cocode/shared/atomicWrite";
@@ -1319,12 +1319,15 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
 export const layerTailscaleServeOwnership = (stateDir: string) =>
   Layer.effect(TailscaleServeOwnership, makeTailscaleServeOwnership(stateDir));
 
+const TAILSCALE_SERVE_REPAIR_INTERVAL = Duration.seconds(30);
+
 export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(function* (input: {
   readonly localPort: number;
   readonly localHost: string;
   readonly servePort: number;
 }) {
   const ownership = yield* TailscaleServeOwnership;
+  const platform = yield* HostProcess.Platform;
   const leaseRef = yield* Ref.make<TailscaleServeLease | null>(null);
   const { localPort, localHost, servePort } = input;
   const readHolder = readTailscaleServeRootHolder(servePort, {
@@ -1356,6 +1359,12 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
         ),
         Effect.as("published" as const),
         Effect.catch((cause) => {
+          // A route an earlier run left on this port already reaches this server. Setting it
+          // again can fail without a Tailscale operator while the route still serves.
+          if (holder === "ours") {
+            return Effect.succeed("published" as const);
+          }
+          // Only an install that cannot proxy to this host fails the same way every time.
           const permanent =
             cause._tag === "TailscaleCommandExitError" &&
             cause.stderrDiagnostic === "unsupported-target";
@@ -1373,20 +1382,27 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
         Effect.flatMap((lease) =>
           lease === null
             ? Effect.void
-            : ownership
-                .release(lease)
-                .pipe(
-                  Effect.tap((closure) =>
-                    closure === "closed"
-                      ? Effect.logInfo("Tailscale Serve disabled", { servePort })
-                      : Effect.void,
-                  ),
+            : ownership.release(lease).pipe(
+                Effect.tap((closure) =>
+                  closure === "closed"
+                    ? Effect.logInfo("Tailscale Serve disabled", { servePort })
+                    : Effect.void,
                 ),
+                platform === "darwin"
+                  ? (cleanup) => cleanup.pipe(Effect.interruptible, Effect.timeout("750 millis"))
+                  : (cleanup) => cleanup,
+                Effect.catch((cause) =>
+                  Effect.logWarning("Failed to disable Tailscale Serve", {
+                    cause,
+                    servePort,
+                  }),
+                ),
+              ),
         ),
       ),
   );
   if (initial === "unsupported") return false;
-  yield* Effect.sleep("30 seconds").pipe(
+  yield* Effect.sleep(TAILSCALE_SERVE_REPAIR_INTERVAL).pipe(
     Effect.andThen(readHolder),
     Effect.flatMap((holder) =>
       holder === "none" || holder === "dead"
