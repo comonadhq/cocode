@@ -287,7 +287,7 @@ describe("OtelEnvironment", () => {
         cocodeUrl: undefined,
         expected: {
           url: "http://settings:4318/v1/logs",
-          export: cocodeExport,
+          export: { ...cocodeExport, headers: undefined },
           source: "settings" as const,
         },
       },
@@ -309,7 +309,7 @@ describe("OtelEnvironment", () => {
         bootstrapUrl: " http://settings:4318/v1/logs ",
         expected: {
           url: "http://settings:4318/v1/logs",
-          export: cocodeExport,
+          export: { ...cocodeExport, headers: undefined },
           source: "settings" as const,
         },
       },
