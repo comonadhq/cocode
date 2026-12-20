@@ -180,9 +180,13 @@ const TurnReadHint = Schema.Struct({
   threadId: ThreadId,
   branch: Schema.NullOr(Schema.String),
   defaultBranch: Schema.optional(Schema.NullOr(Schema.String)),
+  probeDefaultBranch: Schema.optionalKey(Schema.Boolean),
   explicitWorkScope: Schema.NullOr(WorkScopeId),
 });
 export type TurnReadHint = typeof TurnReadHint.Type;
+const decodeTurnSources = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ source: Schema.Literals(["full", "branch"]) })),
+);
 
 export type ActivePartitionState = Extract<PartitionState, { readonly kind: "active" }>;
 
@@ -224,6 +228,7 @@ export type FreshStoreSnapshot =
       readonly partition: ActivePartitionState;
       readonly link: ProjectLink;
       readonly cache: CacheSnapshot;
+      readonly branchCandidate?: true;
     };
 
 export interface BodyFetchLinkWitness {
@@ -1949,7 +1954,10 @@ const make = Effect.gen(function* () {
     link: ProjectLink,
     controls: AccountControlState,
     turn: TurnReadHint | undefined,
-  ): Effect.fn.Return<ScopedCacheKey["sources"], SqlError.SqlError> {
+  ): Effect.fn.Return<
+    ScopedCacheKey["sources"] | "branch",
+    SqlError.SqlError | Schema.SchemaError
+  > {
     if (
       turn === undefined ||
       turn.explicitWorkScope !== null ||
@@ -1965,20 +1973,27 @@ const make = Effect.gen(function* () {
       return "full";
     const branch =
       turn.defaultBranch === null || turn.branch === turn.defaultBranch ? null : turn.branch;
-    const candidates = yield* sql`
-      SELECT 1 FROM shared_context_cache
+    const [candidate] = yield* decodeTurnSources(
+      yield* sql`
+      SELECT 'full' AS source FROM shared_context_cache
       WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
         AND scope_environment_id IS NULL
       UNION ALL
-      SELECT 1 FROM shared_context_cache
+      SELECT 'full' AS source FROM shared_context_cache
       WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
         AND scope_environment_id = ${link.environmentId} AND scope_thread_id = ${turn.threadId}
       UNION ALL
-      SELECT 1 FROM shared_context_cache
+      SELECT 'branch' AS source FROM shared_context_cache
       WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
         AND scope_branch = ${branch}
-      LIMIT 1`;
-    return candidates.length === 0 ? "project-only" : "full";
+      LIMIT 1`,
+    );
+    if (candidate === undefined) return "project-only";
+    return candidate.source === "branch" &&
+      turn.defaultBranch === undefined &&
+      turn.probeDefaultBranch
+      ? "branch"
+      : "full";
   });
   const readScopedCache = Effect.fn("SharedContextStore.readScopedCache")(function* (
     partition: ActivePartitionState,
@@ -2303,7 +2318,11 @@ const make = Effect.gen(function* () {
             controls,
             parsed.turn,
           );
-          const cache = yield* readScopedCache(partition, link.sharedProjectId, sourceRead);
+          const cache = yield* readScopedCache(
+            partition,
+            link.sharedProjectId,
+            sourceRead === "branch" ? "project-only" : sourceRead,
+          );
           if (cache === null)
             return {
               kind: "no-cache",
@@ -2316,6 +2335,7 @@ const make = Effect.gen(function* () {
             partition,
             link,
             cache,
+            ...(sourceRead === "branch" ? { branchCandidate: true } : {}),
           } satisfies FreshStoreSnapshot;
         }),
       );

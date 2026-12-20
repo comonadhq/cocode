@@ -156,6 +156,7 @@ export type FreshView =
       readonly partition: Store.ActivePartitionState;
       readonly link: ProjectLink;
       readonly cache: CacheSnapshot;
+      readonly defaultBranch?: string | null | undefined;
       readonly freshness: Freshness;
     };
 
@@ -461,6 +462,27 @@ const make = Effect.gen(function* () {
   const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
   const gitWorkflow = yield* Effect.serviceOption(GitWorkflowService.GitWorkflowService);
   const runner = yield* Effect.serviceOption(DistillRunner.DistillRunner);
+  const lookupDefaultBranch = Effect.fn("SharedContext.lookupDefaultBranch")(function* (
+    localProjectId: ProjectId,
+    worktreePath?: string | null,
+  ) {
+    if (Option.isNone(gitWorkflow)) return null;
+    let cwd = worktreePath ?? null;
+    if (cwd === null && Option.isSome(projectStore)) {
+      const project = yield* projectStore.value
+        .get(localProjectId)
+        .pipe(Effect.catchCause(() => Effect.succeedNone));
+      cwd = Option.isSome(project) ? project.value.workspaceRoot : null;
+    }
+    if (cwd === null) return null;
+    const resolved = cwd;
+    return yield* gitWorkflow.value.resolvePrimaryRemoteName(resolved).pipe(
+      Effect.flatMap((remoteName) =>
+        gitWorkflow.value.resolveDefaultBranchName(resolved, remoteName),
+      ),
+      Effect.catchCause(() => Effect.succeed(null)),
+    );
+  });
   const resolveDefaultBranch = Effect.fn("SharedContext.resolveDefaultBranch")(function* (input: {
     readonly explicit: string | null | undefined;
     readonly cache: CacheSnapshot;
@@ -474,7 +496,6 @@ const make = Effect.gen(function* () {
   }) {
     if (input.explicit !== undefined) return input.explicit;
     if (input.branch === null || input.explicitWorkScope !== null) return null;
-    if (Option.isNone(gitWorkflow)) return null;
     if (
       !candidateHasForeignBranchMatch(input.cache, {
         sharedProjectId: input.sharedProjectId,
@@ -484,21 +505,7 @@ const make = Effect.gen(function* () {
       })
     )
       return null;
-    let cwd = input.worktreePath ?? null;
-    if (cwd === null && Option.isSome(projectStore)) {
-      const project = yield* projectStore.value
-        .get(input.localProjectId)
-        .pipe(Effect.catchCause(() => Effect.succeedNone));
-      cwd = Option.isSome(project) ? project.value.workspaceRoot : null;
-    }
-    if (cwd === null) return null;
-    const resolved = cwd;
-    return yield* gitWorkflow.value.resolvePrimaryRemoteName(resolved).pipe(
-      Effect.flatMap((remoteName) =>
-        gitWorkflow.value.resolveDefaultBranchName(resolved, remoteName),
-      ),
-      Effect.catchCause(() => Effect.succeed(null)),
-    );
+    return yield* lookupDefaultBranch(input.localProjectId, input.worktreePath);
   });
   const scope = yield* Effect.scope;
   const services = yield* Effect.context<Effect.Services<typeof SharedContextWorkers.syncOnce>>();
@@ -620,11 +627,21 @@ const make = Effect.gen(function* () {
           : yield* Deferred.await(done).pipe(Effect.timeoutOption(budgetMs));
       step = Option.getOrNull(waited);
     }
-    const snapshot = yield* store.readFreshSnapshot({
-      environmentId: input.environmentId,
-      localProjectId: input.projectId,
-      turn: input.turn,
+    const destination = { environmentId: input.environmentId, localProjectId: input.projectId };
+    const turn = input.turn;
+    let defaultBranch = turn?.defaultBranch;
+    let snapshot = yield* store.readFreshSnapshot({
+      ...destination,
+      turn: turn === undefined ? undefined : { ...turn, probeDefaultBranch: true },
     });
+    if (snapshot.kind === "view" && snapshot.branchCandidate && turn !== undefined) {
+      defaultBranch = yield* lookupDefaultBranch(input.projectId);
+      if (defaultBranch !== null && turn.branch !== defaultBranch)
+        snapshot = yield* store.readFreshSnapshot({
+          ...destination,
+          turn: { ...turn, defaultBranch },
+        });
+    }
     let view: FreshView;
     switch (snapshot.kind) {
       case "signed-out":
@@ -682,6 +699,7 @@ const make = Effect.gen(function* () {
           partition: snapshot.partition,
           link: snapshot.link,
           cache: snapshot.cache,
+          defaultBranch,
           freshness,
         };
         break;
@@ -976,7 +994,7 @@ const make = Effect.gen(function* () {
     if (turn.memories.length === 0) return { ...destination, kind: "no-match" } as const;
     const explicitWorkScope = selectedWorkScope(fresh.cache, environmentId, projectId, null);
     const defaultBranch = yield* resolveDefaultBranch({
-      explicit: undefined,
+      explicit: fresh.defaultBranch,
       cache: fresh.cache,
       sharedProjectId: link.sharedProjectId,
       environmentId,
@@ -1310,7 +1328,7 @@ const make = Effect.gen(function* () {
       }
       const partition = fresh.partition;
       const defaultBranch = yield* resolveDefaultBranch({
-        explicit: request.defaultBranch,
+        explicit: fresh.defaultBranch,
         cache: fresh.cache,
         sharedProjectId: fresh.link.sharedProjectId,
         environmentId,

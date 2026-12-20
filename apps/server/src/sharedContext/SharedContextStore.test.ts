@@ -1021,6 +1021,18 @@ it.effect(
         if (full.kind !== "view") throw new Error("Expected full project view");
         expect(full.cache.sources.map((item) => item.maskedText)).toEqual([unit.body.text]);
       }
+      const probe = yield* store.readFreshSnapshot({
+        ...project,
+        turn: {
+          ...turn,
+          branch: workScope.branch,
+          defaultBranch: undefined,
+          probeDefaultBranch: true,
+        },
+      });
+      if (probe.kind !== "view") throw new Error("Expected a branch candidate");
+      expect(probe.cache.sources.map((item) => item.manifest.sourceUnitId)).toEqual([]);
+      expect(probe.branchCandidate).toBe(true);
       const defaultBranch = yield* store.readFreshSnapshot({
         ...project,
         turn: { ...turn, branch: workScope.branch, defaultBranch: workScope.branch },
