@@ -14,6 +14,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../test/render";
 import "~/index.css";
+import { MainRoot } from "../AppRoot";
+import BrowserManagedAuthShell from "../components/clerk/BrowserManagedAuthShell";
+import ElectronManagedAuthShell from "../components/clerk/ElectronManagedAuthShell";
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
@@ -350,5 +353,69 @@ describe("AuthProvider Connect environment cleanup", () => {
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("recovered@example.com"),
     );
     expect(auth.relayEnvironmentRemovals).toBe(0);
+  });
+});
+
+describe("MainRoot with cloud auth shells", () => {
+  it("[control:hotfix-v0130-web-electron-root] mounts ElectronManagedAuthShell inside its own I18nProvider without throwing on GTContext", async () => {
+    using _auth = setup(null);
+    using _desktop = stubDesktopAuthBridge();
+    await using screen = await render(
+      <MainRoot ManagedAuthShell={ElectronManagedAuthShell} authReturn={null} failClosed={false}>
+        <SignedInEmail />
+      </MainRoot>,
+      {
+        // MainRoot mounts the app's own I18nProvider and renders without a test router.
+        router: false,
+        locale: false,
+      },
+    );
+
+    await expect.element(screen.getByText("Signed out")).toBeVisible();
+    await act(() => requestSignInDialog());
+    await expect
+      .element(signInDialog().getByRole("heading", { name: "Sign in to CoCode" }))
+      .toBeVisible();
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeVisible();
+  });
+
+  it("[control:hotfix-v0130-web-browser-root] mounts BrowserManagedAuthShell inside its own I18nProvider without throwing on GTContext", async () => {
+    using _auth = setup(null);
+    await using screen = await render(
+      <MainRoot ManagedAuthShell={BrowserManagedAuthShell} authReturn={null} failClosed={false}>
+        <SignedInEmail />
+      </MainRoot>,
+      {
+        // MainRoot mounts the app's own I18nProvider and renders without a test router.
+        router: false,
+        locale: false,
+      },
+    );
+
+    await expect.element(screen.getByText("Signed out")).toBeVisible();
+    await act(() => requestSignInDialog());
+    await expect
+      .element(signInDialog().getByRole("heading", { name: "Sign in to CoCode" }))
+      .toBeVisible();
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeVisible();
+  });
+
+  it("[control:hotfix-v0130-web-fail-closed] fails closed when ManagedAuthShell is absent on a gated origin", async () => {
+    await using screen = await render(
+      <MainRoot ManagedAuthShell={null} authReturn={null} failClosed={true}>
+        <SignedInEmail />
+      </MainRoot>,
+      {
+        // MainRoot mounts the app's own I18nProvider and renders without a test router.
+        router: false,
+        locale: false,
+      },
+    );
+
+    expect(screen.container.innerHTML).toBe("");
   });
 });

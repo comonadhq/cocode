@@ -1,8 +1,9 @@
+import type { AuthCallback } from "@cocode/shared/auth";
 import { RouterProvider } from "@tanstack/react-router";
 import { isElectron } from "./env";
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { useMessages } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, type ComponentType, type ReactNode } from "react";
 
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
@@ -41,16 +42,41 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
   return null;
 }
 
-// Keep webviews outside the router but inside its atom registry so route changes preserve them.
-export function AppRoot({ router }: { readonly router: AppRouter }) {
+export function MainRoot({
+  ManagedAuthShell,
+  authReturn,
+  failClosed,
+  children,
+}: {
+  readonly ManagedAuthShell: ComponentType<{
+    readonly authReturn: AuthCallback | null;
+    readonly children: ReactNode;
+  }> | null;
+  readonly authReturn: AuthCallback | null;
+  readonly failClosed: boolean;
+  readonly children: ReactNode;
+}) {
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
-        <AppNotifications router={router} />
-        <RouterProvider router={router} />
-        <ElectronBrowserHost />
-        <QuitHoldOverlay />
+        {ManagedAuthShell ? (
+          <ManagedAuthShell authReturn={authReturn}>{children}</ManagedAuthShell>
+        ) : failClosed ? null : (
+          children
+        )}
       </AppAtomRegistryProvider>
     </I18nProvider>
+  );
+}
+
+// Keep webviews outside the router but inside its atom registry so route changes preserve them.
+export function AppRoot({ router }: { readonly router: AppRouter }) {
+  return (
+    <AppAtomRegistryProvider>
+      <AppNotifications router={router} />
+      <RouterProvider router={router} />
+      <ElectronBrowserHost />
+      <QuitHoldOverlay />
+    </AppAtomRegistryProvider>
   );
 }
