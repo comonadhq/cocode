@@ -132,7 +132,7 @@ export function memberIconFallbacks<
   return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
 }
 
-function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
+export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
 

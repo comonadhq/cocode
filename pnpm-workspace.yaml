@@ -498,6 +498,9 @@ patchedDependencies:
   # The v2 SSE reader rescanned its whole buffer on every chunk, so one large OpenCode event
   # (tens of MB) blocked the server's event loop for seconds; it now scans only new text.
   "@opencode-ai/sdk@1.15.13": patches/@opencode-ai__sdk@1.15.13.patch
+  # Hits return without re-inserting: deleting and re-adding on every hit made Hermes rebuild the
+  # map in bursts of hundreds of milliseconds when a screen of SVG icons rendered.
+  "@react-native/normalize-colors@0.88.1": patches/@react-native__normalize-colors@0.88.1.patch
 
 strictPeerDependencies: true
 

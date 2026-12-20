@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "specs": [".astack/brand-fix-and-sync-audit-contract.md"],
+  "tests": [
+    "scripts/cocode-rename.test.mjs",
+    "apps/web/src/components/auth/PairingRouteSurface.browser.test.tsx",
+    "apps/web/src/components/Sidebar.logic.test.ts",
+    "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
+    "packages/shared/src/schemaJson.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "BRAND-WORDMARK",
+      "controls": [
+        "cocode-brand-wordmark",
+        "cocode-brand-standalone-header",
+        "readme-credit-bounded"
+      ]
+    },
+    {
+      "criterion": "SYNC-PARITY",
+      "controls": [
+        "sync-audit-boring-sidebar",
+        "sync-audit-intake-missing-attachment",
+        "sync-audit-schema-json",
+        "sync-structured-51937",
+        "sync-fix-53152"
+      ]
+    }
+  ]
+}

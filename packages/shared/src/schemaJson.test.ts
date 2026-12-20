@@ -68,10 +68,12 @@ Done.`),
     },
   );
 
-  it("preserves comment markers and commas before brackets inside string values", () => {
+  it("[control:sync-audit-schema-json] preserves comment markers and commas before brackets inside string values", () => {
     expect(decodeLenientJson('"1/* https://example.com */2"')).toBe("1/* https://example.com */2");
     expect(decodeLenientJson('{"note":"a,]"}')).toEqual({ note: "a,]" });
     expect(decodeLenientJson('{"list":["x,}"]}')).toEqual({ list: ["x,}"] });
     expect(decodeLenientJson('{"values":[1, 2,],}')).toEqual({ values: [1, 2] });
+    expect(() => decodeLenientJson("[,]")).toThrow();
+    expect(() => decodeLenientJson("{,}")).toThrow();
   });
 });

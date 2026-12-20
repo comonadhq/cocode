@@ -28,10 +28,15 @@ const parseLenientJsonGetter = SchemaGetter.transformEffect((input: string) => {
     (match, stringLiteral: string | undefined) => (stringLiteral ? match : " "),
   );
 
+  // A comma right after an opener trails nothing, so leave it for JSON.parse to reject.
   stripped = stripped.replace(
-    /("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g,
-    (match, stringLiteral: string | undefined, bracket: string | undefined) =>
-      stringLiteral ? match : (bracket ?? ""),
+    /("(?:[^"\\]|\\.)*")|([[{]\s*,)|,(\s*[}\]])/g,
+    (
+      match,
+      stringLiteral: string | undefined,
+      leadingComma: string | undefined,
+      bracket: string | undefined,
+    ) => (stringLiteral || leadingComma ? match : (bracket ?? "")),
   );
 
   return decodeJsonString(stripped).pipe(Effect.mapError((error) => error.issue));
@@ -82,10 +87,11 @@ export function extractJsonObject(raw: string): string {
     return trimmed;
   }
 
+  // Try every brace in order: a brace quoted in prose (`Use the "{" placeholder`) shifts the
+  // string state, so its scan may never balance or may balance on a brace inside the object.
   let firstObject: string | undefined;
   let firstEmpty: string | undefined;
   for (let start = firstStart; start >= 0; start = trimmed.indexOf("{", start + 1)) {
-    if (start !== firstStart && !/^\s*["/},]/.test(trimmed.slice(start + 1))) continue;
     const end = balancedObjectEnd(trimmed, start);
     if (end < 0) {
       continue;
