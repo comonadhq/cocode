@@ -264,3 +264,29 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "uses upstream pingdotgg/audio.cpp release tags for runtime, eSpeak, and voice clips",
+  () =>
+    Effect.gen(function* () {
+      const urls: Array<string> = [];
+      yield* withService(
+        {
+          download: (file) => Effect.sync(() => (file.url && urls.push(file.url), "/unused")),
+        },
+        (service) =>
+          Effect.gen(function* () {
+            expect(audioCppRuntime("darwin", "arm64")?.url).toBe(
+              "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-lib-macos-arm64-metal.tar.gz",
+            );
+            expect(AUDIO_CPP_ESPEAK_DATA.url).toBe(
+              "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-espeak-ng-data.bin",
+            );
+            yield* service.download("qwen3-tts-0.6b");
+            expect(urls).toContain(
+              "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.17/audio-t3-2026.11.17-voice-female-1.wav",
+            );
+          }),
+      );
+    }),
+);

@@ -61,6 +61,10 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "await run(`${source}\\nt3McpExtension(pi)`);",
     'const tsv = "Apples green\\t3\\t";',
     'const win = "C:\\\\Users\\\\me\\\\t3";',
+    "const audioCppRelease = 't3-2026.11.30';",
+    "const audioCppAsset = 'audio-t3-2026.11.30-espeak-ng-data.bin';",
+    "const voiceClipRelease = 't3-2026.11.17';",
+    "const voiceClipAsset = 'audio-t3-2026.11.17-voice-female-1.wav';",
   ].join("\n");
 
   const once = rewriteText(source, rules);
@@ -100,6 +104,10 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   NodeAssert.equal(once.includes("t3McpExtension"), false);
   NodeAssert.match(once, /"Apples green\\t3\\t"/);
   NodeAssert.match(once, /"C:\\\\Users\\\\me\\\\cocode"/);
+  NodeAssert.match(once, /const audioCppRelease = 't3-2026\.11\.30'/);
+  NodeAssert.match(once, /const audioCppAsset = 'audio-t3-2026\.11\.30-espeak-ng-data\.bin'/);
+  NodeAssert.match(once, /const voiceClipRelease = 't3-2026\.11\.17'/);
+  NodeAssert.match(once, /const voiceClipAsset = 'audio-t3-2026\.11\.17-voice-female-1\.wav'/);
 });
 
 it("renames files and is idempotent on a fixture tree", () => {

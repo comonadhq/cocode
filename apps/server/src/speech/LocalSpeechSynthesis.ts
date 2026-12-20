@@ -121,7 +121,7 @@ const gguf = (filename: string, size: number, sha256: string): SpeechModelStore.
 });
 
 // LibriTTS-R recordings (CC BY 4.0), for models that imitate a speaker instead of naming voices.
-const VOICE_CLIP_RELEASE = "cocode-2026.11.17";
+const VOICE_CLIP_RELEASE = "t3-2026.11.17";
 const voiceClip = (id: string, name: string, size: number, sha256: string, text: string) => {
   const filename = `audio-${VOICE_CLIP_RELEASE}-voice-${id}.wav`;
   return {

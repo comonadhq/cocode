@@ -1,5 +1,5 @@
-/** A release of github.com/pingdotgg/audio.cpp, whose `CoCode release` workflow builds these libraries. */
-export const AUDIO_CPP_VERSION = "cocode-2026.11.30";
+/** A release of github.com/pingdotgg/audio.cpp, whose release workflow builds these libraries. */
+export const AUDIO_CPP_VERSION = "t3-2026.11.30";
 
 export type AudioCppRuntime = {
   readonly filename: string;
