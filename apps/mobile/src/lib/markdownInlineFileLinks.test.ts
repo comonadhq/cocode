@@ -3,6 +3,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import type { Root, RootContent } from "mdast";
+import { inlineCodeFileLinkRegexFor } from "@cocode/shared/markdownLinks";
 import { ENRICHED_INLINE_FILE_LINK_REGEX } from "./enrichedLinkPresentation";
 import {
   markdownForNativeRendering,
@@ -30,9 +31,39 @@ describe("absolute paths in prose", () => {
     for (const decoded of [String.raw`See /tmp/a\_b.md.`, "See /tmp/a&copy;.md."])
       expect(rewrite(decoded)).toBe(decoded);
   });
+
+  it("links drive paths as written, except on a host that cannot open them", () => {
+    const markdown = String.raw`See C:\me\.cocode\a.png and /home/a/b.ts.`;
+    const rewriteFor = (windowsDrivePaths: boolean | undefined) =>
+      markdownWithInlineFileLinks(markdown, inlineCodeFileLinkRegexFor(windowsDrivePaths));
+    expect(rewriteFor(undefined)).toBe(
+      String.raw`See [C:\\me\\.cocode\\a.png](<C:\\me\\.cocode\\a.png>) and [/home/a/b.ts](</home/a/b.ts>).`,
+    );
+    expect(rewriteFor(false)).toBe(
+      String.raw`See C:\me\.cocode\a.png and [/home/a/b.ts](</home/a/b.ts>).`,
+    );
+  });
 });
 
 describe("inline code that names a file", () => {
+  it("leaves drive paths as code on a host that cannot open them", () => {
+    const markdown = "See `C:\\repo\\a.ts`, `C:\\Program Files\\app\\a.exe` and `/home/a/b.ts`.";
+    const linked = (windowsDrivePaths: boolean | undefined) =>
+      [
+        ...markdownWithInlineFileLinks(
+          markdown,
+          inlineCodeFileLinkRegexFor(windowsDrivePaths),
+        ).matchAll(/\]\(<([^>]+)>\)/g),
+      ].map((match) => match[1]!.replaceAll("\\\\", "\\"));
+    expect(linked(false)).toEqual(["/home/a/b.ts"]);
+    // Older servers do not say, so their chips stay.
+    expect(linked(undefined)).toEqual([
+      String.raw`C:\repo\a.ts`,
+      String.raw`C:\Program Files\app\a.exe`,
+      "/home/a/b.ts",
+    ]);
+  });
+
   it.each([
     [
       "file links",
@@ -74,13 +105,16 @@ describe("inline code that names a file", () => {
       "數學.ts:2",
       "src/數學.ts:2-4",
       "docker/Dockerfile",
+      "/Users/me/Path Test/notes with spaces.md",
+      "~/Library/Mobile Documents/notes.md",
     ]) {
       expect(rewrite(`See \`${path}\`.`), path).toBe(`See [${path}](<${path}>).`);
     }
   });
 
   it("keeps commands, identifiers and URLs as code", () => {
-    const markdown = "Run `vp test run`, call `useMemo`, open `https://example.com/a.ts`.";
+    const markdown =
+      "Run `vp test run`, `/usr/bin/python3 -m venv .venv`, call `useMemo`, open `https://example.com/a.ts`.";
     expect(rewrite(markdown)).toBe(markdown);
   });
 
@@ -103,7 +137,7 @@ function previousFileLinks(markdown: string, fileLink: RegExp): string {
     if (node.type === "inlineCode") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
-      const escaped = node.value.replace(/[\\[\]&]/g, "\\$&");
+      const escaped = node.value.replace(/[\\[\]&|]/g, "\\$&");
       if (
         start !== undefined &&
         end !== undefined &&

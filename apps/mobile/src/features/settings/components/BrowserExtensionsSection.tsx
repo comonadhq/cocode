@@ -14,6 +14,7 @@ import {
   type InstalledBrowserExtension,
 } from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { mSource, msg, part, plural, T, useGT, useMessages, Var, type M } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
@@ -35,36 +36,41 @@ const EMPTY_EXTENSIONS_QUERY_ATOM = Atom.make<
   AsyncResult.AsyncResult<BrowserExtensionListResult, never>
 >(AsyncResult.success({ extensions: [] }));
 
-function formatExtensionError(cause: unknown): string {
+function formatExtensionError(cause: unknown, resolve: M = mSource): string {
   if (cause instanceof Error && cause.message.trim() !== "") return cause.message;
   if (typeof cause === "object" && cause !== null && "message" in cause) {
     const raw = Reflect.get(cause, "message");
     if (typeof raw === "string" && raw.trim() !== "") return raw.trim();
   }
-  return "The extension operation failed.";
+  return resolve(msg("The extension operation failed."));
 }
 
 async function runCommand<A, E>(
   call: () => Promise<AtomCommandResult<A, E>>,
+  resolve: M = mSource,
 ): Promise<CommandOutcome<A>> {
   try {
     const result = await call();
     if (result._tag === "Failure") {
-      return { ok: false, message: formatExtensionError(squashAtomCommandFailure(result)) };
+      return {
+        ok: false,
+        message: formatExtensionError(squashAtomCommandFailure(result), resolve),
+      };
     }
     return { ok: true, value: result.value };
   } catch (cause) {
-    return { ok: false, message: formatExtensionError(cause) };
+    return { ok: false, message: formatExtensionError(cause, resolve) };
   }
 }
 
 function summarizePermissions(
   permissions: ReadonlyArray<string>,
   hostPermissions: ReadonlyArray<string>,
+  resolve: M = mSource,
 ): string {
   const combined = [...permissions, ...hostPermissions];
-  if (combined.length === 0) return "No extra permissions requested.";
-  return `Permissions: ${combined.join(", ")}`;
+  if (combined.length === 0) return resolve(msg("No extra permissions requested."));
+  return resolve(msg`Permissions: ${{ permissions: combined.join(", ") }}`);
 }
 
 export function BrowserExtensionsSection(props: {
@@ -74,6 +80,7 @@ export function BrowserExtensionsSection(props: {
   readonly canRead: (environmentId: EnvironmentId) => boolean;
   readonly canWrite: (environmentId: EnvironmentId) => boolean;
 }) {
+  const gt = useGT();
   const eligible = props.environments.filter(
     (environment) =>
       environment.serverConfig.environment.capabilities.serverBrowserExtensions === true &&
@@ -92,7 +99,9 @@ export function BrowserExtensionsSection(props: {
           canRead={props.canRead(environment.environmentId)}
           canWrite={props.canWrite(environment.environmentId)}
           title={
-            eligible.length > 1 ? `Browser extensions · ${environment.label}` : "Browser extensions"
+            eligible.length > 1
+              ? gt`Browser extensions · ${{ label: environment.label }}`
+              : gt`Browser extensions`
           }
         />
       ))}
@@ -108,6 +117,8 @@ function EnvironmentBrowserExtensions(props: {
   readonly canWrite: boolean;
   readonly title: string;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { environmentId } = props.environment;
   const persistentProfiles = props.profiles.filter((profile) =>
     isExtensionEligibleProfileId(profile.id),
@@ -157,12 +168,13 @@ function EnvironmentBrowserExtensions(props: {
   const commitInstall = async (name: string, stagingToken: string) => {
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      installExtension({ environmentId, input: { profileId, stagingToken } }),
+    const outcome = await runCommand(
+      () => installExtension({ environmentId, input: { profileId, stagingToken } }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
-      setErrorMessage(`Could not install ${name}: ${outcome.message}`);
+      setErrorMessage(gt`Could not install ${{ name }}: ${{ message: outcome.message }}`);
       return;
     }
     setStoreInput("");
@@ -173,16 +185,18 @@ function EnvironmentBrowserExtensions(props: {
     const trimmed = storeInput.trim();
     if (trimmed === "" || mutationsBlocked) return;
     if (parseChromeWebStoreInput(trimmed) === null) {
-      setErrorMessage("Enter a Chrome Web Store URL or 32-character extension ID.");
+      setErrorMessage(gt`Enter a Chrome Web Store URL or 32-character extension ID.`);
       return;
     }
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      stageExtension({
-        environmentId,
-        input: { profileId, source: { kind: "chrome-web-store", storeInput: trimmed } },
-      }),
+    const outcome = await runCommand(
+      () =>
+        stageExtension({
+          environmentId,
+          input: { profileId, source: { kind: "chrome-web-store", storeInput: trimmed } },
+        }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
@@ -191,12 +205,12 @@ function EnvironmentBrowserExtensions(props: {
     }
     const staged = outcome.value;
     Alert.alert(
-      `Install ${staged.name}?`,
-      `Version ${staged.version} (${staged.extensionId})\n\n${summarizePermissions(staged.permissions, staged.hostPermissions)}`,
+      gt`Install ${{ name: staged.name }}?`,
+      gt`Version ${{ version: staged.version }} (${{ extensionId: staged.extensionId }})\n\n${{ permissions: summarizePermissions(staged.permissions, staged.hostPermissions, m) }}`,
       [
-        { text: "Cancel", style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: "Install",
+          text: gt`Install`,
           onPress: () => {
             void commitInstall(staged.name, staged.stagingToken);
           },
@@ -209,11 +223,13 @@ function EnvironmentBrowserExtensions(props: {
     if (mutationsBlocked) return;
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      setExtensionEnabled({
-        environmentId,
-        input: { profileId, extensionId: extension.extensionId, enabled },
-      }),
+    const outcome = await runCommand(
+      () =>
+        setExtensionEnabled({
+          environmentId,
+          input: { profileId, extensionId: extension.extensionId, enabled },
+        }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
@@ -226,8 +242,9 @@ function EnvironmentBrowserExtensions(props: {
   const commitApprovedUpdate = async (stagingToken: string) => {
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      installExtension({ environmentId, input: { profileId, stagingToken } }),
+    const outcome = await runCommand(
+      () => installExtension({ environmentId, input: { profileId, stagingToken } }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
@@ -241,11 +258,13 @@ function EnvironmentBrowserExtensions(props: {
     if (mutationsBlocked) return;
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      updateExtension({
-        environmentId,
-        input: { profileId, extensionId: extension.extensionId },
-      }),
+    const outcome = await runCommand(
+      () =>
+        updateExtension({
+          environmentId,
+          input: { profileId, extensionId: extension.extensionId },
+        }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
@@ -254,7 +273,7 @@ function EnvironmentBrowserExtensions(props: {
     }
     const updateResult = outcome.value;
     if (updateResult.status === "up-to-date") {
-      Alert.alert(extension.name, "Already on the latest version.");
+      Alert.alert(extension.name, gt`Already on the latest version.`);
       return;
     }
     if (updateResult.status === "updated") {
@@ -262,12 +281,12 @@ function EnvironmentBrowserExtensions(props: {
       return;
     }
     Alert.alert(
-      `Update ${updateResult.staged.name}?`,
-      `Version ${updateResult.staged.version} requests new permissions:\n\n${summarizePermissions(updateResult.staged.expandedPermissions, updateResult.staged.expandedHostPermissions)}`,
+      gt`Update ${{ name: updateResult.staged.name }}?`,
+      gt`Version ${{ version: updateResult.staged.version }} requests new permissions:\n\n${{ permissions: summarizePermissions(updateResult.staged.expandedPermissions, updateResult.staged.expandedHostPermissions, m) }}`,
       [
-        { text: "Cancel", style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: "Approve & update",
+          text: gt`Approve & update`,
           onPress: () => {
             void commitApprovedUpdate(updateResult.staged.stagingToken);
           },
@@ -279,8 +298,9 @@ function EnvironmentBrowserExtensions(props: {
   const commitRemove = async (extensionId: string) => {
     setBusy(true);
     setErrorMessage(null);
-    const outcome = await runCommand(() =>
-      uninstallExtension({ environmentId, input: { profileId, extensionId } }),
+    const outcome = await runCommand(
+      () => uninstallExtension({ environmentId, input: { profileId, extensionId } }),
+      m,
     );
     setBusy(false);
     if (!outcome.ok) {
@@ -292,13 +312,14 @@ function EnvironmentBrowserExtensions(props: {
 
   const handleRemove = (extension: InstalledBrowserExtension) => {
     if (mutationsBlocked) return;
+    const defaultProfileName = gt`Default`;
     Alert.alert(
-      `Remove ${extension.name}?`,
-      `Remove ${extension.name} from ${activeProfile?.name ?? "Default"}?`,
+      gt`Remove ${{ name: extension.name }}?`,
+      gt`Remove ${{ name: extension.name }} from ${{ profileName: activeProfile?.name ?? defaultProfileName }}?`,
       [
-        { text: "Cancel", style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: "Remove",
+          text: gt`Remove`,
           style: "destructive",
           onPress: () => {
             void commitRemove(extension.extensionId);
@@ -311,8 +332,8 @@ function EnvironmentBrowserExtensions(props: {
   const footer =
     policyDenial ??
     (!props.canWrite
-      ? "This connection does not have permission to manage browser extensions."
-      : "Manifest V3 extensions load per persistent server profile. Incognito profiles never load extensions.");
+      ? gt`This connection does not have permission to manage browser extensions.`
+      : gt`Manifest V3 extensions load per persistent server profile. Incognito profiles never load extensions.`);
 
   return (
     <SettingsSection title={props.title} footer={footer}>
@@ -336,8 +357,8 @@ function EnvironmentBrowserExtensions(props: {
 
       <View className="gap-2.5 p-4">
         <AppTextInput
-          accessibilityLabel="Chrome Web Store URL or ID"
-          placeholder="Chrome Web Store URL or extension ID"
+          accessibilityLabel={gt`Chrome Web Store URL or ID`}
+          placeholder={gt`Chrome Web Store URL or extension ID`}
           autoCapitalize="none"
           autoCorrect={false}
           editable={!mutationsBlocked}
@@ -346,7 +367,7 @@ function EnvironmentBrowserExtensions(props: {
           className="rounded-[12px] px-3.5 py-2.5"
         />
         <Button
-          label="Review & install"
+          label={gt`Review & install`}
           tone="secondary"
           disabled={mutationsBlocked || storeInput.trim() === ""}
           loading={busy}
@@ -361,7 +382,9 @@ function EnvironmentBrowserExtensions(props: {
       {extensions.length === 0 ? (
         <View className="border-t border-border-subtle px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            No extensions installed in {activeProfile?.name ?? "Default"}.
+            <T>
+              No extensions installed in <Var>{activeProfile?.name ?? gt`Default`}</Var>.
+            </T>
           </Text>
         </View>
       ) : (
@@ -369,11 +392,15 @@ function EnvironmentBrowserExtensions(props: {
           const permissionCount = extension.permissions.length + extension.hostPermissions.length;
           const subtitle = extension.loadError
             ? `v${extension.version} · ${extension.loadError}`
-            : `v${extension.version} · ${
-                permissionCount === 0
-                  ? "No extra permissions"
-                  : `${permissionCount} ${permissionCount === 1 ? "permission" : "permissions"}`
-              }`;
+            : permissionCount === 0
+              ? gt`v${{ version: extension.version }} · No extra permissions`
+              : gt`v${{ version: extension.version }} · ${plural(
+                  { count: permissionCount },
+                  {
+                    one: part`${{ count: permissionCount }} permission`,
+                    other: part`${{ count: permissionCount }} permissions`,
+                  },
+                )}`;
           return (
             <View key={extension.extensionId} className="border-t border-border-subtle">
               <SettingsSwitchRow
@@ -388,8 +415,8 @@ function EnvironmentBrowserExtensions(props: {
               <View className="flex-row gap-2 px-4 pb-3">
                 {extension.sourceKind === "chrome-web-store" ? (
                   <Button
-                    label="Update"
-                    accessibilityLabel={`Check updates for ${extension.name}`}
+                    label={gt`Update`}
+                    accessibilityLabel={gt`Check updates for ${{ name: extension.name }}`}
                     tone="secondary"
                     disabled={mutationsBlocked}
                     onPress={() => {
@@ -398,8 +425,8 @@ function EnvironmentBrowserExtensions(props: {
                   />
                 ) : null}
                 <Button
-                  label="Remove"
-                  accessibilityLabel={`Remove ${extension.name}`}
+                  label={gt`Remove`}
+                  accessibilityLabel={gt`Remove ${{ name: extension.name }}`}
                   tone="text"
                   disabled={mutationsBlocked}
                   onPress={() => handleRemove(extension)}

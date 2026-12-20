@@ -1,19 +1,25 @@
+import { msg, useGT, useMessages } from "gt-react-native";
+import { Platform, Pressable } from "react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { Platform, Pressable } from "react-native";
+import { mobilePreferencesAtom } from "../../../state/preferences";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import { mobilePreferencesAtom } from "../../../state/preferences";
 import { isSharedSlotTab, type SharedSlotTab } from "./navigation-tab-order";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 
-const TITLES = { pullRequests: "Pull requests", issues: "Issues" } as const;
+const TITLES = {
+  pullRequests: msg("Pull requests"),
+  issues: msg({ context: "screen title, list of issues" })`Issues`,
+} as const;
 
 /** The header title of the tab pull requests and issues share: names the list and switches it. */
 export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
+  const gt = useGT();
+  const messages = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { scale } = useAndroidControlSizing();
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -28,7 +34,7 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
       className="font-cocode-bold text-foreground"
       style={{ fontSize: 20 * scale, letterSpacing: -0.4 * scale }}
     >
-      {TITLES[props.tab]}
+      {messages(TITLES[props.tab])}
     </Text>
   );
   if (hidden.includes(props.tab === "issues" ? "pullRequests" : "issues")) return title;
@@ -36,9 +42,9 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
     <Menu
       actions={Object.entries(TITLES)
         .filter(([id]) => !hidden.includes(id))
-        .map(([id, label]) => ({
+        .map(([id, title]) => ({
           id,
-          title: label,
+          title: messages(title),
           state: id === props.tab ? ("on" as const) : ("off" as const),
         }))}
       onPressAction={({ nativeEvent }) => {
@@ -48,7 +54,7 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${TITLES[props.tab]}, switch list`}
+        accessibilityLabel={gt`${{ list: messages(TITLES[props.tab]) }}, switch list`}
         hitSlop={8}
         className="flex-row items-center gap-1.5"
       >

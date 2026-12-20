@@ -1,3 +1,4 @@
+import { T, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
@@ -9,25 +10,26 @@ import {
   connectionRouteAddress,
   connectionRouteId,
   connectionRouteKind,
-  connectionRouteLabel,
+  connectionRouteLabelText,
   connectionRoutes,
   isLearned,
   isPairedOverConnect,
   isRelayLearnedRoute,
   pendingRouteOrder,
+  signsInThroughConnect,
 } from "@cocode/client-runtime/connection";
+import { type EnvironmentId, sessionGrantsScope } from "@cocode/contracts";
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { type EnvironmentId, sessionGrantsScope } from "@cocode/contracts";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,
 } from "@cocode/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -39,7 +41,6 @@ import { environmentCatalog } from "../../connection/catalog";
 import { pairRouteDirectly } from "../../connection/onboarding";
 import { cn } from "../../lib/cn";
 import { environmentPresentations } from "../../state/presentation";
-import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { connectionTone } from "../connection/connectionTone";
@@ -70,7 +71,7 @@ export function EnvironmentRoutesSection({
   readonly onAddRoute: () => void;
 }) {
   const gt = useGT();
-  const tailscaleHttpsLabel = gt("Tailscale HTTPS");
+  const messages = useMessages();
   const entry = useAtomValue(environmentCatalog.catalogValueAtom).entries.get(environmentId);
   const prepared = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const refusedRouteIds =
@@ -80,8 +81,7 @@ export function EnvironmentRoutesSection({
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const reorder = useAtomCommand(environmentCatalog.reorderRoutes, "route reorder");
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "route removal");
-  const policy = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.managedPolicy;
-  const pairDirectly = useAtomCommand(pairRouteDirectly, { reportFailure: false });
+  const pairDirectly = useAtomCommand(pairRouteDirectly, "direct pairing");
   const [pairingRouteId, setPairingRouteId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const saved = entry === undefined ? [] : connectionRoutes(entry);
@@ -103,22 +103,14 @@ export function EnvironmentRoutesSection({
   const routes = order.flatMap((id) => byId.get(id) ?? []);
   const activeRouteId =
     connected && Option.isSome(prepared) ? connectionRouteId(prepared.value.target) : null;
-
-  const canPair =
-    activeRouteId !== null &&
+  // A code is minted over the live session, on a host that can bind it to this device.
+  const canMintDirectPairing =
+    signsInThroughConnect(
+      routes.find((route) => connectionRouteId(route.target) === activeRouteId),
+    ) &&
     Option.isSome(prepared) &&
-    sessionResult._tag !== "Failure" &&
-    ConnectionOnboarding.directPairingAllowed(session, policy) &&
-    ConnectionOnboarding.canPairDirectly(byId.get(activeRouteId), prepared.value);
+    ConnectionOnboarding.supportsDirectPairing(prepared.value.descriptor);
 
-  const pairRoute = async (routeId: string) => {
-    setPairingRouteId(routeId);
-    const result = await pairDirectly({ environmentId, routeId });
-    setPairingRouteId(null);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    Dialog.alert(gt("Could not pair directly"), error instanceof Error ? error.message : undefined);
-  };
   const commit = (next: ReadonlyArray<string>) => {
     setPending(next);
     void reorder({ environmentId, routeIds: next }).then((result) => {
@@ -144,27 +136,41 @@ export function EnvironmentRoutesSection({
     }
     return to;
   };
-  const confirmRemove = (route: ConnectionRoute, label: string) =>
-    Dialog.alert(`Remove ${label}?`, connectionRouteAddress(route) ?? undefined, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () =>
-          void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }),
-      },
-    ]);
+  const pairRouteAndReport = async (routeId: string) => {
+    setPairingRouteId(routeId);
+    const result = await pairDirectly({ environmentId, routeId });
+    setPairingRouteId(null);
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    Dialog.alert(
+      gt`Could not pair directly`,
+      errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+    );
+  };
+  const confirmRemove = (route: ConnectionRoute) =>
+    Dialog.alert(
+      gt`Remove ${{ route: connectionRouteLabelText(route, messages) }}?`,
+      connectionRouteAddress(route) ?? undefined,
+      [
+        { text: gt`Cancel`, style: "cancel" },
+        {
+          text: gt`Remove`,
+          style: "destructive",
+          onPress: () =>
+            void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }),
+        },
+      ],
+    );
 
   const dragFrom = drag === null ? -1 : order.indexOf(drag.id);
   const dragTo = drag === null ? -1 : dropIndex(dragFrom, drag.translation);
 
   return (
     <SettingsSection
-      title="Routes"
+      title={gt`Routes`}
       trailing={
         routes.length > 1 ? (
           <Button
-            label={editing ? "Done" : "Edit"}
+            label={editing ? gt`Done` : gt`Edit`}
             tone="text"
             onPress={() => setEditing((value) => !value)}
           />
@@ -173,7 +179,7 @@ export function EnvironmentRoutesSection({
     >
       <SettingsActionRow
         icon="checkmark.circle"
-        label="Your permissions"
+        label={gt`Your permissions`}
         onPress={() => setPermissionsOpen((open) => !open)}
       />
       {permissionsOpen ? (
@@ -184,39 +190,38 @@ export function EnvironmentRoutesSection({
           session?.authenticated ? (
             <>
               <Text className="text-sm text-foreground-muted">
-                Applies to the route marked In use. Other routes may have different permissions and
-                have not been checked.
+                <T>
+                  Applies to the route marked In use. Other routes may have different permissions
+                  and have not been checked.
+                </T>
               </Text>
               {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => (
                 <Text key={scope} className="text-sm text-foreground">
-                  {title}: {sessionGrantsScope(session, scope) ? "Allowed" : "Not granted"}
+                  {sessionGrantsScope(session, scope)
+                    ? gt`${{ scope: messages(title) }}: Allowed`
+                    : gt`${{ scope: messages(title) }}: Not granted`}
                 </Text>
               ))}
             </>
           ) : (
             <Text className="text-sm text-foreground-muted">
-              {sessionPermissionsUnavailableMessage({
-                connected: activeRouteId !== null,
-                failed: sessionResult._tag === "Failure",
-                rejected:
-                  sessionResult._tag !== "Failure" &&
-                  !sessionResult.waiting &&
-                  session?.authenticated === false,
-              })}
+              {sessionPermissionsUnavailableMessage(
+                {
+                  connected: activeRouteId !== null,
+                  failed: sessionResult._tag === "Failure",
+                  rejected:
+                    sessionResult._tag !== "Failure" &&
+                    !sessionResult.waiting &&
+                    session?.authenticated === false,
+                },
+                messages,
+              )}
             </Text>
           )}
         </View>
       ) : null}
-      {routes.some(isPairedOverConnect) || (canPair && routes.some(isRelayLearnedRoute)) ? (
-        <Text className="px-4 py-2 text-sm text-foreground-muted">
-          {gt(
-            "A direct pairing works without CoCode Connect. Revoke its separate session on the host under Sharing & access. Signing out or switching accounts removes the route from this device.",
-          )}
-        </Text>
-      ) : null}
       {routes.map((route, index) => {
         const id = connectionRouteId(route.target);
-        const label = connectionRouteLabel(route, tailscaleHttpsLabel);
         const lifted = drag === null ? 0 : (heights.get(drag.id) ?? 0);
         const shift =
           dragFrom === -1 || index === dragFrom
@@ -230,7 +235,6 @@ export function EnvironmentRoutesSection({
           <RouteRow
             key={`${id}:${drops}`}
             route={route}
-            label={label}
             position={index + 1}
             count={routes.length}
             inUse={id === activeRouteId}
@@ -251,20 +255,23 @@ export function EnvironmentRoutesSection({
               if (!cancelled) move(index, dropIndex(index, translation));
             }}
             onStep={(direction) => move(index, direction === "up" ? index - 1 : index + 1)}
+            onRemove={canRemoveRoute(routes, route) ? () => confirmRemove(route) : undefined}
             pairingRouteId={pairingRouteId}
-            onPair={canPair && isRelayLearnedRoute(route) ? pairRoute : undefined}
-            onRemove={canRemoveRoute(routes, route) ? () => confirmRemove(route, label) : undefined}
+            onPairDirectly={
+              canMintDirectPairing && isRelayLearnedRoute(route)
+                ? () => void pairRouteAndReport(id)
+                : undefined
+            }
           />
         );
       })}
-      <SettingsActionRow icon="plus" label="Add route" onPress={onAddRoute} />
+      <SettingsActionRow icon="plus" label={gt`Add route`} onPress={onAddRoute} />
     </SettingsSection>
   );
 }
 
 function RouteRow(props: {
   readonly route: ConnectionRoute;
-  readonly label: string;
   readonly position: number;
   readonly count: number;
   readonly inUse: boolean;
@@ -279,16 +286,17 @@ function RouteRow(props: {
   readonly onStep: (direction: "up" | "down") => void;
   readonly onRemove: (() => void) | undefined;
   readonly pairingRouteId: string | null;
-  readonly onPair: ((routeId: string) => Promise<void>) | undefined;
+  readonly onPairDirectly: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const { route, label, lifted, offset, onPair } = props;
-  const id = connectionRouteId(route.target);
-  const pairing = props.pairingRouteId === id;
+  const messages = useMessages();
+  const { route, lifted, offset } = props;
+  const pairing = props.pairingRouteId === connectionRouteId(route.target);
+  const label = connectionRouteLabelText(route, messages);
   const address = connectionRouteAddress(route);
   const refusedHint =
     props.refused && address !== null
-      ? "The host refused this device's sign-in. Pair this address again with Add route."
+      ? gt`The host refused this device's sign-in. Pair this address again with Add route.`
       : null;
   const style = useAnimatedStyle(() => ({
     transform: [
@@ -309,7 +317,7 @@ function RouteRow(props: {
       {props.editing && props.onRemove ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${label} route`}
+          accessibilityLabel={gt`Remove ${{ route: label }} route`}
           hitSlop={8}
           onPress={props.onRemove}
           className="active:opacity-70"
@@ -329,11 +337,14 @@ function RouteRow(props: {
         accessibilityLabel={[
           label,
           address,
-          isLearned(route) ? "Found automatically" : null,
-          isPairedOverConnect(route) ? gt("Paired directly") : null,
-          props.inUse ? "In use" : null,
-          props.refused ? "Sign-in refused" : null,
-          `Route ${props.position} of ${props.count}`,
+          isLearned(route) ? gt`Found automatically` : null,
+          isPairedOverConnect(route) ? gt`Paired directly` : null,
+          isPairedOverConnect(route)
+            ? gt`Removed when you sign out of CoCode Connect or switch accounts.`
+            : null,
+          props.inUse ? gt`In use` : null,
+          props.refused ? gt`Sign-in refused` : null,
+          gt`Route ${{ position: props.position }} of ${{ count: props.count }}`,
           refusedHint,
         ]
           .filter((part) => part !== null)
@@ -341,7 +352,7 @@ function RouteRow(props: {
         className={cn(
           "min-w-0 flex-1 flex-row items-center gap-4 py-4 android:py-3",
           address !== null ? "android:min-h-18" : "android:min-h-14",
-          !props.editing && !onPair && "pr-4",
+          !props.editing && props.onPairDirectly === undefined && "pr-4",
         )}
       >
         <SymbolView
@@ -357,35 +368,44 @@ function RouteRow(props: {
               {label}
             </Text>
             {props.inUse ? (
-              <StatusPill {...connectionTone("connected")} label="In use" size="compact" />
+              <StatusPill
+                {...connectionTone("connected", undefined, messages)}
+                label={gt`In use`}
+                size="compact"
+              />
             ) : null}
             {props.refused ? (
-              <StatusPill {...connectionTone("error")} label="Sign-in refused" size="compact" />
+              <StatusPill
+                {...connectionTone("error", undefined, messages)}
+                label={gt`Sign-in refused`}
+                size="compact"
+              />
             ) : null}
           </View>
           {address !== null ? (
             <Text numberOfLines={1} className="text-sm text-foreground-muted">
-              {isLearned(route) ? `${address} · found automatically` : address}
+              {isLearned(route)
+                ? gt`${{ address }} · found automatically`
+                : isPairedOverConnect(route)
+                  ? gt`${{ address }} · paired directly`
+                  : address}
             </Text>
-          ) : null}
-          {isPairedOverConnect(route) ? (
-            <Text className="text-sm text-foreground-muted">{gt("Paired directly")}</Text>
           ) : null}
           {refusedHint !== null ? (
             <Text className="text-sm text-foreground-muted">{refusedHint}</Text>
           ) : null}
         </View>
       </View>
-      {!props.editing && onPair ? (
-        <Button
-          label={pairing ? gt("Pairing…") : gt("Pair directly")}
-          accessibilityLabel={`${gt("Pair directly")} · ${address ?? label}`}
-          tone="text"
-          size="compact"
-          disabled={props.pairingRouteId !== null}
-          loading={pairing}
-          onPress={() => void onPair(id)}
-        />
+      {!props.editing && props.onPairDirectly ? (
+        <View className="pr-4">
+          <Button
+            label={pairing ? gt`Pairing…` : gt`Pair directly`}
+            tone="text"
+            disabled={props.pairingRouteId !== null}
+            loading={pairing}
+            onPress={props.onPairDirectly}
+          />
+        </View>
       ) : null}
       {props.editing ? (
         <SettingsDragHandle

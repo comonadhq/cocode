@@ -17,15 +17,18 @@ private final class FilePreviewController: QLPreviewController {
     onAppear?()
   }
 
-  // Quick Look can send didDismiss after the thumbnail accepts taps again.
+  // Quick Look's own didDismiss callback can lag well behind the screen being tappable again,
+  // so a tap on the thumbnail in that gap would land while JS still thinks the viewer is open.
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     if isBeingDismissed { onDismiss?() }
   }
 }
 
+/// A load faster than this zooms straight from the thumbnail without a spinner.
 private let spinnerDelayNanoseconds: UInt64 = 250_000_000
 
+/// Quick Look for PDFs and documents; images open in CoCodeNativeImageViewer.
 final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSource,
   QLPreviewControllerDelegate, UIAdaptivePresentationControllerDelegate {
   let identifier: String
@@ -53,6 +56,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     super.init()
   }
 
+  /// Downloads the file before presenting so Quick Look can refuse a format the caller should share instead.
   func present(url: URL, title: String, from presenter: UIViewController) {
     spinnerDelay = Task { @MainActor [self] in
       try? await Task.sleep(nanoseconds: spinnerDelayNanoseconds)
@@ -78,6 +82,8 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     }
     switch result {
     case .success(let file):
+      // Quick Look knows which formats it renders; refuse before presenting so the caller
+      // can fall back instead of showing an "unsupported format" page.
       guard QLPreviewController.canPreview(file as NSURL) else {
         Self.remove(file)
         openError = NSError(
@@ -114,6 +120,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     preview.presentationController?.delegate = self
   }
 
+  /// Shows over the tapped thumbnail that a slow open is on its way.
   private func showSpinner() {
     guard !finished, controller == nil, spinner == nil,
       let source = sources?.view(for: sourceIdentifier),
@@ -146,12 +153,14 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     dismissRequested = true
     guard !finished else { return }
     guard let controller else { finish(); return }
+    // Drain Close from viewDidAppear after opening or cancelling an interactive dismissal.
+    // Starting a second modal transition while UIKit is settling the first can strand it.
     guard !controller.isBeingPresented, !controller.isBeingDismissed else { return }
     controller.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [self] in finish() }
   }
 
   private func resumePendingDismissal() {
-    // UIKit still owns the transition during viewDidAppear.
+    // Appearance callbacks run before UIKit has cleared the current transition.
     DispatchQueue.main.async { [weak self] in
       if self?.dismissRequested == true { self?.dismiss() }
     }
@@ -190,6 +199,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     file = nil
     item = nil
     DispatchQueue.main.async { [completion, openError] in completion(openError) }
+    // After queueing the completion, so a new presentation JS starts on seeing this lands behind it.
     onFinish()
   }
 
@@ -197,14 +207,35 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
   }
 
+  /// Writes the bytes behind a file, data or http(s) URL to `destination`, returning the MIME type it declares.
+  nonisolated private static func copyOriginal(_ url: URL, to destination: URL) async throws -> String? {
+    if url.isFileURL {
+      try FileManager.default.copyItem(at: url, to: destination)
+      return nil
+    }
+    if url.scheme?.lowercased() == "data" {
+      try Data(contentsOf: url).write(to: destination, options: .atomic)
+      return url.absoluteString.lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
+    }
+    guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+    let (temporaryFile, response) = try await URLSession.shared.download(from: url)
+    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    try FileManager.default.moveItem(at: temporaryFile, to: destination)
+    return response.mimeType
+  }
+
+  /// Copy original bytes so preview and sharing do not mutate a draft or workspace file.
   nonisolated static func prepareFile(url: URL, title: String) async throws -> URL {
     try Task.checkCancellation()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cocode-preview-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     do {
       let download = directory.appendingPathComponent("original")
-      let mimeType = try await stagePreviewSource(from: url, to: download)
+      let mimeType = try await copyOriginal(url, to: download)
       try Task.checkCancellation()
+      // Detect images and PDFs by content; preserve other extensions so Quick Look can decide support.
       let filename = URL(fileURLWithPath: title).lastPathComponent as NSString
       let originalExtension = filename.pathExtension
       var type: UTType?
@@ -215,6 +246,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
       } else if CGPDFDocument(download as CFURL) != nil {
         type = .pdf
       } else if originalExtension.lowercased() == "svg" || mimeType == "image/svg+xml" {
+        // ImageIO cannot read SVG, and served images such as QR codes often have no extension.
         type = .svg
       }
       let fileExtension: String
@@ -236,26 +268,5 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
       try? FileManager.default.removeItem(at: directory)
       throw error
     }
-  }
-
-  private nonisolated static func stagePreviewSource(from url: URL, to destination: URL) async throws -> String? {
-    if url.isFileURL {
-      try FileManager.default.copyItem(at: url, to: destination)
-      return nil
-    }
-    if url.scheme == "data" {
-      try Data(contentsOf: url).write(to: destination, options: .atomic)
-      return url.absoluteString.prefix(32).lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
-    }
-    guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
-      throw URLError(.unsupportedURL)
-    }
-    let (temporaryFile, response) = try await URLSession.shared.download(from: url)
-    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    let mimeType = response.mimeType
-    try FileManager.default.moveItem(at: temporaryFile, to: destination)
-    return mimeType
   }
 }

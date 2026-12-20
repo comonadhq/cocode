@@ -1,7 +1,8 @@
-import { foldSearchText } from "@cocode/shared/path";
 import { useAtom } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { IssueCandidatesTarget } from "@cocode/client-runtime/state/issues";
+import { foldSearchText } from "@cocode/shared/path";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 
 import { refreshIssueFilterCandidates, useIssueFilterCandidates } from "../../state/issues";
@@ -9,7 +10,8 @@ import { PullRequestLabelDot } from "../pull-requests/PullRequestLabelDot";
 import { PullRequestAvatar } from "../pull-requests/PullRequestPresentation";
 import { pullRequestLabelColor } from "../pull-requests/pullRequestList";
 import { IssueCandidatesSheet } from "./IssueCandidatesSheet";
-import { issueListFiltersAtom, unofferedIssueFilters } from "./issueListFilters";
+import { unofferedIssueFilters } from "@cocode/client-runtime/issue-list";
+import { issueListFiltersAtom } from "./issueListFilters";
 
 const matches = (needle: string, ...fields: ReadonlyArray<string | null | undefined>) =>
   needle.length === 0 ||
@@ -22,6 +24,7 @@ export function IssueFilterSearchScreen({
   readonly kind: "labels" | "assignee";
   readonly scopes: ReadonlyArray<IssueCandidatesTarget>;
 }>) {
+  const gt = useGT();
   const navigation = useNavigation();
   const { kind, scopes } = route.params;
   const known = useIssueFilterCandidates(scopes);
@@ -58,7 +61,7 @@ export function IssueFilterSearchScreen({
   const loaded = labels ? known.labels.length > 0 : known.assignees.length > 0;
   return (
     <IssueCandidatesSheet
-      title={labels ? "Filter by label" : "Filter by assignee"}
+      title={labels ? gt`Filter by label` : gt`Filter by assignee`}
       noun={labels ? "labels" : "people"}
       query={query}
       onQueryChange={setQuery}

@@ -1,10 +1,12 @@
 import {
+  lastConnectedRoutesFromCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
   removeCatalogValue,
   replaceCatalogValue,
@@ -71,6 +73,10 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((error) => targetPersistenceError("list-pinned-targets", error)),
       ),
+      listLastConnectedRoutes: catalog.read.pipe(
+        Effect.map(lastConnectedRoutesFromCatalog),
+        Effect.mapError((error) => targetPersistenceError("list-targets", error)),
+      ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
@@ -112,6 +118,13 @@ export const layer = Layer.effectContext(
               Effect.mapError((error) => targetPersistenceError("set-connection-pinned", error)),
             ),
       ),
+      setLastConnectedRoute: Effect.fn(
+        "Persistence.ConnectionRegistrationStore.setLastConnectedRoute",
+      )((environmentId, routeId) =>
+        catalog
+          .update((document) => setLastConnectedRouteInCatalog(document, environmentId, routeId))
+          .pipe(Effect.mapError((error) => targetPersistenceError("set-connection-routes", error))),
+      ),
     });
     const profileStore = ProfileStore.make({
       get: (connectionId) =>
@@ -137,7 +150,33 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
-    const credentialStore = CredentialStore.make(catalog);
+    const credentialStore = CredentialStore.make({
+      get: (connectionId) =>
+        catalog.read.pipe(
+          Effect.map((document) =>
+            Option.fromUndefinedOr(
+              document.credentials.find((entry) => entry.connectionId === connectionId)?.credential,
+            ),
+          ),
+        ),
+      put: (connectionId, credential) =>
+        catalog.update((document) => ({
+          ...document,
+          credentials: replaceCatalogValue(document.credentials, (value) => value.connectionId, {
+            connectionId,
+            credential,
+          }),
+        })),
+      remove: (connectionId) =>
+        catalog.update((document) => ({
+          ...document,
+          credentials: removeCatalogValue(
+            document.credentials,
+            (value) => value.connectionId,
+            connectionId,
+          ),
+        })),
+    });
     const remoteTokenStore = TokenStore.make({
       get: (environmentId) =>
         catalog.read.pipe(

@@ -51,9 +51,6 @@ final class CoCodeSidebarTabBarView: ExpoView, UITabBarDelegate {
       tabBar.setNeedsLayout()
     }
   }
-  var composeLabel = "" {
-    didSet { composeButton.accessibilityLabel = composeLabel }
-  }
   var showsCompose = false {
     didSet {
       composeButton.isHidden = !showsCompose
@@ -63,6 +60,9 @@ final class CoCodeSidebarTabBarView: ExpoView, UITabBarDelegate {
       // itself out; compose is placed only from that layout.
       tabBar.setNeedsLayout()
     }
+  }
+  var composeLabel = "" {
+    didSet { composeButton.accessibilityLabel = composeLabel }
   }
   var appearance = "light" {
     didSet { overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light }

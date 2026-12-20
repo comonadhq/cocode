@@ -31,6 +31,9 @@ const options = {
     "PullRequestFile",
     "PullRequestReviewers",
     "Settings",
+    "SettingsEnvironments",
+    "SettingsAppearance",
+    "SettingsOpenSourceLicenses",
     "SettingsUsage",
     "SettingsUsageAccount",
   ],
@@ -158,8 +161,8 @@ describe("Android workspace navigation", () => {
 describe("Android Settings tab", () => {
   type State = ReturnType<typeof router.getInitialState>;
   type Tab = AndroidWorkspaceNavigationTab;
-  const openTab = (state: State, tab: Tab) =>
-    apply(state, CommonActions.reset(androidWorkspaceTabNavigationState(state, tab)));
+  const openTab = (state: State, tab: Tab, columns = false) =>
+    apply(state, CommonActions.reset(androidWorkspaceTabNavigationState(state, tab, columns)));
 
   it("opens over Home alone, dropping chat and PR history, and Back returns to Home", () => {
     const previous = legacyHistory();

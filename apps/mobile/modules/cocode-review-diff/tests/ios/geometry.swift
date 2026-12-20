@@ -103,6 +103,7 @@ geometryView.mergeTokensByRowId(["a:line:29": [ReviewDiffNativeToken(content: ge
 geometryView.selectedRowIds = ["a:line:29"]
 check(geometryView.contentHeight == originalHeight, "Tokens and selection must preserve geometry")
 
+// The runner instruments the production resolver in its temporary compile input only.
 private enum HeaderLookupReads {
   static var enabled = false
   static var headers = 0
@@ -130,6 +131,7 @@ private extension ReviewDiffContentView {
                         "content": String(repeating: "code ", count: 100)])
       }
     }
+    // A code row sharing the target ID must not hide the first header.
     fixture.insert(["kind": "line", "id": "impostor", "fileId": "f9", "content": "value"], at: 0)
     fixture += [
       ["kind": "file", "id": "duplicate:header", "fileId": "f9", "filePath": "short.swift"],
@@ -154,6 +156,7 @@ private extension ReviewDiffContentView {
           if ["f0", "f5", "f9", "", "derived"].contains(id) {
             check(actual > 0, "Long rename/header path must overflow in either wrap mode")
           }
+          // This is the same clamp called after token, style, and viewport changes.
           setHorizontalOffset(.greatestFiniteMagnitude, for: id, kind: .fileHeaderPath)
           clampHorizontalOffsets()
           check(horizontalOffset(for: id, kind: .fileHeaderPath) == expected, "Header clamp changed")
@@ -169,6 +172,7 @@ private extension ReviewDiffContentView {
       collapsedFileIds = []
       verify("reexpanded")
     }
+    // Known fixture: ten headers separated by 100 code rows; repeatedly clamp the last.
     rows = try decode(Array(fixture[1..<1011]))
     style = try geometryStyle(wrap: false)
     headerPathOffsetsByFileId = ["f9": 1]
@@ -179,6 +183,7 @@ private extension ReviewDiffContentView {
     for _ in 0..<120 { clampHorizontalOffsets() }
     HeaderLookupReads.enabled = false
     print("HEADER_LOOKUP iOS updates=120 headerVisits=\(HeaderLookupReads.headers) codeVisits=\(HeaderLookupReads.code)")
+    // Finish semantic checks before rejecting baseline scan work.
     rows = try decode([["kind": "file", "id": "replacement:header", "fileId": "f9", "filePath": "short.swift"]])
     check(headerPathOffsetsByFileId.isEmpty && horizontalOffsetsByFileId.isEmpty, "Replacement clears offsets")
     check(maxHorizontalOffset(for: ("f9", .fileHeaderPath)) == 0, "Replacement must use current header")

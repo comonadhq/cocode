@@ -5,6 +5,7 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 compiler=$(xcrun --find swiftc)
 output=$(mktemp -d)
 trap 'rm -rf "$output"' EXIT
+# Compile the real editor view; only the Expo bridge and clipboard are stubbed.
 python3 - "$module_dir" "$output/main.swift" <<'PYTHON'
 import sys
 from pathlib import Path

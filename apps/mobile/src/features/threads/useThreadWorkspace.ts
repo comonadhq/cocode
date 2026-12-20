@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import { missingWorkspacePath } from "@cocode/contracts";
+import { missingWorkspacePath, type EnvironmentId } from "@cocode/contracts";
 
 import { useProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
@@ -9,8 +9,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom } from "../../state/server";
 
-export function useCanMoveThreadWorkspace(thread: EnvironmentThreadShell | null) {
-  const environmentId = thread?.environmentId ?? null;
+export function useCanMoveThreadWorkspace(environmentId: EnvironmentId | null) {
   const permitted = useAtomValue(
     projectEnvironment.moveThreadWorkspace.permissionAtom(environmentId),
   );
@@ -18,8 +17,6 @@ export function useCanMoveThreadWorkspace(thread: EnvironmentThreadShell | null)
     environmentServerConfigsAtom,
     (configs) =>
       permitted &&
-      thread?.archivedAt === null &&
-      thread.lineage.relationshipToParent !== "subagent" &&
       environmentId !== null &&
       configs.get(environmentId)?.environment.capabilities.threadWorkspaceMoves === true,
   );
@@ -30,14 +27,13 @@ export function useMissingWorkspace(thread: EnvironmentThreadShell | null | unde
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
   const cwd = thread?.worktreePath ?? project?.workspaceRoot;
-  const missingPath = missingWorkspacePath(thread?.runtime?.lastError);
   const recovery = useEnvironmentQuery(
-    thread && cwd && missingPath === cwd
+    thread && cwd && missingWorkspacePath(thread.runtime?.lastError) === cwd
       ? filesystemEnvironment.workspaceRecovery({
           environmentId: thread.environmentId,
           input: {
             path: cwd,
-            failureKey: thread.latestRun?.runId ?? thread.id,
+            failureKey: thread.runtime?.lastErrorSource ?? thread.latestRun?.runId ?? thread.id,
           },
         })
       : null,
@@ -45,7 +41,8 @@ export function useMissingWorkspace(thread: EnvironmentThreadShell | null | unde
   if (
     !thread ||
     !cwd ||
-    missingPath !== cwd ||
+    missingWorkspacePath(thread.runtime?.lastError) !== cwd ||
+    // A failed check, such as on a connection without filesystem read, must not block sending.
     recovery.error !== null ||
     recovery.data?.entries[0]?.kind === "directory"
   )

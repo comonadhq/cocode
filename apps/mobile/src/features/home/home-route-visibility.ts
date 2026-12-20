@@ -35,6 +35,7 @@ function subscribeHomeVisibility(onChange: () => void) {
 
 let onHomeCovered: (() => void) | null = null;
 
+/** Runs `action` once the page opening over Home covers it; Home starting to reappear first drops it. */
 export function runWhenHomeCovered(action: () => void): void {
   onHomeCovered = action;
 }
@@ -45,6 +46,10 @@ export function recordHomeTransitionStart(closing: boolean): void {
   setHomeVisible(true);
 }
 
+/**
+ * Each iOS tab slot shows its own copy of the Home route, and the slot a tab switch leaves
+ * disappears last. So a disappear hides Home only when another route has the focus.
+ */
 export function recordHomeTransitionEnd(closing: boolean, homeFocused: boolean): void {
   if (!closing || homeFocused) return;
   setHomeVisible(false);
@@ -66,6 +71,7 @@ export function useHomeRouteVisible(): boolean {
   // Every tab slot's primary column reports to the one Home route, so a tab
   // switch can end on the leaving slot's disappear. Trust this column instead.
   if (primaryColumn) return primaryColumn.presented;
+  // The store is true for the Home route of every tab; this list shows in one of them.
   if (!tabActive) return false;
   // Before Home's first navigation event: a cold deep link mounts Home under
   // its Thread without ever showing it.

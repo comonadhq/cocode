@@ -1,8 +1,12 @@
 import { BRAND_PROTOCOL, BRAND_PROTOCOL_DEV, BRAND_PROTOCOL_PREVIEW } from "@cocode/shared/brand";
 import { readHostedPairingRequest } from "@cocode/shared/remote";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react-native";
 
-const PAIRING_DEEP_LINK_PROTOCOLS = new Set([
+import { markedTextEnglish, type MarkedText } from "@cocode/client-runtime/errors";
+
+const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
+const MOBILE_PAIRING_DEEP_LINK_PROTOCOLS = new Set([
   `${BRAND_PROTOCOL}:`,
   `${BRAND_PROTOCOL_DEV}:`,
   `${BRAND_PROTOCOL_PREVIEW}:`,
@@ -10,8 +14,6 @@ const PAIRING_DEEP_LINK_PROTOCOLS = new Set([
   "cocode-dev:",
   "cocode-preview:",
 ]);
-
-const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
 function isIpLiteral(host: string): boolean {
   try {
@@ -33,7 +35,11 @@ export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayl
   {},
 ) {
   override get message(): string {
-    return "Scanned QR code did not contain a pairing URL.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Scanned QR code did not contain a pairing URL.")];
   }
 }
 
@@ -90,7 +96,7 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
 
   try {
     const url = new URL(trimmed);
-    if (PAIRING_DEEP_LINK_PROTOCOLS.has(url.protocol)) {
+    if (MOBILE_PAIRING_DEEP_LINK_PROTOCOLS.has(url.protocol)) {
       const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
       if (pairingUrl.length > 0) {
         return pairingUrl;

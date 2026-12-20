@@ -1,5 +1,6 @@
 import * as Dialog from "../components/ui/Dialog";
 import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
+import { useMessages, msg } from "gt-react-native";
 import { useEnvironmentServerConfig } from "./entities";
 import {
   questionAttachmentDraftKey,
@@ -8,12 +9,15 @@ import {
 } from "./question-attachments";
 import {
   appendUnsentQuestionAttachments,
+  moveQuestionAttachmentsToThread,
   resolveQuestionImagePreparations,
 } from "./question-attachment-preparation";
 import {
   clearComposerDraft,
   composerDraftsAtom,
+  getComposerDraftSnapshot,
   questionAttachmentDraftsAtom,
+  setComposerDraftText,
 } from "./use-composer-drafts";
 import {
   composerAttachmentUploadsAtom,
@@ -24,6 +28,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
 import {
+  type ComposerContextRecord,
   type EnvironmentId,
   type ProviderApprovalDecision,
   type RuntimeRequestId,
@@ -31,13 +36,20 @@ import {
   type UserInputAttachments,
 } from "@cocode/contracts";
 import {
+  projectComposerContextForProvider,
+  replaceComposerContextReferences,
+} from "@cocode/shared/composerContextReferences";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
+import {
   type PendingThreadRequests,
   type ThreadUserInputQuestion,
+  appendUnsentAnswers,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
-  questionDraftKeysForRequests,
+  questionAnswerModel,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
+  unsentCustomAnswers,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
@@ -46,7 +58,6 @@ import { Atom } from "effect/reactivity";
 import { environmentThreadDetails, threadEnvironment } from "./threads";
 import {
   buildPendingUserInputAnswers,
-  projectPendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
@@ -58,6 +69,21 @@ import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { uploadedComposerContext } from "../lib/composerContext";
+
+function projectPendingUserInputAnswer(
+  answer: unknown,
+  records: ReadonlyArray<ComposerContextRecord>,
+): unknown {
+  if (typeof answer !== "string" || records.length === 0) return answer;
+  const recordsById = new Map(records.map((record) => [record.contextId, record]));
+  return replaceComposerContextReferences(answer, (reference) => {
+    const record = recordsById.get(reference.contextId);
+    if (record?.kind !== reference.kind || "payload" in record) return reference.source;
+    return record.kind === "thread"
+      ? formatThreadLink(record, reference.label)
+      : projectComposerContextForProvider({ text: reference.source, records: [record] });
+  });
+}
 
 const EMPTY_PENDING_REQUESTS: PendingThreadRequests = {
   approvals: [],
@@ -155,28 +181,43 @@ function pruneResolvedRequestDrafts(
 
 /**
  * Stop cancels an open question and a provider timeout expires it; neither sent
- * its attachments, so they move to the thread's own draft before pruning.
+ * its typed answers or attachments, so they move to the thread's own draft before pruning.
  */
-function returnUnsentAttachmentsToThreadDraft(
+function returnUnsentAnswersToThreadDraft(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId>,
 ): void {
   if (unansweredRequestIds.length === 0) return;
+  const threadKey = scopedThreadKey(environmentId, threadId);
+  const unsentAnswers = unsentCustomAnswers(
+    appAtomRegistry.get(userInputDraftsByRequestKeyAtom),
+    environmentId,
+    threadId,
+    unansweredRequestIds,
+  );
+  if (unsentAnswers.length > 0) {
+    setComposerDraftText(
+      threadKey,
+      appendUnsentAnswers(getComposerDraftSnapshot(threadKey).text, unsentAnswers),
+    );
+  }
+
   const prefix = questionAttachmentDraftPrefix(environmentId, threadId);
   const drafts = appAtomRegistry.get(questionAttachmentDraftsAtom(prefix));
-  const attachments = questionDraftKeysForRequests(
-    Object.keys(drafts),
-    prefix,
-    unansweredRequestIds,
-  ).flatMap((source) => drafts[source]?.attachments ?? []);
-  appendUnsentQuestionAttachments(scopedThreadKey(environmentId, threadId), attachments);
+  const otherRequestKeys = new Set(
+    resolvedQuestionDraftKeys(Object.keys(drafts), prefix, unansweredRequestIds),
+  );
+  const attachments = Object.entries(drafts).flatMap(([key, draft]) =>
+    otherRequestKeys.has(key) ? [] : draft.attachments,
+  );
+  appendUnsentQuestionAttachments(threadKey, attachments);
 }
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests that resolved meanwhile.
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
-  returnUnsentAttachmentsToThreadDraft(environmentId, threadId, unansweredRequestIds);
+  returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
   pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds, unansweredRequestIds);
 });
 
@@ -204,6 +245,7 @@ function collectAnsweredRequestDrafts(
 }
 
 export function useSelectedThreadRequests() {
+  const m = useMessages();
   const respondToApproval = useAtomCommand(
     threadEnvironment.respondToApproval,
     "thread approval response",
@@ -284,10 +326,13 @@ export function useSelectedThreadRequests() {
                   (attachments.length > 0 && questionServerConfig === null) ||
                   (preparationCounts[key] ?? 0) > 0 ||
                   composerAttachmentsStillUploading(uploadInput) ||
-                  composerAttachmentUploadBlockReason({
-                    ...uploadInput,
-                    connected: true,
-                  }) !== null,
+                  composerAttachmentUploadBlockReason(
+                    {
+                      ...uploadInput,
+                      connected: true,
+                    },
+                    m,
+                  ) !== null,
               },
             ];
           }),
@@ -311,6 +356,9 @@ export function useSelectedThreadRequests() {
       selectedThreadShell.id,
       requestId,
     );
+    // The option replaces the custom answer, which can be attachments alone. Left on the
+    // question they would be sent with the option, so they move to the thread's own draft,
+    // and the option is not taken while they cannot: still being prepared, or no room.
     if (question.allowCustomAnswer !== false) {
       const key = questionAttachmentDraftKey(
         selectedThreadShell.environmentId,
@@ -319,20 +367,17 @@ export function useSelectedThreadRequests() {
         question.id,
       );
       if ((appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) > 0) {
-        Dialog.alert("Attachments are not ready");
+        Dialog.alert(m(msg("Attachments are not ready")));
         return;
       }
-      const attachments = appAtomRegistry.get(composerDraftsAtom)[key]?.attachments ?? [];
-      if (attachments.length > 0) {
-        const threadKey = scopedThreadKey(
-          selectedThreadShell.environmentId,
-          selectedThreadShell.id,
-        );
-        if (appendUnsentQuestionAttachments(threadKey, attachments, "move") > 0) {
-          Dialog.alert("Too many attachments");
-          return;
-        }
-        clearComposerDraft(key);
+      if (
+        !moveQuestionAttachmentsToThread(
+          key,
+          scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id),
+        )
+      ) {
+        Dialog.alert(m(msg("Too many attachments")));
+        return;
       }
     }
     setUserInputDraftOption(requestKey, question, value);
@@ -431,8 +476,8 @@ export function useSelectedThreadRequests() {
           attachment.uploadEnvironmentId !== selectedThreadShell.environmentId
         ) {
           Dialog.alert(
-            "Attachments are not ready",
-            "Wait for uploads to finish, or retry failed uploads.",
+            m(msg("Attachments are not ready")),
+            m(msg("Wait for uploads to finish, or retry failed uploads.")),
           );
           return;
         }
@@ -463,6 +508,8 @@ export function useSelectedThreadRequests() {
       );
       if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
     }
+    const threadKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
+    const pick = appAtomRegistry.get(composerDraftsAtom)[threadKey]?.modelSelection;
     userInputResponsesInFlight.current.add(responseKey);
     setRespondingUserInputId(activePendingUserInput.requestId);
     const result = await respondToUserInput({
@@ -472,6 +519,7 @@ export function useSelectedThreadRequests() {
         requestId: activePendingUserInput.requestId,
         creationSource: "mobile",
         answers,
+        ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
           : {}),

@@ -8,6 +8,7 @@ import {
   getProjectScopeSelectionTarget,
   isSameRepository,
   newTaskDestination,
+  newTaskListEnvironmentId,
   resolveDraftProjectSelection,
   resolveEnvironmentProjectMatch,
   resolveNewTaskScratchOption,
@@ -79,19 +80,30 @@ describe("getProjectScopeSelectionTarget", () => {
   });
 });
 
-it("[control:sync-fix-51509] finds scopes, project titles and folders across Latin accents", () => {
-  const cv = makeScope([
-    makeProject("cv", "mac", { title: "Re\u0301sume\u0301", workspaceRoot: "/work/Málaga" }),
-  ]);
-  const cafe = { ...makeScope([makeProject("が")]), title: "Café" };
-  const scopes = [cv, cafe];
-  expect(filterProjectScopes(scopes, " resume ")).toEqual([cv]);
-  expect(filterProjectScopes(scopes, "RÉSUMÉ")).toEqual([cv]);
-  expect(filterProjectScopes(scopes, "MALAGA")).toEqual([cv]);
-  expect(filterProjectScopes(scopes, "cafe")).toEqual([cafe]);
-  expect(filterProjectScopes(scopes, "か")).toEqual([]);
-  expect(filterProjectScopes(scopes, "が")).toEqual([cafe]);
-  expect(filterProjectScopes(scopes, " ")).toBe(scopes);
+describe("filterProjectScopes", () => {
+  it("[control:sync-fix-51509] finds a project typed without its accents", () => {
+    const composed = makeScope([makeProject("cv", "environment", { title: "Résumé" })]);
+    const decomposed = makeScope([
+      makeProject("cv", "environment", { title: "Re\u0301sume\u0301" }),
+    ]);
+    expect(filterProjectScopes([composed], "resume")).toEqual([composed]);
+    expect(filterProjectScopes([decomposed], "résumé")).toEqual([decomposed]);
+  });
+});
+
+describe("newTaskListEnvironmentId", () => {
+  it("reads a disabled or removed host's filter as all environments, like the thread list", () => {
+    const disabled = EnvironmentId.make("disabled");
+    const enabled = EnvironmentId.make("enabled");
+    const environments = [
+      { environmentId: disabled, isEnabled: false },
+      { environmentId: enabled, isEnabled: true },
+    ];
+
+    expect(newTaskListEnvironmentId(disabled, environments)).toBeNull();
+    expect(newTaskListEnvironmentId(EnvironmentId.make("removed"), environments)).toBeNull();
+    expect(newTaskListEnvironmentId(enabled, environments)).toBe(enabled);
+  });
 });
 
 describe("resolveEnvironmentProjectMatch", () => {

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -16,6 +17,7 @@ export function ThreadContextDivider(props: {
     <View className="mb-3 flex-row items-center gap-3 px-1 py-1">
       <View className="h-px min-w-4 flex-1 bg-separator" />
       <View className="shrink flex-row flex-wrap items-center justify-center gap-1.5">
+        {/* One row, so a long label wraps beside its icon instead of under it. */}
         <View className="shrink flex-row items-center gap-1.5">
           {props.icon ? (
             <SymbolView name={props.icon} size={12} tintColor={props.iconColor} type="monochrome" />
@@ -50,10 +52,11 @@ export function ThreadContextDivider(props: {
 }
 
 export interface ThreadStatusLineModel {
-  readonly key: "background" | "lifecycle" | "starting" | "stop";
+  readonly key: string;
   readonly icon: AppSymbolName;
   readonly label: string;
   readonly accessibilityLabel?: string;
+  /** Tapping the label opens the state's detail. */
   readonly onOpen?: () => void;
   readonly action?: {
     readonly label: string;
@@ -63,27 +66,48 @@ export interface ThreadStatusLineModel {
   };
 }
 
+/** A thread state that closes the feed with its one action, left-aligned as on web. */
 export function ThreadStatusLine(props: {
   readonly line: ThreadStatusLineModel;
   readonly iconColor: ColorValue;
+  readonly onClose?: () => void;
 }) {
-  const { line, iconColor } = props;
+  const gt = useGT();
+  const { line } = props;
+  const { action } = line;
   const body = (
     <>
-      <SymbolView name={line.icon} size={13} tintColor={iconColor} type="monochrome" />
-      <Text className="min-w-0 shrink font-cocode-medium text-xs text-foreground-muted">
+      <SymbolView name={line.icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      <Text className="shrink font-cocode-medium text-xs text-foreground-muted" numberOfLines={1}>
         {line.label}
       </Text>
     </>
   );
   return (
-    <View className="mb-2 flex-row items-center gap-2 px-1">
+    <View
+      className={
+        props.onClose
+          ? "flex-row items-center gap-1.5 bg-thread-canvas pl-1 pr-4"
+          : "mb-3 flex-row items-center gap-1.5 px-1 py-1"
+      }
+    >
+      {props.onClose ? (
+        <Pressable
+          accessibilityLabel={gt`Close`}
+          accessibilityRole="button"
+          className="size-10 items-center justify-center active:opacity-70"
+          onPress={props.onClose}
+        >
+          <SymbolView name="xmark" size={12} tintColor={props.iconColor} />
+        </Pressable>
+      ) : null}
       {line.onOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={line.accessibilityLabel ?? line.label}
           onPress={line.onOpen}
-          className="min-h-11 min-w-0 shrink flex-row items-center gap-1.5 active:opacity-70"
+          hitSlop={8}
+          className="shrink flex-row items-center gap-1.5 active:opacity-70"
         >
           {body}
         </Pressable>
@@ -91,25 +115,24 @@ export function ThreadStatusLine(props: {
         <View
           accessible
           accessibilityLabel={line.accessibilityLabel ?? line.label}
-          className="min-w-0 shrink flex-row items-center gap-1.5 py-1"
+          className="shrink flex-row items-center gap-1.5"
         >
           {body}
         </View>
       )}
-      {line.action ? (
+      {action ? (
         <>
-          <Text accessible={false} className="text-xs text-foreground-muted">
-            ·
-          </Text>
+          <Text className="text-xs text-foreground-muted">·</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={line.action.accessibilityLabel}
-            accessibilityState={{ disabled: line.action.disabled }}
-            disabled={line.action.disabled}
-            onPress={line.action.onPress}
-            className="min-h-11 min-w-11 shrink justify-center active:opacity-70 disabled:opacity-50"
+            accessibilityLabel={action.accessibilityLabel}
+            accessibilityState={{ disabled: action.disabled }}
+            disabled={action.disabled}
+            onPress={action.onPress}
+            hitSlop={8}
+            className={`active:opacity-70 ${action.disabled ? "opacity-50" : ""}`}
           >
-            <Text className="font-cocode-medium text-xs text-foreground">{line.action.label}</Text>
+            <Text className="font-cocode-medium text-xs text-foreground">{action.label}</Text>
           </Pressable>
         </>
       ) : null}

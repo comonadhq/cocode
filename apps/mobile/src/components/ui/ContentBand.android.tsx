@@ -6,6 +6,7 @@ import { AppText as Text } from "./AppText";
 import type { ContentBandProps, ContentStatusProps } from "./ContentBand.types";
 export type { ContentBandProps, ContentStatusProps } from "./ContentBand.types";
 
+/** A rounded card floating in the content's margin. */
 export function ContentBand(props: ContentBandProps) {
   return (
     <View
@@ -20,6 +21,7 @@ export function ContentBand(props: ContentBandProps) {
   );
 }
 
+/** Material centers an empty state in the space it has. */
 export function ContentStatus(props: ContentStatusProps) {
   if (props.loading) {
     return (

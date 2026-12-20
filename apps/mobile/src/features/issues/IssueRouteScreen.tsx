@@ -1,10 +1,10 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { issueEventSentence } from "@cocode/client-runtime/issue-presentation";
-import { linkedIssuePullRequestRef } from "@cocode/client-runtime/issue-links";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { createIssueCommentPager } from "@cocode/client-runtime/state/issues";
 import { visibleLinkedThreads } from "@cocode/client-runtime/state/threads";
+import { workflowRunsAboutIssue } from "@cocode/client-runtime/workflows";
 import type {
   IssueComment,
   IssueCommentAudience,
@@ -16,6 +16,7 @@ import type {
   IssueSummary,
 } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { useContext, useState } from "react";
 import { Platform, Pressable, Share, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -38,6 +39,7 @@ import { ANDROID_READING_MAX_WIDTH, CHAT_CONTENT_MAX_WIDTH } from "../../lib/lay
 import { relativeTime } from "../../lib/time";
 import { deriveBottomControlInsets, type NativeLayoutMetrics } from "../../lib/reserved-regions";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -111,12 +113,13 @@ function IssueStateControl(props: {
   readonly busy: boolean;
   readonly onMove: (state: string) => void;
 }) {
+  const gt = useGT();
   const status = issueStatus(props.state);
   const moves = props.states;
   const trigger = (
     <Pressable
       accessibilityRole={moves.length ? "button" : undefined}
-      accessibilityLabel={`Issue state, ${status.label}`}
+      accessibilityLabel={gt`Issue state, ${{ state: status.label }}`}
       disabled={!moves.length || props.busy}
       className="min-h-8 flex-row items-center gap-1.5 active:opacity-70"
     >
@@ -132,7 +135,7 @@ function IssueStateControl(props: {
     // As wide as the trigger: iOS anchors the menu to this view, not to the text inside it.
     <View className="self-start">
       <Menu
-        title="Issue state"
+        title={gt`Issue state`}
         // The name is the id: unique within a workflow, and a NUL separator would end the native string.
         actions={moves.map((move) => ({ id: move.name, title: move.name }))}
         onPressAction={({ nativeEvent }) => {
@@ -155,6 +158,7 @@ function IssueIdentity(props: {
   readonly onEditAssignees: () => void;
   readonly onMemorise?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const { issue, access } = props;
   const canLabel = access?.labels === true;
   const canAssign = access?.assignees === true;
@@ -172,17 +176,25 @@ function IssueIdentity(props: {
       <View className="flex-row items-center gap-2">
         <PullRequestAvatar actor={issue.author} size={20} />
         <Text className="min-w-0 flex-1 text-xs font-cocode-medium" numberOfLines={1}>
-          {issue.author?.login ?? "Unknown author"}
+          {issue.author?.login ?? gt`Unknown author`}
         </Text>
         <Text className="shrink text-right text-2xs text-foreground-muted" numberOfLines={1}>
           {issue.closedAt ? (
-            <>
-              Closed <RelativeTime timestamp={issue.closedAt} /> ago
-            </>
+            <T>
+              Closed{" "}
+              <Var>
+                <RelativeTime timestamp={issue.closedAt} />
+              </Var>{" "}
+              ago
+            </T>
           ) : (
-            <>
-              Opened <RelativeTime timestamp={issue.createdAt} /> ago
-            </>
+            <T>
+              Opened{" "}
+              <Var>
+                <RelativeTime timestamp={issue.createdAt} />
+              </Var>{" "}
+              ago
+            </T>
           )}
         </Text>
       </View>
@@ -193,19 +205,25 @@ function IssueIdentity(props: {
           ))}
           {canLabel ? (
             <Chip
-              label={issue.labels.length ? "Edit" : "Add labels"}
+              label={
+                issue.labels.length ? gt({ context: "verb, edits labels" })`Edit` : gt`Add labels`
+              }
               icon="tag"
               size="small"
-              accessibilityLabel="Edit labels"
+              accessibilityLabel={gt`Edit labels`}
               onPress={props.onEditLabels}
             />
           ) : null}
         </View>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-2">
-        <Text className="text-xs text-foreground-muted">Assignees</Text>
+        <Text className="text-xs text-foreground-muted">
+          <T>Assignees</T>
+        </Text>
         {issue.assignees.length === 0 ? (
-          <Text className="text-xs text-foreground-muted">none</Text>
+          <Text className="text-xs text-foreground-muted">
+            <T context="no assignees">none</T>
+          </Text>
         ) : null}
         {issue.assignees.map((actor) => (
           <View key={actor.login} className="flex-row items-center gap-1.5">
@@ -215,10 +233,14 @@ function IssueIdentity(props: {
         ))}
         {canAssign ? (
           <Chip
-            label={issue.assignees.length ? "Edit" : "Assign"}
+            label={
+              issue.assignees.length
+                ? gt({ context: "verb, edits assignees" })`Edit`
+                : gt({ context: "verb, assigns people to an issue" })`Assign`
+            }
             icon="person.badge.plus"
             size="small"
-            accessibilityLabel="Edit assignees"
+            accessibilityLabel={gt`Edit assignees`}
             onPress={props.onEditAssignees}
           />
         ) : null}
@@ -226,10 +248,10 @@ function IssueIdentity(props: {
       {props.onMemorise ? (
         <View className="flex-row flex-wrap items-center gap-2">
           <Chip
-            label="Memorise"
+            label={gt`Memorise`}
             icon="brain"
             size="small"
-            accessibilityLabel="Memorise issue"
+            accessibilityLabel={gt`Memorise issue`}
             onPress={props.onMemorise}
           />
         </View>
@@ -242,25 +264,32 @@ function LinkedPullRequests(props: {
   readonly params: IssueParams;
   readonly links: ReadonlyArray<IssueLinkedPullRequest>;
 }) {
+  const m = useMessages();
+  const gt = useGT();
   const navigation = useNavigation();
-  const { environmentId, input } = issueTarget(props.params);
+  // Only a git host's tracker shares its host with the change request it links.
+  const sameHost = sourceControlClients.find(props.params.tracker) !== undefined;
   return (
     <View className="gap-2">
-      <PullRequestSectionHeading>Linked pull requests</PullRequestSectionHeading>
+      <PullRequestSectionHeading>
+        <T>Linked pull requests</T>
+      </PullRequestSectionHeading>
       {props.links.map((link) => {
-        const status = pullRequestStatus(link);
-        const target = linkedIssuePullRequestRef(input, link);
+        const status = pullRequestStatus(link, m);
         return (
           <Pressable
             key={`${link.repository}#${link.number}`}
             accessibilityRole="button"
-            accessibilityLabel={`${status.label} pull request ${link.number}, ${link.title}`}
+            accessibilityLabel={gt`${{ status: status.label }} pull request ${{ number: String(link.number) }}, ${{ title: link.title }}`}
             onPress={() =>
-              target !== null
+              sameHost
                 ? navigation.dispatch(
                     StackActions.push("PullRequest", {
-                      environmentId,
-                      ...target,
+                      environmentId: props.params.environmentId,
+                      projectId: props.params.projectId,
+                      repository: link.repository,
+                      number: link.number,
+                      ...(props.params.host ? { host: props.params.host } : {}),
                     }),
                   )
                 : void tryOpenExternalUrl(link.url)
@@ -274,7 +303,9 @@ function LinkedPullRequests(props: {
               </Text>
               <Text className="font-mono text-2xs text-foreground-muted" numberOfLines={1}>
                 {link.repository}#{link.number}
-                {link.closesIssue ? " · closes" : ""}
+                {link.closesIssue
+                  ? ` · ${gt({ context: "the pull request closes this issue" })`closes`}`
+                  : ""}
               </Text>
             </View>
             <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
@@ -287,7 +318,8 @@ function LinkedPullRequests(props: {
 
 /** The threads this issue is linked to, most recently active first; hidden while there are none. */
 function LinkedThreads(props: { readonly params: IssueParams; readonly host: string }) {
-  const navigation = useNavigation();
+  const gt = useGT();
+  const openThread = useOpenThread();
   const { environmentId, input } = issueTarget(props.params);
   const listsThreads =
     useEnvironmentServerConfig(environmentId)?.environment.capabilities.issueLinkedThreads === true;
@@ -314,21 +346,18 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
   if (threads.length === 0) return null;
   return (
     <View className="gap-2">
-      <PullRequestSectionHeading>Linked threads</PullRequestSectionHeading>
+      <PullRequestSectionHeading>
+        <T>Linked threads</T>
+      </PullRequestSectionHeading>
       {threads.map((thread) => {
-        const title = thread.title || "Untitled thread";
+        const title = thread.title || gt`Untitled thread`;
         return (
           <Pressable
             key={thread.id}
             accessibilityRole="button"
-            accessibilityLabel={`Open thread ${title}`}
+            accessibilityLabel={gt`Open thread ${{ title }}`}
             onPress={() =>
-              navigation.dispatch(
-                StackActions.push("Thread", {
-                  environmentId: props.params.environmentId,
-                  threadId: thread.id,
-                }),
-              )
+              openThread({ environmentId: props.params.environmentId, threadId: thread.id })
             }
             className="flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
           >
@@ -339,7 +368,7 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
               </Text>
               {thread.archivedAt !== null ? (
                 <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                  Archived thread
+                  <T>Archived thread</T>
                 </Text>
               ) : null}
             </View>
@@ -356,6 +385,8 @@ function IssueCommentCard(props: {
   readonly comment: IssueComment;
   readonly canReact: boolean;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const { comment } = props;
   return (
     <View
@@ -368,12 +399,16 @@ function IssueCommentCard(props: {
       <View accessible accessibilityRole="header" className="flex-row items-center gap-2">
         <PullRequestAvatar actor={comment.author} size={22} />
         <Text className="min-w-0 flex-1 text-sm font-cocode-medium" numberOfLines={1}>
-          {comment.author?.login ?? "Unknown author"}
+          {comment.author?.login ?? gt`Unknown author`}
         </Text>
         {comment.internal ? (
-          <Text className="text-2xs font-cocode-medium text-warning-foreground">Internal note</Text>
+          <Text className="text-2xs font-cocode-medium text-warning-foreground">
+            {gt`Internal note`}
+          </Text>
         ) : null}
-        <Text className="text-2xs text-foreground-tertiary">{relativeTime(comment.createdAt)}</Text>
+        <Text className="text-2xs text-foreground-tertiary">
+          {relativeTime(comment.createdAt, undefined, messages)}
+        </Text>
       </View>
       <PullRequestMarkdown markdown={comment.body} />
       {comment.reactions !== undefined ? (
@@ -395,8 +430,10 @@ function IssueEventRow({
   readonly params: IssueParams;
   readonly event: IssueEvent;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
-  const sentence = issueEventSentence(event);
+  const sentence = issueEventSentence(event, messages);
   const source = event.reference;
   const at = event.detail === null ? -1 : sentence.indexOf(event.detail);
   // Only a git host's tracker shares its host with the change request it links.
@@ -432,7 +469,9 @@ function IssueEventRow({
     <View className="flex-row items-center gap-2 px-1">
       <PullRequestAvatar actor={event.actor} size={18} />
       <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-        <Text className="text-xs font-cocode-medium">{event.actor?.login ?? "Someone"}</Text>{" "}
+        <Text className="text-xs font-cocode-medium">
+          {event.actor?.login ?? gt({ context: "an unknown person" })`Someone`}
+        </Text>{" "}
         {source === undefined || event.detail === null || at < 0 ? (
           sentence
         ) : (
@@ -449,16 +488,25 @@ function IssueEventRow({
           </>
         )}
       </Text>
-      <Text className="text-2xs text-foreground-tertiary">{relativeTime(event.createdAt)}</Text>
+      <Text className="text-2xs text-foreground-tertiary">
+        {relativeTime(event.createdAt, undefined, messages)}
+      </Text>
     </View>
   );
 }
 
 function IssueLoadingBody() {
+  const gt = useGT();
   return (
-    <View className="gap-5" accessibilityLabel="Loading issue" accessibilityState={{ busy: true }}>
+    <View
+      className="gap-5"
+      accessibilityLabel={gt`Loading issue`}
+      accessibilityState={{ busy: true }}
+    >
       <View className="gap-3">
-        <PullRequestSectionHeading>Description</PullRequestSectionHeading>
+        <PullRequestSectionHeading>
+          <T>Description</T>
+        </PullRequestSectionHeading>
         <View className="gap-3 py-1">
           <View className="h-4 w-full rounded bg-subtle-strong" />
           <View className="h-4 w-full rounded bg-subtle-strong" />
@@ -466,7 +514,9 @@ function IssueLoadingBody() {
         </View>
       </View>
       <View className="gap-3">
-        <PullRequestSectionHeading>Activity</PullRequestSectionHeading>
+        <PullRequestSectionHeading>
+          <T>Activity</T>
+        </PullRequestSectionHeading>
         <View className="h-20 rounded-2xl bg-subtle-strong" />
         <View className="h-20 rounded-2xl bg-subtle-strong" />
       </View>
@@ -480,6 +530,8 @@ export function IssueRouteScreen({ route }: StaticScreenProps<IssueParams>) {
 }
 
 function IssueRoute({ params }: { readonly params: IssueParams }) {
+  const m = useMessages();
+  const gt = useGT();
   const identity = issueIdentity(params);
   const target = issueTarget(params);
   const navigation = useNavigation();
@@ -538,7 +590,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     if (busy !== null) return false;
     setBusy(kind);
     setMutationError(null);
-    const failure = issueCommandError(await command());
+    const failure = issueCommandError(await command(), m);
     setBusy(null);
     setMutationError(failure);
     // The list beside this issue shows its state and comment count, and reads only when asked.
@@ -551,7 +603,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
       setOlderCommentsError(null);
       return loadComments({ ...target, input: { ...target.input, cursor } });
     });
-    if (failure) setOlderCommentsError("Older comments could not be read.");
+    if (failure) setOlderCommentsError(gt`Older comments could not be read.`);
   };
   const submitComment = (body: string, audience?: IssueCommentAudience) =>
     access?.comment === true
@@ -567,14 +619,14 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     detail,
   });
   const commentBlocked =
-    access?.comment === true ? null : (access?.blocked ?? "You cannot comment here.");
+    access?.comment === true ? null : (access?.blocked ?? gt`You cannot comment here.`);
   const contentMaxWidth =
     Platform.OS === "android"
       ? ANDROID_READING_MAX_WIDTH
       : layout.usesSplitView
         ? CHAT_CONTENT_MAX_WIDTH
         : undefined;
-  const url = issue?.url;
+  const url = issue?.url ?? params.url;
   return (
     <PullRequestMarkdownRepository
       params={{
@@ -588,18 +640,18 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
       <View className="flex-1 bg-screen">
         <AppBar
           title={issue?.displayKey ?? params.issueKey}
-          subtitle={connected ? params.scope : `${params.scope} · Offline`}
+          subtitle={connected ? params.scope : gt`${{ scope: params.scope }} · Offline`}
           onBack={layout.usesSplitView ? undefined : returnToList}
           menus={[
             {
-              title: "Issue actions",
+              title: gt`Issue actions`,
               icon: "ellipsis",
               items: [
                 ...(memorise.available
                   ? [
                       {
                         id: "memorise",
-                        title: "Memorise",
+                        title: gt`Memorise`,
                         icon: "brain" as const,
                         onPress: memorise.openMemorise,
                       },
@@ -609,14 +661,14 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                   ? [
                       {
                         id: "edit-title",
-                        title: "Edit title",
+                        title: gt`Edit title`,
                         icon: "pencil",
                         onPress: () =>
                           navigation.navigate("IssueEdit", { ...identity, field: "title" }),
                       },
                       {
                         id: "edit-description",
-                        title: "Edit description",
+                        title: gt`Edit description`,
                         icon: "doc.text",
                         onPress: () =>
                           navigation.navigate("IssueEdit", { ...identity, field: "body" }),
@@ -627,19 +679,19 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                   ? [
                       {
                         id: "open-on-host",
-                        title: "Open on the tracker",
+                        title: gt`Open on the tracker`,
                         icon: "arrow.up.right",
                         onPress: () => void tryOpenExternalUrl(url),
                       },
                       {
                         id: "copy-link",
-                        title: "Copy link",
+                        title: gt`Copy link`,
                         icon: "link",
                         onPress: () => copyTextWithHaptic(url, { target: "issue link" }),
                       },
                       {
                         id: "share",
-                        title: "Share…",
+                        title: gt`Share…`,
                         icon: "square.and.arrow.up",
                         onPress: () =>
                           // Android ignores `url`; iOS shows a `message` URL as plain text.
@@ -684,7 +736,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
             {!issue ? (
               detailQuery.error && !detailQuery.isPending ? (
                 <EmptyState
-                  title="Couldn't load this issue"
+                  title={gt`Couldn't load this issue`}
                   detail={detailQuery.error}
                   variant="plain"
                 />
@@ -710,7 +762,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                 {!detail ? (
                   detailQuery.error && !detailQuery.isPending ? (
                     <EmptyState
-                      title="Couldn't load this issue"
+                      title={gt`Couldn't load this issue`}
                       detail={detailQuery.error}
                       variant="plain"
                     />
@@ -736,36 +788,37 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                     ) : null}
                     <LinkedThreads params={params} host={detail.host} />
                     <WorkflowRunsAbout
-                      environmentId={issueTarget(params).environmentId}
-                      item={{
-                        subject: detail.url,
-                        issue: {
-                          ...issueTarget(params).input,
-                          host: params.host ?? detail.host,
-                        },
-                      }}
+                      item={workflowRunsAboutIssue(
+                        { ...issueTarget(params).input, host: params.host },
+                        detail,
+                      )}
                     />
                     <View className="gap-3">
                       <PullRequestSectionHeading>
-                        Activity
                         {detail.commentCount > 0
-                          ? ` · ${detail.commentCount} ${detail.commentCount === 1 ? "comment" : "comments"}`
-                          : ""}
+                          ? gt`${plural(
+                              { count: detail.commentCount },
+                              {
+                                one: part`Activity · ${{ count: detail.commentCount }} comment`,
+                                other: part`Activity · ${{ count: detail.commentCount }} comments`,
+                              },
+                            )}`
+                          : gt`Activity`}
                       </PullRequestSectionHeading>
                       {nextCursor !== null ? (
                         <Button
-                          label={loadingOlder ? "Loading…" : "Load older comments"}
+                          label={loadingOlder ? gt`Loading…` : gt`Load older comments`}
                           disabled={busy !== null || !canLoadOlder}
                           onPress={() => void loadOlder()}
                         />
                       ) : null}
                       {detail.commentsUnavailable ? (
                         <Text className="text-sm text-foreground-muted">
-                          Comments could not be loaded.
+                          <T>Comments could not be loaded.</T>
                         </Text>
                       ) : timeline.length === 0 ? (
                         <Text className="text-sm text-foreground-muted">
-                          Nothing has happened here yet.
+                          <T>Nothing has happened here yet.</T>
                         </Text>
                       ) : null}
                       {timeline.map((item) => (
@@ -796,10 +849,11 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
               >
                 <IssueCommentComposer
                   ownerKey={`issue-comment:${issueParamsKey(params)}`}
+                  environmentId={target.environmentId}
+                  issueUrl={detail.url}
                   label={issue?.displayKey ?? params.issueKey}
                   blocked={commentBlocked}
-                  posting={busy === "comment"}
-                  audiences={detail?.commentAudiences === true}
+                  audiences={detail.commentAudiences === true}
                   bottomInset={composerBottomInset}
                   contentMaxWidth={contentMaxWidth}
                   onSubmit={submitComment}

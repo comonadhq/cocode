@@ -1,4 +1,5 @@
 import type { AuthClientMetadata, AuthPairingLink } from "@cocode/contracts";
+import { type M, mSource, msg } from "gt-react-native";
 
 export interface ConnectDeviceApprovalPrompt {
   readonly pairingLinkId: string;
@@ -7,19 +8,26 @@ export interface ConnectDeviceApprovalPrompt {
   readonly approvable: boolean;
 }
 
-export function describeConnectDevice(device: AuthClientMetadata | undefined): string {
+export function describeConnectDevice(
+  device: AuthClientMetadata | undefined,
+  m: M = mSource,
+): string {
   const { label, browser, os } = device ?? {};
   if (label) return label;
-  if (browser && os) return `${browser} on ${os}`;
-  return browser ?? os ?? "A new device";
+  if (browser && os) return m(msg`${{ browser }} on ${{ os }}`);
+  return browser ?? os ?? m(msg("A new device"));
 }
 
-export function connectDeviceApprovalPrompts(input: {
-  readonly environmentLabel: string;
-  readonly pairingLinks: ReadonlyArray<AuthPairingLink>;
-  readonly shownIds: ReadonlySet<string>;
-  readonly managedReason: string | undefined;
-}): ReadonlyArray<ConnectDeviceApprovalPrompt> {
+/** Requests waiting on approval that have not been shown yet, oldest first. */
+export function connectDeviceApprovalPrompts(
+  input: {
+    readonly environmentLabel: string;
+    readonly pairingLinks: ReadonlyArray<AuthPairingLink>;
+    readonly shownIds: ReadonlySet<string>;
+    readonly managedReason?: string | undefined;
+  },
+  m: M = mSource,
+): ReadonlyArray<ConnectDeviceApprovalPrompt> {
   const waiting = input.pairingLinks.flatMap((link) =>
     link.connectDeviceRequest !== undefined && !input.shownIds.has(link.id)
       ? [{ link, ...link.connectDeviceRequest }]
@@ -31,18 +39,22 @@ export function connectDeviceApprovalPrompts(input: {
         left.link.createdAt.epochMilliseconds - right.link.createdAt.epochMilliseconds,
     )
     .map(({ link, verificationCode, client: device }) => {
-      const request = `${describeConnectDevice(device)} wants to connect to ${input.environmentLabel} through CoCode Connect.`;
+      const deviceName = describeConnectDevice(device, m);
       return input.managedReason === undefined
         ? {
             pairingLinkId: link.id,
-            title: "Approve this device?",
-            message: `${request} It shows code ${verificationCode}. Approve it only if that code matches.`,
+            title: m(msg("Approve this device?")),
+            message: m(
+              msg`${{ device: deviceName }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "CoCode Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
+            ),
             approvable: true,
           }
         : {
             pairingLinkId: link.id,
-            title: "A device is waiting",
-            message: `${request} ${input.managedReason}`,
+            title: m(msg("A device is waiting")),
+            message: m(
+              msg`${{ device: deviceName }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "CoCode Connect" }}. ${{ reason: input.managedReason }}`,
+            ),
             approvable: false,
           };
     });

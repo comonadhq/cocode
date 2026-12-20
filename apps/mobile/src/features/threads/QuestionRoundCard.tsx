@@ -16,6 +16,7 @@ import {
   type QuestionRoundQuestion,
 } from "@cocode/shared/questionRound";
 import { useAtomValue } from "@effect/atom-react";
+import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -51,7 +52,7 @@ export function QuestionRoundCard(
   if (props.questionnaire !== undefined) {
     return props.questionnaire.round === null ? (
       <Text accessibilityRole="alert">
-        This questionnaire cannot be displayed. Stop the agent to close it.
+        <T>This questionnaire cannot be displayed. Stop the agent to close it.</T>
       </Text>
     ) : (
       <QuestionRoundAnswerSheet round={props.questionnaire.round} request={props.controls} />
@@ -69,6 +70,7 @@ function QuestionRoundAnswerSheet(
     | { readonly composer?: never; readonly request: QuestionnaireControls }
   ),
 ) {
+  const gt = useGT();
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const answers = questionRoundAnswersFromPicks(picks, ownTexts);
@@ -106,7 +108,7 @@ function QuestionRoundAnswerSheet(
         {props.request !== undefined && props.request.defaults.length > 0 ? (
           <View className="gap-1">
             <Text className="font-sans text-xs text-foreground-muted">
-              These defaults apply when you send:
+              <T>These defaults apply when you send:</T>
             </Text>
             {Array.from(new Set(props.request.defaults)).map((value) => (
               <Text key={value} className="font-sans text-xs text-foreground-muted">
@@ -122,7 +124,9 @@ function QuestionRoundAnswerSheet(
         ) : null}
         <Button
           label={
-            props.request?.isResponding ? "Sending..." : questionRoundSendLabel(reply, appendsReply)
+            props.request?.isResponding
+              ? gt`Sending...`
+              : questionRoundSendLabel(reply, appendsReply)
           }
           tone="primary"
           fullWidth
@@ -144,9 +148,11 @@ function QuestionRoundAnswerSheet(
           }}
         />
         <Text className="font-sans text-xs text-foreground-muted">
-          {props.request === undefined
-            ? "With text in the composer, this button adds the reply there instead of sending."
-            : "Send these answers to the agent."}
+          {props.request === undefined ? (
+            <T>With text in the composer, this button adds the reply there instead of sending.</T>
+          ) : (
+            <T>Send these answers to the agent.</T>
+          )}
         </Text>
       </View>
     </View>
@@ -159,6 +165,7 @@ function QuestionRoundRow(props: {
   readonly onPick: (pick: QuestionRoundPick) => void;
   readonly onOwnText: (text: string) => void;
 }) {
+  const gt = useGT();
   const { question, answer } = props;
   const labelPrefix = question.label === "" ? "" : `${question.label} `;
   return (
@@ -172,6 +179,10 @@ function QuestionRoundRow(props: {
       <View className="flex-row flex-wrap gap-2">
         {question.options.map((option) => {
           const recommended = option.letter === question.recommended;
+          const optionSummary =
+            option.description === undefined
+              ? `${labelPrefix}${option.letter}. ${option.text}`
+              : `${labelPrefix}${option.letter}. ${option.text}. ${option.description}`;
           return (
             <QuestionRoundChip
               key={option.letter}
@@ -180,19 +191,21 @@ function QuestionRoundRow(props: {
               description={option.description}
               recommended={recommended}
               selected={answer?.kind === "option" && answer.letter === option.letter}
-              accessibilityLabel={`${labelPrefix}${option.letter}. ${option.text}${option.description === undefined ? "" : `. ${option.description}`}${
-                recommended ? ", recommended" : ""
-              }`}
+              accessibilityLabel={
+                recommended ? gt`${{ option: optionSummary }}, recommended` : optionSummary
+              }
               onPress={() => props.onPick({ kind: "option", letter: option.letter })}
             />
           );
         })}
         <QuestionRoundChip
           letter={null}
-          text="Other"
+          text={gt`Other`}
           recommended={false}
           selected={answer?.kind === "own"}
-          accessibilityLabel={`${labelPrefix}Other`}
+          accessibilityLabel={
+            labelPrefix === "" ? gt`Other` : gt`${{ label: question.label }} Other`
+          }
           onPress={() => props.onPick({ kind: "own" })}
         />
       </View>
@@ -202,8 +215,10 @@ function QuestionRoundRow(props: {
             autoFocus
             value={answer.text}
             onChangeText={props.onOwnText}
-            placeholder="Your own answer"
-            accessibilityLabel={`${labelPrefix}own answer`}
+            placeholder={gt`Your own answer`}
+            accessibilityLabel={
+              labelPrefix === "" ? gt`own answer` : gt`${{ label: question.label }} own answer`
+            }
             returnKeyType="done"
           />
         ) : null}
@@ -264,7 +279,9 @@ function QuestionRoundChip(props: {
       </View>
       {props.recommended ? (
         <View className="rounded-full bg-primary/10 px-1.5 py-0.5">
-          <Text className="font-cocode-bold text-2xs text-primary-text">Recommended</Text>
+          <Text className="font-cocode-bold text-2xs text-primary-text">
+            <T>Recommended</T>
+          </Text>
         </View>
       ) : null}
     </Pressable>

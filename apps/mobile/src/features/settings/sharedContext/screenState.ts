@@ -30,6 +30,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
+import { mSource, msg, part, plural, type M } from "gt-react-native";
 
 export const MOBILE_LOCK_POLICY: SharedContextAccountCache.LockPolicy = "every-flow-row";
 
@@ -339,9 +340,11 @@ export interface MobileFlowRunnerPorts {
     input: typeof SharedContextEnqueueImportInput.Type,
   ) => Promise<AtomCommandResult<SharedContextEnqueueImportResult, unknown>>;
   readonly onReceipt?: (command: DirectAccountControlCommand, receipt: ControlReceipt) => void;
+  readonly resolve?: M;
 }
 
 export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
+  const resolve = ports.resolve ?? mSource;
   let activeScope: SharedContextAccountCache.BusyScope | null = null;
   let activeRow: ActiveRow | null = null;
   let checking: CheckingSnapshot = EMPTY_CHECKING;
@@ -512,7 +515,10 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
           const outcome: SharedContextAccountCache.CheckOutcome =
             result?._tag === "Success" && result.value.projectId === target.projectId
               ? { kind: "ok", status: result.value }
-              : { kind: "failed", message: `Could not check ${target.name}. Try again.` };
+              : {
+                  kind: "failed",
+                  message: resolve(msg`Could not check ${{ name: target.name }}. Try again.`),
+                };
           ports.manager.recordCheck(ports.registry, {
             partition: context.partition,
             key: { kind, environmentId: target.environmentId, bindingStamp: capturedStamp },
@@ -616,10 +622,12 @@ const shortenTitle = (text: string) => {
 export function buildSuppressionRows(
   suppressions: ReadonlyArray<Suppression>,
   records: ReadonlyArray<SharedRecord>,
+  resolve: M = mSource,
 ): ReadonlyArray<SharedContextPage.SuppressionRow> {
   return suppressions.map((suppression) => {
     const memory = records.find((record) => record.recordId === suppression.record.recordId)?.body;
-    const title = memory?._tag === "memory" ? shortenTitle(memory.claim) : "Forgotten memory";
+    const title =
+      memory?._tag === "memory" ? shortenTitle(memory.claim) : resolve(msg("Forgotten memory"));
     const active = suppression.state === "active";
     const unitCount = suppression.units.length;
     return {
@@ -627,32 +635,44 @@ export function buildSuppressionRows(
       title,
       detail: active
         ? unitCount === 0
-          ? "It is not used in briefs or day dream."
-          : `It and ${SharedContextPanel.plural(unitCount, "evidence item", "evidence items")} are not used in briefs or day dream.`
-        : "Back in automatic use.",
+          ? resolve(msg("It is not used in briefs or day dream."))
+          : resolve(
+              msg`${plural(
+                { count: unitCount },
+                {
+                  one: part`It and ${{ count: unitCount }} evidence item are not used in briefs or day dream.`,
+                  other: part`It and ${{ count: unitCount }} evidence items are not used in briefs or day dream.`,
+                },
+              )}`,
+            )
+        : resolve(msg("Back in automatic use.")),
       state: suppression.state,
       status: active
-        ? { label: "Excluded from automatic use", tone: "warning" }
-        : { label: "Forgetting undone", tone: "neutral" },
+        ? { label: resolve(msg("Excluded from automatic use")), tone: "warning" }
+        : { label: resolve(msg("Forgetting undone")), tone: "neutral" },
       view: {
-        name: `View: ${title}`,
+        name: resolve(msg`View: ${{ title }}`),
         intent: {
           kind: "query",
-          label: "View",
+          label: resolve(msg("View")),
           query: { _tag: "record", recordId: suppression.record.recordId },
         },
       },
       undo: active
         ? {
-            name: `Undo: ${title}`,
+            name: resolve(msg`Undo: ${{ title }}`),
             intent: SharedContextPanel.control(
-              "Undo",
+              resolve(msg("Undo")),
               {
                 _tag: "reverse-suppression",
                 suppressionId: suppression.suppressionId,
                 expectedChangedAt: suppression.changedAt,
               },
-              "Stop excluding this memory and its known evidence from automatic use? Deleted history stays deleted.",
+              resolve(
+                msg(
+                  "Stop excluding this memory and its known evidence from automatic use? Deleted history stays deleted.",
+                ),
+              ),
             ),
           }
         : null,
@@ -663,28 +683,40 @@ export function buildSuppressionRows(
 export function buildSuppressionPaging(
   after: SuppressionId | null,
   next: SuppressionId | null,
+  resolve: M = mSource,
 ): SharedContextPage.Paging<SuppressionId> | null {
   if (after === null && next === null) return null;
   return {
-    first: after === null ? null : { label: "First", name: "First page of suppressions" },
-    next: next === null ? null : { label: "Next", name: "Next page of suppressions", after: next },
+    first:
+      after === null
+        ? null
+        : { label: resolve(msg("First")), name: resolve(msg("First page of suppressions")) },
+    next:
+      next === null
+        ? null
+        : {
+            label: resolve(msg("Next")),
+            name: resolve(msg("Next page of suppressions")),
+            after: next,
+          },
   };
 }
 
 function buildSuppressionsListView(
   state: SharedContextAccount.ListState,
+  resolve: M = mSource,
 ): SharedContextPage.ListView {
   switch (state.kind) {
     case "loaded":
       return { kind: "loaded" };
     case "loading":
-      return { kind: "loading", title: "Loading older suppressions…" };
+      return { kind: "loading", title: resolve(msg("Loading older suppressions…")) };
     case "failed":
       return {
         kind: "failed",
-        title: "Could not load older suppressions",
+        title: resolve(msg("Could not load older suppressions")),
         detail: state.message,
-        retry: "Try again",
+        retry: resolve(msg("Try again")),
         retrying: false,
       };
     default: {
@@ -922,6 +954,7 @@ interface BuildSharedContextSectionsBase {
   readonly recordsBatch?: MobileSectionBatchBar<RecordId> | null | undefined;
   readonly pendingBatches?: ReadonlyArray<SharedContextAccount.PendingBatchEntry> | undefined;
   readonly batchEnabled?: boolean | undefined;
+  readonly resolve?: M | undefined;
 }
 
 export type BuildSharedContextSectionsInput = BuildSharedContextSectionsBase &
@@ -970,7 +1003,8 @@ export function createSharedContextSectionCache() {
         previousInput.attentionBatch === input.attentionBatch &&
         previousInput.recordsBatch === input.recordsBatch &&
         previousInput.pendingBatches === input.pendingBatches &&
-        previousInput.batchEnabled === input.batchEnabled
+        previousInput.batchEnabled === input.batchEnabled &&
+        previousInput.resolve === input.resolve
       ) {
         return previousSections;
       }
@@ -1194,6 +1228,7 @@ function buildDestinationsSection(
 function buildImportsSection(
   imports: SharedContextPage.Imports,
   input: BuildSharedContextSectionsBase,
+  resolve: M = mSource,
 ): SharedContextListSection {
   return {
     key: "imports",
@@ -1231,7 +1266,7 @@ function buildImportsSection(
                   {
                     kind: "empty" as const,
                     key: "imports:grants-empty",
-                    text: "No import approvals yet.",
+                    text: resolve(msg("No import approvals yet.")),
                   },
                 ]
               : []),
@@ -1321,17 +1356,18 @@ function buildEnvironmentsSection(
 function buildHistorySection(
   history: SharedContextPage.History,
   input: BuildSharedContextSectionsBase,
+  resolve: M = mSource,
 ): SharedContextListSection {
-  const suppressionsListView = buildSuppressionsListView(input.suppressionsListState);
+  const suppressionsListView = buildSuppressionsListView(input.suppressionsListState, resolve);
   const activeSuppressions =
     input.suppressionPagesSupported && input.suppressionsOpen
-      ? buildSuppressionRows(input.suppressions, input.records)
+      ? buildSuppressionRows(input.suppressions, input.records, resolve)
       : history.suppressions;
   const suppressionsPaging =
     input.suppressionPagesSupported &&
     input.suppressionsOpen &&
     suppressionsListView.kind === "loaded"
-      ? buildSuppressionPaging(input.suppressionsAfter, input.nextSuppressions)
+      ? buildSuppressionPaging(input.suppressionsAfter, input.nextSuppressions, resolve)
       : null;
 
   return {
@@ -1423,6 +1459,7 @@ const markFirst = (
 export function buildSharedContextSections(
   input: BuildSharedContextSectionsInput,
 ): ReadonlyArray<SharedContextListSection> {
+  const resolve = input.resolve ?? mSource;
   if (input.body !== undefined) {
     const body = input.body;
     switch (body.view) {
@@ -1435,14 +1472,14 @@ export function buildSharedContextSections(
       case "sources":
         return markFirst([
           buildProjectsSection(body.projects),
-          buildImportsSection(body.imports, input),
+          buildImportsSection(body.imports, input, resolve),
           buildDayDreamSection(body.dayDream, input.checkingModels),
         ]);
       case "devices":
         return markFirst([
           buildEnvironmentsSection(body.environments),
           buildDestinationsSection(body.destinations, input.choosingDestinations),
-          buildHistorySection(body.history, input),
+          buildHistorySection(body.history, input, resolve),
         ]);
       default: {
         const unhandled: never = body;
@@ -1470,13 +1507,13 @@ export function buildSharedContextSections(
       case "destinations":
         return buildDestinationsSection(page.destinations, input.choosingDestinations);
       case "imports":
-        return buildImportsSection(page.imports, input);
+        return buildImportsSection(page.imports, input, resolve);
       case "dayDream":
         return buildDayDreamSection(page.dayDream, input.checkingModels);
       case "environments":
         return buildEnvironmentsSection(page.environments);
       case "history":
-        return buildHistorySection(page.history, input);
+        return buildHistorySection(page.history, input, resolve);
       default: {
         const unhandled: never = key;
         return unhandled;

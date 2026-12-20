@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { Platform, View } from "react-native";
 
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
@@ -10,13 +11,20 @@ export function brandTitleOffset(): number {
   return Platform.isPad && !NATIVE_WORKSPACE_COLUMNS_SUPPORTED ? IPAD_HOME_TITLE_OFFSET : 0;
 }
 
-export function CompactBrandTitle(props: { readonly accessibilityLabel?: string }) {
+export function CompactBrandTitle(
+  props: {
+    readonly allowFontScaling?: boolean;
+    readonly accessibilityLabel?: string;
+    readonly fit?: boolean;
+  } = {},
+) {
+  const gt = useGT();
   const { scale } = useAndroidControlSizing();
 
   return (
     <View
       aria-level={1}
-      accessibilityLabel={props.accessibilityLabel ?? "CoCode, Threads"}
+      accessibilityLabel={props.accessibilityLabel ?? gt`CoCode, Threads`}
       accessible
       role="heading"
       className="flex-row items-center"

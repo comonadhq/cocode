@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import {
   createNavigatorFactory,
   NavigationContext,
@@ -25,8 +26,8 @@ import {
   currentWorkspaceSelections,
   workspaceSelectionCheck,
 } from "./workspace/workspace-selection-store";
-import { workspaceTabPage } from "./workspace/workspace-tab-navigation";
-import { StyleSheet, View } from "react-native";
+import { workspaceTabColumns, workspaceTabPage } from "./workspace/workspace-tab-navigation";
+import { Platform, StyleSheet, View } from "react-native";
 import { Split, Stack, type SplitHostCommands } from "react-native-screens";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -35,10 +36,10 @@ import { INSPECTOR_MIN_MAIN_WIDTH, nativeSidebarColumnWidth } from "../../lib/la
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
 import { WorkspaceNativeTabs } from "./workspace/WorkspaceNativeTabs.ios";
-import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { WorkspaceTabDock } from "./workspace/WorkspaceTabDock";
 import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
+import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
@@ -113,6 +114,7 @@ function ColumnScreen(props: {
 }) {
   const { descriptor } = props;
   const { layout } = useAdaptiveWorkspaceLayout();
+  // A collapsed split shows the primary column as the page itself, not as a sidebar.
   const sidebar = props.primary === true && layout.usesSplitView;
   // Options a screen set inside this workspace tab slot, over its route's.
   const options = slotScreenOptions(
@@ -172,7 +174,7 @@ function ColumnScreen(props: {
               }
             >
               <NativePrimaryColumnContext value={primaryColumn}>
-                {}
+                {/* The Settings slot swaps pages here; its column keeps its measured insets. */}
                 <Fragment key={key}>{descriptor.render()}</Fragment>
               </NativePrimaryColumnContext>
             </ColumnContent>
@@ -202,10 +204,12 @@ function EmptyDetailHeader() {
 function WorkspaceColumns(
   props: ViewProps & { readonly primary: Route; readonly detail: Route[] },
 ) {
+  const gt = useGT();
   const {
     layout,
     setPrimarySidebarVisible,
     toggleAuxiliaryPane,
+    startNewTask,
     openWorkspaceTab,
     nativeInspectorWidth,
     setNativeInspectorWidth,
@@ -251,6 +255,8 @@ function WorkspaceColumns(
   const workspaceTabs = useWorkspaceTabs();
   const selectedTab = workspaceTabs?.state.selectedTab;
   const settingsOpen = workspaceTabs?.settingsOpen ?? false;
+  const openNewTask = startNewTask;
+  // The cover detail rail needs room for thread tools above the fixed tabs.
   const compose = useWorkspaceCompose();
   // Pages a hidden tab opens as it's shown belong to the tab, so they appear in place.
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
@@ -340,7 +346,7 @@ function WorkspaceColumns(
         const tab = workspace.some((route) => route.name === "Settings")
           ? "settings"
           : NAVIGATION_TAB_ORDER.find((candidate) => workspaceTabs?.isTabActive(candidate));
-        openWorkspaceTab(tab ?? "threads", { columns: true });
+        openWorkspaceTab(tab ?? "threads", { columns: true, keepPages: true });
       }}
       preferredDisplayMode={
         sidebarByOrientation
@@ -403,7 +409,10 @@ function WorkspaceColumns(
             <ColumnContent column="empty-detail">
               <WorkspaceEmptyDetail
                 tab={settingsOpen ? "settings" : selectedTab}
-                onStartNewTask={deviceType === "duo-unfolded" ? undefined : compose?.onPress}
+                onStartNewTask={
+                  // The Duo's sidebar carries compose; iPad also offers the empty-state action.
+                  deviceType === "duo-unfolded" && compose ? undefined : openNewTask
+                }
               />
             </ColumnContent>
           </Stack.Screen>
@@ -443,7 +452,7 @@ function WorkspaceColumns(
                     pointerEvents="box-none"
                   >
                     <WorkspacePaneDivider
-                      accessibilityLabel="Resize inspector"
+                      accessibilityLabel={gt`Resize inspector`}
                       currentWidth={inspectorWidth}
                       resizeDirection={-1}
                       onResizeStart={() => {
@@ -509,13 +518,15 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
         }
       >
         {(slotWorkspace, headerOnly) => {
+          // A tab not shown yet renders the page opening it shows, under the key it opens with,
+          // so that page is already on screen in the tab when it's selected.
           const tab = slotWorkspace.settingsOpen ? "settings" : slotWorkspace.state.selectedTab;
           const page = headerOnly
-            ? workspaceTabPage(props.state, tab, currentWorkspaceSelections(), {
-                columns: layout.usesSplitView,
+            ? (workspaceTabPage(props.state, tab, currentWorkspaceSelections(), {
+                columns: workspaceTabColumns(Platform.OS, tab, layout.usesSplitView),
                 check: workspaceSelectionCheck,
                 seedPullRequest: withKnownPullRequestSummary,
-              })
+              }) as Route | undefined)
             : undefined;
           const detail = headerOnly ? (page ? [page] : []) : projection.detail;
           const slotDescriptors =
@@ -570,6 +581,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
                 navigation: props.descriptors[visibleRoute.key]!.navigation,
                 route: visibleRoute,
                 options: modalEnvelopeOptions(descriptor.options),
+                // Before iOS 26 the JS columns wrap this whole navigator in the content pane.
                 render: () => (
                   <PaneContext value={null}>
                     <V5CardStackView

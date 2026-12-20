@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
 
 const files = new Map<
   string,
@@ -121,7 +121,7 @@ vi.mock("./uuid", () => ({
   uuidv4: () => "attachment-id",
 }));
 
-import { convertPastedImagesToAttachments, persistComposerAttachmentFile } from "./composerImages";
+import { convertPastedImagesToAttachments } from "./composerImages";
 
 const STORED = "file:///documents/cocode-composer-attachments/attachment-id";
 
@@ -201,20 +201,48 @@ describe("native pasted image cleanup", () => {
     expect(files.get(uri)?.deleted).toBe(true);
     expect(files.get(gif)?.deleted).toBe(true);
   });
-});
 
-describe("persistComposerAttachmentFile", () => {
-  beforeEach(() => {
-    files.clear();
+  it("preserves images over 2000px without resizing when resizeImages is false", async () => {
+    const header = new Uint8Array(24);
+    header.set([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    new DataView(header.buffer).setUint32(16, 1080);
+    new DataView(header.buffer).setUint32(20, 4000);
+    const pngBase64 = Buffer.from(header).toString("base64");
+    const uri = "content://media/external/images/media/44";
+    files.set(uri, { base64: pngBase64, deleted: false, mimeType: "image/png" });
+    manipulator.manipulate.mockClear();
+
+    const { attachments } = await convertPastedImagesToAttachments({
+      uris: [uri],
+      existingCount: 0,
+      resizeImages: false,
+    });
+
+    expect(attachments).toHaveLength(1);
+    expect(files.get(`${STORED}-pasted-image.png`)?.base64).toBe(pngBase64);
+    expect(manipulator.manipulate).not.toHaveBeenCalled();
   });
 
-  it("stores picked files under a name Android's java.net.URI accepts", async () => {
-    const source = "file:///cache/DocumentPicker/Report [draft].pdf";
-    files.set(source, { base64: "JVBERg==", deleted: false });
+  it("converts HEIC without forcing a 2000px resize when resizeImages is false", async () => {
+    const uri = "content://media/external/images/media/45";
+    files.set(uri, { base64: "b3JpZ2luYWw=", deleted: false, mimeType: "image/heic" });
+    manipulator.state.sourceSize = { width: 3024, height: 4032 };
+    manipulator.manipulate.mockClear();
 
-    const fileUri = await persistComposerAttachmentFile(source, "Report [draft].pdf");
+    const { attachments } = await convertPastedImagesToAttachments({
+      uris: [uri],
+      existingCount: 0,
+      resizeImages: false,
+    });
 
-    expect(fileUri.split("/").at(-1)).toBe("attachment-id-Report -draft-.pdf");
+    expect(attachments).toHaveLength(1);
+    expect(manipulator.manipulate).toHaveBeenCalledTimes(1);
+    const context = manipulator.manipulate.mock.results[0]?.value as {
+      resize: ReturnType<typeof vi.fn>;
+    };
+    expect(context.resize).not.toHaveBeenCalled();
   });
 });
 
@@ -223,9 +251,9 @@ describe("composerStripAttachments", () => {
     id: "img-1",
     type: "image" as const,
     name: "shot.jpg",
-    mimeType: "image/jpeg" as const,
+    mimeType: "image/jpeg",
     sizeBytes: 10,
-    previewUri: "file:///shot.jpg",
+    dataUrl: "",
   };
   const video = {
     id: "vid-1",
@@ -247,17 +275,24 @@ describe("composerStripAttachments", () => {
   it("keeps media beside a document rather than dropping the whole strip", async () => {
     const { composerStripAttachments } = await import("./composerImages");
     expect(
-      composerStripAttachments([doc, image, video], () => ({ status: "uploading", progress: 0.5 })),
-    ).toEqual([image, video]);
+      composerStripAttachments([doc, image, video] as never, () => ({
+        status: "uploading",
+        progress: 0.5,
+      })).map((a) => a.id),
+    ).toEqual(["img-1", "vid-1"]);
   });
 
-  it("[control:document-upload-retry] shows a failed document alongside media", async () => {
+  it("[control:document-upload-retry] shows a document whose upload failed until its retry finishes", async () => {
     const { composerStripAttachments } = await import("./composerImages");
-    const waiting = { ...doc, id: "waiting-document" };
     const strip = (upload: ComposerAttachmentUploadState) =>
-      composerStripAttachments([doc, waiting, image], (id) => (id === doc.id ? upload : undefined));
-    expect(strip({ status: "failed", reason: "Service unavailable" })).toEqual([doc, image]);
-    expect(strip({ status: "uploading", progress: 0.4, retrying: true })).toEqual([doc, image]);
-    expect(strip({ status: "ready" })).toEqual([image]);
+      composerStripAttachments([doc, image] as never, (a) =>
+        a.id === "doc-1" ? upload : undefined,
+      ).map((a) => a.id);
+    expect(strip({ status: "failed", reason: "Service unavailable" })).toEqual(["doc-1", "img-1"]);
+    expect(strip({ status: "uploading", progress: 0.4, retrying: true })).toEqual([
+      "doc-1",
+      "img-1",
+    ]);
+    expect(strip({ status: "ready" })).toEqual(["img-1"]);
   });
 });

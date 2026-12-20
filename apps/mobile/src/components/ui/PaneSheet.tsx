@@ -6,6 +6,7 @@ import { BottomSheetContext } from "./BottomSheetContext";
 import type { PaneSheetProps } from "./PaneSheet.types";
 export type { PaneSheetProps } from "./PaneSheet.types";
 
+/** A native sheet holding a pane that draws its own bar. */
 export function PaneSheet({ children, ...props }: PaneSheetProps) {
   const containerStyle = useResolveClassNames("bg-sheet");
   return (

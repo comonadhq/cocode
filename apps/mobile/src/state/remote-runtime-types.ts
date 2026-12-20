@@ -1,10 +1,13 @@
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import type { MarkedText } from "@cocode/client-runtime/errors";
 import { EnvironmentId, ThreadId, type ServerConfig } from "@cocode/contracts";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
+  /** Reconnecting only because the host has not approved this device yet. */
   readonly connectionAwaitingApproval?: true;
   readonly serverConfig: ServerConfig | null;
 }
@@ -18,6 +21,7 @@ export interface ConnectedEnvironmentSummary {
   readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
 }
 

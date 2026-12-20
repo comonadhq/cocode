@@ -9,6 +9,10 @@ import type { TreeRowProps, TreeRowStop } from "./TreeRow.types";
 
 export { TREE_TEXT_INSET, TreeBranch } from "./TreeRow.shared";
 
+/**
+ * The whole row is one VoiceOver element, so Stop sits inside it and is offered as a custom
+ * action. Its 44pt box is a real layout box, so a touch anywhere in it never reaches the row.
+ */
 export function TreeRow(props: TreeRowProps) {
   const { onPress, stop } = props;
   const body = (
@@ -54,8 +58,8 @@ export function TreeRow(props: TreeRowProps) {
 
 function CompactStopButton(props: { readonly stop: TreeRowStop }) {
   const { disabled } = props.stop;
-  // A disabled Pressable would pass the touch to the link underneath.
   return (
+    // Never `disabled`: a disabled Pressable declines the touch and the row would open instead.
     <Pressable
       accessible={false}
       onPress={disabled ? undefined : props.stop.onPress}

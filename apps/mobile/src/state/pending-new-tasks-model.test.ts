@@ -89,7 +89,7 @@ function queuedCreation(environmentId: string): QueuedThreadMessage {
 }
 
 describe("buildPendingNewTasks", () => {
-  it("[control:sync-fix-50628] keeps held tasks visible after reconnect", () => {
+  it("[control:sync-fix-50628] lists only creations the outbox is not sending yet", () => {
     const sending = EnvironmentId.make("sending");
     const syncing = EnvironmentId.make("syncing");
     const readOnly = EnvironmentId.make("read-only");

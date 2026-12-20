@@ -3,6 +3,7 @@ import {
   type ProviderSubagentStatus,
 } from "@cocode/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive, type EnvironmentId, type ThreadId } from "@cocode/contracts";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -19,15 +20,18 @@ export function ProviderSubagentBar(props: {
   readonly effortLabel: string | null;
   readonly status: ProviderSubagentStatus | null;
   readonly onOpenParent: (() => void) | null;
+  /** Set for providers whose children CoCode reads on demand instead of streaming. */
   readonly inspect: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const [inspecting, setInspecting] = useState(false);
   const { status } = props;
   const live = status !== null && isOrchestrationV2WorkActive(status.status);
   const nowMs = useVisibleSecondClock(live);
-  const visibleStatus = formatProviderSubagentStatus(status, nowMs);
+  const visibleStatus = formatProviderSubagentStatus(status, nowMs, messages);
   const statusLabel = live
-    ? formatProviderSubagentStatus({ ...status, startedAt: null }, nowMs)
+    ? formatProviderSubagentStatus({ ...status, startedAt: null }, 0, messages)
     : visibleStatus;
   const modelDescription =
     props.effortLabel === null ? props.modelLabel : `${props.modelLabel}, ${props.effortLabel}`;
@@ -36,7 +40,7 @@ export function ProviderSubagentBar(props: {
     <ReadOnlyComposerBar>
       <View
         accessible
-        accessibilityLabel={`${modelDescription} subagent, ${statusLabel}. It runs on its own and cannot take messages.`}
+        accessibilityLabel={gt`${{ modelDescription }} subagent, ${{ statusLabel }}. It runs on its own and cannot take messages.`}
         className="min-w-0 flex-1 gap-0.5"
       >
         <View className="min-w-0 flex-row items-center gap-1.5">
@@ -67,14 +71,18 @@ export function ProviderSubagentBar(props: {
           className="font-sans text-xs text-foreground-secondary"
           style={{ fontVariant: ["tabular-nums"] }}
         >
-          {visibleStatus} · Runs on its own
+          {visibleStatus}
         </Text>
       </View>
       {props.inspect ? (
-        <Button label="Work" tone="secondary" onPress={() => setInspecting(true)} />
+        <Button
+          label={gt({ context: "noun, opens the subagent's work log" })`Work`}
+          tone="secondary"
+          onPress={() => setInspecting(true)}
+        />
       ) : null}
       {props.onOpenParent ? (
-        <Button label="Open parent" tone="secondary" onPress={props.onOpenParent} />
+        <Button label={gt`Open parent`} tone="secondary" onPress={props.onOpenParent} />
       ) : null}
       {props.inspect && inspecting ? (
         <NativeChildWorkSheet {...props.inspect} onClose={() => setInspecting(false)} />

@@ -9,6 +9,7 @@ import {
 import type { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
+import { mSource, msg, useGT, useMessages, type M } from "gt-react-native";
 import { useEffect, useMemo } from "react";
 import { View } from "react-native";
 
@@ -40,22 +41,33 @@ const shortDateTime = (at: DateTime.Utc) =>
     minute: "2-digit",
   });
 
-function formatEnvironmentSyncDetail(sync: SharedContextPage.EnvironmentSync): string | null {
+function formatEnvironmentSyncDetail(
+  sync: SharedContextPage.EnvironmentSync,
+  resolve: M = mSource,
+): string | null {
   switch (sync.kind) {
     case "unknown":
       return null;
     case "current":
       return sync.source === "relay"
-        ? `In sync with your account as of ${shortDateTime(sync.asOf)}.`
-        : `In sync with your account. ${SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt))}.`;
+        ? resolve(msg`In sync with your account as of ${{ time: shortDateTime(sync.asOf) }}.`)
+        : resolve(
+            msg`In sync with your account. ${{ checked: SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt)) }}.`,
+          );
     case "behind":
       return sync.source === "relay"
-        ? `Behind your account as of ${shortDateTime(sync.asOf)}.`
-        : `Behind your account. ${SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt))}.`;
+        ? resolve(msg`Behind your account as of ${{ time: shortDateTime(sync.asOf) }}.`)
+        : resolve(
+            msg`Behind your account. ${{ checked: SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt)) }}.`,
+          );
     case "held":
-      return `Sync held. ${SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt))}.`;
+      return resolve(
+        msg`Sync held. ${{ checked: SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt)) }}.`,
+      );
     case "unreachable":
-      return `Cannot reach your CoCode account. ${SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt))}.`;
+      return resolve(
+        msg`Cannot reach your CoCode account. ${{ checked: SharedContextPage.LABELS.checked(shortDateTime(sync.checkedAt)) }}.`,
+      );
     default: {
       const unhandled: never = sync;
       return unhandled;
@@ -136,6 +148,8 @@ function ReadyEnvironmentControls(props: {
   readonly connected: boolean;
 }) {
   const { view, environmentId, environmentLabel, connected } = props;
+  const gt = useGT();
+  const m = useMessages();
   const cachedChecks = useAtomValue(sharedContextAccount.checksAtom);
   const { runner, state, checking, busy } = useSharedContextFlow(view.session);
   const sharedEnvironments = useSharedContextEnvironments();
@@ -192,17 +206,17 @@ function ReadyEnvironmentControls(props: {
     binding === undefined || checkTarget !== null
       ? null
       : !access.connected
-        ? `Connect to ${access.name} from this device first.`
+        ? gt`Connect to ${{ name: access.name }} from this device first.`
         : !access.canWriteSettings
-          ? `Connect to ${access.name} with settings access first.`
-          : `No project on ${access.name}.`;
+          ? gt`Connect to ${{ name: access.name }} with settings access first.`
+          : gt`No project on ${{ name: access.name }}.`;
 
   return (
     <>
       <DetailRow
         title={access.name}
         status={controls.status}
-        description={formatEnvironmentSyncDetail(controls.sync)}
+        description={formatEnvironmentSyncDetail(controls.sync, m)}
         notes={[
           checkBlocker,
           checkFailedText,
@@ -212,8 +226,8 @@ function ReadyEnvironmentControls(props: {
         {binding === undefined ? null : (
           <ControlPill
             variant="pill"
-            label="Check environment"
-            accessibilityLabel={`Check ${access.name}`}
+            label={gt`Check environment`}
+            accessibilityLabel={gt`Check ${{ name: access.name }}`}
             disabled={disabled || isChecking || checkTarget === null}
             onPress={() => {
               if (checkTarget === null) return;

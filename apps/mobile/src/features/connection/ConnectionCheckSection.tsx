@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@cocode/contracts";
+import { mSource, msg, T, useGT, useMessages, type M } from "gt-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -22,11 +23,11 @@ const DOT_STATE: Record<ConnectionCheckStatus, ConnectionStatusDotState> = {
   skipped: "available",
 };
 
-function summary(results: ReadonlyArray<ConnectionCheckResult>): string {
+function summary(results: ReadonlyArray<ConnectionCheckResult>, resolve: M = mSource): string {
   const failed = results.filter((result) => result.status === "failed").length;
   return failed === 0
-    ? "Everything is reachable."
-    : `${failed} of ${results.length} checks failed.`;
+    ? resolve(msg("Everything is reachable."))
+    : resolve(msg`${{ failed }} of ${{ total: results.length }} checks failed.`);
 }
 
 const SETTLE_TIMEOUT_MS = 6_000;
@@ -41,27 +42,33 @@ function isSettling(environment: ConnectedEnvironmentSummary): boolean {
 
 async function collectResults(
   currentEnvironments: () => ReadonlyArray<ConnectedEnvironmentSummary>,
+  resolve: M = mSource,
 ): Promise<ReadonlyArray<ConnectionCheckResult>> {
   const config = resolveCloudPublicConfig();
   const services = Promise.all([
-    checkSignIn({
-      supabaseUrl: config.supabase.url,
-      supabasePublishableKey: config.supabase.publishableKey,
-    }),
-    checkRelay({ relayUrl: config.relay.url }),
+    checkSignIn(
+      {
+        supabaseUrl: config.supabase.url,
+        supabasePublishableKey: config.supabase.publishableKey,
+      },
+      resolve,
+    ),
+    checkRelay({ relayUrl: config.relay.url }, resolve),
   ]);
   const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-  await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+  await new Promise((resolveTimer) => setTimeout(resolveTimer, SETTLE_POLL_MS));
   while (Date.now() < deadline && currentEnvironments().some(isSettling)) {
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+    await new Promise((resolveTimer) => setTimeout(resolveTimer, SETTLE_POLL_MS));
   }
-  return [...(await services), ...checkEnvironments(currentEnvironments())];
+  return [...(await services), ...checkEnvironments(currentEnvironments(), resolve)];
 }
 
 export function ConnectionCheckSection(props: {
   readonly environments: ReadonlyArray<ConnectedEnvironmentSummary>;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<ReadonlyArray<ConnectionCheckResult> | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -79,24 +86,24 @@ export function ConnectionCheckSection(props: {
         props.onReconnect(environment.environmentId);
       }
     }
-    void collectResults(() => environmentsRef.current)
+    void collectResults(() => environmentsRef.current, m)
       .then((next) => {
         setResults(next);
         setCheckedAt(new Date());
       })
       .finally(() => setRunning(false));
-  }, [props]);
+  }, [m, props]);
 
   return (
-    <SettingsSection title="Connection check">
+    <SettingsSection title={gt`Connection check`}>
       <View className="gap-3 bg-grouped-card px-4 py-3.5">
         <Text className="text-sm text-foreground-muted">
-          Tests the sign-in service, the CoCode Connect relay and each paired server.
+          <T>Tests the sign-in service, the CoCode Connect relay and each paired server.</T>
         </Text>
         {results ? (
           <View accessibilityLiveRegion="polite" className="gap-2.5">
             <Text className="text-sm font-cocode-bold text-foreground">
-              {summary(results)}
+              {summary(results, m)}
               {checkedAt ? (
                 <Text className="text-xs text-foreground-muted">
                   {` · ${checkedAt.toLocaleTimeString()}`}
@@ -133,7 +140,7 @@ export function ConnectionCheckSection(props: {
         <Button
           disabled={running}
           fullWidth
-          label={results ? "Check again" : "Check connection"}
+          label={results ? gt`Check again` : gt`Check connection`}
           loading={running}
           onPress={handleCheck}
           tone="secondary"

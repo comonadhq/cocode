@@ -16,6 +16,7 @@ struct ReviewDiffCodeLineStarts: RandomAccessCollection {
 
 /// ASCII uses fixed-pitch columns. TextKit handles shaping, tabs, and Unicode highlights.
 /// Pass `unboundedWidth` to lay a row out on one line for horizontal scrolling.
+/** A cut line's note, drawn in its own colors. */
 struct ReviewDiffCodeNote {
   let range: NSRange
   let color: UIColor
@@ -90,6 +91,7 @@ final class ReviewDiffCodeLayout: NSObject {
     return layout
   }
 
+  // A cut line's note is not code, so it takes the warning colors over any token color.
   func decorate(
     text: NSAttributedString,
     highlights: [NSRange],

@@ -4,6 +4,7 @@ import Animated, {
   FadeIn,
   type LayoutAnimationFunction,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAdaptiveWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarWorkspaceTabs } from "../features/layout/workspace/useSystemWorkspaceTabBar";
+import { useAndroidFloatingTabs } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { compactEditorInsets } from "../features/threads/compactEditorInsets";
 import {
   useDeviceType,
@@ -43,7 +45,12 @@ const EXPANDED_EDITOR_INSET = 14;
 // Room under the expanded editor for the toolbar row.
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-export function useCompactComposerEditor(text: ScaledTextRole, value: string, animate: boolean) {
+/** `hasContent`: a draft, or a placeholder that wraps (`placeholderHint`), so it may need the row. */
+export function useCompactComposerEditor(
+  text: ScaledTextRole,
+  hasContent: boolean,
+  animate: boolean,
+) {
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [compactWidth, setCompactWidth] = useState(0);
   const contentHeight = contentSize.height;
@@ -60,22 +67,34 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
   // A line that fits the expanded editor may still overflow its compact slot.
   // Compare its measured width too so widening cannot trigger a collapse loop.
   const isExpanded =
-    value.length > 0 &&
+    hasContent &&
     (contentHeight > text.lineHeight * 1.5 ||
       (compactWidth > 0 && contentSize.width > compactWidth));
   const compactRowHeight = Math.max(44, minimum);
   const compactBottom = (compactRowHeight - minimum) / 2;
   const isRTL = I18nManager.isRTL;
   const expandedRowHeight = height + EXPANDED_EDITOR_BOTTOM;
-  const expansion = useDerivedValue(() => {
-    const target = isExpanded ? 1 : 0;
-    return animate
-      ? withTiming(target, {
-          duration: COMPOSER_TRANSITION_DURATION_MS,
-          reduceMotion: ReduceMotion.System,
-        })
-      : target;
-  });
+  const target = isExpanded ? 1 : 0;
+  const expansion = useSharedValue(target);
+  const expansionTarget = useSharedValue(target);
+  // Only a new target moves the editor. A send blurs it mid-collapse, and stopping to snap there
+  // would drop the composer, and the feed resting on it, in one frame.
+  useAnimatedReaction(
+    () => target,
+    (next) => {
+      if (next === expansionTarget.get()) return;
+      expansionTarget.set(next);
+      expansion.set(
+        animate
+          ? withTiming(next, {
+              duration: COMPOSER_TRANSITION_DURATION_MS,
+              reduceMotion: ReduceMotion.System,
+            })
+          : next,
+      );
+    },
+    [target, animate],
+  );
   const editorStyle = useAnimatedStyle(() => {
     const compactInsets = compactEditorInsets({
       slotX: editorX.value,
@@ -84,6 +103,9 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       isRTL,
     });
     const progress = expansion.value;
+    // Hanging from the row top lets the text ride the growing edge and ignore the stale
+    // height measured while it still wrapped in the compact slot. Layout props only:
+    // Reanimated applies transforms frames ahead of layout, which tore the text from its frame.
     return {
       position: "absolute",
       overflow: "hidden",
@@ -96,11 +118,13 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       right: isExpanded ? EXPANDED_EDITOR_INSET : compactInsets.right,
     };
   });
-  const containerStyle = useAnimatedStyle(() => ({
-    height: compactRowHeight + (expandedRowHeight - compactRowHeight) * expansion.value,
-  }));
+  const rowHeight = useDerivedValue(
+    () => compactRowHeight + (expandedRowHeight - compactRowHeight) * expansion.value,
+  );
+  const containerStyle = useAnimatedStyle(() => ({ height: rowHeight.value }));
   return {
     isExpanded,
+    rowHeight,
     containerStyle,
     // The expanded toolbar takes the row the text is leaving; reveal it once the text has lifted.
     // An entering animation hides it from its first frame, which a shared-value opacity cannot.
@@ -233,6 +257,8 @@ export const COMPOSER_BOTTOM_GUTTER = 6;
 
 /** Control size and pill shape: larger beside a sidebar tab picker and on iPad. */
 export function useComposerChrome() {
+  const { layout } = useAdaptiveWorkspaceLayout();
+  const floatingSidebarComposer = useAndroidFloatingTabs() && layout.usesSplitView;
   const sidebarWorkspaceTabs = useSidebarWorkspaceTabs();
   const deviceType = useDeviceType();
   const usesLargeControls = sidebarWorkspaceTabs === "picker" || deviceType === "pad";
@@ -240,7 +266,7 @@ export function useComposerChrome() {
     usesLargeControls,
     controlSize: usesLargeControls ? ("large" as const) : ("regular" as const),
     borderRadius: usesLargeControls ? 31 : 27,
-    paddingVertical: usesLargeControls ? 9 : 2,
+    paddingVertical: usesLargeControls ? 9 : floatingSidebarComposer ? 6 : 2,
   };
 }
 

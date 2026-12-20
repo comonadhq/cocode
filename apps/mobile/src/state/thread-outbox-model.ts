@@ -1,10 +1,8 @@
-import { isTransportConnectionErrorMessage } from "@cocode/client-runtime/errors";
+import { type M, msg } from "gt-react-native";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@cocode/client-runtime/state/attachments";
-import type { EnvironmentShellStatus } from "@cocode/client-runtime/state/shell";
-import type { ThreadFamilyRead } from "@cocode/client-runtime/state/threads";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -24,7 +22,19 @@ import {
   type ServerProvider,
   type ServerProviderModel,
 } from "@cocode/contracts";
+import {
+  shouldRetryThreadOutboxDelivery,
+  type ThreadOutboxDeliveryAction,
+} from "@cocode/client-runtime/state/thread-outbox";
 import * as Schema from "effect/Schema";
+import { normalizeQueuedCodexEffort } from "@cocode/shared/model";
+
+export {
+  resolveThreadOutboxDeliveryAction,
+  shouldRetryThreadOutboxDelivery,
+  threadOutboxRetryDelayMs,
+  type ThreadOutboxDeliveryAction,
+} from "@cocode/client-runtime/state/thread-outbox";
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
@@ -34,7 +44,6 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 
 // v4 file-backed writes require native baselines with embedded readers and storage guards.
 const THREAD_OUTBOX_SCHEMA_VERSION = 4;
-const THREAD_OUTBOX_MAX_RETRY_DELAY_MS = 16_000;
 
 const QueuedThreadCreationSchema = Schema.Struct({
   projectId: ProjectId,
@@ -101,7 +110,9 @@ export interface QueuedThreadMessage {
   readonly interactionMode?: ProviderInteractionModeType;
   /** Captured at enqueue because draining may occur long after the tap. */
   readonly dispatchMode?: ComposerDispatchMode;
+  /** Sends "When you return"'s `/compact` ahead of the message, which queues behind it. */
   readonly compactBeforeSend?: boolean;
+  /** Starts a new provider session (`/clear`). */
   readonly freshContext?: boolean;
   readonly creation?: QueuedThreadCreation;
   readonly createdAt: string;
@@ -128,19 +139,21 @@ export function resolveQueuedThreadSettings(
   thread: ThreadSettingsSnapshot,
   providers: ReadonlyArray<
     Pick<ServerProvider, "instanceId" | "showInteractionModeToggle"> & {
+      readonly driver?: ServerProvider["driver"];
       readonly models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "capabilities">>;
     }
   > = [],
 ): ThreadSettingsSnapshot {
-  const modelSelection = withImplicitFastModeSelection(
-    message.modelSelection ?? thread.modelSelection,
-    providers,
-  );
-  const provider = providers.find(
-    (candidate) => candidate.instanceId === modelSelection.instanceId,
-  );
+  const selection = message.modelSelection ?? thread.modelSelection;
+  const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
   return {
-    modelSelection,
+    modelSelection:
+      provider?.driver === "codex"
+        ? normalizeQueuedCodexEffort(
+            selection,
+            provider.models.find((model) => model.slug === selection.model)?.capabilities,
+          )
+        : withImplicitFastModeSelection(selection, providers),
     runtimeMode: message.runtimeMode ?? thread.runtimeMode,
     interactionMode: resolveProviderInteractionMode(
       provider,
@@ -194,44 +207,11 @@ export function flattenQueuedThreadMessages(
   return Object.values(queues).flat();
 }
 
-export function threadOutboxRetryDelayMs(attempt: number): number {
-  return Math.min(1_000 * 2 ** Math.max(0, attempt - 1), THREAD_OUTBOX_MAX_RETRY_DELAY_MS);
-}
-
-export type ThreadOutboxDeliveryAction = "wait" | "remove" | "send";
-
-export function resolveThreadOutboxDeliveryAction(input: {
-  readonly isCreation: boolean;
-  readonly threadExists: boolean;
-  readonly shellStatus: EnvironmentShellStatus;
-  readonly environmentConnected: boolean;
-  /**
-   * Set when the shell can leave idle subagent children out: absence alone is not deletion there,
-   * only a settled family read without the row is.
-   */
-  readonly familyRead?: ThreadFamilyRead;
-}): ThreadOutboxDeliveryAction {
-  if (input.isCreation) {
-    if (input.threadExists) {
-      return "remove";
-    }
-    // Wait for live shells; an unsynchronized list can hide delivered creations and cause duplicate re-issuance.
-    return input.environmentConnected && input.shellStatus === "live" ? "send" : "wait";
-  }
-  if (!input.threadExists) {
-    return input.shellStatus === "live" &&
-      (input.familyRead === undefined || input.familyRead === "settled")
-      ? "remove"
-      : "wait";
-  }
-  return input.environmentConnected ? "send" : "wait";
-}
-
 export type ThreadOutboxDispatchStep =
   | { readonly step: "wait" }
   | { readonly step: "remove" }
   | { readonly step: "retry" }
-  | { readonly step: "restore"; readonly reason: string }
+  | { readonly step: "restore"; readonly reason: (m: M) => string }
   | { readonly step: "send" };
 
 export function resolveThreadOutboxDispatchStep(input: {
@@ -250,14 +230,20 @@ export function resolveThreadOutboxDispatchStep(input: {
   }
   const maxBytes = input.serverConfig.maxFileUploadBytes;
   if (maxBytes === undefined) {
-    return { step: "restore", reason: "This server does not support file attachments." };
+    return {
+      step: "restore",
+      reason: (m) => m(msg("This server does not support file attachments.")),
+    };
   }
   const effectiveMaxBytes = clampFileAttachmentUploadBytes(maxBytes);
   const oversized = input.fileAttachments.find(
     (attachment) => attachment.sizeBytes > effectiveMaxBytes,
   );
   return oversized
-    ? { step: "restore", reason: fileAttachmentTooLargeMessage(oversized.name, effectiveMaxBytes) }
+    ? {
+        step: "restore",
+        reason: (m) => fileAttachmentTooLargeMessage(oversized.name, effectiveMaxBytes, m),
+      }
     : { step: "send" };
 }
 
@@ -276,35 +262,6 @@ export function isQueuedThreadCreationSendable(message: QueuedThreadMessage): bo
   );
 }
 
-function errorMessage(error: unknown): string | null {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return typeof error.message === "string" ? error.message : null;
-  }
-  return typeof error === "string" ? error : null;
-}
-
-/** Dispatch/auth rejections invalidate payloads; other typed failures may be disconnected transports and must retry. */
-export function shouldRetryThreadOutboxDelivery(error: unknown): boolean {
-  if (typeof error === "object" && error !== null && "_tag" in error) {
-    switch (error._tag) {
-      case "OrchestrationDispatchCommandError":
-      case "EnvironmentAuthorizationError":
-        return false;
-      case "ConnectionTransientError":
-      case "RpcClientError":
-      case "EnvironmentRpcUnavailableError":
-      case "EnvironmentNotRegisteredError":
-        return true;
-      default:
-        break;
-    }
-  }
-  return isTransportConnectionErrorMessage(errorMessage(error));
-}
-
 export type ThreadOutboxCommandStage = "settings-sync" | "start-turn";
 export type ThreadOutboxFailureAction = "retry" | "restore";
 
@@ -313,6 +270,7 @@ export function resolveThreadOutboxFailureAction(input: {
   readonly error: unknown;
   readonly interrupted: boolean;
 }): ThreadOutboxFailureAction {
+  // A rejected command ID is answered from its stored receipt, so only transport failures can heal.
   return input.interrupted || shouldRetryThreadOutboxDelivery(input.error) ? "retry" : "restore";
 }
 

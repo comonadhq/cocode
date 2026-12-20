@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
@@ -9,6 +10,7 @@ import {
   type ResolvedSharePayload,
   type SharePayload,
 } from "expo-sharing";
+import { type M, getMessages, msg } from "gt-react-native";
 import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
@@ -32,6 +34,7 @@ import { isDraftThreadRoute } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { loadResizeImageAttachments } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import {
   getComposerDraftSnapshot,
@@ -187,6 +190,7 @@ const incomingShareInbox = new IncomingShareInbox({
       },
       id,
       createdAt,
+      resizeImages: await loadResizeImageAttachments(),
     });
     return {
       draft,
@@ -273,16 +277,19 @@ function getIncomingShareSnapshot() {
   return snapshot;
 }
 
-function reportRefreshFailure(cause: unknown) {
+function reportRefreshFailure(cause: unknown, m: M) {
   console.warn(
     "[incoming-share] refresh failed",
     cause,
     cause instanceof Error ? cause.cause : null,
   );
-  const error = cause instanceof Error ? cause : new Error("Could not import shared content.");
-  Dialog.alert("Could not import shared content", error.message, [
-    { text: "Dismiss", style: "cancel" },
-    { text: "Retry", onPress: () => void refreshIncomingShares() },
+  const message =
+    cause instanceof Error
+      ? (errorDisplayMessage(cause, m) ?? cause.message)
+      : m(msg("Could not import shared content."));
+  Dialog.alert(m(msg("Could not import shared content")), message, [
+    { text: m(msg("Dismiss")), style: "cancel" },
+    { text: m(msg("Retry")), onPress: () => void refreshIncomingShares() },
   ]);
 }
 
@@ -295,7 +302,7 @@ const refreshIncomingShares = coalescedRun(async () => {
   } catch (cause) {
     const persisted = await incomingShareInbox.refresh({ ingestNative: false }).catch(() => null);
     publish(persisted ?? snapshot.drafts);
-    reportRefreshFailure(cause);
+    reportRefreshFailure(cause, await getMessages());
   }
 });
 
@@ -356,39 +363,49 @@ export const incomingShareImports = makeIncomingShareImports({
   readDraft: getComposerDraftSnapshot,
   undoMerge: undoComposerDraftMerge,
   mergeIntoDraft: mergeComposerDraftContent,
-  selectAttachments: (share, environmentId) =>
-    selectIncomingShareAttachmentsForServer({
-      attachments: share.attachments,
-      serverConfig: appAtomRegistry.get(
-        serverEnvironment.configValueAtom(EnvironmentId.make(environmentId)),
-      ),
-    }),
+  selectAttachments: (share, environmentId, m) =>
+    selectIncomingShareAttachmentsForServer(
+      {
+        attachments: share.attachments,
+        serverConfig: appAtomRegistry.get(
+          serverEnvironment.configValueAtom(EnvironmentId.make(environmentId)),
+        ),
+      },
+      m,
+    ),
   releaseUnusedAttachments: scheduleUnusedComposerAttachmentCleanup,
-  onWarnings: (warnings) => {
-    Dialog.alert("Some shared content was skipped", warnings.join("\n"));
+  onWarnings: async (warnings) => {
+    const m = await getMessages();
+    Dialog.alert(m(msg("Some shared content was skipped")), warnings.join("\n"));
   },
-  onImportFailure: (target, error) => {
+  onImportFailure: async (target, error) => {
+    const m = await getMessages();
     Dialog.alert(
-      "Could not import shared content",
-      error instanceof Error ? error.message : "The shared content could not be saved.",
+      m(msg("Could not import shared content")),
+      error instanceof Error
+        ? (errorDisplayMessage(error, m) ?? error.message)
+        : m(msg("The shared content could not be saved.")),
       [
         {
-          text: "Cancel import",
+          text: m(msg("Cancel import")),
           style: "cancel",
           onPress: () => void incomingShareImports.cancel(target),
         },
-        { text: "Retry", onPress: () => incomingShareImports.retry(target) },
+        { text: m(msg("Retry")), onPress: () => incomingShareImports.retry(target) },
       ],
       { cancelable: false },
     );
   },
-  onCancelFailure: (target, error) => {
+  onCancelFailure: async (target, error) => {
+    const m = await getMessages();
     Dialog.alert(
-      "Could not cancel import",
-      error instanceof Error ? error.message : "The shared content could not be restored safely.",
+      m(msg("Could not cancel import")),
+      error instanceof Error
+        ? (errorDisplayMessage(error, m) ?? error.message)
+        : m(msg("The shared content could not be restored safely.")),
       [
-        { text: "Retry import", onPress: () => incomingShareImports.retry(target) },
-        { text: "Retry cancel", onPress: () => void incomingShareImports.cancel(target) },
+        { text: m(msg("Retry import")), onPress: () => incomingShareImports.retry(target) },
+        { text: m(msg("Retry cancel")), onPress: () => void incomingShareImports.cancel(target) },
       ],
       { cancelable: false },
     );

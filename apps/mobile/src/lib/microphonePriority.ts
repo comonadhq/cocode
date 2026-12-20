@@ -97,6 +97,7 @@ export function rememberMicrophones(
   return next ?? order;
 }
 
+/** The connected input of the first entry that has one, or null for the system default. */
 export function preferredMicrophoneInput<Input extends MicrophoneInput>(
   inputs: ReadonlyArray<Input>,
   order: ReadonlyArray<MicrophoneEntry>,

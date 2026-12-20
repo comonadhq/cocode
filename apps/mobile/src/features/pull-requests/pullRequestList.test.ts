@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   EnvironmentId,
-  ProjectId,
   SourceControlProviderKind,
   type PullRequestListEntry,
   type PullRequestListResult,
@@ -156,7 +155,18 @@ describe("all-environment PR list", () => {
 });
 
 describe("mobile PR scan and filters", () => {
-  it("resolves authored and author:me per host rather than mixing account identities", () => {
+  it("matches local-search rows typed without their accents", () => {
+    const rows = [entry(1, { title: "Fix Ren\u00e9e" }), entry(2)];
+    const filtered = filterPullRequestList(
+      rows,
+      DEFAULT_PR_LIST_CONTROLS,
+      {},
+      "Renee",
+      new Set(["github.com"]),
+    );
+    expect(filtered.map((row) => row.number)).toEqual([1]);
+  });
+  it("[control:sync-fix-53076-query] resolves authored and author:me per host rather than mixing account identities", () => {
     const rows = [entry(1), entry(2, { host: "enterprise.test" })];
     const viewers = { "github.com": "Octocat", "enterprise.test": "someone-else" };
     expect(
@@ -183,16 +193,6 @@ describe("mobile PR scan and filters", () => {
       ),
     ).toEqual([1]);
   });
-  it("[control:sync-fix-53076-query] omits a hidden author from both local results and the request", () => {
-    const controls = { ...DEFAULT_PR_LIST_CONTROLS, filters: { author: "me" } };
-    const query = "author:octocat author:alice";
-    expect(pullRequestListInput(controls, query).filters).toStrictEqual({});
-    const row = entry(1);
-    expect(
-      filterPullRequestList([row], controls, { "github.com": "someone" }, query, new Set()),
-    ).toEqual([row]);
-  });
-
   it("reads a typed draft qualifier as a filter and searches only the text left over", () => {
     expect(pullRequestListInput(DEFAULT_PR_LIST_CONTROLS, "draft:false fix")).toEqual({
       state: "open",
@@ -216,7 +216,7 @@ describe("mobile PR scan and filters", () => {
       ).map((row) => row.number),
     ).toEqual([1]);
   });
-  it("lists a shared repository's row from a connected environment over an offline one", () => {
+  it("[control:sync-fix-51193] lists a shared repository's row from a connected environment over an offline one", () => {
     const rows = [
       { ...entry(1), environmentId: "laptop" },
       { ...entry(1), environmentId: "server" },
@@ -228,21 +228,11 @@ describe("mobile PR scan and filters", () => {
     expect(pick(new Set(["server"]))).toEqual(["server"]);
     expect(pick(new Set(["laptop", "server"]))).toEqual(["laptop"]);
     expect(pick(new Set())).toEqual(["laptop"]);
-  });
-  it("[control:sync-fix-51193] drops stale rows only for repositories and viewers covered by a live answer", () => {
-    const connected = new Set(["desktop"]);
-    expect(
-      filterPullRequestList(
-        [{ ...entry(2, { repository: "org/shared" }), environmentId: "laptop" }],
-        DEFAULT_PR_LIST_CONTROLS,
-        {},
-        "",
-        new Set(),
-        connected,
-        new Map([["github.com/org/shared", new Set(["alice"])]]),
-      ),
-    ).toEqual([]);
 
+    // An offline environment's cached rows for a repository a connected environment listed are
+    // stale (merged or closed PRs linger). Repositories that failed, live only offline, or sit in
+    // another Azure DevOps organization under the same short name keep their offline rows.
+    const connected = new Set(["desktop"]);
     const covered = pullRequestListCoveredRepositories(
       [
         {
@@ -269,7 +259,7 @@ describe("mobile PR scan and filters", () => {
             ],
             errors: [
               {
-                projectId: ProjectId.make("desktop-errored"),
+                projectId: "desktop-errored" as PullRequestListEntry["projectId"],
                 projectTitle: "Errored",
                 message: "Rate limited",
               },
@@ -325,6 +315,8 @@ describe("mobile PR scan and filters", () => {
       ).map((row) => row.number),
     ).toEqual([6, 4, 3, 1]);
 
+    // "Authored by me" depends on who the offline environment is signed in as: only rows for the
+    // same viewer are covered by the connected environment's answer.
     const authored = (number: number, login: string, environmentId: string) => ({
       ...entry(number, {
         repository: "org/shared",

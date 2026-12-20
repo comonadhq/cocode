@@ -1,11 +1,15 @@
-import { unseenConnectDevices } from "@cocode/client-runtime/connect-device-notices";
+import { useMessages, getMessages, msg, plural, part, type M } from "gt-react-native";
+import {
+  mergeUnseenConnectDevices,
+  unseenConnectDevices,
+} from "@cocode/client-runtime/connect-device-notices";
+import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import {
   AuthAccessWriteScope,
   type AuthConnectDevice,
   type AuthPairingLink,
   type EnvironmentId,
-  managedCapabilityDenial,
 } from "@cocode/contracts";
 import { Fragment, useEffect, useEffectEvent } from "react";
 
@@ -28,6 +32,7 @@ import {
  * and tells it about devices that got in on hosts that do not.
  */
 export function ConnectDeviceApprovalCoordinator() {
+  const m = useMessages();
   const { environments } = useEnvironments();
   const connected = environments.filter(
     (environment) =>
@@ -49,6 +54,7 @@ export function ConnectDeviceApprovalCoordinator() {
                   managedReason={managedCapabilityDenial(
                     environment.serverConfig?.managedPolicy,
                     "connect",
+                    m,
                   )}
                 />
               ) : null}
@@ -73,43 +79,102 @@ interface NewDeviceNotice {
 /** The latest device list per watched host, read when a notice shows so it names only unseen devices. */
 const announcedHosts = new Map<
   EnvironmentId,
-  { readonly label: string; readonly devices: ReadonlyArray<AuthConnectDevice> }
+  {
+    readonly label: string;
+    readonly announce: boolean;
+    readonly devices: ReadonlyArray<AuthConnectDevice>;
+  }
 >();
 
-const loadSeenThrough = async (environmentId: EnvironmentId) => {
+const loadSeenThrough = async () => {
   const preferences = await loadPreferences().catch(() => null);
-  return preferences === null
-    ? null
-    : { seenThrough: preferences.connectDevicesSeenThrough?.[environmentId] };
+  return preferences === null ? null : (preferences.connectDevicesSeenThrough ?? {});
 };
 
-const markConnectDevicesSeen = (environmentId: EnvironmentId, newest: number) =>
+const markConnectDevicesSeen = (
+  hosts: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly newest: number }>,
+) =>
   updatePreferences((current) => ({
     connectDevicesSeenThrough: {
       ...current.connectDevicesSeenThrough,
-      [environmentId]: Math.max(current.connectDevicesSeenThrough?.[environmentId] ?? 0, newest),
+      ...Object.fromEntries(
+        hosts.map(({ environmentId, newest }) => [
+          environmentId,
+          Math.max(current.connectDevicesSeenThrough?.[environmentId] ?? 0, newest),
+        ]),
+      ),
     },
   })).catch(() => undefined);
 
-const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((notice, answer) => {
+// One alert covers every host, so a device that signed in to all of them is announced once.
+// The notices still queued behind it then find nothing unseen and end without an alert.
+const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((_notice, answer) => {
   void (async () => {
-    const host = announcedHosts.get(notice.environmentId);
-    const seen = host ? await loadSeenThrough(notice.environmentId) : null;
-    const current = announcedHosts.get(notice.environmentId);
-    if (!current || seen === null || seen.seenThrough === undefined) return answer("done");
-    const { unseen, newest } = unseenConnectDevices(current.devices, seen.seenThrough);
-    if (unseen.length === 0) return answer("done");
-    const [firstDevice = ""] = unseen.map(({ client: device }) => describeConnectDevice(device));
+    const m = await getMessages();
+    const seen = await loadSeenThrough();
+    if (seen === null) return answer("done");
+    const notice = mergeUnseenConnectDevices(
+      [...announcedHosts].flatMap(([environmentId, host]) =>
+        host.announce
+          ? [
+              {
+                environmentId,
+                label: host.label,
+                ...unseenConnectDevices(host.devices, seen[environmentId]),
+              },
+            ]
+          : [],
+      ),
+    );
+    const [firstHost] = notice.hosts;
+    const [firstDevice] = notice.devices.map(({ client: device }) =>
+      describeConnectDevice(device, m),
+    );
+    if (!firstHost || firstDevice === undefined) return answer("done");
     Dialog.alert(
-      `New device signed in to ${current.label}`,
-      unseen.length === 1
-        ? `${firstDevice} connected through CoCode Connect. If this was not you, remove it in Settings → Environments → ${current.label} → Connect devices.`
-        : `${unseen.length} devices connected through CoCode Connect. If this was not you, remove them in Settings → Environments → ${current.label} → Connect devices.`,
+      notice.hosts.length === 1
+        ? m(msg`New device signed in to ${{ environment: firstHost.label }}`)
+        : m(
+            msg`New device signed in to ${plural(
+              { count: notice.hosts.length },
+              {
+                one: part`${{ count: notice.hosts.length }} environment`,
+                other: part`${{ count: notice.hosts.length }} environments`,
+              },
+            )}`,
+          ),
+      notice.hosts.length === 1
+        ? notice.devices.length === 1
+          ? m(
+              msg`${{ device: firstDevice }} connected through ${{ product: "CoCode Connect" }}. If this was not you, remove it in Settings → Environments → ${{ environment: firstHost.label }} → Connect devices.`,
+            )
+          : m(
+              msg`${plural(
+                { count: notice.devices.length },
+                {
+                  one: part`${{ count: notice.devices.length }} device`,
+                  other: part`${{ count: notice.devices.length }} devices`,
+                },
+              )} connected through ${{ product: "CoCode Connect" }}. If this was not you, remove them in Settings → Environments → ${{ environment: firstHost.label }} → Connect devices.`,
+            )
+        : notice.devices.length === 1
+          ? m(
+              msg`${{ device: firstDevice }} connected through ${{ product: "CoCode Connect" }}. If this was not you, remove it in Settings → Environments → Connect devices on each environment.`,
+            )
+          : m(
+              msg`${plural(
+                { count: notice.devices.length },
+                {
+                  one: part`${{ count: notice.devices.length }} device`,
+                  other: part`${{ count: notice.devices.length }} devices`,
+                },
+              )} connected through ${{ product: "CoCode Connect" }}. If this was not you, remove them in Settings → Environments → Connect devices on each environment.`,
+            ),
       [
         {
-          text: "OK",
+          text: m(msg("OK")),
           onPress: () => {
-            void markConnectDevicesSeen(notice.environmentId, newest).then(() => answer("done"));
+            void markConnectDevicesSeen(notice.hosts).then(() => answer("done"));
           },
         },
       ],
@@ -132,13 +197,20 @@ function NewConnectDeviceWatcher(props: {
   const devices = access.data?.type === "snapshot" ? access.data.payload.connectDevices : undefined;
 
   const check = useEffectEvent(async (current: ReadonlyArray<AuthConnectDevice>) => {
-    announcedHosts.set(props.environmentId, { label: props.environmentLabel, devices: current });
-    const seen = await loadSeenThrough(props.environmentId);
+    announcedHosts.set(props.environmentId, {
+      label: props.environmentLabel,
+      announce: props.announce,
+      devices: current,
+    });
+    const seen = await loadSeenThrough();
     // The host went away while preferences loaded.
     if (seen === null || announcedHosts.get(props.environmentId)?.devices !== current) return;
-    const { unseen, newest } = unseenConnectDevices(current, seen.seenThrough);
+    const seenThrough = seen[props.environmentId];
+    const { unseen, newest } = unseenConnectDevices(current, seenThrough);
     if (!props.announce || unseen.length === 0) {
-      if (seen.seenThrough !== newest) await markConnectDevicesSeen(props.environmentId, newest);
+      if (seenThrough !== newest) {
+        await markConnectDevicesSeen([{ environmentId: props.environmentId, newest }]);
+      }
       return;
     }
     newDeviceNotices.offer([
@@ -161,9 +233,11 @@ function NewConnectDeviceWatcher(props: {
   return null;
 }
 
-type ApprovalAnswer = "done" | "failed" | "expiredOrAnswered";
+/** "gone": the request expired or was answered elsewhere before this answer arrived. */
+type ApprovalAnswer = "done" | "failed" | "gone";
 
 interface QueuedApprovalPrompt extends ConnectDeviceApprovalPrompt {
+  readonly resolve: M;
   readonly environmentId: EnvironmentId;
   readonly approve: () => Promise<ApprovalAnswer>;
   readonly deny: () => Promise<ApprovalAnswer>;
@@ -171,29 +245,30 @@ interface QueuedApprovalPrompt extends ConnectDeviceApprovalPrompt {
 
 const watchedEnvironments = new Set<EnvironmentId>();
 
+// One queue for every host: a second Android alert would replace an unanswered first one.
 const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt, answer) => {
+  const m = prompt.resolve;
   const respond = (action: () => Promise<ApprovalAnswer>, failure: string) => () =>
     void action().then((outcome) => {
+      // A host that went away or lost access cannot be retried; let the next prompt show.
       if (outcome === "done" || !watchedEnvironments.has(prompt.environmentId)) {
         return answer("done");
       }
-      if (outcome === "expiredOrAnswered") {
+      if (outcome === "gone") {
         return Dialog.alert(
-          "Request no longer waiting",
-          "It expired or was answered elsewhere.",
-          [{ text: "OK", onPress: () => answer("done") }],
+          m(msg("Request no longer waiting")),
+          m(msg("It expired or was answered elsewhere.")),
+          [{ text: m(msg("OK")), onPress: () => answer("done") }],
           { onDismiss: () => answer("done") },
         );
       }
+      const retryIfWatched = () =>
+        answer(watchedEnvironments.has(prompt.environmentId) ? "retry" : "done");
       Dialog.alert(
         failure,
-        "The request is still waiting. Try again.",
-        [
-          {
-            text: "OK",
-            onPress: () => answer(watchedEnvironments.has(prompt.environmentId) ? "retry" : "done"),
-          },
-        ],
+        m(msg("The request is still waiting. Try again.")),
+        [{ text: m(msg("OK")), onPress: retryIfWatched }],
+        // Another dialog took the screen; offer the request again on the next update.
         { onDismiss: () => answer("later") },
       );
     });
@@ -201,11 +276,18 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
     prompt.title,
     prompt.message,
     [
-      { text: "Deny", onPress: respond(prompt.deny, "Could not deny the device") },
+      {
+        text: m(msg("Deny")),
+        onPress: respond(prompt.deny, m(msg("Could not deny the device"))),
+      },
       prompt.approvable
-        ? { text: "Approve", onPress: respond(prompt.approve, "Could not approve the device") }
-        : { text: "OK", onPress: () => answer("done") },
+        ? {
+            text: m(msg("Approve")),
+            onPress: respond(prompt.approve, m(msg("Could not approve the device"))),
+          }
+        : { text: m(msg("OK")), onPress: () => answer("done") },
     ],
+    // Another dialog took the screen; offer the request again on the next update.
     { cancelable: false, onDismiss: () => answer("later") },
   );
 });
@@ -215,6 +297,7 @@ function EnvironmentApprovalWatcher(props: {
   readonly environmentLabel: string;
   readonly managedReason: string | undefined;
 }) {
+  const m = useMessages();
   const access = useEnvironmentQuery(
     authEnvironment.accessChanges({ environmentId: props.environmentId, input: null }),
   );
@@ -224,35 +307,31 @@ function EnvironmentApprovalWatcher(props: {
     access.data?.type === "snapshot" ? access.data.payload.pairingLinks : undefined;
 
   const offerPrompts = useEffectEvent((links: ReadonlyArray<AuthPairingLink>) => {
-    const prompts = connectDeviceApprovalPrompts({
-      environmentLabel: props.environmentLabel,
-      pairingLinks: links,
-      shownIds: approvalPrompts.known,
-      managedReason: props.managedReason,
-    });
+    const prompts = connectDeviceApprovalPrompts(
+      {
+        environmentLabel: props.environmentLabel,
+        pairingLinks: links,
+        shownIds: approvalPrompts.known,
+        managedReason: props.managedReason,
+      },
+      m,
+    );
     approvalPrompts.offer(
       prompts.map((prompt) => ({
         ...prompt,
+        resolve: m,
         environmentId: props.environmentId,
         approve: () =>
           approve({
             environmentId: props.environmentId,
             input: { pairingLinkId: prompt.pairingLinkId },
           }).then((result) =>
-            result._tag !== "Success"
-              ? "failed"
-              : result.value.approved
-                ? "done"
-                : "expiredOrAnswered",
+            result._tag !== "Success" ? "failed" : result.value.approved ? "done" : "gone",
           ),
         deny: () =>
           deny({ environmentId: props.environmentId, input: { id: prompt.pairingLinkId } }).then(
             (result) =>
-              result._tag !== "Success"
-                ? "failed"
-                : result.value.revoked
-                  ? "done"
-                  : "expiredOrAnswered",
+              result._tag !== "Success" ? "failed" : result.value.revoked ? "done" : "gone",
           ),
       })),
     );

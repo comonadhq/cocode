@@ -6,15 +6,11 @@ import * as Schema from "effect/Schema";
 import type { AppStateStatus } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("react-native", () => ({
-  AppState: { currentState: "active", addEventListener: vi.fn() },
-}));
-
 import {
   createGuestShareExpirySubscription,
   guestShareEvaluationNow,
   type AppStateListenerSource,
-} from "./guestShareExpiry";
+} from "./guestShareExpiry.logic";
 
 const decodeResult = Schema.decodeSync(AccountQueryResult);
 

@@ -6,6 +6,7 @@ import { useComposerPopoverHost } from "./ComposerPopoverHost";
 
 export function ComposerPopoverAnchor(props: {
   readonly children: ReactNode;
+  /** For content that is not interactive: touches around and on it reach what is underneath. */
   readonly passthrough?: boolean;
 }) {
   const popoverHeight = useComposerPopoverHost()?.popoverHeight;

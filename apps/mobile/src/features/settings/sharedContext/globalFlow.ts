@@ -1,5 +1,6 @@
 import type { SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { AccountId, DeletionScope } from "@cocode/contracts/sharedContext";
+import { mSource, msg, type M } from "gt-react-native";
 
 export type GlobalSharedContextRequest =
   | {
@@ -25,18 +26,18 @@ function setRequest(next: GlobalSharedContextRequest | null) {
   for (const listener of listeners) listener();
 }
 
-export function deleteScopeActionLabel(scope: DeletionScope): string {
+export function deleteScopeActionLabel(scope: DeletionScope, resolve: M = mSource): string {
   switch (scope._tag) {
     case "thread-history":
-      return "Delete thread history";
+      return resolve(msg("Delete thread history"));
     case "shared-project":
-      return "Delete project history";
+      return resolve(msg("Delete project history"));
     case "account-archive":
-      return "Delete account archive";
+      return resolve(msg("Delete account archive"));
     case "record":
-      return "Delete memory";
+      return resolve(msg("Delete memory"));
     case "source-units":
-      return "Delete captured history";
+      return resolve(msg("Delete captured history"));
     default: {
       const unhandled: never = scope;
       return unhandled;
@@ -44,10 +45,13 @@ export function deleteScopeActionLabel(scope: DeletionScope): string {
   }
 }
 
-export function deleteScopeIntent(scope: DeletionScope): SharedContextFlow.Intent {
+export function deleteScopeIntent(
+  scope: DeletionScope,
+  resolve: M = mSource,
+): SharedContextFlow.Intent {
   return {
     kind: "delete",
-    label: deleteScopeActionLabel(scope),
+    label: deleteScopeActionLabel(scope, resolve),
     scope,
   };
 }

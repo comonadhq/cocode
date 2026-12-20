@@ -3,13 +3,14 @@ import { Platform } from "react-native";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
-import { workspaceComposePlacement, workspaceUsesColumns } from "./workspace-tabs-state";
+import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
+import { workspaceUsesColumns } from "./workspace-tabs-state";
 
 function useWorkspacePage() {
-  const workspace = useWorkspaceTabs();
+  const settingsOpen = useWorkspaceTabControls()?.settingsOpen ?? false;
   return (
-    workspace !== null && !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen)
+    useWorkspaceTabsSelector((state) => !workspaceUsesColumns(state.selectedTab, settingsOpen)) ===
+    true
   );
 }
 
@@ -20,6 +21,7 @@ export function useSidebarWorkspaceTabs(): "picker" | "toolbar" | null {
   const page = useWorkspacePage();
   if (Platform.OS !== "ios" || !layout.usesSplitView || page) return null;
   if (deviceType === "pad") return null;
+  // Portrait Duo has no system rail; keep its tabs in the sidebar like iPad.
   if (deviceType === "duo-unfolded" && (metrics?.verticalBarEdge ?? "none") === "none")
     return "picker";
   return (metrics?.verticalBarEdge ?? "none") === "none" ? "toolbar" : null;
@@ -28,6 +30,7 @@ export function useSidebarWorkspaceTabs(): "picker" | "toolbar" | null {
 export function useCompactWorkspaceTabs() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
+  // The compact glass picker reserves the trailing edge for a separate compose button.
   return (
     Platform.OS === "ios" &&
     deviceType !== "pad" &&
@@ -60,15 +63,4 @@ export function useSystemWorkspaceTabBar() {
     sidebarTabs === null &&
     !compactTabs
   );
-}
-
-export function useWorkspaceComposePlacement() {
-  const { layout } = useAdaptiveWorkspaceLayout();
-  return workspaceComposePlacement({
-    device: useDeviceType(),
-    floating: useFloatingWorkspaceTabs(),
-    sidebarPicker: useSidebarWorkspaceTabs() === "picker",
-    split: layout.usesSplitView,
-    page: useWorkspacePage(),
-  });
 }

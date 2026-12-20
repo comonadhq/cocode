@@ -11,6 +11,7 @@ import type { EnvironmentId } from "@cocode/contracts";
 import type { ControlRequestId, RecordId } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import {
   useCallback,
   useEffect,
@@ -31,7 +32,7 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useQuietThreadShells } from "../../state/entities";
+import { useDestinationThreadShells } from "../../state/entities";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { readManagedRelayLinkedAtByEnvironment } from "../cloud/managedRelayState";
 import { sharedContextAccount } from "../cloud/sharedContextState";
@@ -422,6 +423,8 @@ function ReadyPage({
   readonly suppressionsOpen: boolean;
   readonly onShowOlderSuppressions: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const sectionListRef = useRef<SectionList<SharedContextListItem, SharedContextListSection>>(null);
   const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate();
@@ -476,7 +479,7 @@ function ReadyPage({
   });
   const cachedChecks = useAtomValue(sharedContextAccount.checksAtom);
   const environments = useSharedContextEnvironments();
-  const threads = useQuietThreadShells();
+  const threads = useDestinationThreadShells();
   const exposures = view.data.overview.controls.exposures;
   const exposedTaskEnvironmentIds = environments.access
     .filter((environment) => environment.connected)
@@ -664,6 +667,7 @@ function ReadyPage({
     recordsBatch: recordsBatchBar,
     pendingBatches,
     batchEnabled,
+    resolve: m,
   });
 
   const pendingSectionIndex =
@@ -785,7 +789,7 @@ function ReadyPage({
     onRetryPendingBatch: (entry) => {
       lastBatchRef.current = null;
       controls.onIntent(
-        SharedContextPanel.control("Retry batch", entry.command),
+        SharedContextPanel.control(gt`Retry batch`, entry.command),
         `batch:${entry.idempotencyKey}`,
       );
     },
@@ -855,7 +859,13 @@ function ReadyPage({
           accessibilityLabel:
             tab.badge === null
               ? tab.title
-              : `${tab.title}, ${tab.badge.count} ${tab.badge.count === 1 ? "item" : "items"} needing attention`,
+              : gt`${{ title: tab.title }}, ${plural(
+                  { count: tab.badge.count },
+                  {
+                    one: part`${{ count: tab.badge.count }} item needing attention`,
+                    other: part`${{ count: tab.badge.count }} items needing attention`,
+                  },
+                )}`,
         }))}
         selected={activeView}
         onSelect={handleSelectView}

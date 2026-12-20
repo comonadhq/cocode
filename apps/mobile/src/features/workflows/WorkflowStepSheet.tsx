@@ -1,10 +1,12 @@
 import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
+  withWorkflowRun,
   workflowResultLines,
 } from "@cocode/client-runtime/workflows";
 import { EnvironmentId } from "@cocode/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -32,20 +34,22 @@ export type WorkflowStepParams = {
 export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParams>) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const gt = useGT();
   const environmentId = EnvironmentId.make(route.params.environmentId);
   const sessionId = useEnvironmentSessionId(environmentId);
   const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
   const detail = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: route.params.runId } }),
   );
+  const snapshot = live.data === null ? null : withWorkflowRun(live.data, detail.data);
   const node =
-    live.data === null
+    snapshot === null
       ? undefined
       : allWorkflowRunNodes(
-          groupWorkflowRuns(live.data.workflows, live.data.runs, live.data.questions),
+          groupWorkflowRuns(snapshot.workflows, snapshot.runs, snapshot.questions),
         ).find((candidate) => candidate.run.runId === route.params.runId);
-  const steps = detail.data?.steps;
-  const feed = node === undefined || steps === undefined ? [] : workflowRunFeedOf(node, steps);
+  const feed =
+    node === undefined || detail.data === null ? [] : workflowRunFeedOf(node, detail.data);
   const beat = feed
     .flatMap((row) => (row.kind === "quick" ? [] : row.kind === "together" ? row.beats : [row]))
     .find((candidate) => candidate.name === route.params.step);
@@ -105,7 +109,7 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
             </Card>
           ) : beat === undefined ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {detail.error ?? live.error ?? "Loading the step…"}
+              {detail.error ?? live.error ?? gt`Loading the step…`}
             </Text>
           ) : (
             <BeatCard

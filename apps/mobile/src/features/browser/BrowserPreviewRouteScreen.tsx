@@ -5,7 +5,8 @@ import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navi
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@cocode/shared/preview";
 import * as Option from "effect/Option";
-import { useEffect, useRef, useState } from "react";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,7 +24,8 @@ import { usePreparedConnection } from "../../state/session";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
-import { browserTabTitle, browserTabUrl, latestBrowserTab } from "./browserTabs";
+import { browserTabTitle, browserTabUrl } from "./browserTabs";
+import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
 import {
   PreviewStreamWebView,
   type PreviewPictureInPictureState,
@@ -57,6 +59,7 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
 }
 
 function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void }) {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   return (
@@ -64,7 +67,11 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
       className="flex-1 bg-sheet"
       style={{ paddingTop: contentTopInset, paddingBottom: insets.bottom }}
     >
-      <SheetHeader title="Browser" onClose={onClose} accessibilityLabel="Close browser" />
+      <SheetHeader
+        title={gt({ context: "screen title" })`Browser`}
+        onClose={onClose}
+        accessibilityLabel={gt`Close browser`}
+      />
     </View>
   );
 }
@@ -80,56 +87,34 @@ function BrowserPreviewScreen({
   readonly initialTabId: string | null;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
   const focused = useIsFocused();
   const foreground = useAppForeground();
-  const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const refreshCount = useThreadPreviewRefreshCount({ environmentId, threadId });
-  const [pendingRequest, setPendingRequest] = useState<{
-    readonly tabId: string;
-    readonly baselineRefresh: number;
-  } | null>(() =>
-    initialTabId === null ? null : { tabId: initialTabId, baselineRefresh: refreshCount },
-  );
-  const hasPendingTab =
-    pendingRequest !== null && tabs.some((entry) => entry.tabId === pendingRequest.tabId);
-  if (pendingRequest !== null && (hasPendingTab || refreshCount > pendingRequest.baselineRefresh)) {
-    setPendingRequest(null);
-  }
-  const awaitingPendingTab =
-    pendingRequest !== null && !hasPendingTab && refreshCount <= pendingRequest.baselineRefresh;
-  const tab = awaitingPendingTab
-    ? undefined
-    : (tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs));
+  const { tab, tabId, selectTab } = useBrowserPreviewTabReconciliation({
+    initialTabId,
+    tabs,
+    loaded,
+    refreshCount,
+    focused,
+    onRefresh: () => refreshThreadPreviewTabs(environmentId, threadId),
+    onClose,
+    onTabChanged: () => setPictureInPicture(NO_PICTURE_IN_PICTURE),
+  });
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
-  const tabId = tab?.tabId ?? null;
-  if (tabId !== null && tabId !== selectedTabId) {
-    setPictureInPicture(NO_PICTURE_IN_PICTURE);
-    setSelectedTabId(tabId);
-  }
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- refreshes the preview list atom when mounting for a pending tab absent from cache
-  useEffect(() => {
-    if (awaitingPendingTab) refreshThreadPreviewTabs(environmentId, threadId);
-  }, [awaitingPendingTab, environmentId, threadId]);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no browser tabs left
-  useEffect(() => {
-    if (focused && loaded && !awaitingPendingTab && tabs.length === 0) onClose();
-  }, [focused, loaded, awaitingPendingTab, tabs.length, onClose]);
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
-    if (detail) Dialog.alert("Picture in picture is unavailable", detail);
-  };
-  const selectTab = (next: string) => {
-    setPictureInPicture(NO_PICTURE_IN_PICTURE);
-    setSelectedTabId(next);
+    if (detail) Dialog.alert(resolveMessage(msg("Picture in picture is unavailable")), detail);
   };
   const live = (focused && foreground) || pictureInPicture.active;
 
@@ -160,7 +145,10 @@ function BrowserPreviewScreen({
           onSubmit: (value) => {
             const url = normalizedOrNull(value);
             if (url === null)
-              Dialog.alert("Could not open this address", "Enter an http or https URL.");
+              Dialog.alert(
+                resolveMessage(msg("Could not open this address")),
+                resolveMessage(msg("Enter an http or https URL.")),
+              );
             else command({ type: "navigate", url });
           },
           trailing: (
@@ -172,7 +160,7 @@ function BrowserPreviewScreen({
                     android: "visibility",
                   }}
                   accessibilityLabel={
-                    pictureInPicture.active ? "Exit picture in picture" : "Picture in picture"
+                    pictureInPicture.active ? gt`Exit picture in picture` : gt`Picture in picture`
                   }
                   onPress={() => streamRef.current?.togglePictureInPicture()}
                 />
@@ -180,17 +168,20 @@ function BrowserPreviewScreen({
               {tabs.length > 1 ? (
                 <Menu
                   accessible
-                  accessibilityLabel="Tabs"
+                  accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
                   accessibilityRole="button"
                   actions={tabs.map((entry) => ({
                     id: entry.tabId,
-                    title: browserTabTitle(entry),
+                    title: browserTabTitle(entry, resolveMessage),
                     subtitle: browserTabUrl(entry),
                     state: entry.tabId === tabId ? "on" : "off",
                   }))}
                   onPressAction={({ nativeEvent }) => selectTab(nativeEvent.event)}
                 >
-                  <ControlPill icon="square.on.square" accessibilityLabel="Tabs" />
+                  <ControlPill
+                    icon="square.on.square"
+                    accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
+                  />
                 </Menu>
               ) : null}
               {tab ? (

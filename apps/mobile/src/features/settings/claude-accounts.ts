@@ -1,12 +1,14 @@
+import { type M, mSource, msg } from "gt-react-native";
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
 } from "@cocode/client-runtime/provider-instance-ids";
-import * as Predicate from "effect/Predicate";
 import {
   defaultInstanceIdForDriver,
+  isManagedSettingPath,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ManagedPolicySummary,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
   type ServerSettings,
@@ -22,7 +24,7 @@ export interface ClaudeAccountDraft {
 
 function configRecord(instance: ProviderInstanceConfig | undefined): Record<string, unknown> {
   const config = instance?.config;
-  return Predicate.isObject(config) ? config : {};
+  return config !== null && typeof config === "object" ? (config as Record<string, unknown>) : {};
 }
 
 export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): string {
@@ -30,17 +32,26 @@ export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): s
   return typeof homePath === "string" ? homePath : "";
 }
 
-export function planClaudeAccountSave(input: {
-  readonly providerInstances: ServerSettings["providerInstances"];
-  readonly instanceId: ProviderInstanceId | null;
-  readonly draft: ClaudeAccountDraft;
-}): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
+/** Adds a Claude instance (`instanceId` null) or edits one, keeping every field the form doesn't show. */
+export function planClaudeAccountSave(
+  input: {
+    readonly providerInstances: ServerSettings["providerInstances"];
+    readonly policy: ManagedPolicySummary | undefined;
+    readonly instanceId: ProviderInstanceId | null;
+    readonly draft: ClaudeAccountDraft;
+  },
+  m: M = mSource,
+): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
   const name = input.draft.name.trim();
   const configDir = input.draft.configDir.trim();
   const adding = input.instanceId === null;
-  if (adding && name.length === 0) return { error: "Enter a name for this account." };
+  if (adding && name.length === 0) return { error: m(msg("Enter a name for this account.")) };
   if (adding && configDir.length === 0) {
-    return { error: "Enter the Claude config folder this account is signed in with." };
+    return {
+      error: m(
+        msg`Enter the ${{ provider: "Claude" }} config folder this account is signed in with.`,
+      ),
+    };
   }
   const instanceId =
     input.instanceId ??
@@ -51,9 +62,14 @@ export function planClaudeAccountSave(input: {
         new Set([DEFAULT_CLAUDE_INSTANCE_ID, ...Object.keys(input.providerInstances)]),
       ),
     );
-  const current: ProviderInstanceConfig = (Object.hasOwn(input.providerInstances, instanceId)
-    ? input.providerInstances[instanceId]
-    : undefined) ?? { driver: CLAUDE_DRIVER };
+  if (input.policy && isManagedSettingPath(input.policy, `providerInstances.${instanceId}`)) {
+    return {
+      error: m(msg`Managed by ${{ organization: input.policy.organization }}.`),
+    };
+  }
+  const current: ProviderInstanceConfig = Object.hasOwn(input.providerInstances, instanceId)
+    ? input.providerInstances[instanceId]!
+    : { driver: CLAUDE_DRIVER };
   const { displayName: _displayName, config: _config, ...rest } = current;
   const { homePath: _homePath, ...config } = configRecord(current);
   const nextConfig = configDir ? { ...config, homePath: configDir } : config;

@@ -192,6 +192,7 @@ describe("remote environment projections", () => {
       ]),
     );
 
+    // Prepared connection churn updates the live saved connection without invalidating labels.
     registry.set(
       preparedConnectionAtoms(ENVIRONMENT_ID),
       Option.some(prepared(ENVIRONMENT_ID, "rotated", "token-1")),
@@ -208,6 +209,7 @@ describe("remote environment projections", () => {
     expect(registry.get(projections.savedConnectionAtom(ENVIRONMENT_ID))?.bearerToken).toBeNull();
     expect(registry.get(labelsAtom)).toBe(initialLabels);
 
+    // Non-label catalog updates (endpoint or enabled flag) keep labels stable.
     registry.set(catalogValueAtom, {
       isReady: true,
       entries: new Map([
@@ -217,6 +219,7 @@ describe("remote environment projections", () => {
     });
     expect(registry.get(labelsAtom)).toBe(initialLabels);
 
+    // Renaming an environment invalidates labels immediately.
     registry.set(catalogValueAtom, {
       isReady: true,
       entries: new Map([
@@ -228,6 +231,7 @@ describe("remote environment projections", () => {
     expect(renamed).not.toBe(initialLabels);
     expect(renamed.get(ENVIRONMENT_ID)).toBe("Studio Mac");
 
+    // Removing an environment updates membership and count (2 -> 1).
     registry.set(catalogValueAtom, {
       isReady: true,
       entries: new Map([[ENVIRONMENT_ID, makeEntry(ENVIRONMENT_ID, "Studio Mac")]]),
@@ -236,6 +240,7 @@ describe("remote environment projections", () => {
     expect(singleHost).not.toBe(renamed);
     expect(singleHost.size).toBe(1);
 
+    // Adding an environment back updates membership and count (1 -> 2).
     const thirdId = EnvironmentId.make('env:weird,\n["3"]');
     registry.set(catalogValueAtom, {
       isReady: true,

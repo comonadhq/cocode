@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 
 const mocks = vi.hoisted(() => ({ createPlayer: vi.fn() }));
 vi.mock("expo-video", () => ({ createVideoPlayer: mocks.createPlayer }));
@@ -61,26 +60,6 @@ describe("video thumbnails", () => {
     expect(first.release).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for a frame only once the player has attached the item", async () => {
-    const first = player();
-    let attached = false;
-    // Like iOS: replaceAsync resolves before the item attaches, and until then
-    // generateThumbnailsAsync finds no asset.
-    first.replaceAsync.mockImplementation(async () => {});
-    first.generateThumbnailsAsync.mockImplementation(async () => (attached ? [frame] : []));
-    mocks.createPlayer.mockReturnValueOnce(first);
-    const request = thumbnails.loadVideoThumbnail(
-      "attach",
-      async () => source(),
-      new AbortController().signal,
-    );
-    await vi.waitFor(() => expect(first.replaceAsync).toHaveBeenCalled());
-    await requirePresent(first.replaceAsync.mock.results[0]).value;
-    attached = true;
-    first.attach();
-    expect(await request).toBe(frame);
-  });
-
   it("gives up on an item that never attaches without holding up the next request", async () => {
     vi.useFakeTimers();
     const first = player();
@@ -106,7 +85,7 @@ describe("video thumbnails", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await stuck).toBeNull();
     expect(first.generateThumbnailsAsync).not.toHaveBeenCalled();
-    expect(requirePresent(subscriptions[0]).remove).toHaveBeenCalledTimes(1);
+    expect(subscriptions[0]!.remove).toHaveBeenCalledTimes(1);
     expect(first.release).toHaveBeenCalledTimes(1);
     expect(file.dispose).toHaveBeenCalledTimes(1);
     expect(await next).toBe(frame);

@@ -1,6 +1,8 @@
 import type { EnvironmentShellStatus } from "@cocode/client-runtime/state/shell";
 import type { EnvironmentId, MessageId, ProjectId } from "@cocode/contracts";
 
+import { mSource } from "gt-react-native";
+import type { MessageResolver } from "../i18n/messages";
 import { deriveUnsentThreadTitle } from "../lib/projectThreadStartTurn";
 import {
   isQueuedThreadCreationSendable,
@@ -91,6 +93,7 @@ export interface ThreadOutboxSendGate {
   readonly heldMessageIds: Readonly<Partial<Record<MessageId, true>>>;
 }
 
+/** The outbox drain's gate for a creation: sendable, connected, shell live, operate granted, not backing off or held. */
 export function isQueuedCreationSending(
   message: QueuedThreadMessage,
   gate: ThreadOutboxSendGate,
@@ -110,13 +113,18 @@ export function isQueuedCreationSending(
   );
 }
 
-export function buildPendingNewTasks(input: {
-  readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
-  readonly drafts: Readonly<Record<string, ComposerDraft>>;
-  readonly sendGate: ThreadOutboxSendGate;
-}): ReadonlyArray<PendingNewTask> {
+/** Render callers pass `useMessages()` so titles follow a language switch. */
+export function buildPendingNewTasks(
+  input: {
+    readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
+    readonly drafts: Readonly<Record<string, ComposerDraft>>;
+    readonly sendGate: ThreadOutboxSendGate;
+  },
+  resolve: MessageResolver = mSource,
+): ReadonlyArray<PendingNewTask> {
   const tasks: PendingNewTask[] = [];
   for (const message of input.queuedMessages) {
+    // Listing a creation already being sent would flash an "Unsent" row.
     if (!message.creation || isQueuedCreationSending(message, input.sendGate)) {
       continue;
     }
@@ -128,7 +136,7 @@ export function buildPendingNewTasks(input: {
       projectTitle: message.creation.projectTitle,
       projectCwd: message.creation.projectCwd,
       branch: message.creation.branch,
-      title: deriveUnsentThreadTitle(message),
+      title: deriveUnsentThreadTitle(message, resolve),
       createdAt: message.createdAt,
       message,
       creation: message.creation,
@@ -145,7 +153,7 @@ export function buildPendingNewTasks(input: {
       projectId: draft.project.projectId,
       projectTitle: undefined,
       projectCwd: undefined,
-      title: deriveUnsentThreadTitle(draft),
+      title: deriveUnsentThreadTitle(draft, resolve),
       createdAt: draft.project.createdAt,
       draftKey,
       draft,

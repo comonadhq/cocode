@@ -1,19 +1,11 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { resolveCloudPublicConfig } from "./publicConfig";
-
-vi.mock("expo-constants", () => ({
-  default: {
-    expoConfig: {
-      extra: {},
-    },
-  },
-}));
+import { resolveCloudPublicConfigFromExtra } from "./publicConfig.logic";
 
 describe("resolveCloudPublicConfig", () => {
   it("rejects an insecure relay URL", () => {
     expect(
-      resolveCloudPublicConfig({
+      resolveCloudPublicConfigFromExtra({
         supabase: {
           url: "https://example.supabase.co/auth/v1",
           publishableKey: "sb_publishable_example",

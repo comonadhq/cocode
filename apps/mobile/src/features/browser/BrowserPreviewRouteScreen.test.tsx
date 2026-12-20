@@ -1,80 +1,9 @@
 import { PreviewTabId, type PreviewSessionSnapshot } from "@cocode/contracts";
-import * as Option from "effect/Option";
-import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { Children, goBack, refreshThreadPreviewTabs, streamMounts, state } = vi.hoisted(() => {
-  const state: {
-    focused: boolean;
-    tabs: ReadonlyArray<PreviewSessionSnapshot>;
-    loaded: boolean;
-    refreshCount: number;
-  } = {
-    focused: true,
-    tabs: [],
-    loaded: true,
-    refreshCount: 1,
-  };
-  const streamMounts: string[] = [];
-  return {
-    Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    goBack: vi.fn(),
-    refreshThreadPreviewTabs: vi.fn(),
-    streamMounts,
-    state,
-  };
-});
-
-vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
-  View: Children,
-}));
-vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: Children,
-  useSafeAreaInsets: () => ({ bottom: 0 }),
-}));
-vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ goBack }),
-  useIsFocused: () => state.focused,
-}));
-vi.mock("../../components/ui/SheetHeader", () => ({ SheetHeader: Children }));
-vi.mock("../../components/ui/AppActivityIndicator", () => ({
-  AppActivityIndicator: () => <span data-loading="true" />,
-}));
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: Children }));
-vi.mock("../../components/ui/useBarInset", () => ({ useContentTopInset: () => 0 }));
-vi.mock("../../lib/appState", () => ({ useAppForeground: () => true }));
-vi.mock("../../state/session", () => ({
-  usePreparedConnection: () => Option.none(),
-}));
-vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({ themeVariables: {} }),
-}));
-vi.mock("../../state/preview", () => ({
-  useThreadServerBrowserTabs: () => ({ tabs: state.tabs, loaded: state.loaded }),
-  useThreadPreviewRefreshCount: () => state.refreshCount,
-  refreshThreadPreviewTabs,
-}));
-vi.mock("./BrowserBar", () => ({
-  BrowserChrome: ({
-    children,
-  }: {
-    children: (page: { onScrollDirection: () => void }) => ReactNode;
-  }) => children({ onScrollDirection: () => {} }),
-}));
-vi.mock("./BrowserTabMenu", () => ({ BrowserTabMenu: () => null }));
-vi.mock("./PreviewStreamWebView", () => ({
-  PreviewStreamWebView: ({ tabId }: { tabId: string }) => {
-    streamMounts.push(tabId);
-    return <div data-tab={tabId} />;
-  },
-}));
-
-import { BrowserPreviewRouteScreen } from "./BrowserPreviewRouteScreen";
+import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
 
 function makeTab(tabId: string): PreviewSessionSnapshot {
   return {
@@ -88,76 +17,193 @@ function makeTab(tabId: string): PreviewSessionSnapshot {
   };
 }
 
-function resetMocks() {
-  state.focused = true;
-  state.tabs = [];
-  state.loaded = true;
-  state.refreshCount = 1;
-  goBack.mockReset();
-  refreshThreadPreviewTabs.mockReset();
-  streamMounts.length = 0;
+function StreamMountSpy({
+  tabId,
+  onMountStream,
+}: {
+  readonly tabId: string;
+  readonly onMountStream: (tabId: string) => void;
+}) {
+  useEffect(() => {
+    onMountStream(tabId);
+  }, [tabId, onMountStream]);
+  return <div data-tab={tabId} />;
+}
+
+function BrowserPreviewHarness(props: {
+  readonly initialTabId: string | null;
+  readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;
+  readonly loaded: boolean;
+  readonly refreshCount: number;
+  readonly focused: boolean;
+  readonly onRefresh: () => void;
+  readonly onClose: () => void;
+  readonly onMountStream: (tabId: string) => void;
+}) {
+  const { awaitingPendingTab, tab, tabId } = useBrowserPreviewTabReconciliation({
+    initialTabId: props.initialTabId,
+    tabs: props.tabs,
+    loaded: props.loaded,
+    refreshCount: props.refreshCount,
+    focused: props.focused,
+    onRefresh: props.onRefresh,
+    onClose: props.onClose,
+  });
+  if (awaitingPendingTab || !tab || tabId === null) {
+    return <span data-loading="true" />;
+  }
+  return <StreamMountSpy tabId={tabId} onMountStream={props.onMountStream} />;
 }
 
 it("holds a requested initialTabId across a cached empty list until it reconciles, then closes if a fresh list is still empty [control:b01-preview-recovery-empty]", () => {
-  resetMocks();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const goBack = vi.fn();
+  const refreshThreadPreviewTabs = vi.fn();
+  const streamMounts: string[] = [];
+  const onMountStream = (id: string) => streamMounts.push(id);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const route = {
-    params: { environmentId: "env-1", threadId: "thread-1", tabId: "tab-new" },
-  };
 
   try {
-    act(() => root.render(<BrowserPreviewRouteScreen route={route} />));
+    act(() =>
+      root.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshThreadPreviewTabs}
+          onClose={goBack}
+          onMountStream={onMountStream}
+        />,
+      ),
+    );
     expect(goBack).not.toHaveBeenCalled();
     expect(refreshThreadPreviewTabs).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-loading='true']")).not.toBeNull();
 
-    state.tabs = [makeTab("tab-new")];
-    act(() => root.render(<BrowserPreviewRouteScreen route={route} />));
+    act(() =>
+      root.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[makeTab("tab-new")]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshThreadPreviewTabs}
+          onClose={goBack}
+          onMountStream={onMountStream}
+        />,
+      ),
+    );
     expect(goBack).not.toHaveBeenCalled();
     expect(streamMounts).toEqual(["tab-new"]);
 
-    state.tabs = [];
-    act(() => root.render(<BrowserPreviewRouteScreen route={route} />));
+    act(() =>
+      root.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshThreadPreviewTabs}
+          onClose={goBack}
+          onMountStream={onMountStream}
+        />,
+      ),
+    );
     expect(goBack).toHaveBeenCalledTimes(1);
   } finally {
     act(() => root.unmount());
   }
 
-  resetMocks();
+  const goBackEmpty = vi.fn();
+  const refreshEmpty = vi.fn();
   const emptyContainer = document.createElement("div");
   const emptyRoot = createRoot(emptyContainer);
   try {
-    act(() => emptyRoot.render(<BrowserPreviewRouteScreen route={route} />));
-    expect(goBack).not.toHaveBeenCalled();
+    act(() =>
+      emptyRoot.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshEmpty}
+          onClose={goBackEmpty}
+          onMountStream={() => {}}
+        />,
+      ),
+    );
+    expect(goBackEmpty).not.toHaveBeenCalled();
 
-    state.refreshCount = 2;
-    act(() => emptyRoot.render(<BrowserPreviewRouteScreen route={route} />));
-    expect(goBack).toHaveBeenCalledTimes(1);
+    act(() =>
+      emptyRoot.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[]}
+          loaded
+          refreshCount={2}
+          focused
+          onRefresh={refreshEmpty}
+          onClose={goBackEmpty}
+          onMountStream={() => {}}
+        />,
+      ),
+    );
+    expect(goBackEmpty).toHaveBeenCalledTimes(1);
   } finally {
     act(() => emptyRoot.unmount());
+    vi.unstubAllGlobals();
   }
 });
 
 it("does not overwrite a pending initialTabId with an older cached tab before the new tab arrives [control:b01-preview-recovery-stale]", () => {
-  resetMocks();
-  state.tabs = [makeTab("tab-old")];
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const goBack = vi.fn();
+  const refreshThreadPreviewTabs = vi.fn();
+  const streamMounts: string[] = [];
+  const onMountStream = (id: string) => streamMounts.push(id);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const route = {
-    params: { environmentId: "env-1", threadId: "thread-1", tabId: "tab-new" },
-  };
 
   try {
-    act(() => root.render(<BrowserPreviewRouteScreen route={route} />));
+    act(() =>
+      root.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[makeTab("tab-old")]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshThreadPreviewTabs}
+          onClose={goBack}
+          onMountStream={onMountStream}
+        />,
+      ),
+    );
     expect(streamMounts).toEqual([]);
 
-    state.tabs = [makeTab("tab-old"), makeTab("tab-new")];
-    act(() => root.render(<BrowserPreviewRouteScreen route={route} />));
+    act(() =>
+      root.render(
+        <BrowserPreviewHarness
+          initialTabId="tab-new"
+          tabs={[makeTab("tab-old"), makeTab("tab-new")]}
+          loaded
+          refreshCount={1}
+          focused
+          onRefresh={refreshThreadPreviewTabs}
+          onClose={goBack}
+          onMountStream={onMountStream}
+        />,
+      ),
+    );
     expect(streamMounts).toEqual(["tab-new"]);
   } finally {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

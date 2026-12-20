@@ -1,6 +1,9 @@
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { imageMimeType } from "@cocode/shared/image";
 import { videoMimeType } from "@cocode/shared/video";
+import { mSource, msg } from "gt-react-native";
+
+import type { MessageResolver } from "../i18n/messages";
 
 import type { CONTEXT_CHIP_ICON_SOURCES } from "./contextChipIcons.generated";
 import { resolveMarkdownFileIcon, type MarkdownFileIcon } from "./markdownLinks";
@@ -23,6 +26,7 @@ interface ContextChipPresentation {
  * surface. See `ContextChip.tsx`.
  */
 const CONTEXT_CHIP_PRESENTATIONS = {
+  // Attachments take the text's color: their tiles show them, the words only name them.
   image: { icon: "image" },
   video: { icon: "film" },
   file: { icon: null },
@@ -46,6 +50,7 @@ const CONTEXT_CHIP_PRESENTATIONS = {
   },
   // A machine: the record carries only its identity, so every machine wears one glyph.
   environment: { accent: "#3f9a4f", icon: "server" },
+  // An earlier response the message replies to. Mobile shows it as a plain labelled chip.
   response: { accent: "#7f8793", icon: null },
 } as const satisfies Record<string, ContextChipPresentation>;
 
@@ -89,12 +94,29 @@ export const UNAVAILABLE_CONTEXT_CHIP_PRESENTATION: ContextChipPresentation = {
   icon: "circle-dashed",
 };
 
-export function composerChipSizeSuffix(record?: {
-  readonly kind?: string;
-  readonly sizeBytes?: number;
-}): string {
+export function contextChipLabel(
+  label: string,
+  available: boolean,
+  resolve: MessageResolver = mSource,
+): string {
+  return available
+    ? label
+    : resolve(
+        msg({
+          context: "composer chip whose attached context is missing",
+        })`${{ label }} · unavailable`,
+      );
+}
+
+export function composerChipSizeSuffix(
+  record?: { readonly kind?: string; readonly sizeBytes?: number },
+  resolve: MessageResolver = mSource,
+  locale?: string,
+): string {
   if (record?.kind !== "file" && record?.kind !== "image") return "";
-  return typeof record.sizeBytes === "number" ? formatAttachmentSize(record.sizeBytes) : "";
+  return typeof record.sizeBytes === "number"
+    ? formatAttachmentSize(record.sizeBytes, resolve, locale)
+    : "";
 }
 
 const PULL_REQUEST_CHIP_PRESENTATIONS = {

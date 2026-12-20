@@ -34,8 +34,8 @@ class CoCodeReviewDiffModule : Module() {
       Prop("selectedRowIdsJson") { view: CoCodeReviewDiffView, selectedRowIdsJson: String ->
         view.setSelectedRowIdsJson(selectedRowIdsJson)
       }
-      Prop("collapsedCommentIdsJson") { view: CoCodeReviewDiffView, json: String ->
-        view.setCollapsedCommentIdsJson(json)
+      Prop("collapsedCommentIdsJson") { view: CoCodeReviewDiffView, collapsedCommentIdsJson: String ->
+        view.setCollapsedCommentIdsJson(collapsedCommentIdsJson)
       }
       Prop("appearanceScheme") { view: CoCodeReviewDiffView, appearanceScheme: String ->
         view.setAppearanceScheme(appearanceScheme)
@@ -66,15 +66,15 @@ class CoCodeReviewDiffModule : Module() {
 
       Events(REVIEW_DIFF_EVENTS)
 
-      AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, id: String, animated: Boolean ->
-        view.scrollToFile(id, animated)
+      AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, fileId: String, animated: Boolean ->
+        view.scrollToFile(fileId, animated)
       }
       AsyncFunction("scrollToTop") { view: CoCodeReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)
       }
-      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, rows: String, resetKey: String ->
+      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, rowsJson: String, resetKey: String ->
         view.setContentResetKey(resetKey)
-        view.setRowsJson(rows)
+        view.setRowsJson(rowsJson)
       }
       AsyncFunction("setTokensJson") { view: CoCodeReviewDiffView, tokensJson: String ->
         view.setTokensJson(tokensJson)

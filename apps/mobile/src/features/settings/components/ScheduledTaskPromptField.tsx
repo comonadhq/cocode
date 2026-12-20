@@ -1,3 +1,4 @@
+import { T, useGT, useMessages } from "gt-react-native";
 import { TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -21,9 +22,13 @@ export function ScheduledTaskPromptField(props: {
   readonly disabled: boolean;
   readonly voiceInput: ReturnType<typeof useVoiceInputController>;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const voice = props.voiceInput;
-  const presentation = resolveVoiceComposerPresentation(voice.state);
+  const presentation = resolveVoiceComposerPresentation(voice.state, m);
   const phase = voice.state.phase;
+  // The bars cover an empty prompt from the start of recording until the transcript lands. A
+  // prompt that already had text stays readable, and its level floats above it instead.
   const dictationCoversDraft =
     !voice.draftHadText &&
     (phase === "recording" || phase === "transcribing" || phase === "post-processing");
@@ -32,7 +37,9 @@ export function ScheduledTaskPromptField(props: {
 
   return (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
-      <Text className="text-sm text-foreground-muted">Prompt</Text>
+      <Text className="text-sm text-foreground-muted">
+        <T>Prompt</T>
+      </Text>
       <View className="flex-row items-end">
         {dictationLevelFloats ? (
           <View pointerEvents="none" className="absolute inset-x-0 bottom-full z-10 pb-1">
@@ -42,7 +49,7 @@ export function ScheduledTaskPromptField(props: {
         <View className="min-w-0 flex-1">
           {/* Kept mounted at opacity 0 so the prompt keeps its height, caret, and focus. */}
           <TextInput
-            accessibilityLabel="Prompt"
+            accessibilityLabel={gt`Prompt`}
             accessibilityElementsHidden={dictationCoversDraft}
             importantForAccessibility={dictationCoversDraft ? "no-hide-descendants" : "auto"}
             value={props.value}
@@ -53,7 +60,7 @@ export function ScheduledTaskPromptField(props: {
             multiline
             scrollEnabled
             textAlignVertical="top"
-            placeholder="What should the agent do each time?"
+            placeholder={gt`What should the agent do each time?`}
             placeholderTextColorClassName="accent-foreground-muted"
             className="max-h-40 min-h-24 min-w-0 font-sans text-base text-foreground"
             style={{ opacity: dictationCoversDraft ? 0 : 1 }}

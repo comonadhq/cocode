@@ -6,6 +6,7 @@ import { AppText } from "./ui/AppText";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { MediaSourceCaption } from "./MediaSourceCaption";
 
+/** The bar over a full-screen image or video: always dark, whatever the app theme. */
 export function MediaPreviewHeader(props: {
   readonly title: string;
   readonly media: ReturnType<typeof useMediaActions>;

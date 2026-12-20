@@ -3,6 +3,9 @@ import { useCallback, useMemo } from "react";
 import { updateReviewExpandedFileIds, updateReviewViewedFileIds } from "./reviewState";
 import type { ReviewRenderableFile } from "./reviewModel";
 
+// File ids are scoped to one diff text, so a refresh renames every file. Expansion is
+// stored by path, which survives a refresh; the occurrence index keeps apart entries
+// that share a path, such as the deletion and addition when a file becomes a symlink.
 function getReviewFileExpansionKeys(
   files: ReadonlyArray<ReviewRenderableFile>,
 ): ReadonlyArray<string> {
@@ -18,7 +21,9 @@ function getExpandedReviewFileKeys(
   keys: ReadonlyArray<string>,
   storedKeys: ReadonlyArray<string> | undefined,
 ): ReadonlyArray<string> {
-  return storedKeys === undefined ? keys : keys.filter((key) => storedKeys.includes(key));
+  if (storedKeys === undefined) return keys;
+  const stored = new Set(storedKeys);
+  return keys.filter((key) => stored.has(key));
 }
 
 function getValidReviewFileIds(

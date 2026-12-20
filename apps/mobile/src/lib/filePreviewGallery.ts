@@ -34,10 +34,9 @@ export function filePreviewKey(source: FilePreviewItem): string {
   return source.uri;
 }
 
-export function filePreviewGalleryIdentifier(source: FilePreviewItem): string | undefined {
-  if ("uri" in source && (/^data:/i.test(source.uri) || source.uri.length > 2_048))
-    return undefined;
-  return `gallery:${filePreviewKey(source)}`;
+/** The thumbnail a gallery page opens from and closes into, including pages that were not tapped. */
+export function filePreviewSourceIdentifier(source: FilePreviewItem): string {
+  return source.sourceIdentifier ?? `preview:${filePreviewKey(source)}`;
 }
 
 export function filePreviewGallery(source: FilePreviewSource, group: readonly FilePreviewItem[]) {
@@ -58,8 +57,10 @@ export function filePreviewGallery(source: FilePreviewSource, group: readonly Fi
 
 export function filePreviewName(source: FilePreviewItem): string {
   const uriName =
-    "uri" in source && !/^data:/i.test(source.uri)
-      ? safeDecodeURIComponent(source.uri.split(/[?#]/)[0]?.split("/").pop() ?? "")
+    "uri" in source
+      ? safeDecodeURIComponent(source.uri.split(/[?#]/)[0]?.split("/").at(-1) ?? "")
+          .split("/")
+          .at(-1) || undefined
       : undefined;
   const name =
     source.name ?? ("attachment" in source ? source.attachment.name : uriName) ?? "Preview";

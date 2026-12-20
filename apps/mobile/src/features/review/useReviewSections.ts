@@ -1,11 +1,13 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@cocode/client-runtime/state/filesystem";
 import {
+  branchChangesStatusRevision,
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@cocode/client-runtime/state/revisionedQuery";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
+import { msg, useMessages } from "gt-react-native";
 
 import { deriveThreadCheckpointSummaries } from "@cocode/client-runtime/state/thread-checkpoints";
 import type { EnvironmentId, ReviewDiffPreviewSource, ThreadId } from "@cocode/contracts";
@@ -14,14 +16,15 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { useCheckpointDiff } from "../../state/queries";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
-import { useEnvironmentPresentation } from "../../state/presentation";
+import { useEnvironmentConnection } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
-import { lastReviewTurnDiffsAtom, reviewTurnDiffText } from "../../state/reviewTurnDiffs";
+import { reviewTurnDiffText } from "@cocode/client-runtime/state/thread-repositories";
+import { lastReviewTurnDiffsAtom } from "../../state/reviewTurnDiffs";
 import { environmentSession } from "../../state/session";
-import { vcsEnvironment } from "../../state/vcs";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useThreadSelection } from "../../state/use-thread-selection";
+import { vcsEnvironment } from "../../state/vcs";
 import {
   buildReviewSectionItems,
   getReadyReviewCheckpoints,
@@ -50,6 +53,7 @@ export function useReviewSections(input: {
   readonly reviewCache: ReviewCacheForThread;
 }) {
   const { environmentId, reviewCache, threadId } = input;
+  const messages = useMessages();
   const enabled = input.enabled ?? true;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -59,17 +63,21 @@ export function useReviewSections(input: {
   const fileAccessSession = useEnvironmentQuery(
     environmentId === undefined ? null : environmentSession.sessionStateAtom(environmentId),
   );
-  const fileEnvironment = useEnvironmentPresentation(environmentId ?? null);
-  const fileAccess = resolveFilesystemReadAccess({
-    isCatalogReady: fileEnvironment.isReady,
-    connection: fileEnvironment.presentation?.connection ?? null,
-    session: fileAccessSession.data,
-    sessionError: fileAccessSession.error,
-  });
+  const fileEnvironment = useEnvironmentConnection(environmentId ?? null);
+  const fileAccess = resolveFilesystemReadAccess(
+    {
+      isCatalogReady: fileEnvironment.isReady,
+      connection: fileEnvironment.connection,
+      session: fileAccessSession.data,
+      sessionError: fileAccessSession.error,
+    },
+    messages,
+  );
   const { canReadFiles } = fileAccess;
   const selectedThread = useSelectedThreadProjection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const { selectedThreadProject } = useThreadSelection();
+  const atomRegistry = useContext(RegistryContext);
   const diffPreviewQuery = (sourceKind: ReviewGitSectionKind) =>
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
@@ -82,17 +90,16 @@ export function useReviewSections(input: {
       ? vcsEnvironment.status({ environmentId, input: { cwd: selectedThreadCwd } })
       : null,
   );
-  const workingTreeQuery = diffPreviewQuery("working-tree");
-  const statusRevision = workingTreeStatusRevision(gitStatus.data);
-  const workingTreePreview = useEnvironmentQuery(
-    workingTreeQuery &&
-      revisionedQuery(
-        workingTreeQuery,
-        null,
-        statusRevision === undefined ? {} : { detail: statusRevision },
-      ),
-  );
-  const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
+  const statusRevisionedPreview = (kind: ReviewGitSectionKind) => {
+    const query = diffPreviewQuery(kind);
+    const detail =
+      kind === "working-tree"
+        ? workingTreeStatusRevision(gitStatus.data)
+        : branchChangesStatusRevision(gitStatus.data);
+    return query && revisionedQuery(query, null, detail === undefined ? {} : { detail });
+  };
+  const workingTreePreview = useEnvironmentQuery(statusRevisionedPreview("working-tree"));
+  const branchPreview = useEnvironmentQuery(statusRevisionedPreview("branch-range"));
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null
       ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd)
@@ -134,6 +141,7 @@ export function useReviewSections(input: {
       "branch-range": gitSectionState(fileAccess.isPending, branchPreview),
     },
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
+    resolve: messages,
   });
   const selectedSectionId = resolveReviewSelectedSectionId(
     cachedSections,
@@ -192,6 +200,18 @@ export function useReviewSections(input: {
       activeTurnDiff.refresh();
       return;
     }
+    if (environmentId !== undefined && selectedThreadCwd !== null) {
+      const refreshedKinds =
+        selectedSection?.kind === "working-tree" || selectedSection?.kind === "branch-range"
+          ? [selectedSection.kind]
+          : (["working-tree", "branch-range"] as const);
+      for (const sourceKind of refreshedKinds) {
+        reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
+          environmentId,
+          input: { cwd: selectedThreadCwd, sourceKind },
+        });
+      }
+    }
     if (selectedGitPreview) {
       selectedGitPreview.refresh();
     } else {
@@ -216,7 +236,7 @@ export function useReviewSections(input: {
         ? activeTurnDiff.error
         : (selectedGitPreview?.error ?? null)) ??
       (selectedSection === null && !fileAccess.isPending && !canReadFiles
-        ? (fileAccess.error ?? "This connection cannot read local diffs.")
+        ? (fileAccess.error ?? messages(msg("This connection cannot read local diffs.")))
         : null),
     isSelectedSectionPending:
       selectedSection?.kind === "turn"

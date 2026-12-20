@@ -1,3 +1,4 @@
+// Instrument decoder entry and accepted publication in the real serial queue.
 private final class TokenDecodeProbe {
   private let lock = NSLock()
   private var entries = 0

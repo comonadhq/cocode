@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({
   installed: false,
-  published: new Array<unknown>(),
+  published: [] as unknown[],
+  republishedActivity: 0,
   presenceListeners: new Set<() => void>(),
   setInstalled(next: boolean) {
     if (next === this.installed) return;
@@ -54,10 +55,6 @@ vi.mock("../connection/catalog", async () => {
   };
 });
 
-vi.mock("../state/preferences", async () => {
-  const { Atom } = await import("effect/reactivity");
-  return { usageLimitsShowUsedAtom: Atom.make(false) };
-});
 vi.mock("../state/presentation", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -66,6 +63,12 @@ vi.mock("../state/presentation", async () => {
     },
   };
 });
+
+vi.mock("./publishAgentActivityWidget", () => ({
+  republishAgentActivityWidget: async () => {
+    harness.republishedActivity += 1;
+  },
+}));
 
 vi.mock("./publishSubscriptionUsage", () => ({
   publishSubscriptionUsage: async (snapshot: unknown) => {
@@ -91,9 +94,10 @@ import { SubscriptionUsageCoordinator } from "./SubscriptionUsageCoordinator";
 
 describe("SubscriptionUsageCoordinator", () => {
   it("skips publishing while no widget is installed and publishes immediately when presence transitions false -> true", async () => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     harness.installed = false;
     harness.published = [];
+    harness.republishedActivity = 0;
 
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -104,12 +108,14 @@ describe("SubscriptionUsageCoordinator", () => {
       await Promise.resolve();
       expect(harness.published).toEqual([]);
 
+      // Newly adding the widget mounts the publisher and immediately publishes a snapshot.
       await act(async () => {
         harness.setInstalled(true);
       });
       await Promise.resolve();
       expect(harness.published).toHaveLength(1);
 
+      // Removing and re-adding the widget publishes immediately again on false -> true.
       await act(async () => {
         harness.setInstalled(false);
       });
@@ -123,7 +129,6 @@ describe("SubscriptionUsageCoordinator", () => {
       expect(harness.published).toHaveLength(2);
     } finally {
       await act(async () => root.unmount());
-      vi.unstubAllGlobals();
     }
   });
 });

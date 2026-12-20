@@ -1,6 +1,8 @@
 import type { RootContent } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
+import { mSource, msg } from "gt-react-native";
+import type { MessageResolver } from "../i18n/messages";
 
 import { decodeHtmlEntities, markdownHtmlTags, splitLeadingBom } from "./markdownDocument";
 
@@ -18,6 +20,9 @@ type OpenFold = { start: number; openTagEnd: number; open: boolean };
 
 const parser = unified().use(remarkParse);
 const DETAILS_TAG = /^<(\/?)details\b/i;
+const ATTRIBUTE =
+  /([^\t\n\f\r <>/][^\t\n\f\r <>/=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r >]+))?/g;
+// A quoted attribute value may hold `>`, as in the tags `markdownHtmlTags` finds.
 const SUMMARY = /^\s*<summary\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/summary\s*>/i;
 const SUMMARY_INNER_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 
@@ -26,16 +31,21 @@ const SUMMARY_INNER_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
  * Tags inside code, or a fold opened inline in a paragraph, stay Markdown. A fold whose
  * closing tag has not streamed yet runs to the end.
  */
-export function splitMarkdownDetails(markdown: string): ReadonlyArray<MarkdownDetailsSegment> {
+export function splitMarkdownDetails(
+  markdown: string,
+  resolve: MessageResolver = mSource,
+): ReadonlyArray<MarkdownDetailsSegment> {
   if (!/<details\b/i.test(markdown)) return [{ kind: "markdown", markdown, sourceOffset: 0 }];
 
   const [bom] = splitLeadingBom(markdown);
   const folds: Array<OpenFold & { end: number; closeTagLength: number }> = [];
-  const state: { depth: number; current: OpenFold | null } = { depth: 0, current: null };
+  let depth = 0;
+  // Asserted so the scan closure's writes are not narrowed away after the loop.
+  let current = null as OpenFold | null;
   // A fold opens only at block level; once open, a tag inside a paragraph can close it.
   const scan = (node: RootContent, inline: boolean) => {
     if (node.type !== "html") {
-      if (state.depth > 0 && "children" in node) {
+      if (depth > 0 && "children" in node) {
         for (const child of node.children) scan(child, true);
       }
       return;
@@ -44,34 +54,31 @@ export function splitMarkdownDetails(markdown: string): ReadonlyArray<MarkdownDe
     const nodeStart = bom.length + node.position.start.offset;
     for (const tag of markdownHtmlTags(node.value)) {
       const details = DETAILS_TAG.exec(tag[0]);
-      if (!details || (inline && state.depth === 0)) continue;
+      if (!details || (inline && depth === 0)) continue;
       const start = nodeStart + tag.index;
       if (details[1] !== "/") {
-        if (state.depth === 0) {
-          // Quoted values are blanked so `title="is open"` does not count as the attribute.
-          const attributes = tag[0].replace(/"[^"]*"|'[^']*'/g, '""');
-          state.current = {
+        if (depth === 0) {
+          const attributes = tag[0].slice(details[0].length).matchAll(ATTRIBUTE);
+          current = {
             start,
             openTagEnd: start + tag[0].length,
-            open: /\sopen\b/i.test(attributes),
+            open: Array.from(attributes).some(
+              (attribute) => attribute[1]!.toLowerCase() === "open",
+            ),
           };
         }
-        state.depth += 1;
-      } else if (state.depth > 0) {
-        state.depth -= 1;
-        if (state.depth === 0 && state.current) {
-          folds.push({
-            ...state.current,
-            end: start + tag[0].length,
-            closeTagLength: tag[0].length,
-          });
-          state.current = null;
+        depth += 1;
+      } else if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && current) {
+          folds.push({ ...current, end: start + tag[0].length, closeTagLength: tag[0].length });
+          current = null;
         }
       }
     }
   };
   for (const node of parser.parse(markdown).children) scan(node, false);
-  if (state.current) folds.push({ ...state.current, end: markdown.length, closeTagLength: 0 });
+  if (current) folds.push({ ...current, end: markdown.length, closeTagLength: 0 });
   if (folds.length === 0) return [{ kind: "markdown", markdown, sourceOffset: 0 }];
 
   const segments: MarkdownDetailsSegment[] = [];
@@ -88,11 +95,12 @@ export function splitMarkdownDetails(markdown: string): ReadonlyArray<MarkdownDe
     const summary = SUMMARY.exec(body);
     if (summary) body = body.slice(summary[0].length);
     const label = summary
-      ? decodeHtmlEntities((summary[1] ?? "").replace(SUMMARY_INNER_TAG, "")).trim()
+      ? decodeHtmlEntities(summary[1]!.replace(SUMMARY_INNER_TAG, "")).trim()
       : "";
     segments.push({
       kind: "details",
-      summary: label || "Details",
+      summary:
+        label || resolve(msg({ context: "fallback summary of a collapsed section" })`Details`),
       body,
       open: fold.open,
       sourceOffset: fold.start,

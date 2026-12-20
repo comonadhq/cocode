@@ -7885,7 +7885,7 @@
   "8b883c038d6b98a6": "Could not reject machine",
   "d87189f4efe88d9a": "Try again in a moment.",
   "cd54512f1e4f9f95": "Machines waiting to join",
-  "d0a8310f4b5e57fd": [
+  "fb572f56a36e67e0": [
     "Reported: ",
     {
       "i": 1,
@@ -7896,8 +7896,7 @@
       "i": 2,
       "v": "v"
     },
-    ", CoCode",
-    " ",
+    ", CoCode ",
     {
       "i": 3,
       "v": "v"

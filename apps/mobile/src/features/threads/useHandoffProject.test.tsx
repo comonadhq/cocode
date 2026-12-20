@@ -28,8 +28,6 @@ vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: () =
 const { useHandoffProject } = await import("./useHandoffProject");
 
 it("[control:sync-fix-52408-mobile] clones a nested source project with its folder below the repository root", () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
   let clone: (() => void) | undefined;
   function Probe() {
     const result = useHandoffProject(
@@ -44,10 +42,9 @@ it("[control:sync-fix-52408-mobile] clones a nested source project with its fold
     return null;
   }
   const root = createRoot(document.createElement("div"));
-  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
   act(() => root.render(<Probe />));
-  expect(clone).toBeDefined();
-  clone?.();
+  clone!();
+  act(() => root.unmount());
 
   expect(dispatch).toHaveBeenCalledWith({
     name: "AddProjectDestination",

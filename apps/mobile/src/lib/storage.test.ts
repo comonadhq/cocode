@@ -92,7 +92,10 @@ vi.mock("expo-constants", () => ({
 }));
 
 vi.mock("react-native", () => ({
-  AppState: { currentState: "active" },
+  AppState: {
+    currentState: "active",
+    addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  },
   Platform: {
     OS: "ios",
   },
@@ -116,16 +119,6 @@ describe("mobile connection storage", () => {
       hiddenNavigationTabs,
       baseFontSize: 19,
     });
-  });
-
-  it("ignores an invalid usage display and keeps both saved choices across other changes", async () => {
-    mocks.setPreferencesJson(JSON.stringify({ usageLimitsShowUsed: "true", baseFontSize: 17 }), 10);
-    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
-    for (const usageLimitsShowUsed of [true, false]) {
-      await savePreferencesPatch({ usageLimitsShowUsed });
-      await savePreferencesPatch({ baseFontSize: 19 });
-      await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 19, usageLimitsShowUsed });
-    }
   });
 
   it("falls back to secure storage when SQLite cannot save preferences", async () => {

@@ -12,6 +12,7 @@ type Size = { readonly width: number; readonly height: number };
 
 const FIT: Zoom = { scale: 1, x: 0, y: 0 };
 
+/** Keeps the scaled content covering the frame: translation is about the frame center. */
 function clampZoom(zoom: Zoom, size: Size): Zoom {
   "worklet";
   const scale = Math.min(Math.max(zoom.scale, 1), MAX_INLINE_ZOOM);
@@ -28,6 +29,10 @@ type ZoomableImagePressableProps = Omit<ComponentProps<typeof Pressable>, "child
   readonly children: ReactNode;
 };
 
+/**
+ * Inline chat image that pinch-zooms in place on iOS. Key it by image source so a
+ * new source starts at fit; ordinary rerenders keep the zoom and offset.
+ */
 export function ZoomableImagePressable(props: ZoomableImagePressableProps) {
   if (Platform.OS !== "ios") return <Pressable {...props} />;
   return <IosZoomableImagePressable {...props} />;
@@ -86,6 +91,7 @@ function IosZoomableImagePressable({
           Math.max((start.zoom.scale * event.scale) / start.scale, 1),
           MAX_INLINE_ZOOM,
         );
+        // Keep the content point that started under the fingers under them.
         const contentX = (start.focalX - start.zoom.x) / start.zoom.scale;
         const contentY = (start.focalY - start.zoom.y) / start.zoom.scale;
         zoom.set(
@@ -99,6 +105,7 @@ function IosZoomableImagePressable({
     const pan = Gesture.Pan()
       .minDistance(ZOOMED_PAN_MIN_DISTANCE)
       .onTouchesDown((_event, manager) => {
+        // At fit, a one-finger drag belongs to the feed.
         if (zoom.get().scale <= 1) manager.fail();
       })
       .onStart((event) => {
@@ -111,6 +118,7 @@ function IosZoomableImagePressable({
       })
       .onUpdate((event) => {
         if (pinching.get()) {
+          // The pinch owns the transform; resume panning from wherever it leaves it.
           panStart.set({
             zoom: zoom.get(),
             translationX: event.translationX,
@@ -154,6 +162,7 @@ function IosZoomableImagePressable({
           const { width, height } = event.nativeEvent.layout;
           const previous = layoutSize.current;
           if (previous?.width !== width || previous?.height !== height) {
+            // The old offsets no longer fit the new frame, so a resize starts over at fit.
             layoutSize.current = { width, height };
             size.set({ width, height });
             zoom.set(FIT);

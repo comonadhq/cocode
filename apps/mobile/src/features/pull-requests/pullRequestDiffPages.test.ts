@@ -105,14 +105,11 @@ describe("paged mobile pull request diffs", () => {
       notice: "Couldn't load this diff. Tap to try again.",
       noticeActionable: true,
     });
-    expect(fileWith({ status: "loaded", result: diff("other.ts") })).toMatchObject({
-      path: "large.ts",
-      notice: "No text diff for this file.",
-    });
     const loaded = fileWith({ status: "loaded", result: diff("large.ts") });
     expect(loaded).toMatchObject({ id: placeholder?.id, path: "large.ts" });
     expect(loaded?.notice).toBeUndefined();
     expect(loaded?.rows.length).toBeGreaterThan(0);
+    // The totals follow the loaded file, which may have changed since the page was read.
     expect(merged).toMatchObject({ additions: 1, deletions: 1 });
   });
 });

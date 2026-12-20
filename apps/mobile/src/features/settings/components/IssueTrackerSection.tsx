@@ -16,6 +16,7 @@ import type {
 } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useNavigation } from "@react-navigation/native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
@@ -58,6 +59,7 @@ const TRACKER_MARKS: Partial<Record<string, { readonly box: number; readonly pat
  * credential, then pick which of its scopes each project lists beside its repository's issues.
  */
 export function IssueTrackerSection(props: { readonly environments: readonly SettingsTarget[] }) {
+  const gt = useGT();
   return (
     <>
       {props.environments.map((environment) =>
@@ -67,8 +69,8 @@ export function IssueTrackerSection(props: { readonly environments: readonly Set
             environment={environment}
             title={
               props.environments.length > 1
-                ? `Issue trackers · ${environment.label}`
-                : "Issue trackers"
+                ? gt`Issue trackers · ${{ environment: environment.label }}`
+                : gt`Issue trackers`
             }
           />
         ) : null,
@@ -81,6 +83,8 @@ function EnvironmentTrackers(props: {
   readonly environment: SettingsTarget;
   readonly title: string;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const { environmentId } = props.environment;
   const query = useEnvironmentQuery(
@@ -95,7 +99,7 @@ function EnvironmentTrackers(props: {
     return query.error ? (
       <SettingsSection title={props.title} footer={query.error}>
         <View className="p-4">
-          <Button label="Try again" tone="secondary" onPress={query.refresh} />
+          <Button label={gt`Try again`} tone="secondary" onPress={query.refresh} />
         </View>
       </SettingsSection>
     ) : null;
@@ -111,7 +115,7 @@ function EnvironmentTrackers(props: {
               ? `${tracker.displayName} · ${tracker.workspace}`
               : tracker.displayName
           }
-          description={issueTrackerSummary(tracker, issueTrackerBindings(query.data))}
+          description={issueTrackerSummary(tracker, issueTrackerBindings(query.data), messages)}
           ready={tracker.connected && tracker.account !== null}
           separated={index > 0}
           onPress={() =>
@@ -151,6 +155,7 @@ export function IssueTrackerCredentialForm(props: {
   /** Saves the credential as a new account instead of replacing this one's. */
   readonly addAccount?: boolean;
 }) {
+  const gt = useGT();
   const { environmentId, tracker } = props;
   const connect = useAtomCommand(issueTrackerEnvironment.connect, { reportFailure: false });
   const [draft, setDraft] = useState("");
@@ -187,7 +192,7 @@ export function IssueTrackerCredentialForm(props: {
       return;
     }
     const error = squashAtomCommandFailure(result);
-    setFailure(issueTrackerConnectFailure(error) ?? "The request failed.");
+    setFailure(issueTrackerConnectFailure(error) ?? gt`The request failed.`);
   };
   const helpUrl = tracker.credential.helpUrl;
   const locked = props.disabled || busy;
@@ -209,7 +214,7 @@ export function IssueTrackerCredentialForm(props: {
       <SecretTextInput
         accessibilityLabel={tracker.credential.label}
         placeholder={
-          replacing ? "Saved. Enter a new value to replace it" : tracker.credential.label
+          replacing ? gt`Saved. Enter a new value to replace it` : tracker.credential.label
         }
         value={draft}
         onChangeText={setDraft}
@@ -226,7 +231,7 @@ export function IssueTrackerCredentialForm(props: {
       <View className="flex-row flex-wrap justify-end gap-2">
         {helpUrl ? (
           <Button
-            label="Create one"
+            label={gt`Create one`}
             tone="text"
             size="compact"
             onPress={() => void tryOpenExternalUrl(helpUrl)}
@@ -234,7 +239,7 @@ export function IssueTrackerCredentialForm(props: {
         ) : null}
         {replacing ? (
           <Button
-            label="Disconnect"
+            label={gt`Disconnect`}
             tone="secondary"
             size="compact"
             disabled={locked}
@@ -242,7 +247,11 @@ export function IssueTrackerCredentialForm(props: {
           />
         ) : null}
         <Button
-          label={replacing ? "Replace" : "Connect"}
+          label={
+            replacing
+              ? gt({ context: "verb, replaces a saved credential" })`Replace`
+              : gt({ context: "verb, connects an issue tracker" })`Connect`
+          }
           tone="primary"
           size="compact"
           loading={busy}
@@ -263,6 +272,7 @@ export function IssueTrackerProjectRows(props: {
   readonly refreshFailed: boolean;
   readonly disabled: boolean;
 }) {
+  const gt = useGT();
   const { environmentId, tracker } = props;
   const bind = useAtomCommand(issueTrackerEnvironment.bindProject, {
     label: `bind project to ${tracker.displayName}`,
@@ -305,11 +315,11 @@ export function IssueTrackerProjectRows(props: {
     return (
       <Menu
         key={project.id}
-        title={`${tracker.displayName} ${tracker.scopeNoun} for ${project.title}`}
+        title={gt`${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }} for ${{ project: project.title }}`}
         actions={[
           {
             id: UNBOUND,
-            title: "Not bound",
+            title: gt`Not bound`,
             state: value.length === 0 ? "on" : "off",
             attributes: { disabled: locked },
           },
@@ -328,7 +338,7 @@ export function IssueTrackerProjectRows(props: {
           valuePosition="trailing"
           value={
             value.length === 0
-              ? "Not bound"
+              ? gt`Not bound`
               : value
                   .map((key) => tracker.scopes.find((scope) => scope.key === key)?.name ?? key)
                   .join(", ")

@@ -60,6 +60,7 @@ export function useLinkedEnvironments(
   );
   const wantedOthers =
     queried === null ? [] : [...new Set(wanted)].filter((id) => id !== queried).sort();
+  // Select only the disconnected subset of `wanted` as a primitive so unrelated host churn does not re-render callers.
   const missingKey = useAtomValue(
     wantedOthers.length > 0 ? connectedEnvironmentIdsAtom : EMPTY_CONNECTED_IDS_ATOM,
     (connectedIds) =>

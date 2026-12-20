@@ -1,24 +1,29 @@
 import * as ThreadUndo from "@cocode/client-runtime/state/thread-undo";
 import { useSyncExternalStore } from "react";
 
+export interface ThreadUndoClaim {
+  readonly isCurrent: () => boolean;
+  readonly finish: () => void;
+}
+
 export type UndoNotice = {
   readonly count?: number;
   readonly action: "Settled" | "Snoozed" | "Unpinned" | "Archived";
   readonly description?: string;
   readonly followUp?: { readonly label: string; readonly onPress: () => void };
-  readonly claim: ReturnType<typeof ThreadUndo.begin>;
+  readonly sequence?: number;
+  readonly claim: ThreadUndoClaim;
   readonly undo: () => Promise<void>;
 };
 
 let notice: UndoNotice | null = null;
-let started = 0;
-let published = 0;
+let latestPublishedSequence = 0;
 
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
 export function nextUndoSequence() {
-  return ++started;
+  return ThreadUndo.nextSequence();
 }
 
 function notify() {
@@ -41,15 +46,17 @@ ThreadUndo.subscribe(() => {
   if (notice !== null && !notice.claim.isCurrent()) dismissThreadUndoNotice();
 });
 
-export function showThreadUndoNotice(options: UndoNotice, sequence: number) {
-  if (!options.claim.isCurrent() || sequence < published) {
+export function showThreadUndoNotice(options: UndoNotice, explicitSequence?: number) {
+  const sequence = explicitSequence ?? options.sequence ?? ThreadUndo.nextSequence();
+  if (!options.claim.isCurrent() || sequence < latestPublishedSequence) {
     options.claim.finish();
     return;
   }
-  published = sequence;
+  latestPublishedSequence = sequence;
   dismissThreadUndoNotice();
   notice = {
     ...options,
+    sequence,
     undo: async () => {
       if (notice?.claim !== options.claim || !options.claim.isCurrent()) return;
       dismissThreadUndoNotice();
@@ -69,7 +76,7 @@ export function useThreadUndoNotice() {
   }, readThreadUndoNotice);
 }
 
-export function showSelectionUndo(entries: ReadonlyArray<UndoNotice>, sequence: number) {
+export function showSelectionUndo(entries: ReadonlyArray<UndoNotice>, sequence?: number) {
   const current = entries.filter((entry) => entry.claim.isCurrent());
   const first = current[0];
   if (!first) return;

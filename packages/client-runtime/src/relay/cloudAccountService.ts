@@ -10,6 +10,7 @@ export interface CloudAccountSource {
     listener: (resources: {
       readonly client?: { readonly id?: string | null | undefined } | null | undefined;
       readonly user?: { readonly id: string } | null | undefined;
+      readonly authConfirmed?: boolean | undefined;
     }) => void,
   ) => () => void;
 }
@@ -216,13 +217,13 @@ export function createCloudAccountService<S extends CloudAccountSource>(
           // still carry a user and count as signed in.
           if (resources.user === undefined) return;
           const next = resources.user?.id ?? null;
-          // An unreachable Clerk API at launch looks signed out; stay unobserved
-          // until Clerk confirms it, so saved environments survive offline starts.
-          if (
-            next === null &&
-            state._tag === "Unobserved" &&
-            !isClientFromClerkApi(resources.client)
-          ) {
+          // An unreachable auth service at launch looks signed out; stay unobserved
+          // until it confirms the sign-out, so saved environments survive offline starts.
+          const confirmedSignOut =
+            resources.authConfirmed !== undefined
+              ? resources.authConfirmed
+              : isClientFromClerkApi(resources.client);
+          if (next === null && state._tag === "Unobserved" && !confirmedSignOut) {
             return;
           }
           observe(source, next);

@@ -36,7 +36,7 @@ function viewerFixture(supported: boolean) {
   vi.stubGlobal("EncodedVideoChunk", vi.fn());
   vi.stubGlobal(
     "WebSocket",
-    class extends EventTarget {
+    class {
       static OPEN = 1;
       readyState = 0;
       send() {}
@@ -77,6 +77,10 @@ function viewerFixture(supported: boolean) {
       buttonForeground: "white",
       buttonBorder: "gray",
     },
+    labels: {
+      screen: "iOS Simulator screen",
+      reconnectingControls: "Reconnecting device controls...",
+    },
   });
   return { configured, requested, videoBodies };
 }
@@ -102,4 +106,21 @@ describe("native iOS simulator viewer", () => {
       }
     },
   );
+
+  it("lets Tab and Shift+Tab leave the screen before input connects", async () => {
+    try {
+      viewerFixture(true);
+      await vi.advanceTimersByTimeAsync(0);
+      const screen = document.querySelector<HTMLElement>('[role="application"]')!;
+      for (const shiftKey of [false, true]) {
+        const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true });
+        screen.dispatchEvent(tab);
+        expect(tab.defaultPrevented).toBe(false);
+      }
+    } finally {
+      stop();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });

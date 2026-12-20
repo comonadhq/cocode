@@ -1,7 +1,7 @@
 import type { ProjectIconOverride } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { projectAutoMonogram, resolveProjectChipIcon } from "./projectIcon";
+import { resolveProjectChipIcon } from "./projectIcon";
 
 const project = (title: string, projectIcon?: ProjectIconOverride) => ({
   title,
@@ -30,23 +30,5 @@ describe("resolveProjectChipIcon", () => {
         favicon,
       ),
     ).toEqual({ kind: "monogram", text: "LP", color: "emerald" });
-  });
-});
-
-describe("projectAutoMonogram", () => {
-  it("matches desktop's deriveProjectIdentity", () => {
-    const desktop = [
-      ["cocode", "CE", "amber"],
-      ["Auto Monogram", "AM", "lime"],
-      ["blitzdiff", "BF", "pink"],
-      ["uoalbumdotclub", "UB", "gray"],
-      ["  Tagium  ", "TM", "lime"],
-      ["Café Ünïcode", "CÜ", "fuchsia"],
-      ["web2 app", "W2", "emerald"],
-      ["健康顾问", "健", "yellow"],
-    ] as const;
-    for (const [title, text, color] of desktop) {
-      expect(projectAutoMonogram(title)).toEqual({ kind: "monogram", text, color });
-    }
   });
 });

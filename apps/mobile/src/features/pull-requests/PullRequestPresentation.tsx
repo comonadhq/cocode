@@ -3,24 +3,38 @@ import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-con
 import type { PullRequestActor } from "@cocode/contracts";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import { Image } from "expo-image";
+import { useGT, select } from "gt-react-native";
 import { View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { EmptyState } from "../../components/ui/EmptyState";
 
 export function PullRequestReadStatus(props: {
   readonly pending: boolean;
   readonly error: string | null;
   readonly terminology: ChangeRequestTerminology;
+  readonly onOpenSettings?: () => void;
 }) {
+  const gt = useGT();
   return props.pending ? (
     <AppActivityIndicator className="my-12" colorClassName="accent-icon" />
   ) : props.error ? (
     <EmptyState
-      title={`Couldn't load this ${props.terminology.singular}`}
+      title={gt`Couldn't load this ${select(
+        { term: changeRequestTermKind(props.terminology) },
+        {
+          mr: "merge request",
+          cr: "change request",
+          other: "pull request",
+        },
+      )}`}
       detail={props.error}
+      {...(props.onOpenSettings === undefined
+        ? {}
+        : { actionLabel: gt`Open settings`, onAction: props.onOpenSettings })}
       variant="plain"
     />
   ) : null;

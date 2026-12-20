@@ -5,19 +5,9 @@ import {
   type Session,
   type SignInWithOAuthCredentials,
 } from "@supabase/supabase-js";
-import * as WebBrowser from "expo-web-browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { signInWithGoogle } from "./supabaseAuth";
-
-vi.mock("react-native", () => ({}));
-vi.mock("expo-network", () => ({}));
-vi.mock("expo-secure-store", () => ({}));
-vi.mock("expo-linking", () => ({ createURL: (path: string) => `cocode-dev://${path}` }));
-vi.mock("expo-web-browser", () => ({
-  WebBrowserResultType: { CANCEL: "cancel", DISMISS: "dismiss" },
-  openAuthSessionAsync: vi.fn(),
-}));
+import { runGoogleSignIn, type AuthSessionResult } from "./supabaseAuth.logic";
 
 const REDIRECT_URI = "cocode-dev://auth/callback";
 const AUTHORIZE_URL = "https://project.supabase.co/auth/v1/authorize?provider=google";
@@ -38,13 +28,11 @@ const session: Session = {
 
 const signedIn: AuthTokenResponse = { data: { user: session.user, session }, error: null };
 
-function setup(
-  browser: WebBrowser.WebBrowserAuthSessionResult | Error,
-  exchange: AuthTokenResponse = signedIn,
-) {
-  const openAuthSession = vi.mocked(WebBrowser.openAuthSessionAsync).mockReset();
-  if (browser instanceof Error) openAuthSession.mockRejectedValue(browser);
-  else openAuthSession.mockResolvedValue(browser);
+function setup(browser: AuthSessionResult | Error, exchange: AuthTokenResponse = signedIn) {
+  const openAuthSession = vi.fn(async (_url: string, _redirectUri: string) => {
+    if (browser instanceof Error) throw browser;
+    return browser;
+  });
   const signInWithOAuth = vi.fn(
     async (_credentials: SignInWithOAuthCredentials): Promise<OAuthResponse> => ({
       data: { provider: "google", url: AUTHORIZE_URL },
@@ -53,14 +41,24 @@ function setup(
   );
   const exchangeCodeForSession = vi.fn(async (_code: string) => exchange);
   const getSession = vi.fn(async () => ({ data: { session: null }, error: null }));
-  return { auth: { signInWithOAuth, exchangeCodeForSession, getSession } };
+  return {
+    client: { auth: { signInWithOAuth, exchangeCodeForSession, getSession } },
+    runtime: {
+      createRedirectUrl: (path: string) => `cocode-dev://${path}`,
+      openAuthSession,
+    },
+    openAuthSession,
+  };
 }
 
 describe("signInWithGoogle", () => {
   it("asks Google for the account chooser and keeps the redirect inside the auth session", async () => {
-    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=chooser-code` });
+    const { client, runtime, openAuthSession } = setup({
+      type: "success",
+      url: `${REDIRECT_URI}?code=chooser-code`,
+    });
 
-    await signInWithGoogle(client);
+    await runGoogleSignIn(client, runtime);
 
     expect(client.auth.signInWithOAuth.mock.calls).toEqual([
       [
@@ -74,25 +72,23 @@ describe("signInWithGoogle", () => {
         },
       ],
     ]);
-    expect(vi.mocked(WebBrowser.openAuthSessionAsync).mock.calls).toEqual([
-      [AUTHORIZE_URL, REDIRECT_URI],
-    ]);
+    expect(openAuthSession.mock.calls).toEqual([[AUTHORIZE_URL, REDIRECT_URI]]);
   });
 
   it("exchanges the returned code exactly once", async () => {
-    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=once-code` });
+    const { client, runtime } = setup({ type: "success", url: `${REDIRECT_URI}?code=once-code` });
 
-    await signInWithGoogle(client);
+    await runGoogleSignIn(client, runtime);
 
     expect(client.auth.exchangeCodeForSession.mock.calls).toEqual([["once-code"]]);
   });
 
-  it.each([WebBrowser.WebBrowserResultType.CANCEL, WebBrowser.WebBrowserResultType.DISMISS])(
+  it.each(["cancel", "dismiss"] as const)(
     "resolves with no error and no exchange when the auth session ends with %s",
     async (type) => {
-      const client = setup({ type });
+      const { client, runtime } = setup({ type });
 
-      await expect(signInWithGoogle(client)).resolves.toBeUndefined();
+      await expect(runGoogleSignIn(client, runtime)).resolves.toBeUndefined();
       expect(client.auth.exchangeCodeForSession.mock.calls).toEqual([]);
     },
   );
@@ -128,12 +124,12 @@ describe("signInWithGoogle", () => {
     },
   ] satisfies ReadonlyArray<{
     readonly name: string;
-    readonly browser: WebBrowser.WebBrowserAuthSessionResult | Error;
+    readonly browser: AuthSessionResult | Error;
     readonly exchange?: AuthTokenResponse;
     readonly message: string;
   }>)("$name", async ({ browser, exchange, message }) => {
-    const client = setup(browser, exchange);
+    const { client, runtime } = setup(browser, exchange);
 
-    await expect(signInWithGoogle(client)).rejects.toThrow(new Error(message));
+    await expect(runGoogleSignIn(client, runtime)).rejects.toThrow(new Error(message));
   });
 });

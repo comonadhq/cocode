@@ -56,6 +56,7 @@ export function useOpenLinkedThreadRead() {
       readonly source?: { readonly environmentId: string; readonly threadId: string };
       /** Replaces the calling sheet instead of stacking on it. */
       readonly replace?: boolean;
+      /** Opened from the Agents inspector pane, so the preview header offers a Back button to Agents. */
       readonly fromAgents?: boolean;
     },
   ) => {

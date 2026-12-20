@@ -1,36 +1,26 @@
-import { requireOptionalNativeModule } from "expo";
+import { requireNativeModule } from "expo";
 import { useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
+import { createMessageTimeFormatter } from "@cocode/shared/messageTimestamp";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-import {
-  createMessageTimeFormatter,
-  currentMessageTimeZone,
-  refreshMessageTimeZone,
-} from "./messageTimestamp";
 
-function readClockPreference() {
+function systemUses24HourClock() {
   if (Platform.OS !== "android") return undefined;
-  return requireOptionalNativeModule<{ is24HourFormat?: () => boolean }>(
+  return requireNativeModule<{ is24HourFormat(): boolean }>(
     "CoCodeNativeControls",
-  )?.is24HourFormat?.();
+  ).is24HourFormat();
 }
 
 export function useMessageTimeFormatter() {
   const locale = useFormattingLocale();
-  const [settings, setSettings] = useState(() => ({
-    is24Hour: readClockPreference(),
-    timeZone: currentMessageTimeZone(),
-  }));
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reads OS clock settings on foreground
+  const [is24Hour, setIs24Hour] = useState(systemUses24HourClock);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Refresh the native clock preference when Android returns to the foreground.
   useEffect(() => {
+    if (Platform.OS !== "android") return;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
-      const next = { is24Hour: readClockPreference(), timeZone: refreshMessageTimeZone() };
-      setSettings((current) =>
-        current.is24Hour === next.is24Hour && current.timeZone === next.timeZone ? current : next,
-      );
+      if (state === "active") setIs24Hour(systemUses24HourClock());
     });
     return () => subscription.remove();
   }, []);
-  return useMemo(() => createMessageTimeFormatter(settings.is24Hour, locale), [settings, locale]);
+  return useMemo(() => createMessageTimeFormatter(is24Hour, locale), [is24Hour, locale]);
 }

@@ -1,8 +1,9 @@
+import { msg, useLocale, useMessages } from "gt-react-native";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
 
 import { parseReviewInlineComments, relocateDraftReviewComments } from "./reviewCommentSelection";
-import { getComposerDraftSnapshot, setComposerDraftContext } from "../../state/use-composer-drafts";
+import { setComposerDraftContext, setComposerDraftText } from "../../state/use-composer-drafts";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter";
 import { getCachedReviewParsedDiff } from "./reviewState";
 import {
@@ -24,6 +25,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { reviewEnvironment } from "../../state/review";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   filterPullRequestTestFiles,
   shownPatchIndices,
@@ -38,16 +40,24 @@ type ParsedFilePatch = AsyncResult.AsyncResult<
 >;
 const normalizedFiles = new WeakMap<
   ParsedFilePatch,
-  { stat: ReviewDiffFileStat; diffHash: string; file: ReviewRenderableFile }
+  {
+    stat: ReviewDiffFileStat;
+    diffHash: string;
+    locale: string;
+    file: ReviewRenderableFile;
+  }
 >();
 
 function getCachedReviewFile(
   stat: ReviewDiffFileStat,
   diffHash: string,
   patch: ParsedFilePatch | null | undefined,
+  resolve: MessageResolver,
+  locale: string,
 ): ReviewRenderableFile {
   const cached = patch && normalizedFiles.get(patch);
-  if (cached && cached.stat === stat && cached.diffHash === diffHash) return cached.file;
+  if (cached && cached.stat === stat && cached.diffHash === diffHash && cached.locale === locale)
+    return cached.file;
   const parsed = patch?._tag === "Success" ? patch.value.parsed : null;
   const sourceFiles = patch?._tag === "Success" ? patch.value.source.files : undefined;
   const loaded =
@@ -77,18 +87,22 @@ function getCachedReviewFile(
     deletions: stat.deletions,
     ...(patch?._tag === "Success"
       ? patch.value.source.truncated
-        ? { notice: "File preview exceeds the size limit. Counts include all changes." }
+        ? {
+            notice: resolve(
+              msg("File preview exceeds the size limit. Counts include all changes."),
+            ),
+          }
         : loaded
           ? {}
-          : { notice: "Could not display file preview." }
+          : { notice: resolve(msg("Could not display file preview.")) }
       : {
           notice:
             patch?._tag === "Failure"
-              ? "Could not load diff. Select the file to retry."
-              : "Loading diff…",
+              ? resolve(msg("Could not load diff. Select the file to retry."))
+              : resolve(msg("Loading diff…")),
         }),
   };
-  if (patch) normalizedFiles.set(patch, { stat, diffHash, file });
+  if (patch) normalizedFiles.set(patch, { stat, diffHash, locale, file });
   return file;
 }
 
@@ -119,13 +133,13 @@ function formatHeaderDiffSummary(
   if (files) {
     return {
       additions: `+${formatDiffCount(files.reduce((total, file) => total + file.additions, 0))}`,
-      deletions: `-${formatDiffCount(files.reduce((total, file) => total + file.deletions, 0))}`,
+      deletions: `−${formatDiffCount(files.reduce((total, file) => total + file.deletions, 0))}`,
     };
   }
   if (parsedDiff.kind !== "files") return { additions: null, deletions: null };
   return {
     additions: `+${formatDiffCount(parsedDiff.additions)}`,
-    deletions: `-${formatDiffCount(parsedDiff.deletions)}`,
+    deletions: `−${formatDiffCount(parsedDiff.deletions)}`,
   };
 }
 
@@ -142,6 +156,8 @@ export function useReviewDiffData(input: {
   readonly repositoryFilter: { readonly folder: string; readonly folders: string } | null;
 }) {
   const { draftMessage, draftContext, selectedSection, threadKey } = input;
+  const messages = useMessages();
+  const locale = useLocale();
   const selectedSectionId = selectedSection?.id ?? null;
   const source = selectedSection?.source;
   const lazySource = source?.truncated && source.files ? source : null;
@@ -151,6 +167,8 @@ export function useReviewDiffData(input: {
         threadKey,
         sectionId: selectedSection?.id ?? null,
         diff: selectedSection?.diff,
+        resolve: messages,
+        locale,
       });
   const repositoryFolder = input.repositoryFilter?.folder ?? null;
   const repositoryFolders = input.repositoryFilter?.folders ?? "";
@@ -218,11 +236,11 @@ export function useReviewDiffData(input: {
         Atom.map(query, (result) =>
           AsyncResult.map(result, (source) => ({
             source,
-            parsed: buildReviewParsedDiff(source.diff, source.diffHash),
+            parsed: buildReviewParsedDiff(source.diff, source.diffHash, messages),
           })),
         ),
       ),
-    [],
+    [messages],
   );
   const patches = useAtomValue(
     useMemo(
@@ -249,9 +267,9 @@ export function useReviewDiffData(input: {
     [lazySource, lazyFiles, scope, patches, queries, registry, seedIndices, hideTestFiles],
   );
   const parsedDiff = useMemo<ReviewParsedDiff>(() => {
-    if (!lazySource?.files) return applyReviewDiffMetadata(previewDiff, selectedSection);
+    if (!lazySource?.files) return applyReviewDiffMetadata(previewDiff, selectedSection, messages);
     const files = lazySource.files.map((stat, index) =>
-      getCachedReviewFile(stat, lazySource.diffHash, patches[index]),
+      getCachedReviewFile(stat, lazySource.diffHash, patches[index], messages, locale),
     );
     return {
       kind: "files",
@@ -261,12 +279,25 @@ export function useReviewDiffData(input: {
       deletions: files.reduce((total, file) => total + file.deletions, 0),
       notice: null,
     };
-  }, [lazySource, previewDiff, selectedSection, patches]);
+  }, [lazySource, previewDiff, selectedSection, patches, messages, locale]);
   const headerDiffSummary = useMemo(
     () => formatHeaderDiffSummary(parsedDiff, selectedSection?.files),
     [parsedDiff, selectedSection?.files],
   );
-  const inlineReviewComments = parseReviewInlineComments(draftMessage, draftContext);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- queued comments live in the composer draft; a refreshed diff moves the lines they quote, so their chip, range and excerpt follow
+  useEffect(() => {
+    if (!threadKey || !selectedSectionId || parsedDiff.kind !== "files") return;
+    const moved = relocateDraftReviewComments(
+      draftMessage,
+      draftContext,
+      selectedSectionId,
+      parsedDiff.files,
+    );
+    if (!moved) return;
+    setComposerDraftContext(threadKey, moved.context);
+    setComposerDraftText(threadKey, moved.text);
+  }, [draftContext, draftMessage, parsedDiff, selectedSectionId, threadKey]);
+  const inlineReviewComments = parseReviewInlineComments(draftMessage, draftContext, messages);
   const selectedSectionInlineComments = useMemo(() => {
     if (!selectedSectionId || inlineReviewComments.length === 0) {
       return EMPTY_INLINE_REVIEW_COMMENTS;
@@ -290,6 +321,8 @@ export function useReviewDiffData(input: {
   const nativeReviewDiffData = getCachedNativeReviewDiffData({
     parsedDiff: fileFilter.parsed,
     comments: selectedSectionInlineComments,
+    locale,
+    resolve: messages,
   });
   const pendingReviewCommentCount = inlineReviewComments.length;
 
@@ -299,22 +332,12 @@ export function useReviewDiffData(input: {
       return;
     }
 
-    if (threadKey && selectedSectionId && draftContext) {
-      const draft = getComposerDraftSnapshot(threadKey);
-      const moved = relocateDraftReviewComments(
-        draft.text,
-        draft.context,
-        selectedSectionId,
-        parsedDiff.files,
-      );
-      if (moved) setComposerDraftContext(threadKey, moved.context, moved.text);
-    }
     logReviewDiffDiagnostic("parsed diff files", {
-      selectedSectionId,
+      selectedSectionId: selectedSection?.id ?? null,
       fileCount: parsedDiff.fileCount,
       renderableFileCount: parsedDiff.files.length,
     });
-  }, [parsedDiff, selectedSectionId, threadKey, draftContext]);
+  }, [parsedDiff, selectedSection?.id]);
 
   return {
     parsedDiff: fileFilter.parsed,

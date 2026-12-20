@@ -5,13 +5,17 @@ import {
   issueTrackerBindings,
   issueTrackerSummary,
 } from "@cocode/client-runtime/state/issue-trackers";
-import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderSummary,
+} from "@cocode/client-runtime/source-control-clients";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type SourceControlProviderKind,
 } from "@cocode/contracts";
 import * as Option from "effect/Option";
+import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -32,7 +36,6 @@ import { SettingsSection } from "./components/SettingsSection";
 import {
   SourceControlHostFieldsForm,
   SourceControlTokenForm,
-  sourceControlProviderSummary,
 } from "./components/SourceControlProvidersSection";
 import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";
@@ -73,7 +76,7 @@ function DetailPage(props: { readonly title: string; readonly children: ReactNod
 
 const Unavailable = () => (
   <Text className="px-2 text-base text-foreground-muted">
-    Connect this environment to change its settings.
+    <T>Connect this environment to change its settings.</T>
   </Text>
 );
 
@@ -83,6 +86,8 @@ export function SettingsSourceControlProviderRouteScreen({
   readonly environmentId: EnvironmentId;
   readonly kind: SourceControlProviderKind;
 }>) {
+  const gt = useGT();
+  const messages = useMessages();
   const { environmentId, kind } = route.params;
   const { environment, canWrite } = useDetailEnvironment(environmentId);
   const definition = sourceControlClients.find(kind);
@@ -95,22 +100,27 @@ export function SettingsSourceControlProviderRouteScreen({
   const appSignIn = item?.appSignIn === true ? credentials?.appSignIn : undefined;
   const disabled = !canWrite || !canUpdate;
   return (
-    <DetailPage title={definition?.label ?? "Provider"}>
+    <DetailPage
+      title={
+        definition?.label ??
+        gt({ context: "settings page of one source control provider" })`Provider`
+      }
+    >
       {!environment || !definition ? (
         <Unavailable />
       ) : (
         <>
           {item ? (
             <Text selectable className="px-2 text-sm text-foreground-muted">
-              {[Option.getOrNull(item.version), sourceControlProviderSummary(item)]
+              {[Option.getOrNull(item.version), sourceControlProviderSummary(item, messages)]
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
           ) : null}
           {appSignIn ? (
             <SettingsSection
-              title="Sign in"
-              footer="A far higher API rate limit than a personal token or CLI login."
+              title={gt({ context: "settings section title" })`Sign in`}
+              footer={gt`A far higher API rate limit than a personal token or CLI login.`}
             >
               <AppSignInRow
                 environment={environment}
@@ -122,7 +132,7 @@ export function SettingsSourceControlProviderRouteScreen({
             </SettingsSection>
           ) : null}
           {!credentials && definition.settings ? (
-            <SettingsSection title="Credentials">
+            <SettingsSection title={gt`Credentials`}>
               <SourceControlHostFieldsForm
                 environment={environment}
                 definition={definition}
@@ -133,7 +143,13 @@ export function SettingsSourceControlProviderRouteScreen({
             </SettingsSection>
           ) : null}
           {credentials ? (
-            <SettingsSection title="Token">
+            <SettingsSection
+              title={
+                appSignIn
+                  ? gt`Or use your own credentials`
+                  : gt({ context: "access token field" })`Token`
+              }
+            >
               <SourceControlTokenForm
                 environment={environment}
                 definition={definition}
@@ -156,6 +172,8 @@ export function SettingsIssueTrackerRouteScreen({
   readonly tracker: string;
   readonly accountId?: string;
 }>) {
+  const gt = useGT();
+  const messages = useMessages();
   const { environmentId } = route.params;
   const { environment, canWrite } = useDetailEnvironment(environmentId);
   const query = useEnvironmentQuery(
@@ -174,13 +192,13 @@ export function SettingsIssueTrackerRouteScreen({
       (query.data?.accounts ?? []).some((account) => account.tracker === tracker.tracker)) &&
     environment?.serverConfig.environment.capabilities.issueTrackerAccounts === true;
   return (
-    <DetailPage title={tracker?.displayName ?? "Issue tracker"}>
+    <DetailPage title={tracker?.displayName ?? gt`Issue tracker`}>
       {!environment || !tracker ? (
         <Unavailable />
       ) : (
         <>
           <Text selectable className="px-2 text-sm text-foreground-muted">
-            {issueTrackerSummary(tracker, issueTrackerBindings(query.data))}
+            {issueTrackerSummary(tracker, issueTrackerBindings(query.data), messages)}
           </Text>
           <SettingsSection title={tracker.credential.label}>
             <IssueTrackerCredentialForm
@@ -191,8 +209,8 @@ export function SettingsIssueTrackerRouteScreen({
           </SettingsSection>
           {usable && hasIssueTrackerTeams(tracker, issueTrackerBindings(query.data)) ? (
             <SettingsSection
-              title="Projects"
-              footer={`Pick one or more ${tracker.displayName} ${tracker.scopeNoun}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`}
+              title={gt`Projects`}
+              footer={gt`Pick one or more ${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`}
             >
               <IssueTrackerProjectRows
                 environmentId={environmentId}
@@ -206,8 +224,8 @@ export function SettingsIssueTrackerRouteScreen({
           ) : null}
           {canAddAccount ? (
             <SettingsSection
-              title="Another account"
-              footer={`Connect a second ${tracker.displayName} workspace or user.`}
+              title={gt`Another account`}
+              footer={gt`Connect a second ${{ tracker: tracker.displayName }} workspace or user.`}
             >
               <IssueTrackerCredentialForm
                 environmentId={environmentId}

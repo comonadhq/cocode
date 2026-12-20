@@ -5,12 +5,12 @@ import {
   ProviderInstanceId,
   ProjectId,
   ScheduledTaskId,
+  ThreadId,
   type ScheduledTask,
 } from "@cocode/contracts";
 import {
   changeDraftProject,
   editDraft,
-  hasScheduledTaskDraftChanges,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
@@ -27,8 +27,28 @@ describe("scheduleDraftForTask", () => {
     const saved = scheduleFromDraft(
       scheduleDraftForTask({ schedule: { type: "webhook", signature } }),
     );
-    expect(saved).toEqual({ type: "webhook", signature, maxDeliveryAgeMinutes: null, dedupe: {} });
+    expect(saved).toEqual({ type: "webhook", signature, maxDeliveryAgeMinutes: null });
     expect(saved?.type === "webhook" && saved.signature && "secret" in saved.signature).toBe(false);
+  });
+
+  it("sends dedupe settings only when the form changes them", () => {
+    const dedupe = {
+      replayKey: "{{headers.delivery-id}}",
+      coalesceKey: "{{body.id}}",
+      coalesceWindowSeconds: 120,
+    };
+    const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null, dedupe } });
+    expect(scheduleFromDraft(draft)).toStrictEqual({
+      type: "webhook",
+      signature: null,
+      maxDeliveryAgeMinutes: null,
+    });
+    expect(scheduleFromDraft({ ...draft, replayKey: "{{body.delivery_id}}" })).toMatchObject({
+      dedupe: { ...dedupe, replayKey: "{{body.delivery_id}}" },
+    });
+    expect(
+      scheduleFromDraft({ ...draft, replayKey: "", coalesceKey: "", coalesceWindowSeconds: "" }),
+    ).toStrictEqual({ type: "webhook", signature: null, maxDeliveryAgeMinutes: null, dedupe: {} });
   });
 
   it("round-trips webhook filters and refuses an invalid one", () => {
@@ -137,6 +157,7 @@ describe("scheduled task worktree base", () => {
     schedule: { type: "interval", everyMs: 60_000 },
     projectId: ProjectId.make("project"),
     threadId: null,
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",
@@ -151,12 +172,6 @@ describe("scheduled task worktree base", () => {
     lastRunError: null,
     runCount: 0,
   } satisfies ScheduledTask;
-
-  it("treats clearing a saved gate as an unsaved edit", () => {
-    const draft = editDraft({ ...rootTask, gateScript: "test -f ready" });
-    expect(draft.gateScript).toBe("test -f ready");
-    expect(hasScheduledTaskDraftChanges(draft, { ...draft, gateScript: "" })).toBe(true);
-  });
 
   it("[control:sync-fix-53892-mobile] clears the old project's base branch and checkout when the project changes", () => {
     const other = ProjectId.make("other");
@@ -175,18 +190,18 @@ describe("scheduled task worktree base", () => {
       ...rootTask,
       workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/project-a" },
     });
-    const moved = changeDraftProject({ ...checkout, gateScript: "test -f ready" }, other);
-    expect(moved).toMatchObject({
-      workspace: "existing_worktree",
-      checkoutPath: "",
+    const movedCheckout = changeDraftProject(checkout, other);
+    expect(movedCheckout).toMatchObject({ workspace: "existing_worktree", checkoutPath: "" });
+    expect(changeDraftProject(movedCheckout, rootTask.projectId).checkoutPath).toBe(
+      "/work/project-a",
+    );
+    const bound = editDraft({
+      ...rootTask,
+      threadId: ThreadId.make("thread-bound"),
+      threadMode: "continue",
     });
-    expect(changeDraftProject(moved, rootTask.projectId)).toEqual({
-      ...checkout,
-      gateScript: "test -f ready",
-    });
-    const changed = changeDraftProject(worktree, other);
-    expect(
-      changeDraftProject({ ...changed, baseRef: "dev", startFromOrigin: true }, rootTask.projectId),
-    ).toEqual(worktree);
+    const moved = changeDraftProject(bound, other);
+    expect(moved.threadId).toBeNull();
+    expect(changeDraftProject(moved, rootTask.projectId).threadId).toBe("thread-bound");
   });
 });

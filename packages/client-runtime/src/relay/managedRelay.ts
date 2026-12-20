@@ -19,6 +19,7 @@ import {
   RelayJwtSubjectTokenType,
   type RelayAgentActivitySnapshotResponse,
   type RelayLiveActivityRegistrationRequest,
+  RelayMobileDeviceNotRegisteredError,
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayHostRequest,
@@ -280,6 +281,7 @@ export type SharedContextAccountClientError = typeof SharedContextAccountClientE
 
 type RelayHttpRequestError =
   | RelayProtectedErrorType
+  | RelayMobileDeviceNotRegisteredError
   | HttpClientError.HttpClientError
   | Schema.SchemaError;
 
@@ -417,6 +419,12 @@ const decodeSuppressionsResult = HttpClientResponse.schemaBodyJson(SuppressionsQ
 const decodeSharedContextErrorBody = HttpClientResponse.schemaBodyJson(SharedContextErrorBody);
 
 const isRelayProtectedError = Schema.is(RelayProtectedError);
+const isRequestFailure = Schema.is(ManagedRelayRequestFailedError);
+const isMissingDevice = Schema.is(RelayMobileDeviceNotRegisteredError);
+
+export function isDeviceNotRegisteredError(error: unknown): boolean {
+  return isRequestFailure(error) && isMissingDevice(error.cause);
+}
 
 const sharedContextError =
   (operation: "control" | "query", directOnlyControl = false) =>

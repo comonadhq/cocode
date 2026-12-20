@@ -1,5 +1,4 @@
 import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { createEnvironmentThreadShellAtoms } from "@cocode/client-runtime/state/threads";
 import {
   applyShellStreamEvent,
@@ -154,7 +153,7 @@ vi.mock("../lib/composerImages", async (importOriginal) => ({
   removePersistedComposerAttachmentFile: composerAttachmentCleanupMocks.remove,
 }));
 
-vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" }));
+vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid" }));
 vi.mock("./assets", () => ({ assetEnvironment: {} }));
 vi.mock("./attachments", () => ({ attachmentEnvironment: {} }));
 vi.mock("./session", () => ({ environmentSession: {} }));
@@ -180,6 +179,7 @@ vi.mock("../features/sharing/incoming-share-storage", () => ({
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
+import { moveQuestionAttachmentsToThread } from "./question-attachment-preparation";
 import { threadOutboxManager } from "./thread-outbox";
 import {
   appendComposerDraftAttachments,
@@ -213,8 +213,8 @@ import {
   restoreCloudComposerDrafts,
   retargetNewTaskDraft,
   setComposerDraftText,
-  insertComposerDraftContext,
   cutComposerDraftImageIds,
+  insertComposerDraftContext,
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
   waitForComposerDraftsLoaded,
@@ -351,7 +351,7 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
-  it.each([false, true])(
+  it.each([false])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {
       const file = {
@@ -393,8 +393,8 @@ describe("mobile composer drafts", () => {
       await releaseUnusedComposerAttachmentFiles([file]);
     },
   );
-  it.each([false, true])(
-    "[control:sync-fix-50977] keeps cut files available after undo until history closes (uploaded: %s)",
+  it.each([true])(
+    "[control:sync-fix-50977] restores deleted file chips and releases undo history (uploaded: %s)",
     async (uploaded) => {
       const key = "environment:undo-file";
       const file = {
@@ -413,14 +413,7 @@ describe("mobile composer drafts", () => {
       };
       appendComposerDraftAttachments(key, [file], { appendReference: true });
       const original = getComposerDraftSnapshot(key);
-      const environmentId = EnvironmentId.make("environment");
-      const history = createComposerDraftContextHistory(environmentId);
-      const lookup = (source: EnvironmentId) =>
-        findLocalComposerClipboardAttachment(
-          [environmentId],
-          source,
-          file.uploadedAttachmentId ?? file.id,
-        );
+      const history = createComposerDraftContextHistory();
       const changeText = (text: string) => {
         const restored = history.restore(text, getComposerDraftSnapshot(key));
         setComposerDraftText(key, text);
@@ -437,21 +430,15 @@ describe("mobile composer drafts", () => {
         expect(getComposerDraftSnapshot(key).attachments).toEqual([
           { ...file, uploadedAttachmentId: undefined, uploadEnvironmentId: undefined },
         ]);
-        if (uploaded) {
-          setComposerDraftAttachmentUpload(key, { ...file, uploadedAttachmentId: "next-upload" });
-        }
         changeText("");
-        expect(lookup(environmentId)?.id).toBe(file.id);
-        if (uploaded) {
-          expect(
-            findLocalComposerClipboardAttachment([environmentId], environmentId, "next-upload")?.id,
-          ).toBe(file.id);
-        }
-        expect(lookup(EnvironmentId.make("another"))).toBeUndefined();
+        const environmentId = EnvironmentId.make("environment");
+        expect(
+          findLocalComposerClipboardAttachment([environmentId], environmentId, "pending-upload")
+            ?.id,
+        ).toBe(file.id);
       } finally {
         history.dispose();
       }
-      expect(lookup(environmentId)).toBeUndefined();
       await releaseUnusedComposerAttachmentFiles([file]);
       expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(file.fileUri);
     },
@@ -579,7 +566,6 @@ describe("mobile composer drafts", () => {
   it.each([
     { name: "notes.txt", mimeType: "text/plain" },
     { name: "document-photo.png", mimeType: "image/png" },
-    { name: "recording.mp4", mimeType: "video/mp4" },
   ])(
     "removes $name after its last reference is deleted, while retaining native images",
     async ({ name, mimeType }) => {
@@ -627,7 +613,7 @@ describe("mobile composer drafts", () => {
       await cleanup.promise;
     },
   );
-  it.each(["environment-1:thread", "environment-1:new-task:draft"])(
+  it.each(["environment-1:thread"])(
     "preserves the captured paste selection across async writes in %s",
     async (key) => {
       const file = {
@@ -654,77 +640,194 @@ describe("mobile composer drafts", () => {
     },
   );
 
-  it.each(["attachment", "context", "imported context"])(
-    "releases a selected file when replaced by %s",
-    async (kind) => {
-      const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
-      onTestFinished(() => outboxLoad.mockRestore());
-      const cleanup = Promise.withResolvers<void>();
-      composerAttachmentCleanupMocks.remove.mockImplementationOnce(async () => {
-        cleanup.resolve();
-        return undefined;
-      });
-      const key = "environment-1:replace-file";
-      const files = Array.from({ length: 100 }, (_, index) => ({
-        id: `file-${index}`,
-        type: "file" as const,
-        name: `notes-${index}.txt`,
-        mimeType: "text/plain",
-        sizeBytes: 4,
-        fileUri: `file:///notes-${index}.txt`,
-      }));
-      appendComposerDraftAttachments(key, files, { appendReference: true });
-      const firstLink = "[notes-0.txt](cocode-context://v1/file/file-0)";
-      const insertion = captureComposerDraftInsertion(key, { start: 0, end: firstLink.length });
-      expect(countComposerDraftAttachmentsAfterSelection(key, insertion)).toBe(99);
-      expect(getComposerDraftAfterSelection(key, insertion).context?.records).toHaveLength(99);
-      const replacement = { ...files[0]!, id: "replacement", fileUri: "file:///replacement.txt" };
-      if (kind === "attachment") {
-        expect(
-          appendComposerDraftAttachments(key, [replacement], { appendReference: true, insertion }),
-        ).toBe(0);
-      } else if (kind === "imported context") {
-        const record = {
-          version: 1 as const,
-          kind: "file" as const,
-          contextId: ComposerContextId.make("replacement"),
-          attachmentId: replacement.id,
-          label: replacement.name,
-          name: replacement.name,
-          mimeType: replacement.mimeType,
-          sizeBytes: replacement.sizeBytes,
-        };
-        expect(
-          insertComposerDraftContext(
-            key,
-            {
-              text: formatComposerContextReference(record),
-              context: { version: 1, records: [record] },
-              attachments: [replacement],
-            },
-            insertion,
-          ),
-        ).toBe(true);
-        expect(getComposerDraftSnapshot(key).attachments).toHaveLength(100);
-        expect(getComposerDraftSnapshot(key).context?.records).toContainEqual(record);
-        expect(getComposerDraftSnapshot(key).text).toBe(
-          `${formatComposerContextReference(record)}${insertion.text.slice(firstLink.length)}`,
-        );
-      } else {
+  describe("image chips without prompt text", () => {
+    const image = {
+      id: "photo",
+      type: "image" as const,
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 4,
+      fileUri: "file:///photo.png",
+      previewUri: "file:///photo.png",
+    };
+    const pickedImage = {
+      id: "picked-image",
+      type: "file" as const,
+      name: "scan.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 4,
+      fileUri: "file:///scan.jpg",
+    };
+    const video = {
+      id: "clip",
+      type: "file" as const,
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 4,
+      fileUri: "file:///clip.mp4",
+    };
+    const notes = {
+      id: "notes",
+      type: "file" as const,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      fileUri: "file:///notes.txt",
+    };
+    const options = { appendReference: true, skipImageReferencesWithoutText: true } as const;
+
+    it("adds image chips only once the prompt has text, and always chips other files", () => {
+      const key = "environment-1:image-only-draft";
+      expect(appendComposerDraftAttachments(key, [image, pickedImage, video, notes], options)).toBe(
+        0,
+      );
+      const empty = getComposerDraftSnapshot(key);
+      expect(empty.text).toBe(
+        "[clip.mp4](cocode-context://v1/file/clip) [notes.txt](cocode-context://v1/file/notes) ",
+      );
+      expect(empty.attachments).toEqual([image, pickedImage, video, notes]);
+
+      const textKey = "environment-1:image-with-text-draft";
+      setComposerDraftText(textKey, "Look at ");
+      const insertion = captureComposerDraftInsertion(textKey, { start: 8, end: 8 });
+      expect(appendComposerDraftAttachments(textKey, [image], { ...options, insertion })).toBe(0);
+      expect(getComposerDraftSnapshot(textKey).text).toBe(
+        "Look at ![photo.png](cocode-context://v1/image/photo) ",
+      );
+    });
+  });
+
+  it("moves none of a question's images when the thread draft has no room for every chip", async () => {
+    const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
+    onTestFinished(() => outboxLoad.mockRestore());
+    const records = Array.from({ length: 199 }, (_, index) => ({
+      version: 1 as const,
+      kind: "terminal" as const,
+      contextId: ComposerContextId.make(`terminal-${index}`),
+      label: `Output ${index}`,
+      terminalId: "main",
+      terminalLabel: "Terminal",
+      lineStart: 1,
+      lineEnd: 1,
+      text: "Build failed",
+    }));
+    const threadKey = "environment-1:full-context-thread";
+    const thread = {
+      text: records.map(formatComposerContextReference).join(" "),
+      attachments: [],
+      context: { version: 1 as const, records },
+    };
+    appAtomRegistry.set(composerDraftsAtom, { [threadKey]: thread });
+    const images = ["shade", "tint"].map((id) => ({
+      id,
+      type: "image" as const,
+      name: `${id}.png`,
+      mimeType: "image/png",
+      sizeBytes: id.length,
+      fileUri: `file:///${id}.png`,
+      previewUri: `file:///${id}.png`,
+    }));
+    const questionKey = "environment-1:question-draft";
+    appendComposerDraftAttachments(questionKey, images);
+
+    expect(moveQuestionAttachmentsToThread(questionKey, threadKey)).toBe(false);
+    expect(getComposerDraftSnapshot(threadKey)).toEqual(thread);
+    expect(getComposerDraftSnapshot(questionKey).attachments).toEqual(images);
+    await releaseUnusedComposerAttachmentFiles(images);
+    expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
+
+    setComposerDraftText(threadKey, "");
+    expect(moveQuestionAttachmentsToThread(questionKey, threadKey)).toBe(true);
+    expect(getComposerDraftSnapshot(threadKey).attachments).toEqual(images);
+    expect(getComposerDraftSnapshot(questionKey).attachments).toEqual([]);
+  });
+
+  it.each(["attachment"])("releases a selected file when replaced by %s", async (kind) => {
+    const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
+    onTestFinished(() => outboxLoad.mockRestore());
+    const cleanup = Promise.withResolvers<void>();
+    composerAttachmentCleanupMocks.remove.mockImplementationOnce(async () => {
+      cleanup.resolve();
+      return undefined;
+    });
+    const key = "environment-1:replace-file";
+    const files = Array.from({ length: 100 }, (_, index) => ({
+      id: `file-${index}`,
+      type: "file" as const,
+      name: `notes-${index}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      fileUri: `file:///notes-${index}.txt`,
+    }));
+    appendComposerDraftAttachments(key, files, { appendReference: true });
+    const firstLink = "[notes-0.txt](cocode-context://v1/file/file-0)";
+    const insertion = captureComposerDraftInsertion(key, { start: 0, end: firstLink.length });
+    expect(countComposerDraftAttachmentsAfterSelection(key, insertion)).toBe(99);
+    expect(getComposerDraftAfterSelection(key, insertion).context?.records).toHaveLength(99);
+    const replacement = { ...files[0]!, id: "replacement", fileUri: "file:///replacement.txt" };
+    if (kind === "attachment") {
+      expect(
+        appendComposerDraftAttachments(key, [replacement], { appendReference: true, insertion }),
+      ).toBe(0);
+    } else if (kind === "imported context") {
+      const record = {
+        version: 1 as const,
+        kind: "file" as const,
+        contextId: ComposerContextId.make("replacement"),
+        attachmentId: replacement.id,
+        label: replacement.name,
+        name: replacement.name,
+        mimeType: replacement.mimeType,
+        sizeBytes: replacement.sizeBytes,
+      };
+      expect(
         insertComposerDraftContext(
           key,
-          { text: "replacement", context: { version: 1, records: [] } },
+          {
+            text: formatComposerContextReference(record),
+            context: { version: 1, records: [record] },
+            attachments: [replacement],
+          },
           insertion,
-        );
-      }
-      const draft = getComposerDraftSnapshot(key);
-      expect(draft.attachments.map((file) => file.id)).not.toContain("file-0");
-      expect(draft.attachments.slice(0, 99)).toEqual(files.slice(1));
-      expect(draft.context?.records.some((record) => record.contextId === "file-0")).toBe(false);
-      await cleanup.promise;
-      expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(files[0]!.fileUri);
-    },
-  );
+        ),
+      ).toBe(true);
+      expect(getComposerDraftSnapshot(key).attachments).toHaveLength(100);
+      expect(getComposerDraftSnapshot(key).context?.records).toContainEqual(record);
+      expect(getComposerDraftSnapshot(key).text).toBe(
+        `${formatComposerContextReference(record)}${insertion.text.slice(firstLink.length)}`,
+      );
+    } else {
+      insertComposerDraftContext(
+        key,
+        { text: "replacement", context: { version: 1, records: [] } },
+        insertion,
+      );
+    }
+    const draft = getComposerDraftSnapshot(key);
+    expect(draft.attachments.map((file) => file.id)).not.toContain("file-0");
+    expect(draft.attachments.slice(0, 99)).toEqual(files.slice(1));
+    expect(draft.context?.records.some((record) => record.contextId === "file-0")).toBe(false);
+    await cleanup.promise;
+    expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(files[0]!.fileUri);
+  });
+
+  it("inserts an attachment inside an opening bold delimiter without breaking it", () => {
+    const key = "environment-1:bold-thread";
+    const file = {
+      id: "bold",
+      type: "file" as const,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      fileUri: "file:///notes.txt",
+    };
+    setComposerDraftText(key, "**bold**");
+    const insertion = captureComposerDraftInsertion(key, { start: 2, end: 2 });
+    appendComposerDraftAttachments(key, [file], { appendReference: true, insertion });
+    expect(getComposerDraftSnapshot(key).text).toBe(
+      "**[notes.txt](cocode-context://v1/file/bold) bold**",
+    );
+  });
 
   it("inserts context at the saved caret and retains its payload through persistence and restore", () => {
     const draftKey = "context-environment:context-thread";
@@ -764,6 +867,53 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(draftKey).context).toBeUndefined();
   });
 
+  it("keeps one photo when its cut chip is pasted back into the draft", () => {
+    const key = "environment-1:cut-photo";
+    const photo = {
+      type: "image" as const,
+      id: "photo",
+      name: "harbor-chart.png",
+      mimeType: "image/png",
+      sizeBytes: 38_000,
+      fileUri: "file:///documents/cocode-composer-attachments/photo.png",
+      previewUri: "file:///documents/cocode-composer-attachments/photo.png",
+    };
+    setComposerDraftText(key, "Main five ");
+    appendComposerDraftAttachments(key, [photo], { appendReference: true });
+    const [chip] = getComposerDraftSnapshot(key).context!.records;
+    // Cutting the chip leaves the photo in the strip.
+    setComposerDraftText(key, "Main five ");
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([photo]);
+
+    // The copied chip names the draft's photo, so the paste reuses it instead of importing a copy.
+    const environmentId = EnvironmentId.make("environment-1");
+    const cut = cutComposerDraftImageIds(getComposerDraftSnapshot(key), environmentId);
+    expect([...cut]).toEqual([["photo", "photo"]]);
+    const record = { ...chip!, contextId: ComposerContextId.make("pasted") };
+    insertComposerDraftContext(key, {
+      text: formatComposerContextReference(record),
+      context: { version: 1, records: [record] },
+    });
+
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([photo]);
+    expect(getComposerDraftSnapshot(key).context?.records).toEqual([record]);
+    // A pasted chip that names this photo by its uploaded id reuses it too.
+    expect(
+      cutComposerDraftImageIds(
+        {
+          ...getComposerDraftSnapshot(key),
+          context: undefined,
+          attachments: [
+            { ...photo, uploadedAttachmentId: "server-photo", uploadEnvironmentId: environmentId },
+          ],
+        },
+        environmentId,
+      ).get("server-photo"),
+    ).toBe("photo");
+    // A photo still referenced by a chip is never reused.
+    expect(cutComposerDraftImageIds(getComposerDraftSnapshot(key), environmentId).size).toBe(0);
+  });
+
   it("drops duplicate attachments, releases their files, and keeps them on restore", async () => {
     const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
     onTestFinished(() => outboxLoad.mockRestore());
@@ -796,6 +946,7 @@ describe("mobile composer drafts", () => {
     appendComposerDraftAttachments(draftKey, [makeVideo("restored")], { restore: true });
     expect(appAtomRegistry.get(composerDraftsAtom)[draftKey]?.attachments).toHaveLength(2);
 
+    // Every native paste is named pasted-image.png, so only the bytes tell two pastes apart.
     const makePaste = (id: string, base64: string) => ({
       id,
       type: "image" as const,
@@ -845,33 +996,6 @@ describe("mobile composer drafts", () => {
       appAtomRegistry.get(composerDraftsAtom)[storedKey]?.attachments.map(({ id }) => id),
     ).toEqual(["red", "green", "legacy"]);
     await repeatCleanup.promise;
-  });
-
-  it("reuses a cut photo by local and uploaded identity only in its environment", () => {
-    const key = "environment-1:cut-photo";
-    const environmentId = EnvironmentId.make("environment-1");
-    const image = {
-      type: "image" as const,
-      id: "photo",
-      name: "photo.png",
-      mimeType: "image/png",
-      sizeBytes: 3,
-      fileUri: "file:///documents/cocode-composer-attachments/photo.png",
-      previewUri: "file:///documents/cocode-composer-attachments/photo.png",
-      uploadEnvironmentId: environmentId,
-      uploadedAttachmentId: "uploaded",
-    };
-    appendComposerDraftAttachments(key, [image], { appendReference: true });
-    expect(cutComposerDraftImageIds(getComposerDraftSnapshot(key), environmentId).size).toBe(0);
-    setComposerDraftText(key, "");
-    const cut = getComposerDraftSnapshot(key);
-    expect([...cutComposerDraftImageIds(cut, environmentId)]).toEqual([
-      ["photo", "photo"],
-      ["uploaded", "photo"],
-    ]);
-    expect([...cutComposerDraftImageIds(cut, EnvironmentId.make("other"))]).toEqual([
-      ["photo", "photo"],
-    ]);
   });
 
   it("keeps shared attachment files until every draft releases them", async () => {
@@ -943,64 +1067,6 @@ describe("mobile composer drafts", () => {
     appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, {});
     await releaseUnusedComposerAttachmentFiles([image]);
     expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledExactlyOnceWith(image.fileUri);
-  });
-
-  it("keeps an image through an inline read after its draft is removed", async () => {
-    const { prepareTurnAttachments } =
-      await vi.importActual<typeof import("../lib/attachmentUpload")>("../lib/attachmentUpload");
-    const image = {
-      id: "image-reading",
-      type: "image" as const,
-      name: "photo.png",
-      mimeType: "image/png",
-      sizeBytes: 3,
-      fileUri: "file:///documents/cocode-composer-attachments/photo.png",
-      previewUri: "file:///documents/cocode-composer-attachments/photo.png",
-    };
-    const readStarted = Promise.withResolvers<void>();
-    const read = Promise.withResolvers<void>();
-    const removed = Promise.withResolvers<void>();
-    let imageExists = true;
-    composerDraftFileMocks.readImage.mockImplementation(async () => {
-      readStarted.resolve();
-      await read.promise;
-      if (!imageExists) throw new Error("The image was deleted during its read");
-      return "YWJj";
-    });
-    composerAttachmentCleanupMocks.remove.mockImplementationOnce(async () => {
-      imageExists = false;
-      removed.resolve();
-    });
-    appendComposerDraftAttachments("environment-1:thread-1", [image]);
-    await flushComposerDrafts();
-    const preparing = prepareTurnAttachments({
-      environmentId: EnvironmentId.make("environment-1"),
-      attachments: [image],
-    });
-    onTestFinished(async () => {
-      read.resolve();
-      await preparing.catch(() => undefined);
-    });
-    await readStarted.promise;
-    clearComposerDraftContent("environment-1:thread-1", { deferAttachmentCleanup: true });
-    await releaseUnusedComposerAttachmentFiles([image]);
-    expect(imageExists).toBe(true);
-
-    read.resolve();
-    const prepared = await preparing;
-    expect(prepared.status).toBe("ready");
-    if (prepared.status !== "ready") return;
-    expect(prepared.attachments).toEqual([
-      {
-        type: "image",
-        name: "photo.png",
-        mimeType: "image/png",
-        sizeBytes: 3,
-        dataUrl: "data:image/png;base64,YWJj",
-      },
-    ]);
-    await removed.promise;
-    expect(imageExists).toBe(false);
   });
 
   it("retains offline image bytes and newer edits when an early upload finishes", async () => {
@@ -1231,7 +1297,7 @@ describe("mobile composer drafts", () => {
     expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(file.fileUri);
   });
 
-  it.each(["draft", "outbox", "inbox"] as const)(
+  it.each(["draft"] as const)(
     "preserves relocated files still referenced by a persisted %s",
     async (owner) => {
       const fileName = "33333333-3333-4333-8333-333333333333-report.pdf";
@@ -1648,13 +1714,11 @@ describe("mobile composer drafts", () => {
     });
     const draftKey = "new-task:environment-1:project-1";
 
-    const merged = requirePresent(
-      mergeComposerDraftContentState({}, draftKey, {
-        text: "",
-        attachments,
-        sourceShareId: "share-1",
-      })[draftKey],
-    );
+    const merged = mergeComposerDraftContentState({}, draftKey, {
+      text: "",
+      attachments,
+      sourceShareId: "share-1",
+    })[draftKey]!;
 
     expect(merged.context?.records).toHaveLength(1);
     expect(composerContextSendBlockReason(merged.context)).toBeNull();

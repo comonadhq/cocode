@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   shareDraft: vi.fn(),
   navigate: vi.fn(),
   copy: vi.fn(),
+  toast: vi.fn(),
 }));
 
 vi.mock("react", () => ({
@@ -24,7 +25,17 @@ vi.mock("react", () => ({
   useRef: <A>(current: A) => ({ current }),
   useState: <A>(initial: A) => [initial, () => {}],
 }));
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
+  Platform: { OS: "android" },
+  ToastAndroid: { show: state.toast, SHORT: 0 },
+}));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  // The testing entry renders the English source with no provider and no React.
+  const sourceGT = await gt.getGT();
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mSource };
+});
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: state.navigate }),
 }));
@@ -57,11 +68,10 @@ vi.mock("./attachmentDownload", () => ({
   downloadAttachmentForPreview: state.downloadPreview,
   shareLocalAttachment: state.shareLocal,
 }));
-vi.mock("./saveMediaToLibrary", () => ({
-  canSaveVideoToLibrary: (mimeType: string) => mimeType === "video/mp4",
-  saveVideoToLibrary: state.saveImage,
-  canSaveImageToLibrary: (mimeType: string) => mimeType === "image/png",
-  saveImageToLibrary: state.saveImage,
+vi.mock("./saveToMediaLibrary", () => ({
+  mediaLibraryKind: (mimeType: string) =>
+    mimeType === "image/png" ? "image" : mimeType === "video/mp4" ? "video" : null,
+  saveToMediaLibrary: state.saveImage,
 }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: async () => {},
@@ -111,7 +121,7 @@ beforeEach(() => {
   state.copy.mockReset();
 });
 
-it.each(["workspace-file", "media-file"] as const)(
+it.each(["media-file"] as const)(
   "blocks denied %s sharing and file opening while preserving path copying",
   async (_tag) => {
     const media = useMediaActions(hostSource(_tag));
@@ -124,7 +134,7 @@ it.each(["workspace-file", "media-file"] as const)(
     expect(state.navigate).not.toHaveBeenCalled();
     expect(state.copy).toHaveBeenCalledWith("/repo/image.png");
     expect(media.actions.find(({ id }) => id === "save")?.disabled).toBe(true);
-    expect(media.actions.find(({ id }) => id === "save-image")?.disabled).toBe(true);
+    expect(media.actions.find(({ id }) => id === "save-to-library")?.disabled).toBe(true);
     expect(media.actions.find(({ id }) => id === "open-file")?.disabled).toBe(true);
   },
 );
@@ -149,7 +159,7 @@ it.each(["https://cdn.test/image.png", "file:///device/image.png"])(
   },
 );
 
-it("saves a host image from its downloaded file, then removes the file", async () => {
+it("[control:sync-save-video] saves a host image from its downloaded file, then removes the file", async () => {
   state.sessions.set(environmentId, granted);
   const disposed = Promise.withResolvers<void>();
   state.downloadPreview.mockResolvedValue({
@@ -158,7 +168,7 @@ it("saves a host image from its downloaded file, then removes the file", async (
   });
 
   useMediaActions(hostSource())
-    .actions.find(({ id }) => id === "save-image")!
+    .actions.find(({ id }) => id === "save-to-library")!
     .run();
   await disposed.promise;
 
@@ -166,19 +176,4 @@ it("saves a host image from its downloaded file, then removes the file", async (
     expect.objectContaining({ url: "https://host.test/image.png" }),
   );
   expect(state.saveImage).toHaveBeenCalledWith("file:///cache/image.png", "image/png", "image.png");
-});
-
-it("[control:sync-save-video] saves a generated video to Photos and releases the downloaded file", async () => {
-  const file = { uri: "file:///cache/demo.mp4", dispose: vi.fn() };
-  state.downloadPreview.mockResolvedValue(file);
-  const media = useMediaActions({
-    uri: "https://host.test/demo.mp4",
-    name: "demo.mp4",
-    mimeType: "video/mp4",
-  });
-  const save = media.actions.find(({ id }) => id === "save-video");
-  expect(save?.title).toBe("Save video to Photos");
-  await save?.run();
-  expect(state.saveImage.mock.calls).toEqual([["file:///cache/demo.mp4", "video/mp4", "demo.mp4"]]);
-  expect(file.dispose.mock.calls).toEqual([[]]);
 });

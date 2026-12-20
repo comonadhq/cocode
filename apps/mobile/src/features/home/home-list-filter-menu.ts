@@ -3,8 +3,11 @@ import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
+import { mSource, msg } from "gt-react-native";
+
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 
 export interface HomeListFilterMenuEnvironment {
@@ -15,7 +18,7 @@ export interface HomeListFilterMenuEnvironment {
 
 export function homeListFilterEnvironments(
   environments: ReadonlyArray<WorkspaceEnvironment>,
-  machines: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>,
+  machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>,
 ) {
   return orderPinnedEnvironmentsFirst(
     Arr.sort(
@@ -24,7 +27,9 @@ export function homeListFilterEnvironments(
         .map((environment) => ({
           environmentId: environment.environmentId,
           label: environment.environmentLabel,
-          icon: ENVIRONMENT_MACHINE_SYMBOLS[machines.get(environment.environmentId) ?? "server"],
+          icon: ENVIRONMENT_MACHINE_SYMBOLS[
+            machineByEnvironmentId.get(environment.environmentId) ?? "server"
+          ],
           connectionState: environment.connectionState,
           isPinned: environment.isPinned,
         })),
@@ -39,24 +44,36 @@ export interface HomeListFilterMenuProject {
   readonly label: string;
 }
 
-export function buildHomeListFilterMenuItems(props: {
-  readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
-  readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onSelectThreads?: () => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
-}): AppBarMenuItem[] {
+export function buildHomeListFilterMenuItems(
+  props: {
+    readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
+    readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
+    readonly selectedEnvironmentId: EnvironmentId | null;
+    readonly selectedProjectKey: string | null;
+    readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+    readonly onProjectChange: (projectKey: string | null) => void;
+    readonly onSelectThreads?: () => void;
+  },
+  resolve: MessageResolver = mSource,
+): AppBarMenuItem[] {
   const items: AppBarMenuItem[] = [
+    ...(props.onSelectThreads
+      ? [
+          {
+            id: "select-threads",
+            title: resolve(msg("Select threads")),
+            icon: "checkmark.circle",
+            onPress: props.onSelectThreads,
+          },
+        ]
+      : []),
     {
       id: "environment",
-      title: "Environment",
+      title: resolve(msg({ context: "filter menu heading" })`Environment`),
       items: [
         {
-          id: "environment:all",
-          title: "All environments",
-          subtitle: "Show threads from every environment",
+          id: "all-environments",
+          title: resolve(msg("All environments")),
           selected: props.selectedEnvironmentId === null,
           onPress: () => props.onEnvironmentChange(null),
         },
@@ -74,12 +91,11 @@ export function buildHomeListFilterMenuItems(props: {
   if (props.projects.length > 0) {
     items.push({
       id: "project",
-      title: "Project",
+      title: resolve(msg({ context: "filter menu heading" })`Project`),
       items: [
         {
           id: "project:all",
-          title: "All projects",
-          subtitle: "Show threads from every project",
+          title: resolve(msg("All projects")),
           selected: props.selectedProjectKey === null,
           onPress: () => props.onProjectChange(null),
         },
@@ -93,13 +109,5 @@ export function buildHomeListFilterMenuItems(props: {
     });
   }
 
-  if (props.onSelectThreads) {
-    items.push({
-      id: "select",
-      title: "Select threads",
-      icon: "checkmark.circle",
-      onPress: props.onSelectThreads,
-    });
-  }
   return items;
 }

@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   descriptionDraftInForce,
@@ -9,18 +10,22 @@ import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { PullRequestDetail } from "@cocode/contracts";
 import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskEdits";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 
+/** The description with checkbox ticks shown before the host confirms them. */
 export function usePullRequestDescription(
   params: PullRequestParams,
   pr: PullRequestDetail | null,
   canEdit: boolean,
 ) {
+  const m = useMessages();
   const target = pullRequestTarget(params);
+  const gt = useGT();
   const update = useAtomCommand(composerPullRequests.update, { reportFailure: false });
   const refreshDetail = useAtomRefresh(composerPullRequests.detail(target));
   const reading = useAtomValue(composerPullRequests.detailReadVersion(target));
@@ -41,14 +46,15 @@ export function usePullRequestDescription(
     if (AsyncResult.isFailure(response)) {
       const cause = squashAtomCommandFailure(response);
       Dialog.alert(
-        "Could not save the description",
-        cause instanceof Error ? cause.message : "Try again.",
+        gt`Could not save the description`,
+        cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : gt`Try again.`,
       );
     }
     if (savesRunning.current === 0) refreshDetail();
   };
   return {
     body,
+    /** The edit screen starts from the host's copy, so it waits for a reading with the ticks. */
     pending: kept !== null,
     toggleTask:
       canEdit && pr !== null

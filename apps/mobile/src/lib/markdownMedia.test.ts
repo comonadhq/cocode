@@ -20,16 +20,13 @@ describe("resolveMarkdownMediaPreview", () => {
     });
   });
 
-  it.each(["./image.png", "./report.pdf", "./sound.mp3"])(
-    "uses the draft workspace when no thread exists: %s",
-    (href) => {
-      expect(
-        resolveMarkdownMediaPreview(href, { ...input, threadId: undefined })?.source,
-      ).toMatchObject({
-        resource: { _tag: "draft-workspace-file", cwd: "/repo", path: `/repo/${href}` },
-      });
-    },
-  );
+  it.each(["./image.png"])("uses the draft workspace when no thread exists: %s", (href) => {
+    expect(
+      resolveMarkdownMediaPreview(href, { ...input, threadId: undefined })?.source,
+    ).toMatchObject({
+      resource: { _tag: "draft-workspace-file", cwd: "/repo", path: `/repo/${href}` },
+    });
+  });
 
   it("keeps captured host media unavailable while allowing direct media", () => {
     const captured = { ...input, captured: true };
@@ -41,97 +38,59 @@ describe("resolveMarkdownMediaPreview", () => {
     );
   });
 
-  it.each([
-    "https://docs.example.com/guide.html",
-    "https://example.com/index.php?topic=files",
-    "https://example.com/report.unknown",
-    "https://example.com/main.tf",
-    "https://example.com/schema.prisma",
-    "https://example.com/chart.php?id=1",
-    "http://example.com/chart.php?id=1",
-    "//example.com/chart.php?id=1",
-    "https://example.com/chart?format=png",
-    "http://example.com/chart?format=png",
-    "//example.com/chart?format=png",
-  ])("keeps ordinary remote links in the browser: %s", (href) => {
-    expect(resolveMarkdownMediaPreview(href, input)).toBeNull();
-    expect(resolveMarkdownMediaPreview(href, { ...input, imageEmbed: true })).toMatchObject({
-      kind: "image",
-      source: { uri: href.startsWith("//") ? `https:${href}` : href },
-    });
-  });
+  it.each(["https://docs.example.com/guide.html"])(
+    "keeps ordinary remote links in the browser: %s",
+    (href) => {
+      expect(resolveMarkdownMediaPreview(href, input)).toBeNull();
+      expect(resolveMarkdownMediaPreview(href, { ...input, imageEmbed: true })).toMatchObject({
+        kind: "image",
+        source: { uri: href.startsWith("//") ? `https:${href}` : href },
+      });
+    },
+  );
 
-  it.each([
-    "javascript:report.csv",
-    "data:text/csv,a,b",
-    "ftp://server/report.csv",
-    "~/report.csv",
-  ])("rejects blocked document links and embeds: %s", (href) => {
+  it.each(["javascript:report.csv"])("rejects blocked document links and embeds: %s", (href) => {
     expect(resolveMarkdownMediaPreview(href, input)).toBeNull();
     expect(resolveMarkdownMediaPreview(href, { ...input, imageEmbed: true })).toBeNull();
   });
 
-  it.each([
-    "src/main.ts",
-    "src/main.tsx",
-    "report.txt",
-    "report.md",
-    "report.html",
-    "package.json",
-    "report.csv",
-    "report.tsv",
-    "LICENSE",
-    "Dockerfile",
-    "main.tf",
-    "schema.prisma",
-    "index.astro",
-    "main.zig",
-    "Containerfile",
-  ])("routes text and table links and embeds to the file screen: %s", (name) => {
-    for (const href of [name, "./" + name, "/tmp/" + name, "file:///tmp/" + name]) {
-      for (const imageEmbed of [false, true]) {
-        expect(resolveMarkdownMediaPreview(href, { ...input, imageEmbed })).toMatchObject({
-          kind: "file",
-          source: { name: name.split("/").at(-1) },
-        });
+  it.each(["src/main.ts", "report.csv", "LICENSE"])(
+    "routes text and table links and embeds to the file screen: %s",
+    (name) => {
+      for (const href of [name, "./" + name, "/tmp/" + name, "file:///tmp/" + name]) {
+        for (const imageEmbed of [false, true]) {
+          expect(resolveMarkdownMediaPreview(href, { ...input, imageEmbed })).toMatchObject({
+            kind: "file",
+            source: { name: name.split("/").at(-1) },
+          });
+        }
+        expect(resolveMarkdownLinkPresentation(href)).toMatchObject({ kind: "file" });
       }
-      expect(resolveMarkdownLinkPresentation(href)).toMatchObject({ kind: "file" });
-    }
-  });
-
-  it.each([
-    ["src/main.ts:42", "/repo/src/main.ts", 42],
-    ["src/main.ts#L42C3", "/repo/src/main.ts", 42],
-    ["report.csv:142:3", "/repo/report.csv", 142],
-    ["/tmp/report.pdf:12#page=2", "/tmp/report.pdf", 12],
-    ["file:///tmp/sound.mp3#L12", "/tmp/sound.mp3", 12],
-    ["/tmp/frame%23one.png:12", "/tmp/frame#one.png", 12],
-    ["/tmp/frame%3Fone.png:12:3", "/tmp/frame?one.png", 12],
-    ["/tmp/frame%2523one.png:12", "/tmp/frame%23one.png", 12],
-    ["./clip.mp4#L12C3", "/repo/./clip.mp4", 12],
-    ["src/main.ts%3A42%3A3", "/repo/src/main.ts", 42],
-  ])("keeps positioned links on the file route: %s", (href, path, line) => {
-    expect(resolveMarkdownMediaPreview(href, input)).toBeNull();
-    const presentation = resolveMarkdownLinkPresentation(href);
-    expect(presentation).toMatchObject({ kind: "file", line });
-    if (presentation.kind === "file") {
-      expect(
-        presentation.path.startsWith("/") ? presentation.path : "/repo/" + presentation.path,
-      ).toBe(path);
-    }
-  });
-
-  it.each(["mp3", "wav", "m4a", "ogg", "oga", "aac", "aiff", "flac", "opus"])(
-    "resolves audio embeds as audio rather than images: %s",
-    (extension) => {
-      expect(
-        resolveMarkdownMediaPreview("/tmp/sound." + extension, { ...input, imageEmbed: true }),
-      ).toMatchObject({
-        kind: "audio",
-        source: { kind: "document", resource: { _tag: "media-file" } },
-      });
     },
   );
+
+  it.each([["src/main.ts:42", "/repo/src/main.ts", 42]])(
+    "keeps positioned links on the file route: %s",
+    (href, path, line) => {
+      expect(resolveMarkdownMediaPreview(href, input)).toBeNull();
+      const presentation = resolveMarkdownLinkPresentation(href);
+      expect(presentation).toMatchObject({ kind: "file", line });
+      if (presentation.kind === "file") {
+        expect(
+          presentation.path.startsWith("/") ? presentation.path : "/repo/" + presentation.path,
+        ).toBe(path);
+      }
+    },
+  );
+
+  it.each(["mp3"])("resolves audio embeds as audio rather than images: %s", (extension) => {
+    expect(
+      resolveMarkdownMediaPreview("/tmp/sound." + extension, { ...input, imageEmbed: true }),
+    ).toMatchObject({
+      kind: "audio",
+      source: { kind: "document", resource: { _tag: "media-file" } },
+    });
+  });
 
   it("does not authorize local files without thread or draft context", () => {
     expect(

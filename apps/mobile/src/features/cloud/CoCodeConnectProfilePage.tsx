@@ -1,3 +1,5 @@
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { findErrorTraceId } from "@cocode/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -15,6 +17,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import type { MessageResolver } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -25,26 +28,45 @@ import {
   useManagedRelayHostRequests,
 } from "./managedRelayState";
 
-function linkedAtLabel(value: string, locale: string): string {
+function linkedAtLabel(value: string, locale: string, resolve: MessageResolver): string {
   const linkedAt = new Date(value);
   return Number.isNaN(linkedAt.getTime())
-    ? "Link date unavailable"
-    : `Linked ${new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(linkedAt)}`;
+    ? resolve(msg("Link date unavailable"))
+    : resolve(
+        msg`Linked ${{ date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(linkedAt) }}`,
+      );
 }
 
-function endpointLabel(environment: RelayClientEnvironmentRecord): string {
+function endpointLabel(
+  environment: RelayClientEnvironmentRecord,
+  resolve: MessageResolver,
+): string {
   return environment.endpoint.providerKind === "cloudflare_tunnel"
-    ? "Managed tunnel"
-    : "Activity publishing only";
+    ? resolve(msg("Managed tunnel"))
+    : resolve(msg("Activity publishing only"));
 }
 
-function confirmDeregister(environment: RelayClientEnvironmentRecord, onConfirm: () => void) {
-  const title = "Deregister server?";
-  const message = `“${environment.label}” will be removed from this account. CoCode Connect access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`;
-  Dialog.confirm({ title, message, confirmText: "Deregister", destructive: true, onConfirm });
+function confirmDeregister(
+  m: MessageResolver,
+  environment: RelayClientEnvironmentRecord,
+  onConfirm: () => void,
+) {
+  const title = m(msg("Deregister server?"));
+  const message = m(
+    msg`“${{ environment: environment.label }}” will be removed from this account. ${{ product: "CoCode Connect" }} access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`,
+  );
+  Dialog.confirm({
+    title,
+    message,
+    confirmText: m(msg("Deregister")),
+    destructive: true,
+    onConfirm,
+  });
 }
 
 export function CoCodeConnectProfilePage() {
+  const gt = useGT();
+  const m = useMessages();
   const locale = useFormattingLocale();
   const environmentsState = useManagedRelayEnvironments();
   const hostRequests = useManagedRelayHostRequests();
@@ -89,7 +111,10 @@ export function CoCodeConnectProfilePage() {
     if (isAtomCommandInterrupted(result)) return;
 
     const cause = squashAtomCommandFailure(result);
-    const message = cause instanceof Error ? cause.message : "Could not deregister the server.";
+    const message =
+      cause instanceof Error
+        ? (errorDisplayMessage(cause, m) ?? cause.message)
+        : gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
     console.error("[cocode-connect] Could not deregister environment", {
       environmentId: environment.environmentId,
@@ -98,15 +123,19 @@ export function CoCodeConnectProfilePage() {
       cause,
     });
     Dialog.alert(
-      "Could not deregister server",
-      traceId ? `${message}\n\nTrace ID: ${traceId}` : message,
+      gt`Could not deregister server`,
+      traceId
+        ? gt`${{ message }}
+
+Trace ID: ${{ traceId }}`
+        : message,
       traceId
         ? [
             {
-              text: "Copy trace ID",
+              text: gt`Copy trace ID`,
               onPress: () => copyTextWithHaptic(traceId, { target: "connection-trace-id" }),
             },
-            { text: "OK", style: "cancel" },
+            { text: gt`OK`, style: "cancel" },
           ]
         : undefined,
     );
@@ -123,10 +152,18 @@ export function CoCodeConnectProfilePage() {
   const isInitialLoad =
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
   const errorTraceId = environmentsState.errorTraceId;
+  const environmentMenuActions = [
+    {
+      id: "deregister",
+      title: gt`Deregister`,
+      image: "trash",
+      attributes: { destructive: true },
+    },
+  ] satisfies MenuAction[];
 
   return (
     <ScrollView
-      className="flex-1 bg-sheet"
+      className="flex-1 bg-clerk-page"
       contentContainerClassName="pb-8"
       contentInsetAdjustmentBehavior="automatic"
       refreshControl={
@@ -140,17 +177,17 @@ export function CoCodeConnectProfilePage() {
       }
     >
       <HostRequestsSection />
-      <SectionHeader>Registered servers</SectionHeader>
+      <ClerkSectionHeader>{gt`Registered servers`}</ClerkSectionHeader>
 
       {environmentsState.error ? (
         <>
-          <AccountRow
-            title="Could not load CoCode Connect environments"
+          <ClerkRow
+            title={gt`Could not load ${{ product: "CoCode Connect" }} environments`}
             subtitle={environmentsState.error}
           />
           {errorTraceId ? (
-            <AccountButtonRow
-              label="Copy trace ID"
+            <ClerkButtonRow
+              label={gt`Copy trace ID`}
               onPress={() => {
                 copyTextWithHaptic(errorTraceId, { target: "connection-trace-id" });
               }}
@@ -159,29 +196,34 @@ export function CoCodeConnectProfilePage() {
         </>
       ) : isInitialLoad ? (
         <View className="flex-row items-center gap-3 px-6 py-4">
-          <AppActivityIndicator colorClassName={"accent-foreground-muted"} size="small" />
-          <Text className="text-base text-foreground-muted">Loading environments</Text>
+          <AppActivityIndicator colorClassName={"accent-clerk-foreground-muted"} size="small" />
+          <Text className="text-base text-clerk-foreground-muted">
+            <T>Loading environments</T>
+          </Text>
         </View>
       ) : environments.length > 0 ? (
         environments.map((environment) => (
-          <AccountRow
+          <ClerkRow
             key={environment.environmentId}
             title={environment.label}
-            subtitle={`${linkedAtLabel(environment.linkedAt, locale)} · ${endpointLabel(environment)}`}
+            subtitle={`${linkedAtLabel(environment.linkedAt, locale, m)} · ${endpointLabel(environment, m)}`}
             accessory={
               deregisteringEnvironmentId === environment.environmentId ? (
-                <AppActivityIndicator colorClassName={"accent-foreground-muted"} size="small" />
+                <AppActivityIndicator
+                  colorClassName={"accent-clerk-foreground-muted"}
+                  size="small"
+                />
               ) : (
                 <View pointerEvents={deregisteringEnvironmentId === null ? "auto" : "none"}>
                   <Menu
-                    actions={ENVIRONMENT_MENU_ACTIONS}
+                    actions={environmentMenuActions}
                     isAnchoredToRight
                     onPressAction={() =>
-                      confirmDeregister(environment, () => void handleDeregister(environment))
+                      confirmDeregister(m, environment, () => void handleDeregister(environment))
                     }
                   >
                     <Pressable
-                      accessibilityLabel={`Actions for ${environment.label}`}
+                      accessibilityLabel={gt`Actions for ${{ environment: environment.label }}`}
                       accessibilityRole="button"
                       disabled={deregisteringEnvironmentId !== null}
                       className="size-[30px] items-center justify-center active:opacity-60 disabled:opacity-50"
@@ -190,7 +232,7 @@ export function CoCodeConnectProfilePage() {
                         <SymbolView
                           name="ellipsis"
                           size={18}
-                          tintColorClassName={"accent-foreground-muted"}
+                          tintColorClassName={"accent-clerk-foreground-muted"}
                           type="monochrome"
                         />
                       </View>
@@ -202,32 +244,28 @@ export function CoCodeConnectProfilePage() {
           />
         ))
       ) : (
-        <AccountRow
-          title="No servers registered"
-          subtitle="Link a server from its local Settings to reach it through CoCode Connect."
+        <ClerkRow
+          title={gt`No servers registered`}
+          subtitle={gt`Link a server from its local Settings to reach it through ${{ product: "CoCode Connect" }}.`}
         />
       )}
 
-      <Text className="px-6 pt-6 text-xs leading-normal text-foreground-muted">
-        Connections on this device are managed in Settings.
+      <Text className="px-6 pt-6 text-xs leading-normal text-clerk-foreground-muted">
+        <T>Connections on this device are managed in Settings.</T>
       </Text>
     </ScrollView>
   );
 }
 
-const ENVIRONMENT_MENU_ACTIONS = [
-  { id: "deregister", title: "Deregister", image: "trash", attributes: { destructive: true } },
-] satisfies MenuAction[];
-
-function SectionHeader(props: { readonly children: string }) {
+function ClerkSectionHeader(props: { readonly children: string }) {
   return (
-    <Text className="min-h-4 border-b border-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-foreground-muted uppercase">
+    <Text className="min-h-4 border-b border-clerk-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-clerk-foreground-muted uppercase">
       {props.children}
     </Text>
   );
 }
 
-function AccountRow(props: {
+function ClerkRow(props: {
   readonly title: string;
   readonly subtitle: string;
   readonly accessory?: ReactNode;
@@ -235,13 +273,13 @@ function AccountRow(props: {
   return (
     <View
       collapsable={false}
-      className="flex-row items-center gap-3 border-b border-border px-6 py-4"
+      className="flex-row items-center gap-3 border-b border-clerk-border px-6 py-4"
     >
       <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="min-h-[22px] text-base text-foreground" numberOfLines={1}>
+        <Text className="min-h-[22px] text-base text-clerk-foreground" numberOfLines={1}>
           {props.title}
         </Text>
-        <Text className="min-h-5 text-sm text-foreground-muted" numberOfLines={2}>
+        <Text className="min-h-5 text-sm text-clerk-foreground-muted" numberOfLines={2}>
           {props.subtitle}
         </Text>
       </View>
@@ -250,14 +288,14 @@ function AccountRow(props: {
   );
 }
 
-function AccountButtonRow(props: { readonly label: string; readonly onPress: () => void }) {
+function ClerkButtonRow(props: { readonly label: string; readonly onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      className="border-b border-border px-6 py-4 active:opacity-60"
+      className="border-b border-clerk-border px-6 py-4 active:opacity-60"
     >
-      <Text className="text-base font-semibold text-foreground">{props.label}</Text>
+      <Text className="text-base font-semibold text-clerk-foreground">{props.label}</Text>
     </Pressable>
   );
 }

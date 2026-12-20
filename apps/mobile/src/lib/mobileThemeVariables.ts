@@ -21,6 +21,7 @@ const CARD_TEXT_ROLES = [
   "--color-primary-text",
 ] as const;
 
+// A selected row in a sidebar sits on the drawer, so it must stay visible there with its labels.
 function withVisibleSelection(variables: MobileThemeVariables): MobileThemeVariables {
   const selected = themeColorWithContrast(
     flattenThemeColor(variables["--color-thread-selected"], variables["--color-drawer"]),
@@ -73,6 +74,7 @@ function platformThemeVariables(
   }
   if (platform !== "android") return variables;
 
+  // Android paints the drawer as the page inside a lighter frame, so dark cards lift off both.
   const screen = variables["--color-screen"];
   const groupedCard =
     appearance === "dark"

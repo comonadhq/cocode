@@ -36,4 +36,5 @@ export function subscribeKeyboardShowing(onChange: () => void) {
   };
 }
 
+// 0 while hidden; otherwise a number that changes with every new show.
 export const getKeyboardShowEpoch = () => (keyboardShowing ? showEpoch : 0);

@@ -1,26 +1,9 @@
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-const { gtProviderProps, initializeGT } = vi.hoisted(() => ({
-  gtProviderProps: [] as Array<Record<string, unknown>>,
-  initializeGT: vi.fn(),
-}));
-
-vi.mock("react-native", () => ({
-  View: ({ children }: { readonly children?: ReactNode }) => children ?? null,
-}));
-
-vi.mock("gt-react-native", () => ({
-  initializeGT,
-  GTProvider: (props: Record<string, unknown> & { readonly children?: ReactNode }) => {
-    gtProviderProps.push(props);
-    return props.children ?? null;
-  },
-}));
+import { I18N_GT_CONFIG } from "./i18nConfig";
 
 const mobileRoot = NodePath.resolve(__dirname, "../..");
 const srcRoot = NodePath.join(mobileRoot, "src");
@@ -98,23 +81,21 @@ function collectTsxFiles(dir: string, out: string[] = []): string[] {
 
 describe("I18nProvider", () => {
   it("initializes GT without cache expiry and wraps children in GTProvider", async () => {
-    const { I18nProvider } = await import("./I18nProvider");
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <span>ready</span>
-      </I18nProvider>,
-    );
+    expect(I18N_GT_CONFIG).toMatchObject({
+      defaultLocale: "en",
+      locales: ["en"],
+      cacheExpiryTime: null,
+    });
+    expect(await I18N_GT_CONFIG.loadTranslations()).toEqual({});
 
-    expect(initializeGT).toHaveBeenCalledWith(
-      expect.objectContaining({
-        defaultLocale: "en",
-        locales: ["en"],
-        cacheExpiryTime: null,
-        loadTranslations: expect.any(Function),
-      }),
+    const providerSource = NodeFS.readFileSync(
+      NodePath.join(srcRoot, "i18n/I18nProvider.tsx"),
+      "utf8",
     );
-    expect(gtProviderProps).toContainEqual(expect.objectContaining({ locale: "en" }));
-    expect(markup).toBe("<span>ready</span>");
+    expect(providerSource).toContain("initializeGT(I18N_GT_CONFIG)");
+    const providerAst = parseSource(NodePath.join(srcRoot, "i18n/I18nProvider.tsx"));
+    const gtProviders = collectJsxAncestors(providerAst, "GTProvider");
+    expect(gtProviders).toHaveLength(1);
   });
 
   it("wraps AppContent once at the mobile app root", () => {

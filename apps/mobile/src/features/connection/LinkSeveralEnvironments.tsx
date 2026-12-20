@@ -16,6 +16,7 @@ import {
   type EnvironmentId,
 } from "@cocode/contracts";
 import * as Result from "effect/Result";
+import { T, useGT, useMessages, plural, part, n } from "gt-react-native";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -44,6 +45,7 @@ export function LinkSeveralEnvironmentsAction(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const config = useEnvironmentServerConfig(props.environmentId);
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
@@ -52,7 +54,7 @@ export function LinkSeveralEnvironmentsAction(props: {
   return (
     <View className="mt-3">
       <Button
-        label={`Link several machines to ${props.environmentLabel}…`}
+        label={gt`Link several machines to ${{ environment: props.environmentLabel }}…`}
         onPress={() => setOpen(true)}
         fullWidth
       />
@@ -71,6 +73,8 @@ function LinkSeveralSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const machines = useLinkableMachines(props.environmentId, true);
   // The same shared list `useLinkableMachines` reads `linked` from.
@@ -147,7 +151,7 @@ function LinkSeveralSheet(props: {
 
   return (
     <Sheet
-      title="Link several environments"
+      title={gt`Link several environments`}
       onClose={props.onClose}
       // A batch that lands after a close would still link.
       dismissDisabled={busy}
@@ -160,13 +164,15 @@ function LinkSeveralSheet(props: {
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
       >
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
-          Agents here can then launch, message and wait on threads on each machine you pick. Each
-          appears under Authorized clients in that machine's Sharing & access, where it can be
-          revoked.
+          <T>
+            Agents here can then launch, message and wait on threads on each machine you pick. Each
+            appears under Authorized clients in that machine's Sharing & access, where it can be
+            revoked.
+          </T>
         </Text>
         {candidates.length === 0 ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
-            This app knows no other machines. Add them under Environments first.
+            <T>This app knows no other machines. Add them under Environments first.</T>
           </Text>
         ) : (
           <>
@@ -175,7 +181,7 @@ function LinkSeveralSheet(props: {
                 accessibilityLiveRegion="polite"
                 className="font-sans text-sm leading-5 text-foreground-muted"
               >
-                Checking which machines are already linked…
+                <T>Checking which machines are already linked…</T>
               </Text>
             ) : linksState === "failed" ? (
               <View className="gap-2">
@@ -183,31 +189,31 @@ function LinkSeveralSheet(props: {
                   accessibilityLiveRegion="polite"
                   className="font-sans text-sm leading-5 text-danger-foreground"
                 >
-                  {`Could not check which machines are already linked, so none can be picked: ${links.error ?? ""}`}
+                  {gt`Could not check which machines are already linked, so none can be picked: ${{ error: links.error ?? "" }}`}
                 </Text>
                 <Button
-                  label="Retry"
+                  label={gt`Retry`}
                   size="compact"
                   disabled={links.isPending}
                   onPress={links.refresh}
                 />
               </View>
             ) : null}
-            <SettingsSection title="Machines">
+            <SettingsSection title={gt`Machines`}>
               {candidates.map(({ machine, blocked }, index) => {
                 const id = machine.environmentId;
                 const outcome = outcomes.get(id);
                 const available = blocked === null && outcome?.kind !== "linked";
                 const checked = available && selected.has(id);
                 const status = linking.has(id)
-                  ? "Linking…"
+                  ? gt`Linking…`
                   : outcome?.kind === "linked"
-                    ? "Linked"
+                    ? gt({ context: "status of a machine that was just linked" })`Linked`
                     : outcome?.kind === "failed"
-                      ? `${linkBatchFailureLabel(outcome.failure)}${outcome.detail === null ? "" : `: ${outcome.detail}`}`
+                      ? `${linkBatchFailureLabel(outcome.failure, m)}${outcome.detail === null ? "" : `: ${outcome.detail}`}`
                       : blocked === null
                         ? null
-                        : linkBatchBlockLabel(blocked);
+                        : linkBatchBlockLabel(blocked, m);
                 return (
                   <Pressable
                     key={id}
@@ -265,7 +271,7 @@ function LinkSeveralSheet(props: {
               })}
             </SettingsSection>
             <Button
-              label={allChosen ? "Select none" : "Select all"}
+              label={allChosen ? gt`Select none` : gt`Select all`}
               tone="text"
               size="compact"
               disabled={busy || selectable.length === 0}
@@ -279,12 +285,12 @@ function LinkSeveralSheet(props: {
             />
           </>
         )}
-        <SettingsSection title="What agents here may do there">
+        <SettingsSection title={gt`What agents here may do there`}>
           {LINK_ACCESS_CHOICES.map((choice, index) => (
             <ListChoiceRow
               key={choice.access}
-              label={choice.label}
-              description={choice.description}
+              label={m(choice.label)}
+              description={m(choice.description)}
               selected={choice.access === access}
               separated={index > 0}
               disabled={busy}
@@ -298,15 +304,27 @@ function LinkSeveralSheet(props: {
             className="font-sans text-sm leading-5 text-foreground-muted"
           >
             {summary.failed.length === 0
-              ? `Linked ${summary.linked} ${summary.linked === 1 ? "machine" : "machines"}.`
-              : `Linked ${summary.linked} of ${outcomes.size}. The ones that failed stay selected, so you can try them again.`}
+              ? gt`${plural(
+                  { linked: summary.linked },
+                  {
+                    one: part`Linked ${n} machine.`,
+                    other: part`Linked ${n} machines.`,
+                  },
+                )}`
+              : gt`Linked ${{ linked: summary.linked }} of ${{ total: outcomes.size }}. The ones that failed stay selected, so you can try them again.`}
           </Text>
         ) : null}
         <Button
           label={
             busy
-              ? "Linking…"
-              : `Link ${chosen.length} ${chosen.length === 1 ? "machine" : "machines"}`
+              ? gt`Linking…`
+              : gt`${plural(
+                  { count: chosen.length },
+                  {
+                    one: part`Link ${n} machine`,
+                    other: part`Link ${n} machines`,
+                  },
+                )}`
           }
           disabled={busy || chosen.length === 0}
           onPress={() => void submit()}
@@ -314,7 +332,7 @@ function LinkSeveralSheet(props: {
           fullWidth
         />
         <Button
-          label={outcomes.size > 0 ? "Done" : "Cancel"}
+          label={outcomes.size > 0 ? gt`Done` : gt`Cancel`}
           tone="secondary"
           disabled={busy}
           onPress={props.onClose}

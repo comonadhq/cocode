@@ -1,4 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
+import { msg, T, useGT, useMessages, type M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -18,8 +19,10 @@ import { SettingsScreen } from "./components/SettingsScreen";
 
 type AuthAction = "google" | "sign-out";
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "Something went wrong.";
+function errorMessage(error: unknown, resolve: M): string {
+  return error instanceof Error && error.message
+    ? error.message
+    : resolve(msg("Something went wrong."));
 }
 
 // Without cloud config the app has no entry point here and appLinking drops the deep link.
@@ -28,6 +31,8 @@ export function SettingsAuthRouteScreen() {
 }
 
 function ConfiguredSettingsAuthRouteScreen() {
+  const gt = useGT();
+  const m = useMessages();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const client = useSupabaseAuthClient();
@@ -47,7 +52,7 @@ function ConfiguredSettingsAuthRouteScreen() {
 
   const run = async (action: AuthAction, task: () => Promise<void>) => {
     if (!client) {
-      setError("Sign-in is unavailable.");
+      setError(gt`Sign-in is unavailable.`);
       return;
     }
     if (pendingRef.current) return;
@@ -57,24 +62,24 @@ function ConfiguredSettingsAuthRouteScreen() {
     try {
       await task();
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(errorMessage(caught, m));
     }
     pendingRef.current = null;
     setPending(null);
   };
 
-  const emailAddress = user?.primaryEmailAddress?.emailAddress ?? "Signed in";
+  const emailAddress = user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`;
   const busy = pending !== null;
 
   return (
-    <SettingsScreen title={isSignedIn ? "Account" : "Sign in"}>
+    <SettingsScreen title={isSignedIn ? gt`Account` : gt`Sign in`}>
       {isLoaded && hasBeenSignedIn ? (
         <View className="flex-1">
           <View className="gap-3 px-5 pt-4 pb-2">
             <Text className="text-base text-foreground">{emailAddress}</Text>
             <Button
               fullWidth
-              label="Sign out"
+              label={gt`Sign out`}
               loading={pending === "sign-out"}
               disabled={busy}
               onPress={() =>
@@ -97,12 +102,12 @@ function ConfiguredSettingsAuthRouteScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text className="text-base text-foreground-muted">
-            Sign in with the Google account that uses your CoCode email.
+            <T>Sign in with the Google account that uses your CoCode email.</T>
           </Text>
           <Button
             disabled={busy}
             fullWidth
-            label="Continue with Google"
+            label={gt`Continue with Google`}
             loading={pending === "google"}
             onPress={() =>
               void run("google", async () => {

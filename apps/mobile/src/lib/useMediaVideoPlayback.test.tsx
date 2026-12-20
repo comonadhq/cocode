@@ -99,9 +99,7 @@ vi.mock("../state/assets", () => ({
   useAssetUrlState: () => ({ _tag: "Success", url: "https://media.example/clip.mp4" }),
   useRefreshAssetUrl: () => mocks.refresh,
 }));
-vi.mock("./localAttachmentPreview", () => ({
-  useLocalAttachmentPreview: () => ({ uri: null, error: null }),
-}));
+vi.mock("./localAttachmentPreview", () => ({ loadLocalAttachmentPreview: vi.fn() }));
 vi.mock("./videoThumbnails", () => ({
   cachedVideoThumbnail: () => null,
   loadVideoThumbnail: mocks.thumbnail,

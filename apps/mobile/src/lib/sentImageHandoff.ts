@@ -1,63 +1,36 @@
-import type { EnvironmentId } from "@cocode/contracts";
-import type { ImageDimensions } from "@cocode/shared/imageDimensions";
+export interface SentImageHandoff {
+  readonly uri: string;
+  readonly aspectRatio: number;
+}
 
+// A sent image's local pixels and shape, so the pending bubble and then the delivered copy open at
+// their final size over pixels already on screen instead of a placeholder that later resizes.
+// The server re-ids attachments into the thread, so delivered images match by message and position.
 const MAX_ENTRIES = 64;
-const sizes = new Map<
-  string,
-  { readonly size: ImageDimensions; readonly draftAttachmentId: string | undefined }
->();
+const images = new Map<string, SentImageHandoff>();
 
-function imageKey(kind: "draft" | "sent", environmentId: EnvironmentId, id: string): string {
-  return JSON.stringify([kind, environmentId, id]);
+function remember(key: string, image: SentImageHandoff) {
+  if (!Number.isFinite(image.aspectRatio) || image.aspectRatio <= 0) return;
+  images.delete(key);
+  images.set(key, image);
+  if (images.size > MAX_ENTRIES) images.delete(images.keys().next().value!);
 }
 
-export function isKnownImageSize(size: ImageDimensions): boolean {
-  return (
-    Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0
-  );
+export function rememberDraftImage(attachmentId: string, image: SentImageHandoff): void {
+  remember(`draft:${attachmentId}`, image);
 }
 
-function remember(key: string, size: ImageDimensions, draftAttachmentId?: string): void {
-  if (!isKnownImageSize(size)) return;
-  sizes.delete(key);
-  sizes.set(key, { size: { width: size.width, height: size.height }, draftAttachmentId });
-  if (sizes.size > MAX_ENTRIES) {
-    const oldest = sizes.keys().next().value;
-    if (oldest !== undefined) sizes.delete(oldest);
-  }
+export function rememberSentImage(messageId: string, index: number, image: SentImageHandoff): void {
+  remember(`message:${messageId}:${index}`, image);
 }
 
-export function rememberDraftImageSize(
-  environmentId: EnvironmentId,
-  attachmentId: string,
-  size: ImageDimensions,
-): void {
-  remember(imageKey("draft", environmentId, attachmentId), size);
-}
-
-export function rememberSentImageSize(
-  environmentId: EnvironmentId,
-  mediaKey: string,
-  draftAttachmentId: string,
-  size: ImageDimensions,
-): void {
-  remember(imageKey("sent", environmentId, mediaKey), size, draftAttachmentId);
-}
-
-export function sentImageSize(
-  environmentId: EnvironmentId,
-  mediaKey: string | undefined,
+export function sentImageHandoff(
+  messageId: string,
+  index: number,
   draftAttachmentId?: string,
-): ImageDimensions | undefined {
-  const sent =
-    mediaKey === undefined ? undefined : sizes.get(imageKey("sent", environmentId, mediaKey));
-  if (
-    sent !== undefined &&
-    (draftAttachmentId === undefined || sent.draftAttachmentId === draftAttachmentId)
-  ) {
-    return sent.size;
-  }
-  return draftAttachmentId === undefined
-    ? undefined
-    : sizes.get(imageKey("draft", environmentId, draftAttachmentId))?.size;
+): SentImageHandoff | undefined {
+  return (
+    images.get(`message:${messageId}:${index}`) ??
+    (draftAttachmentId === undefined ? undefined : images.get(`draft:${draftAttachmentId}`))
+  );
 }

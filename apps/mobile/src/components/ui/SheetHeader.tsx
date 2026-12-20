@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -11,10 +12,11 @@ import { useControlTheme } from "./useControlTheme";
 import type { SheetCloseButtonProps, SheetHeaderProps } from "./SheetHeader.types";
 
 export function SheetCloseButton(props: SheetCloseButtonProps) {
+  const gt = useGT();
   return (
     <IconButton
       icon="xmark"
-      accessibilityLabel={props.accessibilityLabel ?? (props.onCancel ? "Cancel" : "Close")}
+      accessibilityLabel={props.accessibilityLabel ?? (props.onCancel ? gt`Cancel` : gt`Close`)}
       disabled={props.disabled}
       onPress={props.onCancel ?? props.onClose}
     />
@@ -34,6 +36,7 @@ export function SheetHeader(props: SheetHeaderProps) {
   );
 }
 
+/** A sheet that can't be closed with its button can't be swiped away either. */
 function SheetDismissGuard(props: { readonly dismissDisabled: boolean | undefined }) {
   return props.dismissDisabled === undefined ? null : (
     <NativeStackScreenOptions options={{ gestureEnabled: !props.dismissDisabled }} />
@@ -41,9 +44,10 @@ function SheetDismissGuard(props: { readonly dismissDisabled: boolean | undefine
 }
 
 function NativeSheetHeader(props: SheetHeaderProps) {
+  const gt = useGT();
   const { colors } = useControlTheme();
   const onDismiss = props.onCancel ?? props.onClose;
-  const dismissLabel = props.accessibilityLabel ?? (props.onCancel ? "Cancel" : "Close");
+  const dismissLabel = props.accessibilityLabel ?? (props.onCancel ? gt`Cancel` : gt`Close`);
   const confirmation = props.confirm;
 
   // Toolbar children are parsed as native items, so keep the actual Button

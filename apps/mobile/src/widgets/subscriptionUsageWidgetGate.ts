@@ -13,6 +13,11 @@ interface WidgetInstallationProbe {
   readonly checkIos?: (() => Promise<boolean>) | undefined;
 }
 
+/**
+ * Resolves whether the SubscriptionUsage home-screen widget is installed.
+ * Falls back to `true` when `ExpoWidgets` is present on an older native binary
+ * without `hasInstalledWidget`, so OTA updates never break active widgets.
+ */
 export async function resolveSubscriptionUsageWidgetInstalled(
   probe: WidgetInstallationProbe,
 ): Promise<boolean> {
@@ -86,6 +91,10 @@ interface GatedSubscriptionUsageRefreshDeps<Id> {
   readonly now?: (() => number) | undefined;
 }
 
+/**
+ * Keeps provider quotas fresh for the home-screen usage widget only while a
+ * SubscriptionUsage widget is actually installed and the app is active.
+ */
 export function installGatedSubscriptionUsageRefresh<Id>(
   deps: GatedSubscriptionUsageRefreshDeps<Id>,
 ): () => void {
@@ -153,6 +162,7 @@ export function installGatedSubscriptionUsageRefresh<Id>(
     const resumed = active && !wasActive;
     wasActive = active;
     if (resumed) {
+      // Wait for widget presence before refreshing so removing a widget while backgrounded never fires a stale poll.
       runPresenceRefresh();
       return;
     }

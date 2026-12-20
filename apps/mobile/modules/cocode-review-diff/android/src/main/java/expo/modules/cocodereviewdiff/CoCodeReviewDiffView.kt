@@ -23,10 +23,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-class CoCodeReviewDiffView(
-  context: Context,
-  appContext: AppContext
-) : ExpoView(context, appContext) {
+class CoCodeReviewDiffView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val canvasView = DiffCanvasView(context)
   private val onDebug by EventDispatcher()
   private val onVisibleFileChange by EventDispatcher()
@@ -51,7 +48,8 @@ class CoCodeReviewDiffView(
   private var contentResetKey = ""
 
   @Volatile private var rowsDecodeGeneration = 0
-  private var tokensDecodeGeneration = 0
+
+  @Volatile private var tokensDecodeGeneration = 0
   private val payloadDecodeExecutor = Executors.newSingleThreadExecutor()
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private val minimumFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
@@ -199,6 +197,13 @@ class CoCodeReviewDiffView(
         rows = decodedRows
         lastVisibleFileId = null
         rebuildVisibleRows()
+        onDebug(
+          mapOf(
+            "message" to "rows-decoded",
+            "contentResetKey" to contentResetKey,
+            "rows" to decodedRows.size,
+          ),
+        )
       }
     }
   }
@@ -207,6 +212,11 @@ class CoCodeReviewDiffView(
     tokensDecodeGeneration += 1
     val generation = tokensDecodeGeneration
     payloadDecodeExecutor.execute {
+      if (generation != tokensDecodeGeneration ||
+        Thread.currentThread().isInterrupted
+      ) {
+        return@execute
+      }
       val decodedTokens = parseTokensObject(value)
       post {
         if (generation != tokensDecodeGeneration) return@post
@@ -490,6 +500,7 @@ class CoCodeReviewDiffView(
       )
       postInvalidateOnAnimation()
     } else {
+      verticalScroller.forceFinished(true)
       canvasView.setVerticalOffset(target)
     }
   }
@@ -535,9 +546,12 @@ internal data class DiffRow(
   val commentText: String,
   val commentRangeLabel: String,
   val commentSectionTitle: String,
+  /** A notice drawn in the warning colors. */
   val tone: String = "",
+  /** A notice that reports taps through `onPressNotice`. */
   val actionable: Boolean = false,
-  val cutNoteStartUtf16: Int? = null
+  /** Where a cut line's note starts in `content`. */
+  val noteStart: Int? = null
 ) {
   val resolvedFileId: String get() = fileId.ifEmpty { id }
   val isPlainAscii: Boolean = content.all { it in ' '..'~' }
@@ -800,11 +814,13 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   private var contentWidthPx = 0
   private val headerPathOffsetsByFileId = mutableMapOf<String, Int>()
+  private val headerCounts = FileHeaderCountCache(FILE_HEADER_COUNT_GAP_DP * density)
   private var lastVisibleRange: Pair<Int, Int>? = null
   private var viewportEventsPaused = true
   var rows: List<DiffRow> = emptyList()
     set(value) {
       field = value
+      headerCounts.clear()
       fileHeaderIndices = indexFileHeaders(value)
       headerPathOffsetsByFileId.keys.retainAll(
         fileHeaderIndices.map { value[it].resolvedFileId }.toSet(),
@@ -856,6 +872,7 @@ private class DiffCanvasView(context: Context) : View(context) {
   var style: DiffStyle = DiffStyle.defaults(density)
     set(value) {
       field = value
+      headerCounts.clear()
       drawing.applyFonts(value)
       rebuildOffsets()
     }
@@ -867,6 +884,7 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   fun prepareRows(isCancelled: () -> Boolean = { false }) =
     drawing.prepareRows(tokensByRowId, style, width, isCancelled)
+
   fun useCodeLayouts(layouts: CodeLayoutCache) {
     drawing.codeLayouts = layouts
   }
@@ -1081,22 +1099,19 @@ private class DiffCanvasView(context: Context) : View(context) {
       viewedFileIds.contains(row.resolvedFileId),
     )
 
-    drawing.configureUiPaint(
-      paint = boldTextPaint,
-      color = theme.deleteText,
-      size = style.fileHeaderMetaFontSizePx,
-      weight = style.fileHeaderMetaFontWeight,
-    )
-    val deleteText = "-${row.deletions}"
-    val deleteWidth = boldTextPaint.measureText(deleteText)
-    val addText = "+${row.additions}"
-    val addWidth = boldTextPaint.measureText(addText)
-    val countGap = 4f * density
-    val countsX = checkboxRect.left - 10f * density - deleteWidth - countGap - addWidth
+    val counts = fileHeaderCounts(row)
+    val countsX = checkboxRect.left - 10f * density - counts.width
     val baseline = centeredBaseline(top, bottom, boldTextPaint)
-    canvas.drawText(deleteText, countsX, baseline, boldTextPaint)
-    boldTextPaint.color = theme.addText
-    canvas.drawText(addText, countsX + deleteWidth + countGap, baseline, boldTextPaint)
+    var countX = countsX
+    counts.additions?.let { text ->
+      boldTextPaint.color = theme.addText
+      canvas.drawText(text, countX, baseline, boldTextPaint)
+      countX += counts.additionsWidth + FILE_HEADER_COUNT_GAP_DP * density
+    }
+    counts.deletions?.let { text ->
+      boldTextPaint.color = theme.deleteText
+      canvas.drawText(text, countX, baseline, boldTextPaint)
+    }
 
     val pathLayout = fileHeaderPathLayout(row, top, bottom, iconRect, countsX)
     val maxPathOffset = maxHeaderPathOffset(pathLayout)
@@ -1150,21 +1165,25 @@ private class DiffCanvasView(context: Context) : View(context) {
   }
 
   private fun maxHeaderPathOffset(fileId: String): Int {
-    val row = rows.firstOrNull { it.kind == "file" && it.resolvedFileId == fileId } ?: return 0
+    val rowIndex = fileHeaderIndices.firstOrNull { rows[it].resolvedFileId == fileId } ?: return 0
+    val row = rows[rowIndex]
     val top = 0
     val bottom = rowHeight(row)
     val iconRect = drawing.fileHeaderIconRect(top, bottom, style)
     val checkboxRect = drawing.fileHeaderCheckboxRect(top, bottom, width, style)
+    val countsX = checkboxRect.left - 10f * density - fileHeaderCounts(row).width
+    return maxHeaderPathOffset(fileHeaderPathLayout(row, top, bottom, iconRect, countsX))
+  }
+
+  /** Nonzero counts, additions first; drawing and path layout share it so the path ends where counts start. */
+  private fun fileHeaderCounts(row: DiffRow): FileHeaderCounts {
     drawing.configureUiPaint(
       paint = boldTextPaint,
-      color = theme.deleteText,
+      color = theme.addText,
       size = style.fileHeaderMetaFontSizePx,
       weight = style.fileHeaderMetaFontWeight,
     )
-    val countsX = checkboxRect.left - 10f * density -
-      boldTextPaint.measureText("-${row.deletions}") - 4f * density -
-      boldTextPaint.measureText("+${row.additions}")
-    return maxHeaderPathOffset(fileHeaderPathLayout(row, top, bottom, iconRect, countsX))
+    return headerCounts.get(row, boldTextPaint)
   }
 
   private fun maxHeaderPathOffset(layout: FileHeaderPathLayout): Int = max(
@@ -1332,9 +1351,10 @@ private class DiffCanvasView(context: Context) : View(context) {
     val firstLineBottom = top + lines.firstHeight(style.rowHeightPx.toInt())
     drawScrollableCode(canvas, top, bottom) { codeX ->
       drawing.configureCodePaint(theme.text, 0, style)
-      drawing.drawWordDiffRanges(canvas, row, codeX, top, firstLineBottom, lines)
       val baseline = lines.baseline(top, firstLineBottom, textPaint)
-      drawing.drawCode(canvas, row, tokensByRowId[row.id], codeX, baseline, style, lines)
+      val tokens = tokensByRowId[row.id]
+      drawing.drawWordDiffRanges(canvas, row, tokens, codeX, top, firstLineBottom, lines, style)
+      drawing.drawCode(canvas, row, tokens, codeX, baseline, style, lines)
     }
 
     drawLineNumber(canvas, row, top, firstLineBottom)
@@ -1452,13 +1472,25 @@ private fun centeredBaseline(top: Int, bottom: Int, paint: Paint): Float {
   return (top + bottom) / 2f - (metrics.ascent + metrics.descent) / 2f
 }
 
+// A single-line preview never shows this many characters, so longer text is cut before measuring.
+private const val ELLIPSIZE_MAX_CHARS = 500
+private const val FILE_HEADER_COUNT_GAP_DP = 4f
+
 private fun ellipsize(value: String, paint: Paint, width: Float): String {
-  if (paint.measureText(value) <= width) return value
+  val truncated = value.length > ELLIPSIZE_MAX_CHARS
+  val capEnd = surrogateSafeEnd(value, ELLIPSIZE_MAX_CHARS)
+  val text = if (truncated) value.substring(0, capEnd) else value
+  if (!truncated && paint.measureText(text) <= width) return value
   val suffix = "..."
   val available = max(0f, width - paint.measureText(suffix))
-  var end = value.length
-  while (end > 0 && paint.measureText(value, 0, end) > available) end -= 1
-  return value.substring(0, end) + suffix
+  val end = surrogateSafeEnd(text, paint.breakText(text, true, available, null))
+  return text.substring(0, end) + suffix
+}
+
+private fun surrogateSafeEnd(value: String, end: Int): Int {
+  val splitsPair = end in 1 until value.length &&
+    Character.isSurrogatePair(value[end - 1], value[end])
+  return if (splitsPair) end - 1 else end
 }
 
 private fun indexFileHeaders(rows: List<DiffRow>): IntArray {
@@ -1500,7 +1532,7 @@ private fun parseRows(value: String, isCancelled: () -> Boolean): List<DiffRow> 
         commentSectionTitle = row.optString("commentSectionTitle"),
         tone = row.optString("tone"),
         actionable = row.optBoolean("actionable"),
-        cutNoteStartUtf16 = row.optNullableInt("cutNoteStartUtf16"),
+        noteStart = row.optNullableInt("noteStart"),
       )
     }
   } catch (_: Exception) {

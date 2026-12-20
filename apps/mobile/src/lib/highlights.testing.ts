@@ -6,6 +6,10 @@ interface LineRecordHighlighter {
   tokenizeLineRecords(language: number, byteLength: number): Uint32Array;
 }
 
+/**
+ * Stands in for the CoCodeHighlights hybrid object with the WebAssembly build it is
+ * compiled from. Return it from a mocked `NitroModules.createHybridObject`.
+ */
 export function createWasmHighlightsModule() {
   const highlighter = createHighlighter() as unknown as LineRecordHighlighter;
   return {

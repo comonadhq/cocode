@@ -9,6 +9,7 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { RelayHostRequest } from "@cocode/contracts/relay";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -22,7 +23,10 @@ import {
   useManagedRelayHostRequests,
 } from "./managedRelayState";
 
+/** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
 export function HostRequestsSection() {
+  const gt = useGT();
+  const m = useMessages();
   const now = useNowMinuteMs();
   const requests = useManagedRelayHostRequests();
   const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
@@ -39,27 +43,27 @@ export function HostRequestsSection() {
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     const cause = squashAtomCommandFailure(result);
     Dialog.alert(
-      decision === "approve" ? "Could not add machine" : "Could not reject machine",
+      decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
       cause instanceof Error
-        ? (errorDisplayMessage(cause) ?? cause.message)
-        : "Try again in a moment.",
+        ? (errorDisplayMessage(cause, m) ?? cause.message)
+        : gt`Try again in a moment.`,
     );
   };
 
   return (
     <>
-      <Text className="min-h-4 border-b border-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-foreground-muted uppercase">
-        Machines waiting to join
+      <Text className="min-h-4 border-b border-clerk-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-clerk-foreground-muted uppercase">
+        {gt`Machines waiting to join`}
       </Text>
       {requests.error ? (
-        <View className="flex-row items-center gap-3 border-b border-border px-6 py-4">
-          <Text className="min-w-0 flex-1 text-sm text-destructive">{requests.error}</Text>
+        <View className="flex-row items-center gap-3 border-b border-clerk-border px-6 py-4">
+          <Text className="min-w-0 flex-1 text-sm text-red-500">{requests.error}</Text>
           <Pressable
             accessibilityRole="button"
             onPress={requests.refresh}
             className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
           >
-            <Text className="text-base font-semibold text-foreground">Retry</Text>
+            <Text className="text-base font-semibold text-clerk-foreground">{gt`Retry`}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -72,39 +76,43 @@ export function HostRequestsSection() {
           <View
             key={request.requestId}
             collapsable={false}
-            className="gap-1 border-b border-border px-6 py-4"
+            className="gap-1 border-b border-clerk-border px-6 py-4"
           >
-            <Text className="text-base text-foreground" numberOfLines={1}>
+            <Text className="text-base text-clerk-foreground" numberOfLines={1}>
               {hostName}
             </Text>
-            <Text className="text-sm text-foreground-muted">
-              Reported: {platform} {arch}, CoCode {version}
+            <Text className="text-sm text-clerk-foreground-muted">
+              {gt`Reported: ${{ platform }} ${{ arch }}, ${{ product: "CoCode" }} ${{ version }}`}
             </Text>
             {observed ? (
-              <Text className="text-sm text-foreground-muted">Seen from {observed}</Text>
+              <Text className="text-sm text-clerk-foreground-muted">
+                {gt`Seen from ${{ observed }}`}
+              </Text>
             ) : null}
-            <Text className="text-sm text-foreground-muted">
-              Requested {relativeTime(request.createdAt, now)}
+            <Text className="text-sm text-clerk-foreground-muted">
+              {gt`Requested ${{ time: relativeTime(request.createdAt, now, m) }}`}
             </Text>
             {code ? (
               <>
-                <Text selectable className="pt-1 font-mono text-base text-foreground">
+                <Text selectable className="pt-1 font-mono text-base text-clerk-foreground">
                   {code}
                 </Text>
-                <Text className="text-sm text-foreground-muted">
-                  {request.status === "pending"
-                    ? "Add it only if the machine shows this code."
-                    : "Waiting for the machine to connect"}
+                <Text className="text-sm text-clerk-foreground-muted">
+                  {request.status === "pending" ? (
+                    <T>Add it only if the machine shows this code.</T>
+                  ) : (
+                    <T>Waiting for the machine to connect</T>
+                  )}
                 </Text>
               </>
             ) : (
-              <Text className="pt-1 text-sm text-destructive">
-                This request's key does not match. Reject it.
+              <Text className="pt-1 text-sm text-red-500">
+                <T>This request's key does not match. Reject it.</T>
               </Text>
             )}
             <View className="flex-row items-center justify-end gap-6">
               {pendingId === request.requestId ? (
-                <AppActivityIndicator colorClassName="accent-foreground-muted" size="small" />
+                <AppActivityIndicator colorClassName="accent-clerk-foreground-muted" size="small" />
               ) : (
                 <>
                   <Pressable
@@ -113,7 +121,7 @@ export function HostRequestsSection() {
                     onPress={() => void run(request, "reject")}
                     className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60 disabled:opacity-50"
                   >
-                    <Text className="text-base text-foreground-muted">Reject</Text>
+                    <Text className="text-base text-clerk-foreground-muted">{gt`Reject`}</Text>
                   </Pressable>
                   {request.status === "pending" && code ? (
                     <Pressable
@@ -122,7 +130,9 @@ export function HostRequestsSection() {
                       onPress={() => void run(request, "approve")}
                       className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60 disabled:opacity-50"
                     >
-                      <Text className="text-base font-semibold text-foreground">Add machine</Text>
+                      <Text className="text-base font-semibold text-clerk-foreground">
+                        {gt`Add machine`}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </>

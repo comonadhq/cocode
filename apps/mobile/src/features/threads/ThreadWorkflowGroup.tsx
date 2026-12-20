@@ -2,12 +2,15 @@ import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { resolveProviderInstanceDisplayName } from "@cocode/client-runtime/state/provider-instance-display";
 import {
   isActiveSubagentStatus,
+  workflowMemberCachedLabel,
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
 } from "@cocode/client-runtime/state/subagentRuntime";
 import type { ThreadSubagentOverviewRow } from "@cocode/client-runtime/state/thread-subagents";
 import { ThreadId, type EnvironmentId, type OrchestrationV2Subagent } from "@cocode/contracts";
-import { deriveSubagentElapsedMs, formatDuration } from "@cocode/shared/orchestrationTiming";
+import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
+import { formatDuration, formatLiveDuration } from "@cocode/shared/orchestrationTimingCopy";
+import { T, useGT, useMessages, select } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
@@ -29,7 +32,7 @@ import {
   workflowRail,
   type WorkflowRailTone,
 } from "./threadAgentsPresentation";
-import { useVisibleSecondClock } from "./use-visible-second-clock";
+import { useVisibleElapsedClock } from "./use-visible-second-clock";
 import { useSubagentStop } from "./useSubagentStop";
 
 const RAIL_ICON = {
@@ -44,17 +47,29 @@ export function ThreadWorkflowGroup(props: {
   readonly environmentId: EnvironmentId;
   readonly subagent: OrchestrationV2Subagent;
   readonly group: SubagentWorkflowGroup;
+  readonly selectedPhase?: string | null;
+  readonly onSelectPhase?: (phase: string | null) => void;
   readonly onOpen: (threadId: ThreadId) => void;
   readonly memberDescendants?: ReadonlyMap<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>;
+  /** Renders a member's descendants, flattened parent-first, under the member's row. */
   readonly renderDescendants?: (rows: ReadonlyArray<ThreadSubagentOverviewRow>) => ReactNode;
 }) {
   const { group } = props;
+  const gt = useGT();
+  const m = useMessages();
+  // Members run on the workflow's provider instance.
   const provider = useSubagentProvider(props.environmentId, props.subagent);
-  const [selected, setSelected] = useState<string | null>(null);
-  const rail = workflowRail(group);
+  const [localSelected, setLocalSelected] = useState<string | null>(null);
+  const isControlled = props.selectedPhase !== undefined;
+  const selected = isControlled ? props.selectedPhase : localSelected;
+  const setSelected = (next: string | null) => {
+    props.onSelectPhase?.(next);
+    if (!isControlled) setLocalSelected(next);
+  };
+  const rail = workflowRail(group, m);
   const open = rail.find((item) => item.key === selected);
   const label = group.workflow.workflowName ?? group.workflow.title;
-  const { statusLabel, tone } = resolveSubagentRowPresentation(props.subagent);
+  const { statusLabel, tone } = resolveSubagentRowPresentation(props.subagent, false, m);
   const stop = useSubagentStop({ environmentId: props.environmentId, subagent: props.subagent });
 
   return (
@@ -86,8 +101,8 @@ export function ThreadWorkflowGroup(props: {
         }
         disclosure={open ? "chevron.up" : "chevron.down"}
         accessibilityRole="button"
-        accessibilityLabel={`${label} workflow, ${statusLabel}`}
-        accessibilityHint={open ? "Collapses the workflow" : "Opens the current phase"}
+        accessibilityLabel={gt`${{ label }} workflow, ${{ status: statusLabel }}`}
+        accessibilityHint={open ? gt`Collapses the workflow` : gt`Opens the current phase`}
         accessibilityState={{ expanded: open !== undefined }}
         stop={stop}
       />
@@ -110,7 +125,29 @@ export function ThreadWorkflowGroup(props: {
                 icon={RAIL_ICON[item.tone]}
                 label={count ? `${count} ${item.title}` : item.title}
                 selected={item.key === selected}
-                accessibilityLabel={`${item.title} phase, ${item.tone}${count ? `, ${count} completed` : ""}`}
+                accessibilityLabel={
+                  count
+                    ? gt`${{ title: item.title }} phase, ${select(
+                        { tone: item.tone },
+                        {
+                          working: "working",
+                          completed: "completed",
+                          failed: "failed",
+                          stopped: "stopped",
+                          other: "queued",
+                        },
+                      )}, ${{ count }} completed`
+                    : gt`${{ title: item.title }} phase, ${select(
+                        { tone: item.tone },
+                        {
+                          working: "working",
+                          completed: "completed",
+                          failed: "failed",
+                          stopped: "stopped",
+                          other: "queued",
+                        },
+                      )}`
+                }
                 onPress={() => setSelected(nextWorkflowSelection(rail, selected, item.key))}
               />
             );
@@ -123,7 +160,7 @@ export function ThreadWorkflowGroup(props: {
           className="border-border py-3 pr-4 text-foreground-muted"
           style={{ borderTopWidth: StyleSheet.hairlineWidth, paddingLeft: TREE_TEXT_INSET }}
         >
-          No agents yet
+          <T>No agents yet</T>
         </Text>
       ) : (
         open.members.map((member) => {
@@ -166,6 +203,8 @@ function WorkflowMemberRow(props: {
   readonly onOpen: (threadId: ThreadId) => void;
 }) {
   const { member } = props;
+  const gt = useGT();
+  const m = useMessages();
   const threadId = member.childThreadId === null ? null : ThreadId.make(member.childThreadId);
   const shell = useThreadShell(
     threadId === null ? null : scopeThreadRef(props.environmentId, threadId),
@@ -179,13 +218,15 @@ function WorkflowMemberRow(props: {
       childThreadId: threadId,
     },
     false,
+    m,
   );
   const { detail, error } = workflowMemberDetail(member);
-  const metadata = workflowMemberMetadata(member, props.provider.provider);
+  const metadata = workflowMemberMetadata(member, props.provider.provider, m);
   const labels = [metadata.model, metadata.effort].filter((value) => value !== null);
   const providerName = props.provider.provider
     ? resolveProviderInstanceDisplayName(props.provider.provider)
     : null;
+  const cached = member.cached ? workflowMemberCachedLabel(m) : null;
   return (
     <TreeRow
       level={0}
@@ -203,7 +244,16 @@ function WorkflowMemberRow(props: {
           >
             {presentation.statusLabel}
           </Text>
-          <WorkflowElapsed timing={member} />
+          {cached === null ? (
+            <WorkflowElapsed timing={member} />
+          ) : (
+            <>
+              <MetaSeparator />
+              <Text textRole="label" className="shrink-0 text-foreground-muted">
+                {cached}
+              </Text>
+            </>
+          )}
           {providerName !== null || labels.length > 0 ? (
             <>
               <MetaSeparator />
@@ -249,13 +299,14 @@ function WorkflowMemberRow(props: {
       accessibilityLabel={[
         presentation.title,
         presentation.statusLabel,
+        ...(cached === null ? [] : [cached]),
         ...(providerName === null ? [] : [providerName]),
         ...labels,
         ...(metadata.speed === null ? [] : [metadata.speed]),
         ...(error === null ? [] : [error]),
       ].join(", ")}
       accessibilityHint={
-        shell !== null ? "Opens this agent's thread" : "Its thread is not available yet"
+        shell !== null ? gt`Opens this agent's thread` : gt`Its thread is not available yet`
       }
     />
   );
@@ -289,7 +340,12 @@ function WorkflowElapsed(props: { readonly timing: ElapsedTiming }) {
 type ElapsedTiming = Parameters<typeof deriveSubagentElapsedMs>[0];
 
 function useElapsedLabel(timing: ElapsedTiming): string | null {
-  const nowMs = useVisibleSecondClock(isActiveSubagentStatus(timing.status));
+  const running = isActiveSubagentStatus(timing.status);
+  const nowMs = useVisibleElapsedClock(
+    running && timing.startedAt ? Date.parse(timing.startedAt) : null,
+  );
+  const messages = useMessages();
   const elapsedMs = deriveSubagentElapsedMs(timing, nowMs);
-  return elapsedMs === null || elapsedMs === 0 ? null : formatDuration(elapsedMs);
+  if (elapsedMs === null || (!running && elapsedMs === 0)) return null;
+  return running ? formatLiveDuration(elapsedMs, messages) : formatDuration(elapsedMs, messages);
 }

@@ -3,27 +3,54 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   remainingPercent,
-  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@cocode/shared/usageLimits";
+import { type M, mSource, msg, plural, part } from "gt-react-native";
+
+import type { MessageResolver } from "../i18n/messages";
 
 import { providerColors } from "../features/usage/providerColors";
 import type { WidgetTheme } from "./widgetTheme";
 
+/**
+ * Copy for the widget, which runs without the app's catalogs. `{name}` tokens are filled in by the
+ * widget; `moreInApp` is keyed by count.
+ */
+export interface SubscriptionUsageText {
+  refresh: string;
+  noSessionLimit: string;
+  noWeeklyLimit: string;
+  subscriptionRemaining: string;
+  percentLeft: string;
+  windowPercentLeft: string;
+  left: string;
+  notApplicable: string;
+  openApp: string;
+  noLimits: string;
+  asOf: string;
+  tapToConnect: string;
+  providerAccessibility: string;
+  windowAccessibility: string;
+  moreInApp: Record<string, string>;
+}
+
 export interface WidgetLimitAccount {
-  readonly slot: number;
-  readonly color?: string;
-  readonly remaining?: number;
-  readonly refill?: number;
-  readonly resetsAt?: number;
-  readonly durationMs?: number;
+  name: string;
+  color?: string;
+  /** Absent when this account does not report the window. */
+  remaining?: number;
+  refill?: number;
+  resetsAt?: number;
+  reset?: string;
+  durationMs?: number;
 }
 
 export interface SubscriptionUsageSnapshot {
   theme?: WidgetTheme;
   url?: string;
+  text?: SubscriptionUsageText;
   checkedAt: number;
   providers: Array<{
     name: string;
@@ -33,7 +60,6 @@ export interface SubscriptionUsageSnapshot {
       kind?: string;
       label: string;
       remaining: number;
-      used?: number;
       reset: string;
       accounts?: WidgetLimitAccount[];
     }>;
@@ -71,33 +97,126 @@ export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>)
   });
 }
 
+// Widget snapshots must not persist account emails.
+function accountName(account: LimitAccount, resolve: MessageResolver) {
+  if (account.displayName && !account.displayName.includes("@")) return account.displayName;
+  const email = account.email ?? account.displayName;
+  if (!email?.includes("@"))
+    return resolve(msg({ context: "an unnamed provider account" })`Account`);
+  const [local = "", domain = ""] = email.split("@");
+  return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
+}
+
+function clockLabel(at: number, from: number) {
+  const time = { hour: "numeric", minute: "2-digit" } as const;
+  if (new Date(at).toDateString() === new Date(from).toDateString())
+    return new Date(at).toLocaleTimeString(undefined, time);
+  return new Date(at).toLocaleString(
+    undefined,
+    at - from < 6 * 86_400_000 ? { weekday: "short", ...time } : { month: "short", day: "numeric" },
+  );
+}
+
+function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): WidgetLimitAccount[] {
+  const bases = window.columns.map((column) => accountName(column.account, resolve));
+  // Redacted initials can collide, and the widget keys segments by name.
+  const taken = new Set(bases);
+  const used = new Set<string>();
+  return window.columns.map((column, index) => {
+    const base = bases[index] ?? "";
+    let name = base;
+    if (used.has(name)) {
+      let count = 2;
+      while (taken.has(`${base}${count}`)) count += 1;
+      name = `${base}${count}`;
+      taken.add(name);
+    }
+    used.add(name);
+    const color = normalizeProviderAccentColor(column.account.accentColor);
+    // expo-widgets cannot convert an explicit undefined into a Kotlin value.
+    const account = { name, ...(color && { color }) };
+    if (column.window === null) return account;
+    const checkedAt = Date.parse(column.account.limits.checkedAt);
+    const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
+    // A reset at or before the observation already happened.
+    const reset = resetsAt > checkedAt;
+    return {
+      ...account,
+      remaining: remainingPercent(column.window),
+      refill: reset ? column.refillPercent : 0,
+      ...(reset && {
+        resetsAt,
+        reset: clockLabel(resetsAt, checkedAt),
+      }),
+      ...(column.window.windowDurationMins && {
+        durationMs: column.window.windowDurationMins * 60_000,
+      }),
+    };
+  });
+}
+
+// A reset at or before its account's observation already happened, so it cannot expire the snapshot.
 const isUpcoming = (reset: LimitPoolWindow["resets"][number]) =>
   reset.at > Date.parse(reset.member.account.limits.checkedAt);
 
-function accountSlots(window: LimitPoolWindow): WidgetLimitAccount[] {
-  return window.columns.map((column, index) => {
-    const slot = index + 1;
-    if (column.window === null) return { slot };
-    const color = normalizeProviderAccentColor(column.account.accentColor);
-    const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
-    const upcoming = resetsAt > Date.parse(column.account.limits.checkedAt);
-    const durationMins = column.window.windowDurationMins ?? 0;
-    return {
-      slot,
-      ...(color ? { color } : {}),
-      remaining: remainingPercent(column.window),
-      refill: upcoming ? column.refillPercent : 0,
-      ...(upcoming ? { resetsAt } : {}),
-      ...(upcoming && durationMins > 0 ? { durationMs: durationMins * 60_000 } : {}),
-    };
+const resetTime = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
+
+function subscriptionUsageText(
+  resolve: MessageResolver,
+  maxHiddenWindows: number,
+): SubscriptionUsageText {
+  return {
+    refresh: resolve(msg`Open ${{ app: "CoCode" }} to refresh`),
+    noSessionLimit: resolve(msg("No session limit reported")),
+    noWeeklyLimit: resolve(msg("No weekly limit reported")),
+    subscriptionRemaining: resolve(msg("Subscription remaining")),
+    percentLeft: resolve(msg`${{ remaining: "{remaining}" }}% left`),
+    windowPercentLeft: resolve(
+      msg`${{ window: "{window}" }} · ${{ remaining: "{remaining}" }}% left`,
+    ),
+    left: resolve(msg({ context: "follows a bold percentage, as in 40% left" })`left`),
+    notApplicable: resolve(msg({ context: "no usage limit for the chosen period" })`N/A`),
+    openApp: resolve(msg`Open ${{ app: "CoCode" }}`),
+    noLimits: resolve(msg("No subscription limits available.")),
+    asOf: resolve(msg`As of ${{ time: "{time}" }}`),
+    tapToConnect: resolve(msg`Tap to connect in ${{ app: "CoCode" }}`),
+    providerAccessibility: resolve(
+      // oxlint-disable-next-line cocode/no-untranslated-copy -- placeholders the widget fills in
+      msg`${{ provider: "{provider}" }}. ${{ detail: "{detail}" }}.`,
+    ),
+    windowAccessibility: resolve(
+      // oxlint-disable-next-line cocode/no-untranslated-copy -- placeholders the widget fills in
+      msg`${{ provider: "{provider}" }}, ${{ window: "{window}" }}, ${{ remaining: "{remaining}" }} percent remaining. ${{ reset: "{reset}" }}. ${{ detail: "{detail}" }}.`,
+    ),
+    moreInApp: Object.fromEntries(
+      Array.from({ length: maxHiddenWindows }, (_, index) => [
+        String(index + 1),
+        resolve(
+          msg`${plural(
+            { count: index + 1 },
+            {
+              one: part`${{ count: index + 1 }} more in ${{ app: "CoCode" }}`,
+              other: part`${{ count: index + 1 }} more in ${{ app: "CoCode" }}`,
+            },
+          )}`,
+        ),
+      ]),
+    ),
+  };
 }
 
 function subscriptionUsageProps(
   accounts: readonly LimitAccount[],
   now: number,
   configuredDrivers: ReadonlySet<string>,
-  { maxWindowsPerProvider = 6, includeAccountBreakdown, showUsed }: WidgetOptions,
+  maxWindowsPerProvider: number,
+  resolve: MessageResolver,
 ): SubscriptionUsageSnapshot {
   const pools = collectLimitPools(accounts, now);
   const checked = accounts
@@ -114,14 +233,12 @@ function subscriptionUsageProps(
         const pool = pools.find((candidate) => candidate.driver === driver);
         const name = driver === "codex" ? "Codex" : "Claude";
         const kind = driver === "codex" ? "codex" : "claude";
-        const presentation = includeAccountBreakdown
-          ? { colors: { light: providerColors("light")[kind], dark: providerColors("dark")[kind] } }
-          : {};
+        const colors = { light: providerColors("light")[kind], dark: providerColors("dark")[kind] };
         if (!pool)
           return {
             name,
-            ...presentation,
-            detail: "No limits available",
+            colors,
+            detail: resolve(msg("No limits available")),
             windows: [],
             expiresAt: 0,
             totalWindows: 0,
@@ -149,37 +266,33 @@ function subscriptionUsageProps(
           .sort((a, b) => a.remainingPercent - b.remainingPercent);
         return {
           name,
-          ...presentation,
+          colors,
           detail: !fresh
-            ? "Open CoCode to refresh"
+            ? resolve(msg`Open ${{ app: "CoCode" }} to refresh`)
             : pool.accounts.length > 1
-              ? `${pool.accounts.length} accounts · pooled`
-              : showUsed
-                ? "Subscription used"
-                : "Subscription remaining",
+              ? resolve(
+                  msg`${plural(
+                    { count: pool.accounts.length },
+                    {
+                      one: part`${{ count: pool.accounts.length }} account · pooled`,
+                      other: part`${{ count: pool.accounts.length }} accounts · pooled`,
+                    },
+                  )}`,
+                )
+              : resolve(msg("Subscription remaining")),
           expiresAt: fresh ? expiresAt : 0,
           totalWindows: fresh ? pool.windows.length : 0,
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
                 label: window.label,
-                remaining: window.remainingPercent,
-                ...(showUsed
-                  ? { used: usageLimitDisplayPercent(window.remainingPercent, true) }
-                  : {}),
+                remaining: Math.round(window.remainingPercent),
                 reset: window.resets[0]
-                  ? `${isUpcoming(window.resets[0]) ? "Next reset" : "Reset"} ${new Date(
-                      window.resets[0].at,
-                    ).toLocaleString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}`
-                  : "Reset time unavailable",
-                ...(includeAccountBreakdown && window.columns.length <= 5
-                  ? { accounts: accountSlots(window) }
-                  : {}),
+                  ? isUpcoming(window.resets[0])
+                    ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)
+                    : resolve(msg`Reset ${{ time: resetTime(window.resets[0].at) }}`)
+                  : resolve(msg("Reset time unavailable")),
+                accounts: widgetAccounts(window, resolve),
               }))
             : [],
         };
@@ -187,16 +300,11 @@ function subscriptionUsageProps(
   };
 }
 
-interface WidgetOptions {
-  readonly maxWindowsPerProvider?: number;
-  readonly includeAccountBreakdown?: boolean;
-  readonly showUsed?: boolean;
-}
-
 export function buildSubscriptionUsageSnapshot(
   presentations: LimitPresentations,
   url: string,
-  options: WidgetOptions = {},
+  maxWindowsPerProvider = 6,
+  resolve: MessageResolver = mSource,
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -211,13 +319,25 @@ export function buildSubscriptionUsageSnapshot(
         .map((provider) => provider.driver),
     ),
   );
+  const props = subscriptionUsageProps(
+    collectLimitAccounts(presentations),
+    0,
+    configuredDrivers,
+    maxWindowsPerProvider,
+    resolve,
+  );
   return {
-    ...subscriptionUsageProps(collectLimitAccounts(presentations), 0, configuredDrivers, options),
+    ...props,
     url,
+    // The Android widget counts hidden rows across providers, a note row included.
+    text: subscriptionUsageText(
+      resolve,
+      props.providers.reduce((sum, provider) => sum + Math.max(1, provider.totalWindows), 0),
+    ),
   };
 }
 
-export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, now: number) {
+export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, now: number, m: M) {
   const deadlines = [...new Set(snapshot.providers.map((p) => p.expiresAt))]
     .filter((deadline) => deadline > now)
     .sort((a, b) => a - b);
@@ -227,7 +347,12 @@ export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, n
       ...snapshot,
       providers: snapshot.providers.map((provider) =>
         provider.windows.length > 0 && provider.expiresAt <= date
-          ? { ...provider, detail: "Open CoCode to refresh", windows: [], totalWindows: 0 }
+          ? {
+              ...provider,
+              detail: snapshot.text?.refresh ?? m(msg`Open ${{ app: "CoCode" }} to refresh`),
+              windows: [],
+              totalWindows: 0,
+            }
           : provider,
       ),
     },

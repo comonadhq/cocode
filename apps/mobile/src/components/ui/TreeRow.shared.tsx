@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type LayoutChangeEvent, useWindowDimensions, View } from "react-native";
 
 import { cn } from "../../lib/cn";
 import { AppText } from "./AppText";
@@ -9,18 +9,27 @@ import type { TreeBranchProps, TreeRowProps } from "./TreeRow.types";
 const PAD_X = 16;
 const PAD_Y = 12;
 const DISCLOSURE_SIZE = 14;
+/** The leading column, wide enough for a status dot's halo. */
 const MARK = 16;
 const MARK_GAP = 8;
 const INDENT = 20;
 const WIDE_LEVELS = 4;
+/** Deeper levels step in less to keep text readable; the branch's corner still fits before the mark. */
 const DEEP_INDENT = 14;
+/** Connectors stop this far from the mark's center: a dot's radius plus a breathing gap. */
 const MARK_CLEARANCE = 7;
 const CORNER = 6;
+/** Offsets a 1pt line so its center, not its edge, lands on the mark's center. */
 const HALF_STROKE = 0.5;
 const MARK_CENTER = MARK / 2 - HALF_STROKE;
 const TITLE_CLASS = "font-cocode-medium";
 const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
 
+export const TREE_PAD_X = PAD_X;
+export const TREE_PAD_Y = PAD_Y;
+export const TREE_DISCLOSURE_SIZE = DISCLOSURE_SIZE;
+
+/** Where row text starts, for content under a row that aligns with its title. */
 export const TREE_TEXT_INSET = PAD_X + MARK + MARK_GAP;
 
 const lineFill = (active: boolean) =>
@@ -31,6 +40,10 @@ const lineBorder = (active: boolean) =>
 const indentOf = (level: number) =>
   PAD_X + Math.min(level, WIDE_LEVELS) * INDENT + Math.max(level - WIDE_LEVELS, 0) * DEEP_INDENT;
 
+/**
+ * The mark sits in a box one title line tall, sized by an invisible line of title text, so it
+ * stays centered on the first line at any text size. Connectors are placed against that box.
+ */
 function TreeRowLeading(
   props: Pick<TreeRowProps, "leading" | "branch" | "stem"> & { readonly step: number },
 ) {
@@ -59,6 +72,7 @@ function TreeRowLeading(
               borderLeftWidth: 1,
               borderBottomWidth: 1,
               borderBottomLeftRadius: CORNER,
+              // A later sibling's trunk already covers the straight run down from the row top.
               ...(branch.last ? { top: -PAD_Y - HALF_STROKE } : { height: CORNER }),
             }}
           />
@@ -84,6 +98,7 @@ function TreeRowLeading(
   );
 }
 
+/** Centers its controls on the title and meta band; the negative margin keeps a 44pt control from growing it. */
 export function TreeRowControls(props: { readonly children: ReactNode }) {
   return (
     <View className="flex-row items-center self-stretch" style={{ marginVertical: -PAD_Y }}>
@@ -107,6 +122,7 @@ export function TreeRowDisclosure(props: Pick<TreeRowProps, "disclosure">) {
 export function TreeRowBody(
   props: TreeRowProps & {
     readonly controls: ReactNode;
+    readonly onHeaderBandLayout?: ((event: LayoutChangeEvent) => void) | undefined;
   },
 ) {
   const { fontScale } = useWindowDimensions();
@@ -120,6 +136,14 @@ export function TreeRowBody(
         paddingLeft: indentOf(level),
       }}
     >
+      {props.trunkLines?.map((line) => (
+        <View
+          key={line.level}
+          pointerEvents="none"
+          className={cn("absolute top-0 bottom-0", lineFill(line.active))}
+          style={{ left: indentOf(line.level - 1) + MARK_CENTER, width: 1 }}
+        />
+      ))}
       <TreeRowLeading
         leading={props.leading}
         step={indentOf(level) - indentOf(level - 1)}
@@ -127,7 +151,7 @@ export function TreeRowBody(
         stem={props.stem}
       />
       <View className="min-w-0 flex-1" style={{ marginLeft: MARK_GAP }}>
-        <View className="flex-row items-start gap-2">
+        <View className="flex-row items-start gap-2" onLayout={props.onHeaderBandLayout}>
           <View className="min-w-0 flex-1 gap-0.5">
             <AppText textRole="footnote" className={TITLE_CLASS}>
               {props.title}
@@ -151,6 +175,7 @@ export function TreeRowBody(
   );
 }
 
+/** Holds one child subtree, and carries the parent's trunk past it to later siblings. */
 export function TreeBranch(props: TreeBranchProps) {
   return (
     <View>

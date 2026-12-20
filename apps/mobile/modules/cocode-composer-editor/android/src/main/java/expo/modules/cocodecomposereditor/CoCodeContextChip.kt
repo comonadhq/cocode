@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import com.facebook.react.common.assets.ReactFontManager
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -87,7 +88,17 @@ class CoCodeContextChip(
   }
 
   companion object {
-    fun typefaceFor(): Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private const val DM_SANS_MEDIUM = "DMSans-Medium"
+
+    /** Matches the iOS chips: DM Sans text gets DM Sans Medium, anything else the platform medium. */
+    fun typefaceFor(fontFamily: String): Typeface {
+      val fonts = ReactFontManager.getInstance()
+      return if (fontFamily.startsWith("DMSans") && DM_SANS_MEDIUM in fonts.customFontFamilies) {
+        fonts.getTypeface(DM_SANS_MEDIUM, Typeface.NORMAL, null)
+      } else {
+        Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      }
+    }
 
     fun color(
       value: String,

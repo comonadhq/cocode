@@ -1,4 +1,7 @@
 import type { VoiceInputPhase, VoiceInputState } from "@cocode/client-runtime/voice-input";
+import { mSource, msg } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 type VoiceComposerPresentation = {
   readonly statusLabel: string | null;
@@ -6,6 +9,8 @@ type VoiceComposerPresentation = {
 
 export function resolveVoiceComposerPresentation(
   state: VoiceInputState,
+  resolve: MessageResolver = mSource,
+  rawAudio = false,
 ): VoiceComposerPresentation {
   switch (state.phase) {
     case "idle":
@@ -18,20 +23,26 @@ export function resolveVoiceComposerPresentation(
       };
     case "preparing":
       return {
-        statusLabel: "Preparing",
+        statusLabel: resolve(msg({ context: "voice input status" })`Preparing`),
       };
     case "recording":
       return {
-        statusLabel: "Recording",
+        statusLabel: resolve(msg({ context: "voice input status" })`Recording`),
       };
     case "transcribing":
     case "post-processing":
       return {
-        statusLabel: "Transcribing",
+        statusLabel: rawAudio
+          ? resolve(msg("Saving…"))
+          : resolve(msg({ context: "voice input status" })`Transcribing`),
       };
   }
 }
 
+/**
+ * A send tapped during dictation waits for the transcript to reach the draft. Any other way out
+ * of dictation (cancel, failure, no speech, a stale draft) drops it so the old draft never sends.
+ */
 export function resolvePendingDictationSend(input: {
   readonly phase: VoiceInputPhase;
   readonly committed: boolean;

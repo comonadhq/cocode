@@ -6,9 +6,13 @@ import {
   type EnvironmentId,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import { msg } from "gt-react-native";
+import { withI18nMessage } from "@cocode/client-runtime/errors";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { readEnvironmentScope } from "./session";
+
+const denial = msg("This connection cannot change attachments.");
 
 function requireAttachmentWriteAccess<W extends { readonly environmentId: EnvironmentId }, A, E>(
   command: AtomCommand<W, A, E>,
@@ -20,10 +24,13 @@ function requireAttachmentWriteAccess<W extends { readonly environmentId: Enviro
         readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)
           ? command.run(registry, input)
           : Effect.fail(
-              new EnvironmentAuthorizationError({
-                message: "This connection cannot change attachments.",
-                requiredScope: AuthOrchestrationOperateScope,
-              }),
+              withI18nMessage(
+                new EnvironmentAuthorizationError({
+                  message: denial,
+                  requiredScope: AuthOrchestrationOperateScope,
+                }),
+                denial,
+              ),
             ),
       ),
   };
@@ -33,4 +40,5 @@ const commands = createAttachmentEnvironmentAtoms(connectionAtomRuntime);
 export const attachmentEnvironment = {
   createUploadUrl: requireAttachmentWriteAccess(commands.createUploadUrl),
   remove: requireAttachmentWriteAccess(commands.remove),
+  checkHttpOrigin: commands.checkHttpOrigin,
 };

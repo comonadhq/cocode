@@ -1,10 +1,12 @@
-import type { VoiceInputState } from "@cocode/client-runtime/voice-input";
-import { memo, useRef, useState } from "react";
+import type { VoiceInputErrorCode, VoiceInputState } from "@cocode/client-runtime/voice-input";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
+import { memo, use, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Platform,
   Linking,
+  Platform,
   Pressable,
   View,
   type LayoutChangeEvent,
@@ -23,6 +25,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
+import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { voiceInputAtom } from "./VoiceInputProvider";
 
@@ -166,6 +169,7 @@ function VoiceActionButton(props: {
   readonly onCancel?: (() => void) | undefined;
 }) {
   const { scale } = useAndroidControlSizing();
+  const gt = useGT();
   const loading = props.loading === true;
   const touchIcon = useRef<AppSymbolName | null>(null);
   const iconSize = Math.round((props.size === "large" ? 24 : 20) * scale);
@@ -180,7 +184,7 @@ function VoiceActionButton(props: {
         !props.disabled && "active:opacity-70",
       )}
       accessibilityActions={
-        props.onCancel ? [{ name: "cancel", label: "Cancel dictation" }] : undefined
+        props.onCancel ? [{ name: "cancel", label: gt`Cancel dictation` }] : undefined
       }
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "cancel") props.onCancel?.();
@@ -191,6 +195,7 @@ function VoiceActionButton(props: {
         touchIcon.current = props.disabled ? null : props.icon;
       }}
       onPress={(event) => {
+        // Keep the native button focused, but never let a cancelled Stop gesture start the mic.
         if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== props.icon)
           return;
         if (!props.disabled) props.onPress();
@@ -211,23 +216,29 @@ function VoiceActionButton(props: {
   );
 }
 
+/**
+ * What a failed dictation has to say. Silence is not a failure: it is a quiet note that clears
+ * itself. `floating` gives the row its own surface for use above the composer, so it adds no height.
+ */
 export function ComposerDictationError(props: {
   readonly error: string | null;
-  readonly code?: VoiceInputState["errorCode"];
+  readonly code?: VoiceInputErrorCode | undefined;
   readonly floating?: boolean;
   readonly onDismiss: () => void;
 }) {
+  const gt = useGT();
   const heardNothing = props.error !== null && props.code === "no-speech";
   const { session } = useAtomValue(voiceInputAtom);
   const note = heardNothing ? props.error : null;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- notify the session and VoiceOver when the note first becomes visible
+  useEffect(() => {
+    if (note === null || !session.showSilenceNote()) return;
+    // Live regions reach TalkBack; VoiceOver needs an explicit announcement.
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(note);
+  }, [note, session]);
   if (!props.error) return null;
   return (
     <View
-      key={props.code}
-      onLayout={() => {
-        if (note !== null && session.showSilenceNote() && Platform.OS === "ios")
-          AccessibilityInfo.announceForAccessibility(note);
-      }}
       className={cn(
         "min-w-0 flex-row items-center gap-2 px-4 py-3",
         props.floating && "rounded-3xl border border-border bg-card",
@@ -245,7 +256,7 @@ export function ComposerDictationError(props: {
       </Text>
       {heardNothing ? null : (
         <Pressable
-          accessibilityLabel={"Dismiss voice input error"}
+          accessibilityLabel={gt`Dismiss voice input error`}
           accessibilityRole="button"
           className="size-7 items-center justify-center active:opacity-70"
           hitSlop={8}
@@ -263,19 +274,38 @@ export function ComposerDictationError(props: {
   );
 }
 
+/**
+ * Single-slot dictation button: mic when idle or errored, stop while recording,
+ * and a non-tappable spinner while preparing or finishing.
+ */
 export function ComposerDictationButton(props: {
   readonly size?: "regular" | "large";
   readonly state: VoiceInputState;
   readonly statusLabel: string | null;
+  readonly rawAudio?: boolean;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
   readonly onStop: () => void;
   readonly onCancel: () => void;
 }) {
-  if (!props.isAvailable) return null;
-
+  const gt = useGT();
+  const navigation = useNavigation();
   const phase = props.state.phase;
+  if (!props.isAvailable) {
+    if (phase !== "error" || props.state.errorCode === "no-speech") return null;
+    const closeInspectorSheet = use(InspectorSheetContext);
+    const openVoice = () => navigation.navigate("SettingsVoice");
+    return (
+      <VoiceActionButton
+        size={props.size}
+        accessibilityLabel={gt`Voice`}
+        icon="gearshape"
+        onPress={closeInspectorSheet ? () => closeInspectorSheet(openVoice) : openVoice}
+      />
+    );
+  }
+
   const openSettings = phase === "error" && props.state.errorAction === "settings";
   const busy = phase === "preparing" || phase === "transcribing" || phase === "post-processing";
   const recording = phase === "recording";
@@ -285,12 +315,14 @@ export function ComposerDictationButton(props: {
       size={props.size}
       accessibilityLabel={
         busy
-          ? (props.statusLabel ?? "Preparing voice input")
+          ? (props.statusLabel ?? gt`Preparing voice input`)
           : recording
-            ? "Stop voice input"
+            ? gt`Stop voice input`
             : openSettings
-              ? "Open microphone settings"
-              : "Start dictation"
+              ? gt`Open microphone settings`
+              : props.rawAudio
+                ? gt`Raw audio`
+                : gt`Start dictation`
       }
       disabled={busy || (!recording && props.disabled)}
       icon={recording ? "stop.fill" : "mic"}

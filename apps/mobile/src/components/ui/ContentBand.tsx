@@ -6,6 +6,7 @@ import { AppText as Text } from "./AppText";
 import type { ContentBandProps, ContentStatusProps } from "./ContentBand.types";
 export type { ContentBandProps, ContentStatusProps } from "./ContentBand.types";
 
+/** A full-width band above or in place of content, ruled off from what follows. */
 export function ContentBand(props: ContentBandProps) {
   return (
     <View
@@ -39,4 +40,5 @@ export function ContentStatus(props: ContentStatusProps) {
   );
 }
 
+/** The scroll content style for a ContentStatus with nothing else in the scroll view. */
 export const contentStatusContainerStyle = undefined;

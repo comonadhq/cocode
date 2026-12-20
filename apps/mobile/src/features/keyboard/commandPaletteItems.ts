@@ -37,6 +37,9 @@ export interface CommandPaletteResult extends CommandPaletteItem {
   readonly matchHint?: SearchMatchHint;
 }
 
+/**
+ * Whole names and exact message phrases precede weaker matches, as in the web palette.
+ */
 export function filterCommandPaletteItems(
   items: ReadonlyArray<CommandPaletteItem>,
   query: string,
@@ -66,7 +69,7 @@ export function filterCommandPaletteItems(
   );
   const threadsMatch = groups.some(({ group }) => group === "thread");
   const phraseKeys = new Set(
-    !actionsOnly && currentMessageMatches
+    currentMessageMatches
       ? messageMatchKeys.filter((key) =>
           isMessagePhraseMatch(currentMessageMatches.get(key)?.quality),
         )
@@ -106,7 +109,6 @@ export function filterCommandPaletteItems(
   for (const key of messageMatchKeys) {
     const item = threadByKey.get(key);
     if (item && !listed.has(key)) {
-      listed.add(key);
       (phraseKeys.has(key) ? phrases : fromMessages).push({ ...item, fromMessages: true });
     }
   }

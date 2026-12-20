@@ -1,4 +1,5 @@
 import type { EnvironmentId, FilesystemBrowseEntry } from "@cocode/contracts";
+import { mSource, msg, type M } from "gt-react-native";
 
 export const FOLDER_BROWSE_DEBOUNCE_MS = 250;
 
@@ -46,6 +47,7 @@ const sameTarget = (left: FolderBrowseTarget | null, right: FolderBrowseTarget |
 export function createFolderBrowseController(
   fetchBrowse: FolderBrowseFetcher,
   debounceMs: number = FOLDER_BROWSE_DEBOUNCE_MS,
+  resolve: M = mSource,
 ) {
   let openSessionId = 0;
   let isOpen = false;
@@ -152,7 +154,8 @@ export function createFolderBrowseController(
             if (!isOpen || seq !== requestSeq || !sameTarget(currentTarget, nextTarget)) return;
             emit({
               entries: [],
-              error: error instanceof Error ? error.message : "Could not browse folders.",
+              error:
+                error instanceof Error ? error.message : resolve(msg("Could not browse folders.")),
               loading: false,
               activeTarget: nextTarget,
             });

@@ -7,7 +7,6 @@ import { LocalPreviewScreen } from "../browser/LocalPreviewRouteScreen";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
 import {
   WorkspaceContentWidthContext,
-  WorkspaceFeedViewportContext,
   WorkspaceSettledContentWidthContext,
 } from "../layout/workspace-content-width";
 import {
@@ -24,7 +23,7 @@ export function InspectorContentScope({ children }: { readonly children: ReactNo
   return (
     <WorkspaceContentWidthContext value={null}>
       <WorkspaceSettledContentWidthContext value={null}>
-        <WorkspaceFeedViewportContext value={null}>{children}</WorkspaceFeedViewportContext>
+        {children}
       </WorkspaceSettledContentWidthContext>
     </WorkspaceContentWidthContext>
   );
@@ -75,11 +74,7 @@ export function ThreadInspectorPreview(props: {
           />
         ) : target.type === "linkedThread" && target.linked ? (
           <LinkedThread
-            key={JSON.stringify([
-              target.linked.viaEnvironmentId,
-              target.environmentId,
-              target.threadId,
-            ])}
+            key={`${target.linked.viaEnvironmentId}:${target.environmentId}:${target.threadId}`}
             thread={target}
             linked={target.linked}
             onBack={props.onBack}

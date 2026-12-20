@@ -1,11 +1,12 @@
-import { useActiveNewTask } from "../../../state/active-new-task";
+import { useGT } from "gt-react-native";
+
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 
 export function useWorkspaceCompose() {
-  const workspace = useWorkspaceTabs();
-  const activeTask = useActiveNewTask();
+  const gt = useGT();
+  const workspace = useWorkspaceTabControls();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
-  if (!workspace || activeTask !== null) return null;
-  return { label: "New chat", onPress: startNewTask };
+  if (!workspace) return null;
+  return { label: gt`New chat`, onPress: startNewTask } as const;
 }

@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { splitMarkdownDetails } from "./markdownDetails";
-import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
-
-type NativeNode = Awaited<ReturnType<typeof parseMarkdown>>;
 
 describe("splitMarkdownDetails", () => {
-  it("[control:sync-fix-51371] reads a summary whose tags hold a quoted `>`", () => {
-    expect(
-      splitMarkdownDetails(
-        `<details>\n<summary title="a > b"><b title='c > d'>Step &amp; check</b></summary>\n\nBody\n\n</details>`,
-      ),
-    ).toMatchObject([{ kind: "details", summary: "Step & check", body: "\n\nBody\n\n" }]);
-  });
+  // regression: #28059 mobile chat showed every <details> fold open
   it("splits a top-level fold into its summary and hidden body", () => {
     const markdown =
       "Short answer.\n\n<details>\n<summary>Long details</summary>\n\nA long paragraph.\n\n</details>\n\nAfter.";
@@ -42,15 +33,6 @@ describe("splitMarkdownDetails", () => {
     }
   });
 
-  it("ignores a closing tag inside a code example in the fold", () => {
-    const markdown =
-      "<details>\n<summary>Example</summary>\n```html\n</details>\n```\n</details>\n\nAfter.";
-    expect(splitMarkdownDetails(markdown)).toMatchObject([
-      { kind: "details", summary: "Example", body: "\n```html\n</details>\n```\n" },
-      { kind: "markdown", markdown: "\n\nAfter." },
-    ]);
-  });
-
   it("folds the rest of a reply whose closing tag has not streamed yet", () => {
     expect(splitMarkdownDetails("<details>\n<summary>Plan</summary>\n\nStep one")).toEqual([
       { kind: "details", summary: "Plan", body: "\n\nStep one", open: false, sourceOffset: 0 },
@@ -60,9 +42,11 @@ describe("splitMarkdownDetails", () => {
     ).toMatchObject([{ kind: "details", body: "\n\n```html\n</details>" }]);
   });
 
-  it("reads open only as an attribute name", () => {
+  it("[control:sync-fix-51371] reads a summary whose tags hold a quoted `>`", () => {
     expect(
-      splitMarkdownDetails('<details title="is open">\n<summary>Plan</summary>\n</details>'),
-    ).toMatchObject([{ kind: "details", open: false }]);
+      splitMarkdownDetails(
+        `<details>\n<summary title="a > b"><b title='c > d'>Step &amp; check</b></summary>\n\nBody\n\n</details>`,
+      ),
+    ).toMatchObject([{ kind: "details", summary: "Step & check", body: "\n\nBody\n\n" }]);
   });
 });

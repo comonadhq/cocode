@@ -1,15 +1,20 @@
-import type {
-  agentMcpServerSwitch,
-  mcpSignInNoticeChange,
-} from "@cocode/client-runtime/state/server";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type ProviderThreadId,
+  type ThreadId,
+} from "@cocode/contracts";
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
+import { writeAgentMcpServerOff } from "@cocode/client-runtime/state/server";
+import { isCoCodeMcpServer } from "@cocode/shared/agentTools";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import * as Haptics from "expo-haptics";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,6 +24,7 @@ import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -36,22 +42,12 @@ export interface McpSignInTarget {
 export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly target: McpSignInTarget;
-  readonly change: ReturnType<typeof agentMcpServerSwitch>;
-  readonly notice: ReturnType<typeof mcpSignInNoticeChange>;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const { server } = props.target;
-  const { change, notice, environmentId } = props;
-  const action = change ?? notice;
-  const canSwitch = useAtomValue(
-    serverEnvironment.updateSettings.permissionAtom(environmentId, action?.input),
-  );
-  const update = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "change MCP sign-in notice",
-    reportFailure: false,
-    reportDefect: false,
-  });
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, {
     label: "start MCP sign-in",
     reportFailure: false,
@@ -59,6 +55,18 @@ export function McpSignInSheet(props: {
   });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, {
     label: "finish MCP sign-in",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const canDismiss = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
+  const dismissedServers = settings?.dismissedMcpSignIns;
+  // A server CoCode gives agents is switched in Settings; the agent's own one is turned off.
+  // Codex config overrides split keys on every dot, so a dotted name cannot be turned off there.
+  const ownServer =
+    settings != null && !isCoCodeMcpServer(settings, server) && !server.includes(".");
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "stop MCP sign-in notices",
     reportFailure: false,
     reportDefect: false,
   });
@@ -75,11 +83,9 @@ export function McpSignInSheet(props: {
 
   const failed = (result: AtomCommandResult<unknown, unknown> & { readonly _tag: "Failure" }) => {
     if (isAtomCommandInterrupted(result)) return;
-    const cause = squashAtomCommandFailure(result);
     setError(
-      cause instanceof Error && cause.message.trim().length > 0
-        ? cause.message
-        : "The sign-in couldn't continue. Try again.",
+      errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+        m(msg("The sign-in couldn't continue. Try again.")),
     );
   };
   // The command marks the server signed in for the thread, which every notice about it shows.
@@ -109,7 +115,7 @@ export function McpSignInSheet(props: {
     }
     setBusy(false);
     if (!(await tryOpenExternalUrl(page, "provider-auth"))) {
-      setError("Could not open the sign-in page.");
+      setError(gt`Could not open the sign-in page.`);
     }
   };
   const finish = async () => {
@@ -127,29 +133,23 @@ export function McpSignInSheet(props: {
     else failed(result);
   };
 
-  if (change?.disabled) {
-    return (
-      <Sheet title={`${server} turned off`} onClose={close}>
-        <Button label="Close" onPress={close} />
-      </Sheet>
-    );
-  }
   return (
-    <Sheet title={`Sign in to ${server}`} onClose={close}>
+    <Sheet title={gt`Sign in to ${{ server }}`} onClose={close}>
       <ScrollView
         className="flex-1 bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-5 p-5"
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
-          Approve access in your browser. It then opens a page that may not load: copy that page's
-          address and paste it here.
+          <T>
+            Approve access in your browser. It then opens a page that may not load: copy that page's
+            address and paste it here.
+          </T>
         </Text>
         <Button
-          label="Open sign-in page"
+          label={gt`Open sign-in page`}
           icon="globe"
           tone="secondary"
           disabled={busy}
@@ -158,7 +158,7 @@ export function McpSignInSheet(props: {
         />
         {url !== null ? (
           <TextInput
-            accessibilityLabel="Address of the page your browser opened"
+            accessibilityLabel={gt`Address of the page your browser opened`}
             placeholder="http://127.0.0.1:…/callback?code=…"
             value={callbackUrl}
             onChangeText={setCallbackUrl}
@@ -182,7 +182,7 @@ export function McpSignInSheet(props: {
         ) : null}
         {url !== null ? (
           <Button
-            label="Finish sign-in"
+            label={gt`Finish sign-in`}
             tone="primary"
             loading={busy}
             disabled={busy || callbackUrl.trim().length === 0}
@@ -190,36 +190,53 @@ export function McpSignInSheet(props: {
             fullWidth
           />
         ) : null}
-        {action !== null && canSwitch && url === null ? (
-          <>
-            <Button
-              label={notice ? (notice.dismissed ? "Ask again" : "Don't ask again") : "Turn off"}
-              accessibilityLabel={
-                notice
-                  ? notice.dismissed
-                    ? `Ask to sign in to ${server} again`
-                    : `Don't ask to sign in to ${server} again`
-                  : `Turn off ${server} for agents in CoCode`
-              }
-              tone="secondary"
-              disabled={busy || action.lockedReason !== undefined}
-              onPress={async () => {
-                setBusy(true);
-                setError(null);
-                const result = await update({ environmentId, input: action.input });
-                if (closed.current) return;
-                setBusy(false);
-                if (result._tag === "Success") close();
-                else failed(result);
-              }}
-              fullWidth
-            />
-            {action.lockedReason ? (
-              <Text className="text-sm text-foreground-muted">{action.lockedReason}</Text>
-            ) : null}
-          </>
+        {canDismiss && settings != null && ownServer ? (
+          <Button
+            label={gt`Turn off`}
+            accessibilityLabel={gt`Turn off ${{ server }} for agents in CoCode`}
+            tone="secondary"
+            disabled={busy}
+            onPress={async () => {
+              setBusy(true);
+              setError(null);
+              const result = await writeAgentMcpServerOff(
+                props.environmentId,
+                settings.disabledAgentMcpServers,
+                { server, off: true },
+                (disabledAgentMcpServers) =>
+                  updateSettings({
+                    environmentId: props.environmentId,
+                    input: { patch: { disabledAgentMcpServers } },
+                  }),
+              );
+              if (closed.current) return;
+              setBusy(false);
+              if (result._tag === "Success") close();
+              else failed(result);
+            }}
+            fullWidth
+          />
+        ) : canDismiss && dismissedServers !== undefined && !dismissedServers.includes(server) ? (
+          <Button
+            label={gt`Don't ask again`}
+            tone="secondary"
+            disabled={busy}
+            onPress={async () => {
+              setBusy(true);
+              setError(null);
+              const result = await updateSettings({
+                environmentId: props.environmentId,
+                input: { patch: { dismissedMcpSignIns: [...dismissedServers, server] } },
+              });
+              if (closed.current) return;
+              setBusy(false);
+              if (result._tag === "Success") close();
+              else failed(result);
+            }}
+            fullWidth
+          />
         ) : null}
-        <Button label="Cancel" tone="secondary" onPress={close} fullWidth />
+        <Button label={gt`Cancel`} tone="secondary" onPress={close} fullWidth />
       </ScrollView>
     </Sheet>
   );

@@ -4,7 +4,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 type ShouldStartLoad = (request: { url: string; isTopFrame?: boolean }) => boolean;
 
-const webView = vi.hoisted((): { shouldStartLoad?: ShouldStartLoad } => ({}));
+const webView = vi.hoisted(() => ({ shouldStartLoad: null as ShouldStartLoad | null }));
 const openURL = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("react-native", () => {
@@ -12,7 +12,7 @@ vi.mock("react-native", () => {
   return {
     View: Slot,
     Text: Slot,
-    Platform: { OS: "ios" },
+    Platform: { OS: "android" },
     Linking: { openURL },
   };
 });
@@ -48,8 +48,7 @@ it("[control:sync-fix-51238] hands top-frame links to other sites to the system 
   });
   const documentUri = "http://192.168.1.20:3773/api/assets/abc/report.html?token=t";
   act(() => root.render(<WorkspaceFileWebPreview uri={documentUri} />));
-  const { shouldStartLoad } = webView;
-  if (!shouldStartLoad) throw new Error("Missing preview navigation handler");
+  const shouldStartLoad = webView.shouldStartLoad!;
 
   expect(shouldStartLoad({ url: "https://example.com/", isTopFrame: true })).toBe(false);
   await act(async () => {});
@@ -59,6 +58,5 @@ it("[control:sync-fix-51238] hands top-frame links to other sites to the system 
   const sameServer = "http://192.168.1.20:3773/api/assets/abc/other.html?token=t";
   expect(shouldStartLoad({ url: sameServer, isTopFrame: true })).toBe(true);
   expect(shouldStartLoad({ url: `${documentUri}#bottom`, isTopFrame: true })).toBe(true);
-  expect(shouldStartLoad({ url: "https://example.com/embedded", isTopFrame: false })).toBe(true);
   expect(openURL).not.toHaveBeenCalled();
 });

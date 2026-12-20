@@ -1,6 +1,10 @@
 import { refSearchMatches, sanitizeNewRefName } from "@cocode/shared/git";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { resolveSendEnvMode } from "@cocode/shared/projectSettings";
+import { mSource, msg, select, part } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 import type { ComposerDraftWorkspaceSelection } from "../../state/use-composer-drafts";
 
 type WorkspaceMode = "local" | "worktree";
@@ -27,14 +31,17 @@ export function resolveNewTaskWorkspaceSelection(input: {
   };
 }
 
-export function resolveNewTaskWorkspaceLabel(input: {
-  readonly workspaceMode: WorkspaceMode;
-  readonly worktreePath: string | null;
-}): "Current checkout" | "Current worktree" | "New worktree" {
+export function resolveNewTaskWorkspaceLabel(
+  input: {
+    readonly workspaceMode: WorkspaceMode;
+    readonly worktreePath: string | null;
+  },
+  resolve: MessageResolver = mSource,
+): string {
   if (input.workspaceMode === "worktree") {
-    return "New worktree";
+    return resolve(msg("New worktree"));
   }
-  return input.worktreePath ? "Current worktree" : "Current checkout";
+  return input.worktreePath ? resolve(msg("Current worktree")) : resolve(msg("Current checkout"));
 }
 
 export function resolveNewTaskBranchWorktreePath(input: {
@@ -84,18 +91,31 @@ export function resolveNewTaskLocalWorkspaceSelection(input: {
   };
 }
 
-export function resolveNewTaskBranchLabel(input: {
-  readonly branchName: string | null;
-  readonly startFromOrigin: boolean;
-  readonly workspaceMode: WorkspaceMode;
-  readonly pullRequestReference?: string;
-}): string {
+export function resolveNewTaskBranchLabel(
+  input: {
+    readonly branchName: string | null;
+    readonly startFromOrigin: boolean;
+    readonly workspaceMode: WorkspaceMode;
+    readonly pullRequestReference?: string;
+  },
+  resolve: MessageResolver = mSource,
+): string {
   if (input.workspaceMode === "worktree" && input.pullRequestReference) {
     const parsed = sourceControlClients.parseChangeRequestUrl(input.pullRequestReference);
-    if (parsed) return `From ${parsed.definition.changeRequest.shortLabel} #${parsed.link.number}`;
+    if (parsed)
+      return resolve(
+        msg`${select(
+          { term: changeRequestTermKind(parsed.definition.changeRequest) },
+          {
+            mr: part`From MR #${{ number: parsed.link.number }}`,
+            cr: part`From change request #${{ number: parsed.link.number }}`,
+            other: part`From PR #${{ number: parsed.link.number }}`,
+          },
+        )}`,
+      );
   }
   if (!input.branchName) {
-    return "Choose branch";
+    return resolve(msg("Choose branch"));
   }
 
   if (input.workspaceMode === "local") {
@@ -103,7 +123,9 @@ export function resolveNewTaskBranchLabel(input: {
   }
 
   // Only the server can determine a local branch's configured remote.
-  return input.startFromOrigin ? `From ${input.branchName} (remote)` : `From ${input.branchName}`;
+  return input.startFromOrigin
+    ? resolve(msg`From ${{ branchName: input.branchName }} (remote)`)
+    : resolve(msg`From ${{ branchName: input.branchName }}`);
 }
 
 export function shouldCheckoutNewTaskBranch(input: {

@@ -24,6 +24,7 @@ static void expectBytes(const char* name, const std::string& actual, const std::
   std::fprintf(stderr, "\n");
 }
 
+// One code unit or valid pair at a time, as a slow reference.
 static std::string reference(const std::u16string& source) {
   std::string out;
   for (size_t at = 0; at < source.size(); at++) {
@@ -70,6 +71,7 @@ int main() {
   appendUtf16AsUtf8(split, pair.data(), 1);
   expectBytes("high at input end", split, "\xef\xbf\xbd");
 
+  // Runs either side of the four-unit ASCII fast path, with a non-ASCII unit at every offset.
   for (size_t length = 0; length <= 12; length++) {
     for (size_t at = 0; at <= length; at++) {
       std::u16string source(length, u'x');

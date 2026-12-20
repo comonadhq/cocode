@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { getMessages, msg } from "gt-react-native";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import * as Atom from "effect/reactivity/Atom";
@@ -11,7 +12,7 @@ import {
   ReviewDraftDocument,
   pullRequestReviewKey,
   type ReviewDraft,
-} from "./pullRequestReviewDrafts";
+} from "@cocode/client-runtime/pull-request-review-drafts";
 import type { PullRequestParams } from "./usePullRequestDiff";
 
 const state = Atom.make<{
@@ -41,7 +42,9 @@ function load() {
     } catch {
       appAtomRegistry.set(state, {
         ...appAtomRegistry.get(state),
-        error: "Could not restore review drafts. Reopen this screen to retry.",
+        error: (await getMessages())(
+          msg("Could not restore review drafts. Reopen this screen to retry."),
+        ),
       });
       loading = null;
     }
@@ -69,7 +72,9 @@ async function persist() {
     } catch {
       appAtomRegistry.set(state, {
         ...appAtomRegistry.get(state),
-        error: "Drafts are kept in this session, but could not be saved on this device.",
+        error: (await getMessages())(
+          msg("Drafts are kept in this session, but could not be saved on this device."),
+        ),
       });
       return false;
     }

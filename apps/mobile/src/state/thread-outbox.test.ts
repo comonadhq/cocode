@@ -12,6 +12,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@cocode/contracts";
+import { mSource } from "gt-react-native";
 import { AtomRegistry } from "effect/reactivity";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
@@ -174,6 +175,7 @@ describe("thread outbox", () => {
     },
   );
 
+  // regression: #29729 Cursor runs its own Fast default when the turn carries no fastMode
   it("sends the Fast off the picker shows for a model without a Fast selection", () => {
     const cursor = { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2.5" };
     const providers = [
@@ -320,6 +322,42 @@ describe("thread outbox", () => {
     registry.dispose();
   });
 
+  it("composes concurrent modifications of one message instead of rejecting the later one", async () => {
+    const registry = AtomRegistry.make();
+    const stored = new Map<MessageId, QueuedThreadMessage>();
+    const manager = createThreadOutboxManager({
+      registry,
+      storage: {
+        load: async () => ({ messages: [], errors: [] }),
+        write: async (message) => {
+          stored.set(message.messageId, message);
+        },
+        remove: async () => undefined,
+      },
+    });
+    const message = queuedMessage({
+      messageId: "message-two-uploads",
+      createdAt: "2026-06-08T10:00:01.000Z",
+    });
+    await manager.enqueue(message);
+
+    // Two attachments finishing together each record their upload on the same message.
+    const results = await Promise.all([
+      manager.modify(message.messageId, (current) => ({ ...current, text: `${current.text} a` })),
+      manager.modify(message.messageId, (current) => ({ ...current, text: `${current.text} b` })),
+    ]);
+
+    expect(results).toEqual([true, true]);
+    const composed = { ...message, text: `${message.text} a b` };
+    expect(registry.get(manager.queuedMessagesByThreadKeyAtom)).toEqual({
+      "environment-1:thread-1": [composed],
+    });
+    expect(stored.get(message.messageId)).toEqual(composed);
+    await manager.remove(composed);
+    await expect(manager.modify(message.messageId, (current) => current)).resolves.toBe(false);
+    registry.dispose();
+  });
+
   it("rejects a stale revision before its payload reaches durable storage", async () => {
     const registry = AtomRegistry.make();
     const writes: string[] = [];
@@ -352,65 +390,6 @@ describe("thread outbox", () => {
     });
     registry.dispose();
   });
-
-  it.each(["replacement", "editing"] as const)(
-    "keeps the queued payload when %s takes ownership during an upload write",
-    async (winner) => {
-      const registry = AtomRegistry.make();
-      const writes: string[] = [];
-      let resumeWrite: () => void = () => {};
-      let signalWriteStarted: () => void = () => {};
-      const writeStarted = new Promise<void>((resolve) => {
-        signalWriteStarted = resolve;
-      });
-      const writeBarrier = new Promise<void>((resolve) => {
-        resumeWrite = resolve;
-      });
-      const manager = createThreadOutboxManager({
-        registry,
-        storage: {
-          load: async () => ({ messages: [], errors: [] }),
-          write: async (message) => {
-            writes.push(message.text);
-            if (message.text === "stale upload") {
-              signalWriteStarted();
-              await writeBarrier;
-            }
-          },
-          remove: async () => undefined,
-        },
-      });
-      const original = queuedMessage({
-        messageId: "message-write-race",
-        createdAt: "2026-06-08T10:00:01.000Z",
-      });
-      const replacement = { ...original, text: "newer edit" };
-      let ownsUpload = true;
-
-      await manager.enqueue(original);
-      const update = manager.update(
-        { ...original, text: "stale upload" },
-        manager.revisionOf(original.messageId),
-        () => ownsUpload,
-      );
-      await writeStarted;
-      const enqueue = winner === "replacement" ? manager.enqueue(replacement) : null;
-      if (winner === "editing") ownsUpload = false;
-      resumeWrite();
-
-      await expect(update).resolves.toBe(false);
-      expect(writes).toEqual(
-        winner === "replacement"
-          ? [original.text, "stale upload", replacement.text, replacement.text]
-          : [original.text, "stale upload", original.text],
-      );
-      await enqueue;
-      expect(registry.get(manager.queuedMessagesByThreadKeyAtom)).toEqual({
-        "environment-1:thread-1": [winner === "replacement" ? replacement : original],
-      });
-      registry.dispose();
-    },
-  );
 
   it("refuses to remove a message that was rewritten after the removal decision", async () => {
     const registry = AtomRegistry.make();
@@ -461,20 +440,22 @@ describe("thread outbox", () => {
   });
 
   it("gates a sending file message on the server's file support and limit", () => {
-    expect(
-      resolveThreadOutboxDispatchStep({
-        deliveryAction: "send",
-        fileAttachments: [{ name: "report.pdf", sizeBytes: 42 }],
-        serverConfig: { maxFileUploadBytes: undefined },
-      }),
-    ).toEqual({ step: "restore", reason: "This server does not support file attachments." });
-    expect(
-      resolveThreadOutboxDispatchStep({
-        deliveryAction: "send",
-        fileAttachments: [{ name: "big.zip", sizeBytes: 2 * 1024 * 1024 }],
-        serverConfig: { maxFileUploadBytes: 1024 * 1024 },
-      }),
-    ).toEqual({ step: "restore", reason: "'big.zip' exceeds the 1 MB attachment limit." });
+    const unsupported = resolveThreadOutboxDispatchStep({
+      deliveryAction: "send",
+      fileAttachments: [{ name: "report.pdf", sizeBytes: 42 }],
+      serverConfig: { maxFileUploadBytes: undefined },
+    });
+    expect(unsupported.step === "restore" && unsupported.reason(mSource)).toBe(
+      "This server does not support file attachments.",
+    );
+    const oversized = resolveThreadOutboxDispatchStep({
+      deliveryAction: "send",
+      fileAttachments: [{ name: "big.zip", sizeBytes: 2 * 1024 * 1024 }],
+      serverConfig: { maxFileUploadBytes: 1024 * 1024 },
+    });
+    expect(oversized.step === "restore" && oversized.reason(mSource)).toBe(
+      "'big.zip' exceeds the 1 MB attachment limit.",
+    );
     expect(
       resolveThreadOutboxDispatchStep({
         deliveryAction: "send",
@@ -653,24 +634,7 @@ describe("thread outbox", () => {
     ).toBe(true);
   });
 
-  it("[control:sync-fix-50676] returns rejected mode changes to the draft and retries disconnected saves", () => {
-    const action = (error: Error) =>
-      resolveThreadOutboxFailureAction({
-        stage: "settings-sync",
-        error,
-        interrupted: false,
-      });
-    expect(
-      action(
-        new OrchestrationDispatchCommandError({
-          message: "Command message-1:runtime-mode was previously rejected",
-        }),
-      ),
-    ).toBe("restore");
-    expect(action(new Error("Socket is not connected"))).toBe("retry");
-  });
-
-  it("retries transport failures but drops deterministic command failures", () => {
+  it("[control:sync-fix-50676] retries transport failures but drops deterministic command failures", () => {
     expect(shouldRetryThreadOutboxDelivery(new Error("Socket is not connected"))).toBe(true);
     expect(
       shouldRetryThreadOutboxDelivery({
@@ -692,6 +656,21 @@ describe("thread outbox", () => {
         }),
       ),
     ).toBe(false);
+  });
+
+  it("does not resend a settings change the server already rejected", () => {
+    // A rejected command ID is answered from its receipt forever, so retrying it never succeeds.
+    const rejected = new OrchestrationDispatchCommandError({
+      message:
+        "Command message-1:runtime-mode was previously rejected: Failed to dispatch orchestration command thread.runtime-mode.set (message-1:runtime-mode).",
+    });
+    expect(
+      resolveThreadOutboxFailureAction({
+        stage: "settings-sync",
+        error: rejected,
+        interrupted: false,
+      }),
+    ).toBe("restore");
   });
 
   it("retries every in-flight transport failure by tag, not by message text", () => {

@@ -8,18 +8,11 @@ import WidgetKit
 
 @ExpoModule("CoCodeNativeControls")
 public final class CoCodeNativeControlsModule: Module {
-  private struct ImageGallery {
-    let urls: [URL?]
-    let titles: [String]
-    let selectedIndex: Int
-    let sourceIdentifiers: [String]
-  }
-
   private let presentationSources = CoCodePresentationSources()
   private var videoPresentation: CoCodeNativeVideoPresentation?
   private var filePresentation: CoCodeNativeFilePresentation?
   private var imageViewer: CoCodeNativeImageViewer?
-  private var dismissingImageViewer = false
+  /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
 
@@ -51,8 +44,8 @@ public final class CoCodeNativeControlsModule: Module {
       Prop("tabs") { (view: CoCodeSidebarTabBarView, value: [String]) in view.tabs = value }
       Prop("selectedTab") { (view: CoCodeSidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: CoCodeSidebarTabBarView, value: UIColor) in view.selectedColor = value }
-      Prop("composeLabel") { (view: CoCodeSidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("showsCompose") { (view: CoCodeSidebarTabBarView, value: Bool) in view.showsCompose = value }
+      Prop("composeLabel") { (view: CoCodeSidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("compact") { (view: CoCodeSidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: CoCodeSidebarTabBarView, value: String) in view.appearance = value }
     }
@@ -91,21 +84,28 @@ public final class CoCodeNativeControlsModule: Module {
                            identifier: identifier, promise: promise)
     }.runOnQueue(.main)
 
+    // A nil URL is still resolving in JS and arrives later through updateFile.
     AsyncFunction("presentFiles") { (urls: [URL?], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, promise: Promise) in
       guard !urls.isEmpty, urls.count == titles.count, urls.count == sourceIdentifiers.count,
         urls.indices.contains(selectedIndex)
       else {
         throw URLError(.badURL)
       }
-      try MainActor.assumeIsolated {
-        let gallery = ImageGallery(
-          urls: urls,
-          titles: titles,
-          selectedIndex: selectedIndex,
-          sourceIdentifiers: sourceIdentifiers
-        )
-        try self.presentImages(gallery, identifier: identifier, promise: promise)
-      }
+      // A viewer still animating closed must not block the next one, as Quick Look's error alert did.
+      self.imageViewer?.finishImmediately()
+      guard self.filePresentation == nil, self.videoPresentation == nil,
+        let presenter = self.appContext?.utilities?.currentViewController()
+      else { throw URLError(.cannotLoadFromNetwork) }
+      let viewer = CoCodeNativeImageViewer(
+        identifier: identifier, sources: self.presentationSources, sourceIdentifiers: sourceIdentifiers,
+        onFinish: { [weak self] in self?.setFinishedFilePreview(identifier) },
+        completion: { [weak self] error in
+          if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
+          if let error { promise.reject(error) } else { promise.resolve(nil) }
+        }
+      )
+      self.imageViewer = viewer
+      viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
 
     // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
@@ -114,10 +114,9 @@ public final class CoCodeNativeControlsModule: Module {
       self.filePreviewActivity.withLock { self.finishedFilePreview == identifier }
     }
 
+    // A nil URL marks the item as one that could not be resolved.
     AsyncFunction("updateFile") { (identifier: String, index: Int, url: URL?) in
-      MainActor.assumeIsolated {
-        if self.imageViewer?.identifier == identifier { self.imageViewer?.update(index: index, url: url) }
-      }
+      if self.imageViewer?.identifier == identifier { self.imageViewer?.update(index: index, url: url) }
     }.runOnQueue(.main)
 
     OnDestroy {
@@ -136,10 +135,6 @@ public final class CoCodeNativeControlsModule: Module {
       Prop("identifier") { (view: CoCodePresentationSourceView, identifier: String) in
         view.sources = self.presentationSources
         view.identifier = identifier
-      }
-      Prop("galleryIdentifier") { (view: CoCodePresentationSourceView, identifier: String?) in
-        view.sources = self.presentationSources
-        view.galleryIdentifier = identifier
       }
     }
 
@@ -164,11 +159,8 @@ public final class CoCodeNativeControlsModule: Module {
     }.runOnQueue(.main)
 
     // Photos names the asset itself, so iOS ignores the Android display name.
-    AsyncFunction("saveImageToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
-      Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .photo, promise: promise)
-    }
-    AsyncFunction("saveVideoToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
-      Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .video, promise: promise)
+    AsyncFunction("saveToMediaLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
+      Self.saveToMediaLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
     }
 
     AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in
@@ -302,7 +294,7 @@ public final class CoCodeNativeControlsModule: Module {
     let isPlayableURL = url.isFileURL
       ? FileManager.default.isReadableFile(atPath: url.path)
       : (["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil)
-    guard videoPresentation == nil, filePresentation == nil, imageViewer == nil, !dismissingImageViewer,
+    guard videoPresentation == nil, filePresentation == nil, imageViewer == nil,
       let presenter = appContext?.utilities?.currentViewController(),
       isPlayableURL
     else {
@@ -332,7 +324,7 @@ public final class CoCodeNativeControlsModule: Module {
 
   private func makeFilePresentation(sourceIdentifier: String, identifier: String,
                                     promise: Promise) throws -> CoCodeNativeFilePresentation {
-    guard filePresentation == nil, videoPresentation == nil, imageViewer == nil, !dismissingImageViewer,
+    guard filePresentation == nil, videoPresentation == nil, imageViewer == nil,
       appContext?.utilities?.currentViewController() != nil
     else { throw URLError(.cannotLoadFromNetwork) }
     let file = CoCodeNativeFilePresentation(
@@ -358,60 +350,13 @@ public final class CoCodeNativeControlsModule: Module {
     file.present(url: url, title: title, from: presenter)
   }
 
-  @MainActor
-  private func presentImages(_ gallery: ImageGallery, identifier: String, promise: Promise) throws {
-    let previous = imageViewer
-    guard filePresentation == nil, videoPresentation == nil,
-      let presenter = previous?.presenter ?? appContext?.utilities?.currentViewController()
-    else { throw URLError(.cannotLoadFromNetwork) }
-    let viewer = CoCodeNativeImageViewer(
-      identifier: identifier,
-      sources: presentationSources,
-      sourceIdentifiers: gallery.sourceIdentifiers,
-      urls: gallery.urls,
-      titles: gallery.titles,
-      selectedIndex: gallery.selectedIndex,
-      presenter: presenter,
-      onFinish: { [weak self] in
-        if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
-        self?.setFinishedFilePreview(identifier)
-        promise.resolve(nil)
-      }
-    )
-    imageViewer = viewer
-    if dismissingImageViewer {
-      previous?.finishImmediately()
-    } else if let previous {
-      dismissingImageViewer = true
-      previous.finishImmediately { [weak self] in
-        self?.dismissingImageViewer = false
-        self?.showImageViewer()
-      }
-    } else {
-      showImageViewer()
-    }
-  }
-
-  @MainActor
-  private func showImageViewer() {
-    guard let viewer = imageViewer else { return }
-    guard let presenter = viewer.presenter, presenter.viewIfLoaded?.window != nil,
-      presenter.presentedViewController == nil else {
-      viewer.finishImmediately()
-      return
-    }
-    viewer.present(from: presenter)
-  }
-
-  @MainActor
   private func dismissFilePresentation(identifier: String) {
     if filePresentation?.identifier == identifier { filePresentation?.dismiss() }
     if imageViewer?.identifier == identifier { imageViewer?.dismiss() }
   }
 
-  private static func saveMediaToLibrary(
-    url: URL, mimeType: String, name: String, type: PHAssetResourceType, promise: Promise
-  ) {
+  private static func saveToMediaLibrary(url: URL, mimeType: String, name: String, promise: Promise) {
+    let isVideo = mimeType.hasPrefix("video/")
     PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
       guard status == .authorized || status == .limited else {
         promise.reject(NSError(
@@ -425,7 +370,8 @@ public final class CoCodeNativeControlsModule: Module {
         let options = PHAssetResourceCreationOptions()
         options.uniformTypeIdentifier = UTType(mimeType: mimeType)?.identifier
         options.originalFilename = name
-        PHAssetCreationRequest.forAsset().addResource(with: type, fileURL: url, options: options)
+        PHAssetCreationRequest.forAsset().addResource(
+          with: isVideo ? .video : .photo, fileURL: url, options: options)
       }, completionHandler: { saved, error in
         if saved {
           promise.resolve(nil)
@@ -433,7 +379,7 @@ public final class CoCodeNativeControlsModule: Module {
           promise.reject(error ?? NSError(
             domain: "CoCodeNativePhotos",
             code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "Photos could not save this file."]
+            userInfo: [NSLocalizedDescriptionKey: isVideo ? "Photos could not save this video." : "Photos could not save this image."]
           ))
         }
       })
