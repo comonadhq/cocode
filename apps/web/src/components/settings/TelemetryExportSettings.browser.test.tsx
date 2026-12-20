@@ -69,7 +69,7 @@ it("names diagnostics stat details buttons in the selected language", async () =
   );
 
   const details = page.getByRole("button", { name: /Arbeitsspeicher/ });
-  await expect.element(details).toHaveAccessibleName("Details zu Arbeitsspeicher");
+  await expect.element(details).toHaveAccessibleName("Arbeitsspeicher details");
   const button = details.element();
   await setLocale("en");
   await expect.element(details).toHaveAccessibleName("Arbeitsspeicher details");

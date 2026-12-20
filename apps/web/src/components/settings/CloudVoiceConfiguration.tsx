@@ -134,7 +134,17 @@ export function OpenRouterDictationModel({
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const canUse = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const [models, reload] = useCloudRead(canUse ? prepared : null, getCloudSpeechModels);
-  const listed = AsyncResult.isSuccess(models) ? (models.value?.models ?? null) : null;
+  const [cached, setCached] = useState<{
+    readonly environmentId: EnvironmentPresentation["environmentId"];
+    readonly models: ReadonlyArray<CloudSpeechModel>;
+  } | null>(null);
+  const fresh = AsyncResult.isSuccess(models) ? (models.value?.models ?? null) : null;
+  if (fresh && (cached?.environmentId !== environmentId || cached.models !== fresh)) {
+    setCached({ environmentId, models: fresh });
+  } else if (cached && cached.environmentId !== environmentId) {
+    setCached(null);
+  }
+  const listed = fresh ?? (cached?.environmentId === environmentId ? cached.models : null);
   if (listed)
     return (
       <ModelPicker

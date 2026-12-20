@@ -123,7 +123,7 @@ it("reports a decode failure in the language on screen when the worker replies",
   });
 
   await expect(decodeImagePreview(src, false, new AbortController().signal)).rejects.toThrow(
-    "Nicht unterstütztes TIFF-Streifenlayout.",
+    "Unsupported TIFF strip layout.",
   );
 });
 

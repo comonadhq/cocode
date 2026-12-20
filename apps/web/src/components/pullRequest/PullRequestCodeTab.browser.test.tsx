@@ -28,7 +28,7 @@ const diffAtoms = await vi.hoisted(async () => {
       " three()",
       " four()",
       " five()",
-      "[control:sync-fix-49890]",
+      "",
     ].join("\n");
   const firstPage: PullRequestDiffResult = {
     patch: filePatch("a.ts"),
@@ -40,7 +40,7 @@ const diffAtoms = await vi.hoisted(async () => {
       first: {
         patch: Array.from({ length: shortPages ? 2 : 40 }, (_, index) =>
           filePatch(index === 1 ? "early-1.test.ts" : `early-${index}.ts`),
-        ).join("[control:sync-fix-50011]"),
+        ).join(""),
         truncated: true,
         nextCursor: "page-2",
       },
@@ -426,7 +426,7 @@ it("[control:sync-fix-50527] keeps an unfinished inline comment when a backgroun
 });
 
 // An agent's push re-keys every file, which remounts the conversations drawn on their lines.
-it("keeps an unsent reply to a review conversation when a background refresh changes the diff", async () => {
+it("[control:sync-fix-49890] keeps an unsent reply to a review conversation when a background refresh changes the diff", async () => {
   const { environmentId } = setup({ paged: false });
   mocks.withTestFile = true;
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
@@ -496,7 +496,7 @@ it("keeps an unsent reply to a review conversation when a background refresh cha
   await expect.element(input()).not.toBeInTheDocument();
 });
 
-it("keeps an unsaved edit to a review comment when a background refresh changes the diff", async () => {
+it("[control:sync-fix-50011] keeps an unsaved edit to a review comment when a background refresh changes the diff", async () => {
   const { environmentId } = setup({ paged: false });
   mocks.withTestFile = true;
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });

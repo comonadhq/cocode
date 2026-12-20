@@ -47,10 +47,10 @@ describe("restoring pasted Markdown links", () => {
     {
       case: "bare web addresses that URL normalization rewrites",
       plain:
-        "See https://code.comonad.co.uk, https://de.wikipedia.org/wiki/Straße, https://CoCode.CODES/docs, https://code.comonad.co.uk:443/docs, http://code.comonad.co.uk:80/docs, https://code.comonad.co.uk?q=1, and https://code.comonad.co.uk#top.",
-      html: '<p>See <a href="https://code.comonad.co.uk/">https://code.comonad.co.uk</a>, <a href="https://de.wikipedia.org/wiki/Stra%C3%9Fe">https://de.wikipedia.org/wiki/Straße</a>, <a href="https://code.comonad.co.uk/docs">https://CoCode.CODES/docs</a>, <a href="https://code.comonad.co.uk/docs">https://code.comonad.co.uk:443/docs</a>, <a href="http://code.comonad.co.uk/docs">http://code.comonad.co.uk:80/docs</a>, <a href="https://code.comonad.co.uk/?q=1">https://code.comonad.co.uk?q=1</a>, and <a href="https://code.comonad.co.uk/#top">https://code.comonad.co.uk#top</a>.</p>',
+        "See https://code.comonad.co.uk, https://de.wikipedia.org/wiki/Straße, https://CODE.COMONAD.CO.UK/docs, https://code.comonad.co.uk:443/docs, http://code.comonad.co.uk:80/docs, https://code.comonad.co.uk?q=1, and https://code.comonad.co.uk#top.",
+      html: '<p>See <a href="https://code.comonad.co.uk/">https://code.comonad.co.uk</a>, <a href="https://de.wikipedia.org/wiki/Stra%C3%9Fe">https://de.wikipedia.org/wiki/Straße</a>, <a href="https://code.comonad.co.uk/docs">https://CODE.COMONAD.CO.UK/docs</a>, <a href="https://code.comonad.co.uk/docs">https://code.comonad.co.uk:443/docs</a>, <a href="http://code.comonad.co.uk/docs">http://code.comonad.co.uk:80/docs</a>, <a href="https://code.comonad.co.uk/?q=1">https://code.comonad.co.uk?q=1</a>, and <a href="https://code.comonad.co.uk/#top">https://code.comonad.co.uk#top</a>.</p>',
       expected:
-        "See https://code.comonad.co.uk, https://de.wikipedia.org/wiki/Straße, https://CoCode.CODES/docs, https://code.comonad.co.uk:443/docs, http://code.comonad.co.uk:80/docs, https://code.comonad.co.uk?q=1, and https://code.comonad.co.uk#top.",
+        "See https://code.comonad.co.uk, https://de.wikipedia.org/wiki/Straße, https://CODE.COMONAD.CO.UK/docs, https://code.comonad.co.uk:443/docs, http://code.comonad.co.uk:80/docs, https://code.comonad.co.uk?q=1, and https://code.comonad.co.uk#top.",
     },
     {
       case: "links inside a numbered list whose plain text writes the numbers",

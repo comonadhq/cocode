@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
@@ -172,13 +173,29 @@ export function ServerUpdatesAction({
   const serverConfigs = useServerConfigs();
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
-  const eligible = targets.filter(
-    (target) =>
-      target.selfUpdate !== null &&
-      (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
-      managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
-        undefined,
-  );
+  const eligible = targets.filter((target) => {
+    if (
+      target.selfUpdate === null ||
+      (target.selfUpdate === "desktop-managed" && !target.desktopAppUpdate)
+    ) {
+      return false;
+    }
+    const config = serverConfigs.get(target.environmentId);
+    if (managedUpdatesDenial(config?.managedPolicy, messages) !== undefined) {
+      return false;
+    }
+    const serverVersion = config?.environment.serverVersion;
+    if (serverVersion !== undefined && target.channel === undefined) {
+      const serverChannel = cliReleaseChannelOf(serverVersion);
+      if (
+        serverChannel !== cliReleaseChannelOf(target.targetVersion) &&
+        (target.selfUpdate !== "desktop-managed" || serverChannel === "stable")
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
   const handleUpdate = async () => {
     if (pending.current) return;
     pending.current = true;

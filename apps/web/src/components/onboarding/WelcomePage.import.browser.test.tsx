@@ -538,9 +538,8 @@ it("[control:sync-welcome-49783-750613] cancels a late install start only after 
   state.startInstall.mockReturnValueOnce(start.promise.then((value) => AsyncResult.success(value)));
   await using _screen = await mountWelcome();
   await vi.waitFor(() => button("Set up"));
-  await click("Set up");
   expect(state.startInstall).not.toHaveBeenCalled();
-  await click("Install");
+  await click("Set up");
   const instanceId = readyClaude.instanceId;
   expect(state.startInstall.mock.calls).toEqual([
     [{ environmentId: primaryId, input: { instanceId } }],

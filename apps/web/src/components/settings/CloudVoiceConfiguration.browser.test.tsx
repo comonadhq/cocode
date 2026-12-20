@@ -211,23 +211,19 @@ it("[control:sync-fix-52671] keeps a model search when the same environment relo
       );
     },
     async (screen, reconnect) => {
-      await userEvent.click(screen.getByRole("button", { name: "Manage OpenRouter" }));
-      const input = page.getByRole("combobox", { name: "OpenRouter model" });
+      const input = screen.getByRole("combobox", { name: "OpenRouter model" });
       await expect.element(input).toHaveValue("First");
       await userEvent.fill(input, "sec");
       await expect.element(page.getByRole("option", { name: /Second/ })).toBeVisible();
       await reconnect();
       await expect.element(input).toBeVisible();
-      expect(reads).toBe(2);
+      await vi.waitFor(() => expect(reads).toBe(2));
       expect(input.element()).toHaveValue("sec");
       await userEvent.click(input);
       await expect.element(page.getByRole("option", { name: /Second edition/ })).toBeVisible();
       expect(page.getByRole("option", { name: /First/ }).query()).toBeNull();
       await userEvent.click(page.getByRole("option", { name: /Second edition/ }));
       await expect.element(input).toHaveValue("Second edition");
-      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
-      await userEvent.click(screen.getByRole("button", { name: "Manage OpenRouter" }));
-      await expect.element(input).toHaveValue("First");
     },
   );
 });

@@ -1397,6 +1397,7 @@ export function ThemeEditorPanel({
                   <T>Shared CSS</T>
                 </p>
                 <ThemeCssEditor
+                  ariaLabel={gt`Shared CSS`}
                   value={cssDraft.css ?? ""}
                   onChange={(value) => setCssDraft({ ...cssDraft, css: value })}
                 />
@@ -1406,6 +1407,7 @@ export function ThemeEditorPanel({
                   {activeAppearance === "light" ? gt`Light CSS` : gt`Dark CSS`}
                 </p>
                 <ThemeCssEditor
+                  ariaLabel={activeAppearance === "light" ? gt`Light CSS` : gt`Dark CSS`}
                   value={cssDraft.cssVariants?.[activeAppearance] ?? ""}
                   onChange={(value) =>
                     setCssDraft({

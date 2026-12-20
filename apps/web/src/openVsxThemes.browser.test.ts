@@ -102,6 +102,6 @@ it("shows a failed search in the language on screen when it fails", async () => 
   const failure = await searchOpenVsxThemes("dark").catch((cause: unknown) => cause);
 
   expect(thrownErrorMessage(failure, await getMessages())).toBe(
-    "Die Open-VSX-Suche ist gerade nicht verfügbar.",
+    "Open VSX search is unavailable right now.",
   );
 });

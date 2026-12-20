@@ -39,6 +39,14 @@ function isStateStorage(
   );
 }
 
+export function browserStorage(): StateStorage {
+  try {
+    return globalThis.window?.localStorage ?? globalThis.localStorage ?? createMemoryStorage();
+  } catch {
+    return createMemoryStorage();
+  }
+}
+
 export function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
   if (!isStateStorage(storage)) return createMemoryStorage();
   const fallback = createMemoryStorage();

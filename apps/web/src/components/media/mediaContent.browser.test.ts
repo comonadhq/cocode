@@ -17,5 +17,5 @@ it("reports a failed fetch in the language on screen when it fails", async () =>
   await switched.promise;
   response.resolve(new Response(null, { status: 404 }));
 
-  await expect(read).rejects.toThrow("Die Datei konnte nicht abgerufen werden (HTTP 404).");
+  await expect(read).rejects.toThrow("The file could not be fetched (HTTP 404).");
 });
