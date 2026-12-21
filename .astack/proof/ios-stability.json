@@ -68,6 +68,10 @@
       "obligation": "IOS-RECOVERY"
     },
     {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+      "obligation": "RELAY-RECOVERY"
+    },
+    {
       "path": ".astack/ios-stability-contract.md",
       "obligation": "IOS-FAULTS"
     },
@@ -231,6 +235,7 @@
         "IOS-RESUME",
         "AUTH-CONNECT-WAIT-REEXCHANGE",
         "IOS-RECOVERY",
+        "RELAY-RECOVERY",
         "IOS-FAULTS",
         "IOS-MODEL-SHEET",
         "RELAY-DIRECTORY",

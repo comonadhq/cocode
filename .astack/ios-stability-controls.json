@@ -9,6 +9,7 @@
     "packages/client-runtime/stories/Authorization.story.ts",
     "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
     "apps/mobile/src/native/sheet-surface.test.ts",
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
     "infra/relay/src/environments/HostRequests.test.ts",
     "infra/relay/src/deploymentConfig.test.ts"
   ],
@@ -49,6 +50,19 @@
         "sync-fix-53817-legacy",
         "sync-fix-53062-learn",
         "sync-fix-48446-route"
+      ]
+    },
+    {
+      "criterion": "RELAY-RECOVERY",
+      "controls": [
+        "sync-fix-51568",
+        "sync-fix-51568-spawn",
+        "sync-fix-51568-exit",
+        "sync-fix-51568-watchdog",
+        "sync-fix-51572",
+        "sync-fix-51572-startup",
+        "sync-fix-53062-handoff",
+        "s2-runtime-policy-guard"
       ]
     },
     {

@@ -631,7 +631,7 @@ describe("CloudManagedEndpointRuntime", () => {
           );
         } else {
           yield* TestClock.adjust(Duration.minutes(3));
-          expect(fixture.spawned).toHaveLength(3);
+          expect(fixture.killed).toContain(801);
         }
       }
       expect(requirePresent(fixture.spawned[1]).args.slice(-3)).toEqual([
@@ -640,6 +640,7 @@ describe("CloudManagedEndpointRuntime", () => {
         "run",
       ]);
       expect(yield* Queue.take(fixture.started)).toBe(2);
+      expect(fixture.spawned).toHaveLength(3);
       expect(requirePresent(fixture.spawned[2]).args).not.toContain("--protocol");
       yield* fixture.observe(runtime, 2, quicDialWarning.repeat(29));
       expect(fixture.spawned).toHaveLength(3);

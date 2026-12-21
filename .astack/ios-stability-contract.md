@@ -8,6 +8,7 @@
 - [criterion:IOS-RESUME] The `list` operation takes a refresh mode and updates `RelayEnvironmentDiscoveryState`. One foreground pass reads one list and requests each host status once. Only the current owner and registry can publish a reply.
 - [criterion:AUTH-CONNECT-WAIT-REEXCHANGE] Given an environment, session and device key, `exchangeDpopToken` reuses a live waiting credential. Each host check uses a fresh proof. Approval permits one socket. Denial prevents access.
 - [criterion:IOS-RECOVERY] A route change can restore an authorized connection. A late result cannot give access to another session or restore a removed environment.
+- [criterion:RELAY-RECOVERY] The managed connector respects transport policy and shuts down on handoff. It can switch from QUIC to HTTP/2. A failed HTTP/2 registration restores automatic transport.
 - [criterion:IOS-MODEL-SHEET] On iOS, `formSheetDetents` returns only full height for an initial fraction above 0.9. Lower stops remain available through 0.9.
 - [criterion:RELAY-DIRECTORY] The `verifiedDigests` operation returns only the digest of an eligible address for an allowed account. Each approval permits one link.
 - [criterion:RELAY-PREFLIGHT] Only production uses the hosted database. Before the first migration write, `applyRelayMigrations` must call the directory with the Worker role.
