@@ -7,7 +7,10 @@
     "apps/mobile/src/i18n/I18nProvider.test.tsx",
     "packages/client-runtime/src/relay/discovery.test.ts",
     "packages/client-runtime/stories/Authorization.story.ts",
-    "packages/client-runtime/stories/ConnectionLifecycle.story.ts"
+    "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
+    "apps/mobile/src/native/sheet-surface.test.ts",
+    "infra/relay/src/environments/HostRequests.test.ts",
+    "infra/relay/src/deploymentConfig.test.ts"
   ],
   "links": [
     {
@@ -57,6 +60,22 @@
         "relay-resume",
         "auth-connect-wait-reexchange"
       ]
+    },
+    {
+      "criterion": "IOS-MODEL-SHEET",
+      "controls": ["ios-model-sheet"]
+    },
+    {
+      "criterion": "RELAY-DIRECTORY",
+      "controls": [
+        "relay-verified-host",
+        "relay-directory-owner",
+        "post-140-host-request-single-claim"
+      ]
+    },
+    {
+      "criterion": "RELAY-PREFLIGHT",
+      "controls": ["relay-prod-only-stage", "relay-directory-deploy"]
     }
   ]
 }

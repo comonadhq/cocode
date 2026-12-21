@@ -90,6 +90,62 @@
     {
       "path": ".astack/models/IosStability.cfg",
       "obligation": "IOS-FAULTS"
+    },
+    {
+      "path": "apps/mobile/src/native/sheet-surface.ts",
+      "obligation": "IOS-MODEL-SHEET"
+    },
+    {
+      "path": "apps/mobile/src/native/sheet-surface.test.ts",
+      "obligation": "IOS-MODEL-SHEET"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.ts",
+      "obligation": "RELAY-DIRECTORY"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.test.ts",
+      "obligation": "RELAY-DIRECTORY"
+    },
+    {
+      "path": "infra/relay/scripts/provision-host-request-directory.sql",
+      "obligation": "RELAY-DIRECTORY"
+    },
+    {
+      "path": "infra/relay/scripts/migrate-postgres.ts",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "infra/relay/alchemy.run.ts",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "infra/relay/README.md",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "infra/relay/src/deploymentConfig.test.ts",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "infra/relay/src/persistence/pgliteRelayDb.testkit.ts",
+      "obligation": "RELAY-PREFLIGHT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Sheet.tsx",
+      "obligation": "IOS-MODEL-SHEET"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/route-options.ts",
+      "obligation": "IOS-MODEL-SHEET"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace-inspector-sheet.tsx",
+      "obligation": "IOS-MODEL-SHEET"
     }
   ],
   "domain": {
@@ -99,7 +155,13 @@
       "path": "packages/client-runtime/src/relay/discovery.ts",
       "symbol": "RelayEnvironmentDiscovery"
     },
-    "terms": ["Relay", "Waiting credential", "Connect device approval", "Component sheet"],
+    "terms": [
+      "Relay",
+      "Waiting credential",
+      "Connect device approval",
+      "Component sheet",
+      "Route sheet"
+    ],
     "invariants": [
       {
         "name": "Translation starts before the catalog can format a connection message.",
@@ -132,6 +194,18 @@
       {
         "name": "A device needs approval to connect.",
         "modelRef": "ConnectWaitConnectedTrusted"
+      },
+      {
+        "name": "The picker has one stop if its initial height exceeds 90 percent.",
+        "modelRef": "DistinctStops"
+      },
+      {
+        "name": "Only a verified address for an eligible account can match a request.",
+        "modelRef": "VerifiedOnly"
+      },
+      {
+        "name": "The hosted database must support the directory before a migration write.",
+        "modelRef": "DirectoryRequired"
       }
     ],
     "adrs": [
@@ -142,6 +216,10 @@
       {
         "file": "docs/adr/0020-connect-device-trust-lives-in-the-environment.md",
         "decision": "D6"
+      },
+      {
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "decision": "D4"
       }
     ],
     "controls": {
@@ -153,14 +231,17 @@
         "IOS-RESUME",
         "AUTH-CONNECT-WAIT-REEXCHANGE",
         "IOS-RECOVERY",
-        "IOS-FAULTS"
+        "IOS-FAULTS",
+        "IOS-MODEL-SHEET",
+        "RELAY-DIRECTORY",
+        "RELAY-PREFLIGHT"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "A saved client can start and resume with its own session and present Profile independently of navigation."
+      "contract": "The client can recover its session and present sheets. The relay matches verified requests without direct access to account records."
     },
     "objects": [
       {
@@ -196,6 +277,27 @@
         "link": {
           "path": "packages/client-runtime/src/authorization/service.ts",
           "symbol": "exchangeDpopToken"
+        }
+      },
+      {
+        "name": "Route sheet",
+        "link": {
+          "path": "apps/mobile/src/native/sheet-surface.ts",
+          "symbol": "formSheetDetents"
+        }
+      },
+      {
+        "name": "Verified address",
+        "link": {
+          "path": "infra/relay/src/environments/HostRequests.ts",
+          "symbol": "verifiedDigests"
+        }
+      },
+      {
+        "name": "Hosted migration",
+        "link": {
+          "path": "infra/relay/scripts/migrate-postgres.ts",
+          "symbol": "applyRelayMigrations"
         }
       }
     ],
@@ -249,6 +351,36 @@
           "symbol": "exchangeDpopToken"
         },
         "effects": ["clock", "network"]
+      },
+      {
+        "name": "formSheetDetents",
+        "from": "Route sheet",
+        "to": "Route sheet",
+        "link": {
+          "path": "apps/mobile/src/native/sheet-surface.ts",
+          "symbol": "formSheetDetents"
+        },
+        "effects": []
+      },
+      {
+        "name": "verifiedDigests",
+        "from": "Verified address",
+        "to": "Verified address",
+        "link": {
+          "path": "infra/relay/src/environments/HostRequests.ts",
+          "symbol": "verifiedDigests"
+        },
+        "effects": ["network", "clock"]
+      },
+      {
+        "name": "applyRelayMigrations",
+        "from": "Hosted migration",
+        "to": "Hosted migration",
+        "link": {
+          "path": "infra/relay/scripts/migrate-postgres.ts",
+          "symbol": "applyRelayMigrations"
+        },
+        "effects": ["network", "fs-read"]
       }
     ],
     "composites": [],
@@ -298,11 +430,12 @@
     "typedWitness": ".astack/ios-stability-contract.md"
   },
   "abstraction": {
-    "hides": "The client owns initialization, sheet presentation, session recovery, discovery and pending approval state.",
+    "hides": "The client owns initialization, sheet presentation, session recovery, discovery and pending approval state. The native sheet owns stop selection. The database owns address eligibility.",
     "callersKnow": [
       "A temporary error permits another session read.",
       "An explicit refresh after a registration change needs a fresh list.",
-      "The host decides when to admit the device."
+      "The host decides when to admit the device.",
+      "The database owner must provision the directory before the first hosted deployment."
     ],
     "deletionTest": "Without the ownership comparison, a late list can restore entries after a sign-out.",
     "alternatives": [
@@ -313,6 +446,14 @@
       {
         "name": "Request a credential on every host check",
         "rejectedBecause": "The waiting device would make 150 relay requests during one credential lifetime."
+      },
+      {
+        "name": "Read the account table as the Worker",
+        "rejectedBecause": "The role lacks access. Row security also hides all accounts from ordinary readers."
+      },
+      {
+        "name": "Remove only the nested navigator",
+        "rejectedBecause": "The same drag still stalls the picker with both adjacent stops."
       }
     ],
     "relation": [
@@ -350,6 +491,27 @@
           "symbol": "exchangeDpopToken"
         },
         "modelAction": "ConnectWaitCheck"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/native/sheet-surface.ts",
+          "symbol": "formSheetDetents"
+        },
+        "modelAction": "ModelSheet"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/environments/HostRequests.ts",
+          "symbol": "verifiedDigests"
+        },
+        "modelAction": "DirectoryLookup"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/scripts/migrate-postgres.ts",
+          "symbol": "applyRelayMigrations"
+        },
+        "modelAction": "Deploy"
       }
     ],
     "omitted": [
@@ -363,7 +525,10 @@
     "bounds": [
       "Two owner generations represent an account or registry change. One list can overlap that change.",
       "Two wake signals can precede one request. A temporary read can recover.",
-      "One independent host has a three-tick credential lifetime and a five-tick horizon."
+      "One independent host has a three-tick credential lifetime and a five-tick horizon.",
+      "Six whole percentages represent normal, boundary and near-full heights.",
+      "Directory access can work, fail or filter rows. The account list and eligibility each have two values.",
+      "The model examines the independent sheet, lookup and migration operations separately from the session lifecycle."
     ],
     "fairness": [],
     "invariants": [
@@ -376,24 +541,51 @@
       "SingleList",
       "ConnectWaitNoMintWhileHeld",
       "ConnectWaitOneMintPerRequest",
-      "ConnectWaitConnectedTrusted"
+      "ConnectWaitConnectedTrusted",
+      "DistinctStops",
+      "VerifiedOnly",
+      "DirectoryRequired"
     ],
     "properties": []
   },
-  "negative": {
-    "file": ".astack/models/IosStability.tla",
-    "action": "Reply",
-    "original": "  /\\ published' = IF request = owner THEN request ELSE published",
-    "replacement": "  /\\ published' = request",
-    "defect": "Accepting a stale reply publishes a previous owner after an account change.",
-    "expect": {
-      "kind": "invariant",
-      "name": "CurrentOwner"
+  "negative": [
+    {
+      "file": ".astack/models/IosStability.tla",
+      "action": "Reply",
+      "original": "  /\\ published' = IF request = owner THEN request ELSE published",
+      "replacement": "  /\\ published' = request",
+      "defect": "Accepting a stale reply publishes a previous owner after an account change.",
+      "expect": {
+        "kind": "invariant",
+        "name": "CurrentOwner"
+      }
+    },
+    {
+      "file": ".astack/models/IosStability.tla",
+      "action": "ModelSheet",
+      "original": "                    stops |-> IF initial > 90 THEN {100} ELSE {initial, 100}]",
+      "replacement": "                    stops |-> {initial, 100}]",
+      "defect": "A near-full stop reintroduces the status bar transition during a drag.",
+      "expect": {
+        "kind": "invariant",
+        "name": "DistinctStops"
+      }
+    },
+    {
+      "file": ".astack/models/IosStability.tla",
+      "action": "DirectoryLookup",
+      "original": "                  ELSE IF eligible THEN \"digest\" ELSE \"empty\"",
+      "replacement": "                  ELSE \"digest\"",
+      "defect": "An unverified account can match a host request.",
+      "expect": {
+        "kind": "invariant",
+        "name": "VerifiedOnly"
+      }
     }
-  },
+  ],
   "limits": [
     "This finite model proves safety and the availability of recovery. It cannot guarantee network progress.",
     "The runtime tests cover two hosts and key replacement. The model abstracts their identity as one approval at a time.",
-    "The tests cannot attribute historical HTTP errors or native hangs without an operation or a matching trace."
+    "The model cannot reproduce UIKit timing or database privileges. The Duo simulator and restricted database fixtures exercise these boundaries."
   ]
 }

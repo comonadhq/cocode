@@ -1,16 +1,17 @@
 --------------------------- MODULE IosStability ----------------------------
 EXTENDS ConnectWaitPacing
 
-VARIABLES translated, catalog, header, auth, owner, wakes, request, published, calls
+VARIABLES translated, catalog, header, auth, owner, wakes, request, published, calls, observation
 
 client == <<translated, catalog, header, auth, owner, wakes, request, published, calls>>
-vars == <<client, connectWaitVars>>
+vars == <<client, connectWaitVars, observation>>
 signals == {"online", "active"}
 owners == {"first", "second"}
 none == "none"
 
 Init ==
   /\ ConnectWaitInit
+  /\ observation = [kind |-> none]
   /\ translated = FALSE
   /\ catalog = FALSE
   /\ header = none
@@ -68,13 +69,56 @@ Reply ==
   /\ request' = none
   /\ UNCHANGED <<translated, catalog, header, auth, owner, wakes, calls>>
 
-Next ==
+ClientNext ==
   \/ /\ InitializeGT \/ StartCatalog \/ ToggleProfile \/ ReadSession
         \/ ChangeOwner \/ Wake \/ List \/ Reply
      /\ UNCHANGED connectWaitVars
   \/ /\ catalog
      /\ ConnectWaitNext
      /\ UNCHANGED client
+
+directoryAccess == {"ready", "missing", "filtered"}
+
+ModelSheet ==
+  \E initial \in {80, 90, 91, 96, 98, 100} :
+    observation' = [kind |-> "sheet", requested |-> initial,
+                    stops |-> IF initial > 90 THEN {100} ELSE {initial, 100}]
+
+DirectoryLookup ==
+  \E access \in directoryAccess, allowed \in BOOLEAN, eligible \in BOOLEAN :
+    LET result == IF ~allowed THEN "empty"
+                  ELSE IF access # "ready" THEN "error"
+                  ELSE IF eligible THEN "digest" ELSE "empty"
+    IN observation' = [kind |-> "lookup", allowed |-> allowed, eligible |-> eligible,
+                       access |-> access, result |-> result]
+
+Deploy ==
+  \E access \in directoryAccess :
+    observation' = [kind |-> "deploy", access |-> access, wrote |-> access = "ready"]
+
+Next ==
+  \/ /\ observation.kind = none
+     /\ ClientNext
+     /\ UNCHANGED observation
+  \/ /\ Init \/ observation.kind # none
+     /\ ModelSheet \/ DirectoryLookup \/ Deploy
+     /\ UNCHANGED <<client, connectWaitVars>>
+
+DistinctStops ==
+  observation.kind = "sheet" =>
+    /\ 100 \in observation.stops
+    /\ (observation.requested <= 90 => observation.requested \in observation.stops)
+    /\ \A stop \in observation.stops : stop = 100 \/ 100 - stop >= 10
+
+VerifiedOnly ==
+  observation.kind = "lookup" =>
+    /\ observation.result \in {"empty", "error", "digest"}
+    /\ (observation.result = "digest" <=>
+        observation.allowed /\ observation.eligible /\ observation.access = "ready")
+    /\ (observation.result = "error" <=> observation.allowed /\ observation.access # "ready")
+
+DirectoryRequired ==
+  observation.kind = "deploy" => (observation.wrote <=> observation.access = "ready")
 
 Spec == Init /\ [][Next]_vars
 
