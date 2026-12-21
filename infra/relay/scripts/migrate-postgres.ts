@@ -11,7 +11,10 @@ const MIGRATIONS_DIR = NodePath.resolve(
   "../migrations/postgres",
 );
 
-export async function applyRelayMigrations(connectionString: string): Promise<void> {
+export async function applyRelayMigrations(
+  connectionString: string,
+  target: "prod" | "fixture",
+): Promise<void> {
   const client = new pg.Client(
     /supabase\.(co|com)\b/.test(connectionString)
       ? { connectionString, ssl: { rejectUnauthorized: false } }
@@ -19,6 +22,18 @@ export async function applyRelayMigrations(connectionString: string): Promise<vo
   );
   await client.connect();
   try {
+    if (target === "prod") {
+      try {
+        await client.query(
+          "SELECT digest FROM cocode_private.verified_host_digests('00000000-0000-0000-0000-000000000000'::uuid)",
+        );
+      } catch (cause) {
+        throw new Error(
+          "Cannot read the host request directory. Check infra/relay/scripts/provision-host-request-directory.sql with the database owner.",
+          { cause },
+        );
+      }
+    }
     const migrationTableRlsQuery = `
       SELECT c.relrowsecurity
       FROM pg_class c

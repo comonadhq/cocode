@@ -32,7 +32,7 @@ export default Alchemy.Stack(
     );
     if (stage === "prod" && databaseUrl) {
       yield* Effect.tryPromise({
-        try: () => applyRelayMigrations(databaseUrl),
+        try: () => applyRelayMigrations(databaseUrl, stage),
         catch: (cause) => new RelayMigrationFailed({ cause }),
       }).pipe(Effect.orDie);
     }
