@@ -308,7 +308,7 @@ class AccountAddresses extends Context.Service<
   }
 >()("cocode-relay/environments/HostRequests/AccountAddresses") {}
 
-const AccountEmailRows = Schema.Array(Schema.Struct({ email: Schema.String }));
+const AccountDigestRows = Schema.Array(Schema.Struct({ digest: Schema.String }));
 
 export const layerSupabaseAccountAddresses = Layer.effect(
   AccountAddresses,
@@ -319,17 +319,12 @@ export const layerSupabaseAccountAddresses = Layer.effect(
       verifiedDigests: Effect.fn("AccountAddresses.verifiedDigests")(function* (userId) {
         if (!config.allowedUserIds.has(userId)) return [];
         const rows = yield* db.$client`
-          SELECT email FROM auth.users
-          WHERE id = ${userId}::uuid
-            AND email IS NOT NULL
-            AND email_confirmed_at IS NOT NULL
-            AND deleted_at IS NULL
-            AND (banned_until IS NULL OR banned_until <= now())
+          SELECT digest FROM cocode_private.verified_host_digests(${userId}::uuid)
         `.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(AccountEmailRows)),
+          Effect.flatMap(Schema.decodeUnknownEffect(AccountDigestRows)),
           Effect.mapError((cause) => new HostRequestDirectoryError({ cause })),
         );
-        return rows.map((row) => hostRequestAddressDigest(row.email));
+        return rows.map((row) => row.digest);
       }),
     });
   }),
