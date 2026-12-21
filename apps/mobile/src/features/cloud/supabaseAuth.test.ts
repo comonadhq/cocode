@@ -1,13 +1,20 @@
 import {
   AuthRetryableFetchError,
+  AuthSessionMissingError,
   type AuthTokenResponse,
   type OAuthResponse,
   type Session,
   type SignInWithOAuthCredentials,
+  type SupabaseClient,
 } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { runGoogleSignIn, type AuthSessionResult } from "./supabaseAuth.logic";
+import {
+  createSessionReader,
+  runGoogleSignIn,
+  type AuthSessionResult,
+  type AuthSessionState,
+} from "./supabaseAuth.logic";
 
 const REDIRECT_URI = "cocode-dev://auth/callback";
 const AUTHORIZE_URL = "https://project.supabase.co/auth/v1/authorize?provider=google";
@@ -27,6 +34,76 @@ const session: Session = {
 };
 
 const signedIn: AuthTokenResponse = { data: { user: session.user, session }, error: null };
+
+it("[control:ios-token] keeps a temporary refresh failure distinct from a missing session", async () => {
+  const offline = new AuthRetryableFetchError("Offline", 0);
+  const noSession = { session: null };
+  const getSession = vi
+    .fn<SupabaseClient["auth"]["getSession"]>()
+    .mockResolvedValueOnce({ data: noSession, error: offline })
+    .mockResolvedValueOnce(signedIn)
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValueOnce({ data: noSession, error: new AuthSessionMissingError() })
+    .mockResolvedValueOnce({ data: noSession, error: null });
+  const reader = createSessionReader({ getSession });
+
+  await expect(reader.getToken()).rejects.toBe(offline);
+  await expect(reader.getToken()).resolves.toBe(session.access_token);
+  await expect(reader.getToken()).rejects.toBe(offline);
+  await expect(reader.getToken()).resolves.toBeNull();
+  await expect(reader.getToken()).resolves.toBeNull();
+});
+
+it("keeps a valid read on refocus but discards it after sign-out and sign-in", async () => {
+  const late = Promise.withResolvers<typeof signedIn>();
+  const next = { ...session, access_token: "next-token" };
+  const getSession = vi
+    .fn<SupabaseClient["auth"]["getSession"]>()
+    .mockResolvedValueOnce(signedIn)
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({ data: { session: next }, error: null });
+  const reader = createSessionReader({ getSession });
+  reader.observe(session);
+  const refocus = reader.getToken();
+  reader.observe(session);
+  await expect(refocus).resolves.toBe(session.access_token);
+  const pending = reader.getToken();
+  reader.observe(null);
+  reader.observe(next);
+  late.resolve(signedIn);
+  await expect(pending).resolves.toBeNull();
+  await expect(reader.getToken()).resolves.toBe("next-token");
+});
+
+it.each(["active", "signed out"] as const)(
+  "requests one session on overlapping wakeups and publishes only while current (%s)",
+  async (account) => {
+    const late = Promise.withResolvers<typeof signedIn>();
+    const getSession = vi
+      .fn<SupabaseClient["auth"]["getSession"]>()
+      .mockResolvedValueOnce({
+        data: { session: null },
+        error: new AuthRetryableFetchError("Offline", 0),
+      })
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(signedIn);
+    const reader = createSessionReader({ getSession });
+    const states: AuthSessionState[] = [];
+    const publish = (state: AuthSessionState) => states.push(state);
+    await reader.restore(publish);
+    const first = reader.restore(publish);
+    const second = reader.restore(publish);
+    if (account === "signed out") reader.observe(null);
+    late.resolve(signedIn);
+    await Promise.all([first, second]);
+    await reader.restore(publish);
+    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(states).toEqual([
+      { session: null, authConfirmed: false },
+      ...(account === "active" ? [{ session, authConfirmed: true }] : []),
+    ]);
+  },
+);
 
 function setup(browser: AuthSessionResult | Error, exchange: AuthTokenResponse = signedIn) {
   const openAuthSession = vi.fn(async (_url: string, _redirectUri: string) => {

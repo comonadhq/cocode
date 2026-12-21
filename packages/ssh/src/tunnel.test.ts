@@ -1735,7 +1735,7 @@ describe("SSH launch during desktop update", () => {
   );
 
   it.effect.skipIf(noMachineId)(
-    "waits for a local server beside the claim a crashed machine left in a shared home",
+    "[control:ssh-shared-home] waits for a local server beside the claim a crashed machine left in a shared home",
     () =>
       Effect.gen(function* () {
         for (const { archive, script } of yield* bothLaunchers) {

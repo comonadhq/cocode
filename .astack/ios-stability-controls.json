@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "specs": [".astack/ios-stability-contract.md"],
+  "tests": [
+    "apps/mobile/src/features/cloud/AccountView.test.tsx",
+    "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+    "apps/mobile/src/i18n/I18nProvider.test.tsx",
+    "packages/client-runtime/src/relay/discovery.test.ts",
+    "packages/client-runtime/stories/Authorization.story.ts",
+    "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
+    "apps/mobile/src/native/sheet-surface.test.ts",
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+    "packages/ssh/src/tunnel.test.ts",
+    "infra/relay/src/environments/HostRequests.test.ts",
+    "infra/relay/src/deploymentConfig.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "IOS-START",
+      "controls": ["ios-cold-start"]
+    },
+    {
+      "criterion": "IOS-PROFILE",
+      "controls": ["ios-profile"]
+    },
+    {
+      "criterion": "IOS-TOKEN",
+      "controls": ["ios-token"]
+    },
+    {
+      "criterion": "IOS-RESUME",
+      "controls": ["relay-resume", "sync-fix-50719"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-WAIT-REEXCHANGE",
+      "controls": ["auth-connect-wait-reexchange"]
+    },
+    {
+      "criterion": "IOS-RECOVERY",
+      "controls": [
+        "auth-owner",
+        "sync-fix-53062-descriptor",
+        "sync-pair-relay",
+        "sync-pair-renew",
+        "sync-fix-49759-30",
+        "post-140-account-connections",
+        "post-140-environment-rename",
+        "sync-pins-49354",
+        "sync-fix-53062-removal",
+        "sync-fix-53817",
+        "sync-fix-53817-legacy",
+        "sync-fix-53062-learn",
+        "sync-fix-48446-route"
+      ]
+    },
+    {
+      "criterion": "RELAY-RECOVERY",
+      "controls": [
+        "sync-fix-51568",
+        "sync-fix-51568-spawn",
+        "sync-fix-51568-exit",
+        "sync-fix-51568-watchdog",
+        "sync-fix-51572",
+        "sync-fix-51572-startup",
+        "sync-fix-53062-handoff",
+        "s2-runtime-policy-guard"
+      ]
+    },
+    {
+      "criterion": "SSH-RECOVERY",
+      "controls": [
+        "ssh-shared-home",
+        "sync-fix-48792",
+        "sync-fix-51648",
+        "sync-fix-52455-forward",
+        "sync-fix-52455",
+        "nightly-ssh-owner",
+        "sync-fix-53292",
+        "sync-fix-53320"
+      ]
+    },
+    {
+      "criterion": "IOS-FAULTS",
+      "controls": [
+        "ios-cold-start",
+        "ios-profile",
+        "ios-token",
+        "relay-resume",
+        "auth-connect-wait-reexchange"
+      ]
+    },
+    {
+      "criterion": "IOS-MODEL-SHEET",
+      "controls": ["ios-model-sheet"]
+    },
+    {
+      "criterion": "RELAY-DIRECTORY",
+      "controls": [
+        "relay-verified-host",
+        "relay-directory-owner",
+        "post-140-host-request-single-claim"
+      ]
+    },
+    {
+      "criterion": "RELAY-PREFLIGHT",
+      "controls": ["relay-prod-only-stage", "relay-directory-deploy"]
+    }
+  ]
+}

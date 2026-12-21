@@ -891,7 +891,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
   );
 
   it.effect(
-    "[control:auth-connect-wait-reexchange] polls approval-pending at a fixed 4s cadence without advancing backoff",
+    "[control:auth-connect-wait-reexchange] checks approval every 4s with one relay credential and connects on approval",
     () => {
       const approvalBox = Story.Host.define("env-approval-poll", {
         label: "Approval Box",
@@ -919,17 +919,24 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
           phase: "backoff",
           failure: { reason: "approval-pending" },
         }),
-        Connection.remember(approvalBox),
-        Story.advance("4 seconds"),
-        Story.Client.awaitPhase(approvalBox, "backoff"),
-        Story.advance("4 seconds"),
-        Story.Client.awaitPhase(approvalBox, "backoff"),
-        Story.advance("4 seconds"),
-        Story.Client.awaitPhase(approvalBox, "backoff"),
+        ...Array.from({ length: 149 }, () => [
+          Story.advance("4 seconds"),
+          Story.Client.awaitPhase(approvalBox, "backoff"),
+        ]).flat(),
+        Connection.expectState(approvalBox, { minAttempt: 150 }),
         Connection.expectTransport(approvalBox, {
-          httpRequests: { pathname: "/oauth/token", minIncrease: 3 },
+          relayConnectCalls: 1,
+          socketCount: 0,
+          httpRequests: { pathname: "/oauth/token", count: 150 },
         }),
-        Connection.expectState(approvalBox, { minAttempt: 4 }),
+        Connection.setOAuthTokenBehavior(approvalBox, "ok"),
+        Story.Client.retryNow(approvalBox),
+        Story.Client.awaitConnected(approvalBox),
+        Connection.expectTransport(approvalBox, {
+          relayConnectCalls: 1,
+          socketCount: 1,
+          httpRequests: { pathname: "/oauth/token", count: 151 },
+        }),
       );
     },
   );

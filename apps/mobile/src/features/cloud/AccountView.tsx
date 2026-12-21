@@ -1,11 +1,12 @@
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { SheetHeader } from "../../components/ui/SheetHeader";
 import { CoCodeConnectProfilePage } from "./CoCodeConnectProfilePage";
 import { signInWithGoogle, signOut, useAuth, useSupabaseAuthClient, useUser } from "./supabaseAuth";
 
@@ -53,14 +54,22 @@ export function AccountView(props: { readonly onClose: () => void }) {
 
   const emailAddress = user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`;
   const busy = pending !== null;
+  const title = shownSignedIn ? gt`Account` : gt`Sign in`;
+  const closeLabel = shownSignedIn ? gt`Close account` : gt`Close sign in`;
 
   return (
     <View collapsable={false} className="flex-1 overflow-hidden bg-sheet">
-      <AppBar
-        title={shownSignedIn ? gt`Account` : gt`Sign in`}
-        onClose={onClose}
-        closeAccessibilityLabel={shownSignedIn ? gt`Close account` : gt`Close sign in`}
-      />
+      {Platform.select({
+        ios: (
+          <SheetHeader
+            presentation="inline"
+            title={title}
+            onClose={onClose}
+            accessibilityLabel={closeLabel}
+          />
+        ),
+        default: <AppBar title={title} onClose={onClose} closeAccessibilityLabel={closeLabel} />,
+      })}
       {shownSignedIn === null ? null : shownSignedIn ? (
         <View className="flex-1">
           <View className="gap-3 px-5 pt-4 pb-2">

@@ -1,20 +1,24 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync or sign.
 import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@cocode/contracts";
 import { RelayEnvironmentLinkProofPayload } from "@cocode/contracts/relay";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import { hostKeyThumbprint } from "@cocode/shared/hostRequest";
+import { hostKeyThumbprint, hostRequestAddressDigest } from "@cocode/shared/hostRequest";
 import {
   decodeRelayJwt,
   RELAY_HOST_REQUEST_TYP,
   RELAY_LINK_PROOF_TYP,
 } from "@cocode/shared/relayJwt";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -41,6 +45,8 @@ const RELAY = "https://relay.example.test";
 const ENV = EnvironmentId.make("env-host-1");
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const STRANGER = "22222222-2222-4222-8222-222222222222";
+const BANNED = "33333333-3333-4333-8333-333333333333";
+const DISALLOWED = "44444444-4444-4444-8444-444444444444";
 const START = Date.parse("2026-12-01T12:00:00.000Z");
 const THUMBPRINT = requirePresent(hostKeyThumbprint(hostKeys.publicKey));
 
@@ -56,7 +62,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
   apnsDeliveryJobSigningSecret: Redacted.make("job-secret"),
   supabaseIssuer: "https://auth.example.test/auth/v1",
   supabaseJwksUrl: "https://auth.example.test/auth/v1/.well-known/jwks.json",
-  allowedUserIds: new Set([OWNER, STRANGER]),
+  allowedUserIds: new Set([OWNER, STRANGER, BANNED]),
   hostedAppUrl: "https://code.example.test",
   cloudMintPrivateKey: Redacted.make(relayKeys.privateKey),
   cloudMintPublicKey: relayKeys.publicKey,
@@ -123,6 +129,9 @@ const linkProof = (challenge: string, keys = hostKeys) =>
 const databaseLayer = PgliteRelayDb.layerMigratedWith({
   migration: "20261205225452_host_requests",
   statements: [
+    "CREATE ROLE cocode_relay",
+    "CREATE ROLE unrelated",
+    "ALTER TABLE relay_host_requests OWNER TO cocode_relay",
     "CREATE SCHEMA auth",
     `CREATE TABLE auth.users (
       id uuid PRIMARY KEY,
@@ -131,11 +140,30 @@ const databaseLayer = PgliteRelayDb.layerMigratedWith({
       deleted_at timestamptz,
       banned_until timestamptz
     )`,
-    `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
-      ('${OWNER}', 'Theo@Example.com', '2026-01-01'),
-      ('${STRANGER}', 'Theo@Example.com', null)`,
+    "ALTER TABLE auth.users ENABLE ROW LEVEL SECURITY",
+    `INSERT INTO auth.users (id, email, email_confirmed_at, banned_until) VALUES
+      ('${OWNER}', E'\\t THEO@example.com\\n', now(), now()),
+      ('${STRANGER}', 'Theo@Example.com', null, null),
+      ('${BANNED}', 'Theo@Example.com', now(), 'infinity'),
+      ('${DISALLOWED}', 'Theo@Example.com', now(), null)`,
   ],
-});
+}).pipe(
+  Layer.tap((context) =>
+    Effect.gen(function* () {
+      const db = Context.get(context, RelayDb.RelayDb);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = yield* path.fromFileUrl(
+        new URL("../../scripts/provision-host-request-directory.sql", import.meta.url),
+      );
+      const script = yield* fs.readFileString(file);
+      for (const statement of script.split(";")) {
+        if (statement.trim()) yield* db.$client.unsafe(statement);
+      }
+    }),
+  ),
+  Layer.provide(NodeServices.layer),
+);
 
 function makeHarness() {
   const linkCalls: Array<string> = [];
@@ -312,25 +340,87 @@ describe("HostRequests", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("hides requests from accounts that do not own the address", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(START);
-      const requests = yield* service;
-      const created = yield* requests.create({ proof: yield* createProof(), observed: null });
-      expect(yield* requests.list(STRANGER)).toEqual([]);
-      for (const attempt of [
-        requests.approve({
-          userId: STRANGER,
+  it.effect(
+    "[control:relay-verified-host] matches verified requests without access to auth.users",
+    () => {
+      const harness = makeHarness();
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const requests = yield* service;
+        const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+        const db = yield* RelayDb.RelayDb;
+        yield* db.$client`SET ROLE cocode_relay`;
+        expect((yield* requests.list(OWNER)).map((row) => row.requestId)).toEqual([
+          created.requestId,
+        ]);
+        const digests = yield* db.$client`
+          SELECT * FROM cocode_private.verified_host_digests(${OWNER}::uuid)
+        `;
+        expect(digests).toEqual([{ digest: hostRequestAddressDigest("Theo@Example.com") }]);
+        const privileges = yield* db.$client`
+          SELECT current_user, relrowsecurity, rolbypassrls, rolsuper,
+            EXISTS (SELECT FROM pg_policies WHERE schemaname = 'auth' AND tablename = 'users') AS policies,
+            has_schema_privilege('auth', 'USAGE') AS auth_access,
+            has_any_column_privilege(c.oid, 'SELECT') AS direct_read,
+            has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE') AS writes,
+            has_schema_privilege('cocode_private', 'CREATE') AS can_create,
+            has_schema_privilege('unrelated', 'cocode_private', 'USAGE') AS public_usage,
+            has_function_privilege('unrelated', 'cocode_private.verified_host_digests(uuid)', 'EXECUTE') AS public_execute
+          FROM pg_class c JOIN pg_roles r ON r.rolname = current_user
+          WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = 'users'
+        `;
+        expect(privileges).toEqual([
+          {
+            current_user: "cocode_relay",
+            relrowsecurity: true,
+            rolbypassrls: false,
+            rolsuper: false,
+            policies: false,
+            auth_access: false,
+            direct_read: false,
+            writes: false,
+            can_create: false,
+            public_usage: false,
+            public_execute: false,
+          },
+        ]);
+        expect(yield* requests.list(BANNED)).toEqual([]);
+        expect(yield* requests.list(DISALLOWED)).toEqual([]);
+        expect(yield* requests.list(STRANGER)).toEqual([]);
+        for (const attempt of [
+          requests.approve({
+            userId: STRANGER,
+            requestId: created.requestId,
+            hostKeyThumbprint: THUMBPRINT,
+          }),
+          requests.reject({ userId: STRANGER, requestId: created.requestId }),
+        ]) {
+          expect((yield* Effect.flip(attempt))._tag).toBe("HostRequestNotFound");
+        }
+        const approved = yield* requests.approve({
+          userId: OWNER,
           requestId: created.requestId,
           hostKeyThumbprint: THUMBPRINT,
-        }),
-        requests.reject({ userId: STRANGER, requestId: created.requestId }),
-      ]) {
-        expect((yield* Effect.flip(attempt))._tag).toBe("HostRequestNotFound");
-      }
-    }).pipe(Effect.provide(harness.layer));
-  });
+        });
+        expect(approved.status).toBe("approved");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "[control:relay-directory-owner] reports a directory failure if row security hides the account from the function owner",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        yield* db.$client`GRANT USAGE ON SCHEMA auth TO unrelated`;
+        yield* db.$client`GRANT SELECT ON auth.users TO unrelated`;
+        yield* db.$client`ALTER FUNCTION cocode_private.verified_host_digests(uuid) OWNER TO unrelated`;
+        yield* db.$client`SET ROLE cocode_relay`;
+        const requests = yield* service;
+        const failure = yield* Effect.flip(requests.list(OWNER));
+        expect(failure._tag).toBe("HostRequestDirectoryError");
+      }).pipe(Effect.provide(makeHarness().layer)),
+  );
 
   it.effect(
     "keeps a saved approval from linking after the account loses its verified address",

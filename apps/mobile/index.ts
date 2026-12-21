@@ -4,6 +4,7 @@ import "./src/features/development/behavior-probe-entry";
 // Load polyfills before Sentry and startup code capture Hermes globals.
 import "./src/i18n/intl-polyfills";
 import "./src/features/files/text-decoder-polyfill";
+import "./src/i18n/initializeI18n";
 import { SENTRY_DSN } from "@cocode/shared/sentry";
 import * as Sentry from "@sentry/react-native";
 // Pin the splash screen and start storage/connection startup before evaluating App's UI graph.

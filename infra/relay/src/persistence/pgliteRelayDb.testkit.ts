@@ -73,7 +73,7 @@ const takeWholeMessages = (
 };
 
 // PGlite answers wire protocol messages but opens no listener, so serve its one session on loopback.
-const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function* (
+export const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function* (
   pglite: PGlite,
   dataRows: Ref.Ref<number>,
 ) {

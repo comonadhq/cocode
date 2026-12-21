@@ -260,7 +260,7 @@ export const makeOwnedPostgres = Effect.fn("SharedContextPostgres.makeOwnedPostg
       connectionString: connectionStringFor(socketDirectory, name),
     };
     yield* Effect.tryPromise({
-      try: () => applyRelayMigrations(database.connectionString),
+      try: () => applyRelayMigrations(database.connectionString, "fixture"),
       catch: (cause) => new PostgresHarnessFailure({ stage: "owned-migrations", cause }),
     });
     return database;

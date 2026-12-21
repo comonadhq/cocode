@@ -80,7 +80,19 @@ function collectTsxFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe("I18nProvider", () => {
-  it("initializes GT without cache expiry and wraps children in GTProvider", async () => {
+  it("initializes GT after Intl and before the saved catalog starts [control:ios-cold-start]", async () => {
+    const entry = NodeFS.readFileSync(NodePath.join(mobileRoot, "index.ts"), "utf8");
+    const imports = Array.from(
+      entry.matchAll(/^import (?:.* from )?"(.+)";$/gm),
+      (match) => match[1],
+    );
+    const initialize = imports.indexOf("./src/i18n/initializeI18n");
+    expect(imports.indexOf("./src/i18n/intl-polyfills")).toBeGreaterThanOrEqual(0);
+    expect(initialize).toBeGreaterThan(imports.indexOf("./src/i18n/intl-polyfills"));
+    expect(imports.indexOf("./src/startup")).toBeGreaterThan(initialize);
+
+    const initializer = NodeFS.readFileSync(NodePath.join(__dirname, "initializeI18n.ts"), "utf8");
+    expect(initializer).toContain("initializeGT(I18N_GT_CONFIG)");
     expect(I18N_GT_CONFIG).toMatchObject({
       defaultLocale: "en",
       locales: ["en"],
@@ -88,11 +100,6 @@ describe("I18nProvider", () => {
     });
     expect(await I18N_GT_CONFIG.loadTranslations()).toEqual({});
 
-    const providerSource = NodeFS.readFileSync(
-      NodePath.join(srcRoot, "i18n/I18nProvider.tsx"),
-      "utf8",
-    );
-    expect(providerSource).toContain("initializeGT(I18N_GT_CONFIG)");
     const providerAst = parseSource(NodePath.join(srcRoot, "i18n/I18nProvider.tsx"));
     const gtProviders = collectJsxAncestors(providerAst, "GTProvider");
     expect(gtProviders).toHaveLength(1);

@@ -84,6 +84,17 @@ each push to `main`. Each `prod` deploy applies the relay Postgres migrations in
 [`scripts/migrate-postgres.ts`](./scripts/migrate-postgres.ts). [Deployment CI](#deployment-ci)
 lists the workflow's rules, variables, and secrets.
 
+Before the first deploy that uses the host request directory, run
+[`scripts/provision-host-request-directory.sql`](./scripts/provision-host-request-directory.sql)
+as the Supabase database owner. Use an owner that can read `auth.users` through row level security.
+Keep `cocode_private` outside the schemas exposed by the Data API. The script grants
+`cocode_relay` access to the verified email digest function. The role needs no access to `auth.users`.
+
+Each deploy calls the function with a synthetic account ID before it writes migrations.
+If the call fails, examine the owner and grants. Run the script again after you correct them. After a Worker rollback,
+keep the function until no deployed version uses it. Older Workers that query `auth.users` directly
+cannot list requests with the restricted role.
+
 Deploy from your machine only if you are a maintainer with the `prod` secrets. A local deploy
 changes the shared relay and migrates its database. Always pass `--stage prod`. Without it,
 `alchemy deploy` uses `$ALCHEMY_STAGE`, or `live_$USER` when that is unset:

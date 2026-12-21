@@ -91,7 +91,7 @@ export interface SheetRouteOptions {
 function sheetDetents(options: SheetRouteOptions): number[] {
   if (options.detent === "full") return [1];
   if (options.maxDetent !== undefined) return [options.detent, options.maxDetent];
-  return formSheetDetents(options.detent, options.androidMaxDetent);
+  return formSheetDetents(Platform.OS, options.detent, options.androidMaxDetent);
 }
 
 /** A sheet over the workspace: a formSheet with a grabber that closes, never goes back. */
