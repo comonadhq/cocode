@@ -72,6 +72,14 @@
       "obligation": "RELAY-RECOVERY"
     },
     {
+      "path": "packages/ssh/src/launcherTestHarness.ts",
+      "obligation": "SSH-RECOVERY"
+    },
+    {
+      "path": "packages/ssh/src/tunnel.test.ts",
+      "obligation": "SSH-RECOVERY"
+    },
+    {
       "path": ".astack/ios-stability-contract.md",
       "obligation": "IOS-FAULTS"
     },
@@ -236,6 +244,7 @@
         "AUTH-CONNECT-WAIT-REEXCHANGE",
         "IOS-RECOVERY",
         "RELAY-RECOVERY",
+        "SSH-RECOVERY",
         "IOS-FAULTS",
         "IOS-MODEL-SHEET",
         "RELAY-DIRECTORY",

@@ -10,6 +10,7 @@
     "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
     "apps/mobile/src/native/sheet-surface.test.ts",
     "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+    "packages/ssh/src/tunnel.test.ts",
     "infra/relay/src/environments/HostRequests.test.ts",
     "infra/relay/src/deploymentConfig.test.ts"
   ],
@@ -63,6 +64,19 @@
         "sync-fix-51572-startup",
         "sync-fix-53062-handoff",
         "s2-runtime-policy-guard"
+      ]
+    },
+    {
+      "criterion": "SSH-RECOVERY",
+      "controls": [
+        "ssh-shared-home",
+        "sync-fix-48792",
+        "sync-fix-51648",
+        "sync-fix-52455-forward",
+        "sync-fix-52455",
+        "nightly-ssh-owner",
+        "sync-fix-53292",
+        "sync-fix-53320"
       ]
     },
     {
