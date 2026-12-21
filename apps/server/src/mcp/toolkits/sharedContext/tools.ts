@@ -10,6 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as ProviderSessionManager from "../../../orchestration-v2/ProviderSessionManager.ts";
 import * as SharedContext from "../../../sharedContext/SharedContext.ts";
 import * as McpInvocation from "../../McpInvocationContext.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
@@ -60,7 +61,11 @@ export const RetrievalOutcome = Schema.Union([
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
-  dependencies: [McpInvocation.McpInvocationContext, SharedContext.SharedContext],
+  dependencies: [
+    McpInvocation.McpInvocationContext,
+    SharedContext.SharedContext,
+    ProviderSessionManager.ProviderSessionManagerV2,
+  ],
 };
 const Retrieve = Tool.make("cocode_shared_context_retrieve", {
   ...shared,

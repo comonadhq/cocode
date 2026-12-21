@@ -21,6 +21,8 @@ import {
   AuthStandardClientScopes,
   EnvironmentId,
   ProjectId,
+  MessageId,
+  RunId,
   ServerConfig,
   ThreadId,
 } from "@cocode/contracts";
@@ -71,6 +73,7 @@ const [
   { environmentThreadShells },
   { useCommandPaletteSharedContextItems },
   { toastManager },
+  { AssistantMemoryButton },
   { SharedContextActionHost },
   { SharedContextEnvironmentSummary },
   { SharedContextProjectSection },
@@ -91,6 +94,7 @@ const [
   import("../../../state/threads"),
   import("../../CommandPaletteSharedContextItems"),
   import("../../ui/toast"),
+  import("../../chat/AssistantMemoryButton"),
   import("./SharedContextActionHost"),
   import("./SharedContextEnvironmentSummary"),
   import("./SharedContextProjectSection"),
@@ -1037,5 +1041,135 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
 
   // Zero list queries and zero pageAtom mounts across ALL in-context surfaces!
   expect(queries).toEqual(["overview"]);
+  expect(harness.pageAtomCalls).toBe(0);
+});
+
+it("reads the last confirmed project memory only when requested and clears it on account change", async () => {
+  setup({ guestShareExpiresAt: null });
+  const runId = RunId.make("turn-a");
+  appAtomRegistry.set(harness.threadShellAtom, {
+    ...makeThreadShell(null),
+    latestRun: {
+      runId,
+      status: "completed",
+      requestedAt: null,
+      startedAt: null,
+      completedAt: null,
+      assistantMessageId: null,
+    },
+  });
+  const calls: Array<Parameters<StatusRun>[1]> = [];
+  harness.status = (input) => {
+    calls.push(input);
+    return Effect.succeed(
+      decodeStatus({
+        projectId: checkoutId,
+        localProjects: [],
+        distillOffers: [],
+        availability: {
+          kind: "active",
+          accountId: accountA,
+          mode: "current",
+          lastSyncedRevision: 4,
+        },
+        link: { kind: "linked", sharedProjectId: "project-a", captureEnabled: false },
+        uploads: { pending: 0, rejected: 0, held: [] },
+        projectMemoryDelivery: {
+          kind: "sent",
+          threadId: threadA,
+          runId,
+          memories: [{ ref: { recordId: "r", revision: 1 }, statement: "Use vp for the relay." }],
+        },
+      }),
+    );
+  };
+  await using _screen = await render(
+    <RegistryContext.Provider value={activeRegistry}>
+      <SharedContextThreadControls
+        environmentId={macbook}
+        threadId={threadA}
+        projectId={checkoutId}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect
+    .element(page.getByRole("switch", { name: "Brief delivery for this thread" }))
+    .toBeVisible();
+  expect(calls).toEqual([]);
+  await userEvent.click(page.getByRole("button", { name: "Check memories sent" }));
+  await expect.element(page.getByText("1 memory sent")).toBeVisible();
+  await expect.element(page.getByText("Use vp for the relay.")).toBeVisible();
+  expect(calls).toEqual([
+    {
+      environmentId: macbook,
+      input: { accountId: accountA, projectId: checkoutId, threadId: threadA, memoryRunId: runId },
+    },
+  ]);
+  await act(() => appAtomRegistry.set(managedRelaySessionAtom, null));
+  await expect.element(page.getByText("Use vp for the relay.")).not.toBeInTheDocument();
+});
+
+it("[control:project-memory-browser] opens the project draft on demand and retries an edited save with the same operation key", async () => {
+  setup({ guestShareExpiresAt: null });
+  using _thread = vi
+    .spyOn(environmentThreadShells, "threadShellAtom")
+    .mockImplementation(() => harness.threadShellAtom);
+  const writes: Array<{ command: DirectAccountControlCommand; idempotencyKey: string }> = [];
+  const queries: AccountQuery[] = [];
+  harness.sharedContextQuery = ({ query }) => {
+    queries.push(query);
+    if (query._tag !== "overview") return Effect.die("Unexpected archive lookup");
+    return Effect.succeed(linkedOverview());
+  };
+  harness.sharedContextControl = ({ command, idempotencyKey }) => {
+    writes.push({ command, idempotencyKey });
+    if (writes.length === 1)
+      return Effect.fail(
+        new ManagedRelay.ManagedRelaySharedContextError({
+          operation: "control",
+          failure: "relay-unreachable",
+          cause: "Lost response",
+        }),
+      );
+    return Effect.succeed(appliedReceipt);
+  };
+  const message = { id: MessageId.make("m"), text: "Use the relay. Do not share the rest." };
+  await using screen = await render(
+    <RegistryContext.Provider value={activeRegistry}>
+      <SharedContextActionHost />
+      <AssistantMemoryButton
+        threadRef={{ environmentId: macbook, threadId: threadA }}
+        message={message}
+      />
+    </RegistryContext.Provider>,
+  );
+  expect(queries).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Remember for this project" }));
+  const dialog = page.getByRole("dialog", { name: "Remember for this project" });
+  await expect.element(dialog).toBeVisible();
+  const draft = dialog.getByRole("textbox", { name: "Memory" });
+  await expect.element(draft).toHaveValue("Use the relay.");
+  expect(writes).toEqual([]);
+  const statement = "Check the relay with vp.";
+  await userEvent.fill(draft, statement);
+  const save = dialog.getByRole("button", { name: "Save memory" });
+  await userEvent.click(save);
+  await expect.element(save).toBeEnabled();
+  await expect.element(draft).toHaveValue(statement);
+  expect(writes).toHaveLength(1);
+  await userEvent.click(save);
+  await expect.element(dialog).not.toBeInTheDocument();
+  const command = {
+    _tag: "correct-memory",
+    scope: { _tag: "project", sharedProjectId: "project-a" },
+    statement,
+    supersedes: null,
+  };
+  const key = writes[0]?.idempotencyKey;
+  expect(key).toBeTruthy();
+  expect(writes).toEqual([
+    { command, idempotencyKey: key },
+    { command, idempotencyKey: key },
+  ]);
   expect(harness.pageAtomCalls).toBe(0);
 });

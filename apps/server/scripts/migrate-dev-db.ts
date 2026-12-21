@@ -224,6 +224,15 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
 
 const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";
 const FTS5_SHADOW_SUFFIXES = ["_data", "_idx", "_content", "_docsize", "_config"];
+const decodeWritableColumns = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      table_name: Schema.String,
+      name: Schema.String,
+      notnull: Schema.Literals([0, 1]),
+    }),
+  ),
+);
 
 const memberIsVisible = (sql: SqlClient.SqlClient) => sql`
   member.deleted_at IS NULL
@@ -242,10 +251,11 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       const schema = yield* sql<{ type: string; name: string; sql: string }>`
         SELECT type, name, sql FROM src.sqlite_master
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'`;
-      const threadColumns = yield* sql<{ name: string; notnull: number }>`
-        SELECT m.name, c."notnull" FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
-        WHERE m.type = 'table' AND c.name = 'thread_id'`;
-      const threadIdNullable = new Map(threadColumns.map((row) => [row.name, row.notnull === 0]));
+      const writableColumns = yield* sql`
+        SELECT m.name AS table_name, c.name, c."notnull"
+        FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
+        WHERE m.type = 'table' ORDER BY m.rowid, c.cid`.pipe(Effect.flatMap(decodeWritableColumns));
+      const columnsByTable = Map.groupBy(writableColumns, (column) => column.table_name);
       // FTS5 makes its own shadow tables and contentless rows cannot be copied:
       // create the virtual table, skip its shadow tables and rows, and rebuild the
       // index once the messages and triggers are in.
@@ -307,18 +317,20 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       }
       for (const { name } of tables) {
         if (cleared.has(name) || virtualTables.includes(name)) continue;
-        const nullable = threadIdNullable.get(name);
+        const columns = columnsByTable.get(name) ?? [];
+        const threadId = columns.find((column) => column.name === "thread_id");
         const filter = !filtered
           ? ""
           : name === "orchestration_events"
             ? // Two ranges let SQLite seek the (aggregate_kind, stream_id) index instead of scanning.
               `WHERE (aggregate_kind = 'thread' AND stream_id IN (SELECT thread_id FROM copied_threads))
                 OR aggregate_kind < 'thread' OR aggregate_kind > 'thread'`
-            : nullable === undefined || name === PROVIDER_SESSIONS_TABLE
+            : threadId === undefined || name === PROVIDER_SESSIONS_TABLE
               ? ""
-              : `WHERE thread_id IN (SELECT thread_id FROM copied_threads)${nullable ? " OR thread_id IS NULL" : ""}`;
-        yield* sql.unsafe(`INSERT INTO main."${name}" SELECT * FROM src."${name}" ${filter}`)
-          .unprepared;
+              : `WHERE thread_id IN (SELECT thread_id FROM copied_threads)${threadId.notnull === 0 ? " OR thread_id IS NULL" : ""}`;
+        const fields = sql.join(", ", false)(columns.map((column) => sql`${sql(column.name)}`));
+        yield* sql`INSERT INTO main.${sql(name)} (${fields})
+          SELECT ${fields} FROM src.${sql(name)} ${sql.literal(filter)}`.unprepared;
       }
       yield* sql`DELETE FROM main.sqlite_sequence`;
       yield* sql`INSERT INTO main.sqlite_sequence SELECT name, seq FROM src.sqlite_sequence`;
@@ -669,12 +681,11 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     yield* Console.log(`Copying visible threads from ${sourcePath} (read-only)...`);
     yield* copySourceSlice(sourcePath).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath })),
-      Effect.catchTags({
-        SqlError: (cause) =>
-          Effect.fail(
-            new MigrateDevDbPhaseError({ phase: "snapshot", databasePath: sourcePath, cause }),
-          ),
-      }),
+      Effect.mapError((cause) =>
+        cause._tag === "MigrateDevDbLegacySourceError"
+          ? cause
+          : new MigrateDevDbPhaseError({ phase: "snapshot", databasePath: sourcePath, cause }),
+      ),
     );
     yield* ensureNotInUse(databasePath);
 

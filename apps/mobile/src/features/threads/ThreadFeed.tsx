@@ -69,6 +69,10 @@ import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
+import { SharedContextPage, managedRelaySessionAtom } from "@cocode/client-runtime/relay";
+import { AccountId } from "@cocode/contracts/sharedContext";
+import { openSharedContextFlowIntent } from "../settings/sharedContext/globalFlow";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { HandoffEndpoints } from "@cocode/client-runtime/handoff";
 import {
@@ -627,6 +631,56 @@ function AssistantForkButton(props: {
           type="monochrome"
         />
       )}
+    </Pressable>
+  );
+}
+
+const canConfigureMemory = hasCloudPublicConfig();
+
+function AssistantMemoryButton(
+  props: Pick<
+    AssistantMessageRowProps,
+    "environmentId" | "threadId" | "message" | "iconSubtleColor" | "replyActionSize"
+  >,
+) {
+  const gt = useGT();
+  const remember = () => {
+    const session = appAtomRegistry.get(managedRelaySessionAtom);
+    if (session === null) {
+      Dialog.alert(gt`Sign in to use shared context.`);
+      return;
+    }
+    const thread = appAtomRegistry.get(
+      environmentThreadShells.threadShellAtom(scopeThreadRef(props.environmentId, props.threadId)),
+    );
+    if (!thread) {
+      Dialog.alert(gt`This thread is no longer available.`);
+      return;
+    }
+    openSharedContextFlowIntent({
+      accountId: AccountId.make(session.accountId),
+      intent: SharedContextPage.rememberProjectMemory(thread, props.message.text),
+      rowKey: `remember:${props.environmentId}:${props.threadId}:${props.message.id}`,
+    });
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Remember for this project`}
+      onPress={remember}
+      className="h-7 w-7 items-center justify-center"
+      style={
+        Platform.OS === "android"
+          ? { width: props.replyActionSize.button, height: props.replyActionSize.button }
+          : undefined
+      }
+    >
+      <SymbolView
+        name="brain"
+        size={props.replyActionSize.icon}
+        tintColor={props.iconSubtleColor}
+        type="monochrome"
+      />
     </Pressable>
   );
 }
@@ -2229,6 +2283,18 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
               iconSize={props.replyActionSize.icon}
               projectedItem={message.projectedItem}
               sourceTitle={props.threadTitle}
+            />
+          ) : null}
+          {canConfigureMemory &&
+          !message.streaming &&
+          message.projectedItem?.item.status === "completed" &&
+          message.text.trim() ? (
+            <AssistantMemoryButton
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              message={message}
+              iconSubtleColor={iconSubtleColor}
+              replyActionSize={props.replyActionSize}
             />
           ) : null}
           <ReadAloudButton

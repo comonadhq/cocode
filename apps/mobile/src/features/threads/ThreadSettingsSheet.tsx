@@ -1374,6 +1374,8 @@ export function ExistingThreadSettingsRouteScreen({
         threadId: selectedThread.id,
         projectId: selectedThread.projectId,
         guestShareExpiresAt: selectedThread.guestShareExpiresAt,
+        latestRunId: selectedThread.latestRun?.runId ?? null,
+        branch: selectedThread.branch,
       }}
       onManageSharedContext={(focus) => {
         requestSharedContextFocus(focus);

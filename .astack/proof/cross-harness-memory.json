@@ -1,0 +1,394 @@
+{
+  "version": 1,
+  "change": "cross-harness-memory",
+  "base": "42c3d1b91e99ce749cd9f68e6d6c0c95c42e51d7",
+  "scope": [
+    {
+      "path": ".astack/cross-harness-memory-contract.md",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": ".astack/cross-harness-memory-controls.json",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": ".astack/models/ProjectMemory.cfg",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": ".astack/models/ProjectMemory.tla",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": ".astack/proof/brand-fix-and-sync-audit.json",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": ".astack/proof/cross-harness-memory.json",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextGlobalFlowHost.tsx",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextThreadSection.tsx",
+      "obligation": "MEMORY-RECEIPT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "MEMORY-RECEIPT"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/server/scripts/migrate-dev-db.test.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/scripts/migrate-dev-db.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/sharedContext/tools.ts",
+      "obligation": "MEMORY-OWNER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartSharedContext.test.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/174_SharedContextTopicIndexes.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextStore.test.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextStore.ts",
+      "obligation": "MEMORY-READ"
+    },
+    {
+      "path": "apps/server/src/sharedContext/brief.test.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/server/src/sharedContext/brief.ts",
+      "obligation": "MEMORY-RECALL"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantMemoryButton.tsx",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextThreadControls.tsx",
+      "obligation": "MEMORY-RECEIPT"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "docs/user/shared-context.md",
+      "obligation": "MEMORY-HISTORY"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+      "obligation": "MEMORY-RECEIPT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/projectMemory.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "MEMORY-SAVE"
+    },
+    {
+      "path": "packages/contracts/src/sharedContextRpc.ts",
+      "obligation": "MEMORY-RECEIPT"
+    }
+  ],
+  "domain": {
+    "context": "Shared context",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/sharedContext/brief.ts",
+      "symbol": "AuthorizedView"
+    },
+    "terms": [
+      "Shared project",
+      "Topic",
+      "Shared context binding",
+      "Memory record",
+      "User correction"
+    ],
+    "invariants": [
+      {
+        "name": "Only the user can approve a correction for the intended project.",
+        "modelRef": "UserCorrectionAuthority"
+      },
+      {
+        "name": "Only a matching authorized turn can select a revision.",
+        "modelRef": "AuthorizedSelection"
+      },
+      {
+        "name": "Only a confirmed turn can show an accessible revision.",
+        "modelRef": "ReceiptTruth"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "decision": "D5"
+      },
+      {
+        "file": "docs/adr/0035-issue-memory-drafts.md",
+        "decision": "D6"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/cross-harness-memory-controls.json",
+      "criteria": [
+        "MEMORY-OWNER",
+        "MEMORY-SAVE",
+        "MEMORY-RECALL",
+        "MEMORY-READ",
+        "MEMORY-RECEIPT",
+        "MEMORY-HISTORY"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "pure"
+    },
+    "objects": [
+      {
+        "name": "View and budget",
+        "link": {
+          "path": "apps/server/src/sharedContext/brief.ts",
+          "symbol": "ContextBudget"
+        }
+      },
+      {
+        "name": "Selection",
+        "link": {
+          "path": "apps/server/src/sharedContext/brief.ts",
+          "symbol": "SelectedBrief"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "selectLines",
+        "from": "View and budget",
+        "to": "Selection",
+        "link": {
+          "path": "apps/server/src/sharedContext/brief.ts",
+          "symbol": "selectLines"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Compare the exact framed text, byte count, ordered references, omissions and first refusal reason.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The selector is a single pure operation on an authorized view and budget. It declares no composite, functor or monad."
+      }
+    ],
+    "typedWitness": ".astack/cross-harness-memory-contract.md"
+  },
+  "abstraction": {
+    "hides": "The server resolves the live session, checks evidence and limits the prompt. The client approves a statement for a named destination.",
+    "callersKnow": [
+      "The turn supplies the original request text and remaining provider budget.",
+      "A receipt shows delivery only after dispatch. An absent receipt gives no count."
+    ],
+    "deletionTest": "Removing the authorization check would allow a Topic claim into an unrelated thread.",
+    "alternatives": [
+      {
+        "name": "Copy the prior thread into each prompt",
+        "rejectedBecause": "This reveals unrelated history and grows with the archive."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
+          "symbol": "submitProjectMemory"
+        },
+        "modelAction": "Approve"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextStore.ts",
+          "symbol": "turnSourceRead"
+        },
+        "modelAction": "Prepare"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/brief.ts",
+          "symbol": "authorizeView"
+        },
+        "modelAction": "Prepare"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/brief.ts",
+          "symbol": "selectLines"
+        },
+        "modelAction": "Prepare"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextStore.ts",
+          "symbol": "upsertDeliveryInTx"
+        },
+        "modelAction": "Complete"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContext.ts",
+          "symbol": "readProjectMemoryDelivery"
+        },
+        "modelAction": "Inspect"
+      }
+    ],
+    "omitted": [
+      "The model abstracts Unicode framing, SQL query plans, actual model behavior, and UI rendering. Focused tests check Unicode framing, SQL query plans and client interactions. We did not test live model behavior."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/ProjectMemory.tla",
+    "config": ".astack/models/ProjectMemory.cfg",
+    "dependencies": [".astack/models/SharedAuthority.tla"],
+    "bounds": [
+      "Two revisions, two link generations, a single outstanding dispatch, and one reset or revocation before inspection."
+    ],
+    "fairness": [],
+    "invariants": ["TypeOK", "UserCorrectionAuthority", "AuthorizedSelection", "ReceiptTruth"],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/ProjectMemory.tla",
+    "action": "Complete",
+    "original": "sent' = (accepted /\\ ~reset)",
+    "replacement": "sent' = accepted",
+    "defect": "A late acceptance revives a receipt after a provider reset.",
+    "expect": {
+      "kind": "invariant",
+      "name": "ReceiptTruth"
+    }
+  },
+  "limits": [
+    "A finite model checks the receipt protocol. This proof cannot establish that a specific model follows a saved lesson.",
+    "SQLite measurements use synthetic local data. Network latency and paid model calls fall outside the proof."
+  ]
+}

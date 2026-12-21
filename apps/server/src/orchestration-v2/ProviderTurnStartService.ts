@@ -3346,9 +3346,18 @@ export const layer: Layer.Layer<
           const mcp = Option.isNone(mcpSessions)
             ? undefined
             : yield* mcpSessions.value.read(projection.thread.id);
+          const caller =
+            mcp?.capabilities?.has("orchestration") === true
+              ? yield* providerSessions
+                  .acquireMcpCaller({
+                    threadId: projection.thread.id,
+                    credentialId: mcp.providerSessionId,
+                    providerInstanceId: mcp.providerInstanceId,
+                  })
+                  .pipe(Effect.scoped, Effect.option)
+              : Option.none();
           const retrieval =
-            mcp?.providerSessionId === providerSessionId &&
-            mcp.capabilities?.has("orchestration") === true
+            Option.isSome(caller) && caller.value.providerSessionId === providerSessionId
               ? "conditional on an attached, permitted thread MCP session"
               : "unavailable: no confirmed thread MCP capability";
           const lastCompaction = projection.turnItems.findLast(
@@ -3360,6 +3369,8 @@ export const layer: Layer.Layer<
           const shared = Option.isNone(sharedContext)
             ? undefined
             : yield* sharedContext.value.prepareTurnContext({
+                runId: run.id,
+                currentRequestText: message.text,
                 threadId: projection.thread.id,
                 projectId: projection.thread.projectId,
                 driver: session.driver,

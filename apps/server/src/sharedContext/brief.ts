@@ -786,6 +786,7 @@ export interface EnvelopeSpec {
 export interface ContextBudget {
   readonly maxBytes: number;
   readonly envelope: EnvelopeSpec;
+  readonly currentRequestText?: string | undefined;
 }
 
 export type DeliveredRef =
@@ -938,6 +939,7 @@ export interface BriefCoverage {
 }
 
 export type SelectedBrief =
+  | { readonly kind: "none"; readonly reason: "no-match" }
   | {
       readonly kind: "brief";
       readonly text: string;
@@ -945,6 +947,10 @@ export type SelectedBrief =
       readonly delivered: ReadonlyArray<DeliveredRef>;
       readonly omitted: ReadonlyArray<DeliveredRef>;
       readonly coverage: BriefCoverage;
+      readonly projectLessons?: {
+        readonly standalone: boolean;
+        readonly refs: ReadonlyArray<RecordRef>;
+      };
       readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
     }
   | {
@@ -1008,8 +1014,8 @@ const recordSection = (
 const sectionsFor = (
   view: AuthorizedView,
   sourceItems = view.recentSources,
+  citations = sourceCitations(allViewSourceIds(view, sourceItems)),
 ): ReadonlyArray<BriefSection> => {
-  const citations = sourceCitations(allViewSourceIds(view, sourceItems));
   const sections = view.records
     .filter((item) => item.authority === "correction")
     .map((item) => recordSection(item, view.retrievalSources, citations));
@@ -1088,6 +1094,7 @@ const renderBrief = (
   selected: ReadonlyArray<BriefSection>,
   omitted: ReadonlyArray<DeliveredRef>,
   budget: ContextBudget,
+  fixedDetailLimit?: number,
 ) => {
   const completeCoverage: BriefCoverage = {
     freshness: view.freshness,
@@ -1149,10 +1156,11 @@ const renderBrief = (
     ).text;
   const frameWithHeader = (header: string, lines: ReadonlyArray<string>) =>
     budget.envelope.frame(lines.length === 0 ? header : `${header}\n${lines.join("\n")}`);
-  let detailLimit = 16;
+  let detailLimit = fixedDetailLimit ?? 16;
   let details = boundDetails(detailLimit);
   let header = headerFor(details);
   while (
+    fixedDetailLimit === undefined &&
     detailLimit > 0 &&
     utf8ByteLength(frameWithHeader(header, [])) > Math.min(2_048, budget.maxBytes)
   ) {
@@ -1164,13 +1172,81 @@ const renderBrief = (
     header,
     selected.map((section) => section.text),
   );
-  return { text, byteLength: utf8ByteLength(text), coverage: details.coverage };
+  return { text, byteLength: utf8ByteLength(text), coverage: details.coverage, detailLimit };
+};
+
+const PROJECT_LESSON_BYTES = 2_048;
+const PROJECT_LESSON_LIMIT = 3;
+const commonTerms = new Set(
+  (
+    "about add after again all also and any are before but can change check code could did does don file files " +
+    "fix for from have help how into its just like make need never new nor not now only our please project run should " +
+    "some than that the their then there these they this update use using want what when where which " +
+    "will with without work would you your"
+  ).split(" "),
+);
+
+const lessonTerms = (text: string) => {
+  const masked = maskCredentials(text, { detectors: [], marks: [] }).text;
+  const words = masked.normalize().replaceAll("\\", "/");
+  const terms = new Map<string, number>();
+  for (const match of words.matchAll(
+    /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[._/-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu,
+  )) {
+    const word = match[0];
+    const key = word.toLowerCase();
+    if (key.length < 3 || commonTerms.has(key) || !/\p{L}/u.test(key)) continue;
+    if (/^["']?\s*[:=]\s*["']?\*/u.test(words.slice(match.index + word.length))) continue;
+    const identifier = /[._-]|\p{Ll}\p{Lu}|\p{N}/u.test(word);
+    terms.set(key, key.includes("/") ? 3 : identifier ? 2 : 1);
+  }
+  return terms;
+};
+
+const selectLessons = (view: AuthorizedView, currentRequestText: string | undefined) => {
+  if (currentRequestText === undefined) return { required: view, lessons: [] };
+  const terms = lessonTerms(currentRequestText);
+  const records: BriefRecordItem[] = [];
+  const lessons: Array<{ item: BriefRecordItem; score: number }> = [];
+  for (const item of view.records) {
+    if (
+      item.scope !== "project" ||
+      (item.authority !== "correction" && item.authority !== "memory")
+    ) {
+      records.push(item);
+      continue;
+    }
+    if (terms.size === 0 || item.text.length > PROJECT_LESSON_BYTES) continue;
+    let score = 0;
+    for (const term of lessonTerms(item.text).keys()) {
+      const basename = term.slice(term.lastIndexOf("/") + 1);
+      score += terms.get(term) ?? terms.get(basename) ?? 0;
+    }
+    if (score > 0) lessons.push({ item, score });
+  }
+  lessons.sort(
+    (a, b) =>
+      b.score - a.score ||
+      Number(b.item.authority === "correction") - Number(a.item.authority === "correction") ||
+      compareText(a.item.ref.recordId, b.item.ref.recordId),
+  );
+  return { required: { ...view, records }, lessons };
 };
 
 export const selectLines = (view: AuthorizedView, budget: ContextBudget): SelectedBrief => {
   if (!Number.isFinite(budget.maxBytes) || budget.maxBytes <= 0)
     return { kind: "unavailable", reason: "zero-budget" };
-  const sections = sectionsFor(view);
+  const { required, lessons } = selectLessons(view, budget.currentRequestText);
+  const citations = sourceCitations(allViewSourceIds(view, view.recentSources));
+  const sections = sectionsFor(required, view.recentSources, citations);
+  const standalone =
+    budget.currentRequestText !== undefined &&
+    sections.length === 0 &&
+    view.freshness.kind === "current" &&
+    view.sourceOmissions.length === 0 &&
+    view.unsummarized.length === 0 &&
+    view.gaps.length === 0;
+  if (standalone && lessons.length === 0) return { kind: "none", reason: "no-match" };
   const sourceOmissions = view.sourceOmissions.map((sourceUnitId): DeliveredRef => ({
     kind: "source",
     sourceUnitId,
@@ -1179,8 +1255,6 @@ export const selectLines = (view: AuthorizedView, budget: ContextBudget): Select
   let selectedLineBytes = 0;
   let omitted = [...sections.map((section) => section.ref), ...sourceOmissions];
   let rendered = renderBrief(view, selected, omitted, budget);
-  if (rendered.byteLength > budget.maxBytes)
-    return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
   const minHeaderBytes = utf8ByteLength(
     budget.envelope.frame(
       maskCredentials(
@@ -1219,13 +1293,39 @@ export const selectLines = (view: AuthorizedView, budget: ContextBudget): Select
       rendered = nextRendered;
     }
   }
-  const citations = sourceCitations(allViewSourceIds(view, view.recentSources));
+  if (!standalone && rendered.byteLength > budget.maxBytes)
+    return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
+  const maxBytes = Math.min(
+    budget.maxBytes,
+    (standalone ? 0 : rendered.byteLength) + PROJECT_LESSON_BYTES,
+  );
+  const selectedLessons = new Map<string, RecordRef>();
+  for (const { item } of lessons) {
+    if (selectedLessons.size === PROJECT_LESSON_LIMIT) break;
+    if (selectedLessons.has(item.text)) continue;
+    if (rendered.byteLength + 1 + item.text.length > maxBytes) continue;
+    const section = recordSection(item, view.retrievalSources, citations);
+    if (rendered.byteLength + 1 + section.bytes > maxBytes) continue;
+    const nextSelected = [...selected, section];
+    const nextRendered = renderBrief(view, nextSelected, omitted, budget, rendered.detailLimit);
+    if (nextRendered.byteLength <= maxBytes) {
+      selected = nextSelected;
+      rendered = nextRendered;
+      selectedLessons.set(item.text, item.ref);
+    }
+  }
+  if (standalone && selectedLessons.size === 0) return { kind: "none", reason: "no-match" };
   const bindings = renderedSourceCitations(citations, rendered.text);
   return {
     kind: "brief",
-    ...rendered,
+    text: rendered.text,
+    byteLength: rendered.byteLength,
+    coverage: rendered.coverage,
     delivered: selected.map((section) => section.ref),
     omitted,
+    ...(selectedLessons.size === 0
+      ? {}
+      : { projectLessons: { standalone, refs: [...selectedLessons.values()] } }),
     ...(bindings.length === 0 ? {} : { sourceCitations: bindings }),
   };
 };
@@ -1334,7 +1434,7 @@ export const selectRetrieval = (
         ],
   );
   const citations = sourceCitations(allViewSourceIds(view, sourceItems));
-  const sections = sectionsFor(view, sourceItems);
+  const sections = sectionsFor(view, sourceItems, citations);
   let section: BriefSection | undefined;
   switch (query.kind) {
     case "record":

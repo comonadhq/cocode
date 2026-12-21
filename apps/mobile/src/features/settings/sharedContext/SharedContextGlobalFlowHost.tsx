@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import * as Dialog from "../../../components/ui/Dialog";
 import { Button } from "../../../components/ui/Button";
 import { Sheet } from "../../../components/ui/Sheet";
 import { sharedContextAccount } from "../../cloud/sharedContextState";
@@ -49,14 +50,27 @@ function ActiveGlobalFlowGate(props: {
   readonly onDone: () => void;
 }) {
   const view = useAtomValue(sharedContextAccount.accountAtom);
+  const gt = useGT();
   const { request, onDone } = props;
   const mismatch =
     view.kind !== "loading" &&
     (view.kind !== "ready" || view.session.accountId !== request.accountId);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- dismisses a queued flow if the account signed out, changed, or is unavailable
   useEffect(() => {
-    if (mismatch) onDone();
-  }, [mismatch, onDone]);
+    if (!mismatch) return;
+    if (
+      request.kind === "intent" &&
+      request.intent.kind === "remember" &&
+      (view.kind === "disabled" || view.kind === "failed")
+    ) {
+      Dialog.alert(
+        view.kind === "disabled"
+          ? gt`Turn on shared context in Settings to save a memory.`
+          : view.message,
+      );
+    }
+    onDone();
+  }, [mismatch, onDone, request, view, gt]);
   if (view.kind !== "ready" || view.session.accountId !== request.accountId) return null;
   return <ActiveGlobalFlow key={view.sessionKey} request={request} view={view} onDone={onDone} />;
 }

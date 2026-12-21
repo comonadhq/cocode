@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { EnvironmentId, NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "./baseSchemas.ts";
 import {
   AccountId,
   AccountRevision,
@@ -14,6 +21,7 @@ import {
   ProviderRootId,
   PublicationHold,
   PublicationRejection,
+  RecordRef,
   SharedProjectId,
   SyncEpoch,
   UnitRange,
@@ -32,7 +40,29 @@ export const SharedContextStatusInput = Schema.Struct({
   projectId: ProjectId,
   accountId: Schema.optionalKey(AccountId),
   threadId: Schema.optionalKey(ThreadId),
+  memoryRunId: Schema.optional(RunId),
 });
+const ProjectMemoryDelivery = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("sent"),
+    threadId: ThreadId,
+    runId: RunId,
+    memories: Schema.Array(
+      Schema.Struct({ ref: RecordRef, statement: Schema.NullOr(Schema.String) }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literals([
+      "no-match",
+      "already-delivered",
+      "not-sent",
+      "sync-pending",
+      "exposure-off",
+    ]),
+    threadId: ThreadId,
+    runId: RunId,
+  }),
+]);
 export const SharedContextStatusResult = Schema.Struct({
   projectId: ProjectId,
   localProjects: Schema.Array(Schema.Struct({ localProjectId: ProjectId, name: Schema.String })),
@@ -62,6 +92,7 @@ export const SharedContextStatusResult = Schema.Struct({
       captureEnabled: Schema.Boolean,
     }),
   ]),
+  projectMemoryDelivery: Schema.optionalKey(ProjectMemoryDelivery),
   threadCapture: Schema.optionalKey(
     Schema.Struct({
       threadId: ThreadId,
