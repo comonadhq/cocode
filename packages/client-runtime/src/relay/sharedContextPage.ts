@@ -1,7 +1,7 @@
 import type * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-i18n";
 import type { Intent } from "./sharedContextFlow.ts";
-import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
+import { capacityForm } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 import type {
   LoadFailure,
@@ -27,14 +27,16 @@ export * from "./sharedContextPage/vocabulary.ts";
 export * from "./sharedContextPage/inContext.ts";
 export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
 export { DESTINATION_CHOICE_CAP, chooseDestinations } from "./sharedContextPage/projects.ts";
+export { rememberProjectMemory } from "./sharedContextPage/projectMemory.ts";
 export { loadedFilter } from "./sharedContextPage/records.ts";
 
 const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
 const REFRESHING = "Refreshing shared context…";
 const retryLabel = (retrying: boolean) => (retrying ? "Trying again…" : "Try again");
 
-export function isDangerous(action: PanelAction): boolean {
+export function isDangerous(action: Intent): boolean {
   return (
+    action.kind === "clear-held" ||
     action.kind === "delete" ||
     action.kind === "forget" ||
     action.kind === "forget-batch" ||
@@ -57,6 +59,7 @@ export function busyLabel(intent: Intent): string | null {
       return msg("Loading preview…");
     case "work-scope":
       return msg("Loading topics…");
+    case "remember":
     case "form":
     case "scan":
       return null;

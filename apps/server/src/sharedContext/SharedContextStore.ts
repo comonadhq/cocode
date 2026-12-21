@@ -5,9 +5,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import {
   EnvironmentId,
   ProjectId,
+  RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   NonNegativeInt,
@@ -97,6 +100,20 @@ const SourceCitationBindingSchema = Schema.Struct({
   citation: Schema.String,
   sourceUnitId: SourceUnitManifest.fields.sourceUnitId,
 });
+const TurnReceipt = Schema.Struct({
+  runId: RunId,
+  projectId: ProjectId,
+  sharedProjectId: SharedProjectId,
+  linkGeneration: LinkGeneration,
+  bindingId: BindingId,
+  epoch: Schema.NullOr(SyncEpoch),
+  scheduledTaskId: Schema.optionalKey(ScheduledTaskId),
+  reason: Schema.optionalKey(
+    Schema.Literals(["no-match", "already-delivered", "exposure-off", "sync-pending"]),
+  ),
+  memories: Schema.Array(RecordRef),
+  completeRecordsOnly: Schema.Boolean,
+});
 export const DeliveryRecord = Schema.Struct({
   accountId: AccountId,
   deliveryId: DeliveryId,
@@ -106,6 +123,7 @@ export const DeliveryRecord = Schema.Struct({
   atRevision: Schema.NullOr(AccountRevision),
   contextKey: Schema.optionalKey(Schema.String),
   channel: Schema.optionalKey(DeliveryChannel),
+  turn: Schema.optionalKey(TurnReceipt),
   sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
 });
 export type DeliveryRecord = typeof DeliveryRecord.Type;
@@ -155,7 +173,20 @@ export interface ScopedCacheKey {
   readonly cursor: AccountRevision;
   readonly sharedProjectId: SharedProjectId | null;
   readonly bodyEpoch: number;
+  readonly sources: "full" | "project-only";
 }
+
+const TurnReadHint = Schema.Struct({
+  threadId: ThreadId,
+  branch: Schema.NullOr(Schema.String),
+  defaultBranch: Schema.optional(Schema.NullOr(Schema.String)),
+  probeDefaultBranch: Schema.optionalKey(Schema.Boolean),
+  explicitWorkScope: Schema.NullOr(WorkScopeId),
+});
+export type TurnReadHint = typeof TurnReadHint.Type;
+const decodeTurnSources = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ source: Schema.Literals(["full", "branch"]) })),
+);
 
 export type ActivePartitionState = Extract<PartitionState, { readonly kind: "active" }>;
 
@@ -197,6 +228,7 @@ export type FreshStoreSnapshot =
       readonly partition: ActivePartitionState;
       readonly link: ProjectLink;
       readonly cache: CacheSnapshot;
+      readonly branchCandidate?: true;
     };
 
 export interface BodyFetchLinkWitness {
@@ -410,10 +442,15 @@ export class SharedContextStore extends Context.Service<
     readonly readFreshSnapshot: (input: {
       readonly environmentId: EnvironmentId;
       readonly localProjectId: ProjectId;
+      readonly turn?: TurnReadHint | undefined;
     }) => Effect.Effect<FreshStoreSnapshot, SharedContextStoreError>;
     readonly readDelivery: (
       input:
-        | { readonly accountId: AccountId; readonly threadId: ThreadId }
+        | {
+            readonly accountId: AccountId;
+            readonly threadId: ThreadId;
+            readonly turnOnly?: boolean;
+          }
         | { readonly accountId: AccountId; readonly deliveryId: DeliveryId },
     ) => Effect.Effect<DeliveryRecord | null, SharedContextStoreError>;
     readonly readLatestSentForContext: (input: {
@@ -482,7 +519,11 @@ const decodeObservedHeadWrite = Schema.decodeUnknownEffect(
   Schema.Struct({ accountId: AccountId, observed: ObservedHead }),
 );
 const decodeFreshSnapshotRequest = Schema.decodeUnknownEffect(
-  Schema.Struct({ environmentId: EnvironmentId, localProjectId: ProjectId }),
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    turn: Schema.optional(TurnReadHint),
+  }),
 );
 const encodeEntityKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const CACHE_SNAPSHOT_LRU_MAX = 32;
@@ -525,7 +566,7 @@ const withObservedHead = (
   state.kind === "held" || observedHead === undefined ? state : { ...state, observedHead };
 
 const scopedCacheKeyString = (key: ScopedCacheKey): string =>
-  JSON.stringify([key.accountId, key.cursor, key.sharedProjectId, key.bodyEpoch]);
+  JSON.stringify([key.accountId, key.cursor, key.sharedProjectId, key.bodyEpoch, key.sources]);
 const GapEntry = Schema.Struct({
   accountId: AccountId,
   sharedProjectId: SharedProjectId,
@@ -715,7 +756,11 @@ const decodeDeliveryRows = Schema.decodeUnknownEffect(
 );
 const decodeDeliveryRequest = Schema.decodeUnknownEffect(
   Schema.Union([
-    Schema.Struct({ accountId: AccountId, threadId: ThreadId }),
+    Schema.Struct({
+      accountId: AccountId,
+      threadId: ThreadId,
+      turnOnly: Schema.optionalKey(Schema.Boolean),
+    }),
     Schema.Struct({ accountId: AccountId, deliveryId: DeliveryId }),
   ]),
 );
@@ -741,6 +786,7 @@ const encodeProvenance = Schema.encodeEffect(
       atRevision: Schema.NullOr(AccountRevision),
       contextKey: Schema.optionalKey(Schema.String),
       channel: Schema.optionalKey(DeliveryChannel),
+      turn: Schema.optionalKey(TurnReceipt),
       sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
     }),
   ),
@@ -915,6 +961,7 @@ const make = Effect.gen(function* () {
   const readLru = (
     partition: ActivePartitionState,
     sharedProjectId: SharedProjectId | null,
+    sources: ScopedCacheKey["sources"],
   ): CacheSnapshot | null => {
     if (partition.cursor === null || partition.epoch === null) return null;
     const key = scopedCacheKeyString({
@@ -922,6 +969,7 @@ const make = Effect.gen(function* () {
       cursor: partition.cursor,
       sharedProjectId,
       bodyEpoch: currentBodyEpoch(partition.accountId),
+      sources,
     });
     const entry = snapshotLru.get(key);
     if (
@@ -938,6 +986,7 @@ const make = Effect.gen(function* () {
   const writeLru = (
     partition: ActivePartitionState,
     sharedProjectId: SharedProjectId | null,
+    sources: ScopedCacheKey["sources"],
     snapshot: CacheSnapshot,
   ): void => {
     if (partition.cursor === null || partition.epoch === null) return;
@@ -946,6 +995,7 @@ const make = Effect.gen(function* () {
       cursor: partition.cursor,
       sharedProjectId,
       bodyEpoch: currentBodyEpoch(partition.accountId),
+      sources,
     });
     snapshotLru.delete(key);
     if (snapshotLru.size >= CACHE_SNAPSHOT_LRU_MAX) {
@@ -1899,22 +1949,75 @@ const make = Effect.gen(function* () {
       (cause) => new SharedContextStoreError({ operation: "storeHydratedBody", cause }),
     ),
   );
+  const turnSourceRead = Effect.fn("SharedContextStore.turnSourceRead")(function* (
+    accountId: AccountId,
+    link: ProjectLink,
+    controls: AccountControlState,
+    turn: TurnReadHint | undefined,
+  ): Effect.fn.Return<
+    ScopedCacheKey["sources"] | "branch",
+    SqlError.SqlError | Schema.SchemaError
+  > {
+    if (
+      turn === undefined ||
+      turn.explicitWorkScope !== null ||
+      controls.workScopeSelections?.some(
+        (selection) =>
+          selection.environmentId === link.environmentId &&
+          selection.localProjectId === link.localProjectId &&
+          selection.sharedProjectId === link.sharedProjectId &&
+          selection.linkGeneration === link.generation &&
+          selection.workScopeId !== null,
+      )
+    )
+      return "full";
+    const branch =
+      turn.defaultBranch === null || turn.branch === turn.defaultBranch ? null : turn.branch;
+    const [candidate] = yield* decodeTurnSources(
+      yield* sql`
+      SELECT 'full' AS source FROM shared_context_cache
+      WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
+        AND scope_environment_id IS NULL
+      UNION ALL
+      SELECT 'full' AS source FROM shared_context_cache
+      WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
+        AND scope_environment_id = ${link.environmentId} AND scope_thread_id = ${turn.threadId}
+      UNION ALL
+      SELECT 'branch' AS source FROM shared_context_cache
+      WHERE account_id = ${accountId} AND scope_project_id = ${link.sharedProjectId}
+        AND scope_branch = ${branch}
+      LIMIT 1`,
+    );
+    if (candidate === undefined) return "project-only";
+    return candidate.source === "branch" &&
+      turn.defaultBranch === undefined &&
+      turn.probeDefaultBranch
+      ? "branch"
+      : "full";
+  });
   const readScopedCache = Effect.fn("SharedContextStore.readScopedCache")(function* (
     partition: ActivePartitionState,
     sharedProjectId: SharedProjectId | null,
+    sourceRead: ScopedCacheKey["sources"] = "full",
   ) {
     if (partition.cursor === null || partition.epoch === null) return null;
-    const cached = readLru(partition, sharedProjectId);
+    const cached = readLru(partition, sharedProjectId, sourceRead);
     if (cached !== null) return cached;
+    const accountRows = sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+      WHERE account_id = ${partition.accountId}`;
+    const candidates =
+      sourceRead === "full"
+        ? accountRows
+        : sql`${accountRows} AND entity_key < '["source",'
+              UNION ALL
+              ${accountRows} AND entity_key >= '["source"]'`;
     const rows = yield* decodeCacheRows(
       yield* sharedProjectId === null
-        ? sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
-            WHERE account_id = ${partition.accountId}
-              AND json_extract(entity_json, '$._tag') IN ('controls', 'link', 'source', 'record', 'suppression', 'deletion', 'import-grant')
+        ? sql`${accountRows}
+            AND json_extract(entity_json, '$._tag') IN ('controls', 'link', 'source', 'record', 'suppression', 'deletion', 'import-grant')
             ORDER BY entity_key`
-        : sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
-            WHERE account_id = ${partition.accountId}
-              AND (
+        : sql`SELECT entity_key, changed_at, entity_json FROM (${candidates})
+            WHERE (
                 json_extract(entity_json, '$._tag') IN ('controls', 'suppression', 'deletion')
                 OR (json_extract(entity_json, '$._tag') = 'link' AND json_extract(entity_json, '$.link.sharedProjectId') = ${sharedProjectId})
                 OR (json_extract(entity_json, '$._tag') = 'source' AND json_extract(entity_json, '$.manifest.sharedProjectId') = ${sharedProjectId})
@@ -2066,7 +2169,7 @@ const make = Effect.gen(function* () {
         gap: row.gap_json,
       })),
     };
-    writeLru(partition, sharedProjectId, snapshot);
+    writeLru(partition, sharedProjectId, sourceRead, snapshot);
     return snapshot;
   });
   const cacheSnapshot: SharedContextStore["Service"]["cacheSnapshot"] = Effect.fn(
@@ -2209,7 +2312,17 @@ const make = Effect.gen(function* () {
               partition,
               controls,
             } satisfies FreshStoreSnapshot;
-          const cache = yield* readScopedCache(partition, link.sharedProjectId);
+          const sourceRead = yield* turnSourceRead(
+            partition.accountId,
+            link,
+            controls,
+            parsed.turn,
+          );
+          const cache = yield* readScopedCache(
+            partition,
+            link.sharedProjectId,
+            sourceRead === "branch" ? "project-only" : sourceRead,
+          );
           if (cache === null)
             return {
               kind: "no-cache",
@@ -2222,6 +2335,7 @@ const make = Effect.gen(function* () {
             partition,
             link,
             cache,
+            ...(sourceRead === "branch" ? { branchCandidate: true } : {}),
           } satisfies FreshStoreSnapshot;
         }),
       );
@@ -2348,7 +2462,9 @@ const make = Effect.gen(function* () {
       const row = (yield* decodeDeliveryRows(
         yield* "threadId" in parsed
           ? sql`SELECT record_json FROM shared_context_deliveries
-            WHERE account_id = ${parsed.accountId} AND thread_id = ${parsed.threadId} ORDER BY sequence DESC LIMIT 1`
+            WHERE account_id = ${parsed.accountId} AND thread_id = ${parsed.threadId}
+              AND (${parsed.turnOnly === true ? 1 : 0} = 0 OR coalesce(json_extract(record_json, '$.channel'), 'unknown') != 'retrieval')
+            ORDER BY sequence DESC LIMIT 1`
           : sql`SELECT record_json FROM shared_context_deliveries
             WHERE account_id = ${parsed.accountId} AND delivery_id = ${parsed.deliveryId}`,
       ))[0];
@@ -2510,6 +2626,19 @@ const make = Effect.gen(function* () {
   )(
     function* (record) {
       const parsed = yield* decodeDelivery(record);
+      if (
+        parsed.state === "unavailable" &&
+        parsed.turn?.reason !== undefined &&
+        parsed.delivered.length === 0
+      ) {
+        const deliveryId = DeliveryId.make(`skipped-turn:${parsed.threadId}`);
+        const encoded = yield* encodeDelivery({ ...parsed, deliveryId });
+        yield* sql`INSERT INTO shared_context_deliveries (account_id, thread_id, delivery_id, record_json)
+          VALUES (${parsed.accountId}, ${parsed.threadId}, ${deliveryId}, ${encoded})
+          ON CONFLICT(account_id, delivery_id) DO UPDATE
+            SET sequence = excluded.sequence, record_json = excluded.record_json`;
+        return;
+      }
       yield* sql.withTransaction(upsertDeliveryInTx(parsed));
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "writeDelivery", cause })),

@@ -10,6 +10,7 @@ import type { AccountId } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
+import { useGT } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
@@ -200,14 +201,21 @@ function ReadyThreadControls({
       ? confirmation
       : null;
 
+  const thread = {
+    environmentId,
+    threadId,
+    projectId,
+    guestShareExpiresAt,
+    latestRunId: threadShell?.latestRun?.runId ?? null,
+    branch: threadShell?.branch,
+  };
+  const receiptKey =
+    threadShell?.projectId === projectId
+      ? SharedContextPage.projectMemoryCheckKey(view.overview, thread, envAccess)
+      : null;
   const controls = SharedContextPage.threadControls({
     account: view,
-    thread: {
-      environmentId,
-      threadId,
-      projectId,
-      guestShareExpiresAt,
-    },
+    thread,
     environments,
     status: matchingConfirmation?.status ?? null,
     now: DateTime.makeUnsafe(nowMs),
@@ -262,6 +270,28 @@ function ReadyThreadControls({
             }}
           />
         </div>
+      )}
+
+      {receiptKey === null ? null : (
+        <ProjectMemoryReceipt
+          key={receiptKey}
+          check={async () => {
+            const status = await readStatus({
+              environmentId,
+              input: {
+                projectId,
+                accountId,
+                threadId,
+                memoryRunId: thread.latestRunId ?? undefined,
+              },
+            });
+            return SharedContextPage.projectMemoryDelivery(
+              view.overview,
+              thread,
+              status._tag === "Success" ? status.value : null,
+            );
+          }}
+        />
       )}
 
       {controls.capture === null ? null : (
@@ -332,5 +362,45 @@ function ReadyThreadControls({
         />
       )}
     </>
+  );
+}
+
+function ProjectMemoryReceipt({
+  check,
+}: {
+  readonly check: () => Promise<SharedContextPage.ProjectMemoryReceipt>;
+}) {
+  const gt = useGT();
+  const [receipt, setReceipt] = useState<SharedContextPage.ProjectMemoryReceipt | "loading" | null>(
+    null,
+  );
+  const pending = receipt === "loading";
+  return (
+    <div className="space-y-1.5">
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={pending}
+        onClick={() => {
+          setReceipt("loading");
+          void check().then(setReceipt);
+        }}
+      >
+        {pending ? gt`Checking…` : gt`Check memories sent`}
+      </Button>
+      {receipt === null || pending ? null : (
+        <div role="status" className="space-y-1 text-xs">
+          <p className="font-medium">{receipt.label}</p>
+          {receipt.statements.map((statement) => (
+            <p
+              key={statement.key}
+              className="whitespace-pre-wrap break-words text-muted-foreground"
+            >
+              {statement.text}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

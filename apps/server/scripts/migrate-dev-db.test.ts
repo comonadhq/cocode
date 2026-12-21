@@ -21,6 +21,13 @@ const insertPeerLink = (sql: SqlClient.SqlClient) => sql`INSERT INTO peer_enviro
   VALUES ('environment-box', 'peer-link-box', 'Box', '["https://box.example"]', 'auto',
     '2026-08-01', '2027-08-01')`;
 
+const cachedSource = JSON.stringify({
+  manifest: {
+    sharedProjectId: "shared-project",
+    workScope: { environmentId: "env", threadId: "stopped-thread", branch: "feature" },
+  },
+});
+
 const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(function* (
   baseDir: string,
   toMigrationInclusive?: number,
@@ -178,7 +185,12 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         VALUES ('delivery-1', 'task-1', 'key-1', 1900000000000, '{}', '{}', '[]')`;
       yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
         VALUES ('session-1', 'user', '[]', 'pairing', '2026-08-01', '2027-08-01')`;
-      if (toMigrationInclusive === undefined) yield* insertPeerLink(sql);
+      if (toMigrationInclusive === undefined) {
+        yield* insertPeerLink(sql);
+        yield* sql`INSERT INTO shared_context_partitions (account_id, state_json) VALUES ('account', '{}')`;
+        yield* sql`INSERT INTO shared_context_cache (account_id, entity_key, changed_at, entity_json)
+          VALUES ('account', 'source', 1, ${cachedSource})`;
+      }
     }),
   );
   return databasePath;
@@ -205,6 +217,19 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
           result.databasePath,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
+            assert.deepStrictEqual(
+              yield* sql`SELECT entity_json, scope_project_id, scope_environment_id, scope_thread_id, scope_branch
+                FROM shared_context_cache WHERE account_id = 'account' AND entity_key = 'source'`,
+              [
+                {
+                  entity_json: cachedSource,
+                  scope_project_id: "shared-project",
+                  scope_environment_id: "env",
+                  scope_thread_id: "stopped-thread",
+                  scope_branch: "feature",
+                },
+              ],
+            );
             const threads = yield* sql<{ thread_id: string }>`
             SELECT thread_id FROM orchestration_v2_projection_threads ORDER BY thread_id`;
             const events = yield* sql<{ stream_id: string }>`

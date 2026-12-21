@@ -588,6 +588,8 @@ effectIt.effect.each([false, true])(
       expect(
         requests.map((request) => ({
           turnKind: request.turnKind,
+          currentRequestText: request.currentRequestText,
+          runId: request.runId,
           audience: request.audience.kind,
           reservedBytes: request.reservedBytes,
           driver: request.driver,
@@ -595,6 +597,8 @@ effectIt.effect.each([false, true])(
       ).toEqual([
         {
           turnKind: "ordinary",
+          currentRequestText: "Continue the task",
+          runId: "run-shared-context-turn-start",
           audience: "private-thread",
           reservedBytes: expect.any(Number),
           driver: "codex",

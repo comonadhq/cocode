@@ -32,6 +32,7 @@ import {
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural as gtPlural } from "gt-i18n";
+import type { ProjectApproval } from "./sharedContextPage/projectMemory.ts";
 import type { RowAction, Status } from "./sharedContextPage/model.ts";
 import { topicLabel } from "./sharedContextPage/vocabulary.ts";
 import {
@@ -52,6 +53,7 @@ export interface PanelField {
   readonly required?: boolean;
 }
 export interface PanelForm {
+  readonly projectMemory?: ProjectApproval;
   readonly key?: string;
   readonly title: string;
   readonly description: string;

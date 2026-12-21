@@ -409,6 +409,27 @@ describe("shared context authorized view", () => {
         gaps: [],
       },
     });
+    if (result.kind !== "view") throw new Error("Expected shared context");
+    const budget = { maxBytes: 4_000, envelope: { frame: (body: string) => body } };
+    const base = selectLines(result.view, { ...budget, currentRequestText: "unrelated" });
+    if (base.kind !== "brief") throw new Error("Expected personal and source context");
+    expect(base.delivered).toEqual([
+      { kind: "record", ref: { recordId: "personal", revision: 1 } },
+      { kind: "source", sourceUnitId: "project-source" },
+    ]);
+    const selected = selectLines(result.view, { ...budget, currentRequestText: "small" });
+    if (selected.kind !== "brief") throw new Error("Expected project context");
+    expect(selected.projectLessons).toEqual({
+      standalone: false,
+      refs: [{ recordId: "project", revision: 1 }],
+    });
+    expect(selected.delivered).toEqual([
+      ...base.delivered,
+      { kind: "record", ref: { recordId: "project", revision: 1 } },
+    ]);
+    expect(selected.text).toContain("Keep changes small [src:project-sour]");
+    expect(selected.sourceCitations).toEqual(base.sourceCitations);
+    expect(selected.coverage).toEqual(base.coverage);
     expect(authorizeView(null, request())).toEqual({ kind: "unavailable", reason: "no-cache" });
     expect(authorizeView(cache(), request({ accountId: parseAccountId("other") }))).toEqual({
       kind: "unavailable",
@@ -684,6 +705,10 @@ describe("shared context fresh work", () => {
       },
     ]);
     expect(result.view.unsummarized).toEqual([{ streamKey: "stream-before", throughUnit: 2 }]);
+    const budget = { maxBytes: 4_000, envelope: { frame: (body: string) => body } };
+    expect(selectLines(result.view, { ...budget, currentRequestText: "unrelated" })).toEqual(
+      selectLines(result.view, budget),
+    );
     const scopedSource = source("new", "shared-a", "one");
     const noSnapshot = authorizeView(
       cache({
@@ -729,6 +754,184 @@ describe("shared context fresh work", () => {
   });
 });
 
+const projectLesson = (id: string, statement: string) =>
+  record(id, {
+    _tag: "correction",
+    scope: { _tag: "project", sharedProjectId: project },
+    statement,
+    supersedes: null,
+  });
+
+describe("shared context project recall", () => {
+  const budget = { maxBytes: 16_000, envelope: { frame: (body: string) => `<ctx>${body}</ctx>` } };
+
+  it("matches the current request without adding an envelope or omission list for unrelated lessons", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          projectLesson("remote", "Do not disable TLS when accessing the remote browser."),
+          projectLesson("mobile", "Run the iOS simulator with the Aurora profile."),
+          projectLesson("web", "Use apps/web/index.ts."),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected project context");
+    for (const currentRequestText of [
+      "",
+      "Use the project with a different database.",
+      "Run the linter.",
+      "Inspect apps/server/index.ts.",
+      "Do not resize the sidebar.",
+      "Browserslist",
+    ]) {
+      expect(selectLines(outcome.view, { ...budget, currentRequestText })).toEqual({
+        kind: "none",
+        reason: "no-match",
+      });
+    }
+    for (const { currentRequestText, recordId } of [
+      { currentRequestText: "Fix the REMOTE browser.", recordId: "remote" },
+      { currentRequestText: "Start the simulator", recordId: "mobile" },
+      { currentRequestText: "Inspect index.ts", recordId: "web" },
+    ]) {
+      const result = selectLines(outcome.view, { ...budget, currentRequestText });
+      if (result.kind !== "brief") throw new Error("Expected a matching lesson");
+      const ref = { recordId, revision: 1 };
+      expect(result.delivered).toEqual([{ kind: "record", ref }]);
+      expect(result.projectLessons).toEqual({ standalone: true, refs: [ref] });
+      expect(result.omitted).toEqual([]);
+      expect(result.text).toContain("Omitted: []");
+    }
+  });
+
+  it("sends a user correction once when it repeats an approved memory", () => {
+    const statement = "Run the iOS simulator with the Aurora profile.";
+    const outcome = authorizeView(
+      cache({
+        records: [
+          projectLesson("correction", statement),
+          record("approved", {
+            _tag: "memory",
+            scope: { _tag: "project", sharedProjectId: project },
+            claim: statement,
+            basis: "review-resolved",
+            evidence: [],
+          }),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected project context");
+    const selected = selectLines(outcome.view, { ...budget, currentRequestText: "simulator" });
+    if (selected.kind !== "brief") throw new Error("Expected the user correction");
+    expect(selected.delivered).toEqual([
+      { kind: "record", ref: { recordId: "correction", revision: 1 } },
+    ]);
+    expect(selected.text.split(statement)).toHaveLength(2);
+  });
+
+  it("ranks paths and identifiers, prefers corrections, and breaks ties by record ID at the three-lesson limit", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          projectLesson("z-path", "Keep remote settings in apps/web/relay.ts."),
+          projectLesson("y-name", "Call resolveTunnel before starting a remote browser."),
+          projectLesson("d", "Locale du café."),
+          projectLesson("c", "Réglage du café."),
+          record("a", {
+            _tag: "memory",
+            scope: { _tag: "project", sharedProjectId: project },
+            claim: "Service du café.",
+            basis: "review-resolved",
+            evidence: [],
+          }),
+          projectLesson("b", "Keep paths in apps/web/mobile.ts."),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected project context");
+    const currentRequestText = "Use resolveTunnel in apps/web/relay.ts for a remote cafe\u0301.";
+    const result = selectLines(outcome.view, { ...budget, currentRequestText });
+    if (result.kind !== "brief") throw new Error("Expected matching lessons");
+    expect(result.delivered).toEqual(
+      ["z-path", "y-name", "c"].map((recordId) => ({
+        kind: "record",
+        ref: { recordId, revision: 1 },
+      })),
+    );
+    expect(result.omitted).toEqual([]);
+    expect(
+      selectLines(
+        { ...outcome.view, records: outcome.view.records.toReversed() },
+        { ...budget, currentRequestText },
+      ),
+    ).toEqual(result);
+  });
+
+  it("[control:project-memory-envelope] fits whole project lessons inside the framed byte limit and provider remainder", () => {
+    const currentRequestText = "café";
+    const select = (statement: string, maxBytes = budget.maxBytes) => {
+      const outcome = authorizeView(
+        cache({ records: [projectLesson("accent", statement)] }),
+        request(),
+      );
+      if (outcome.kind !== "view") throw new Error("Expected project context");
+      return selectLines(outcome.view, { ...budget, currentRequestText, maxBytes });
+    };
+    const seed = "café 🧠";
+    const minimal = select(seed);
+    if (minimal.kind !== "brief") throw new Error("Expected the shortest lesson");
+    const statement = seed + "x".repeat(2_048 - utf8ByteLength(minimal.text));
+    const full = select(statement);
+    if (full.kind !== "brief") throw new Error("Expected an exact fit");
+    expect(utf8ByteLength(full.text)).toBe(2_048);
+    expect(full.text.endsWith(`${statement}</ctx>`)).toBe(true);
+    expect(full.delivered).toEqual([{ kind: "record", ref: { recordId: "accent", revision: 1 } }]);
+    expect(select(statement, 2_048)).toEqual(full);
+    expect(select(statement + "x")).toEqual({ kind: "none", reason: "no-match" });
+    expect(select(seed, minimal.byteLength - 1)).toEqual({ kind: "none", reason: "no-match" });
+    expect(select(seed, 1)).toEqual({ kind: "none", reason: "no-match" });
+  });
+
+  it("adds at most 2,048 bytes to a required plan without replacing any of it", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("plan", {
+            _tag: "accepted-plan",
+            sharedProjectId: project,
+            items: [{ key: "build", text: "Build and verify" }],
+            fromProposal: null,
+          }),
+          projectLesson("a", `browser ${"é".repeat(800)}`),
+          projectLesson("b", `browser ${"é".repeat(300)}`),
+          projectLesson("c", "browser fallback"),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected project context");
+    const currentRequestText = "browser";
+    const base = selectLines(outcome.view, { ...budget, currentRequestText: "" });
+    const combined = selectLines(outcome.view, { ...budget, currentRequestText });
+    if (base.kind !== "brief" || combined.kind !== "brief") throw new Error("Expected a plan");
+    expect(base.delivered).toEqual([{ kind: "record", ref: { recordId: "plan", revision: 1 } }]);
+    expect(base.projectLessons).toBeUndefined();
+    const refs = ["a", "c"].map((recordId) => ({ recordId, revision: 1 }));
+    expect(combined.projectLessons).toEqual({ standalone: false, refs });
+    expect(combined.delivered).toEqual([
+      ...base.delivered,
+      ...refs.map((ref) => ({ kind: "record", ref })),
+    ]);
+    expect(combined.byteLength - base.byteLength).toBeLessThanOrEqual(2_048);
+    expect(
+      selectLines(outcome.view, { ...budget, currentRequestText, maxBytes: base.byteLength }),
+    ).toEqual(base);
+  });
+});
+
 describe("shared context payload budget", () => {
   it("masks detected credentials in records before automatic brief and retrieval rendering", () => {
     const outcome = authorizeView(
@@ -747,6 +950,16 @@ describe("shared context payload budget", () => {
     expect(outcome.kind).toBe("view");
     if (outcome.kind !== "view") return;
     const budget = { maxBytes: 2_000, envelope: { frame: (body: string) => body } };
+    expect(selectLines(outcome.view, { ...budget, currentRequestText: "secret" })).toEqual({
+      kind: "none",
+      reason: "no-match",
+    });
+    expect(
+      selectLines(outcome.view, { ...budget, currentRequestText: "password=Visible" }),
+    ).toEqual({
+      kind: "none",
+      reason: "no-match",
+    });
     const brief = selectLines(outcome.view, budget);
     expect(brief.kind).toBe("brief");
     if (brief.kind !== "brief") return;
@@ -1294,18 +1507,25 @@ describe("shared context work provenance", () => {
           record("bad", {
             _tag: "memory",
             scope: { _tag: "project", sharedProjectId: "shared-a" },
-            claim: "Another work claim",
+            claim: "Another remote browser claim",
             basis: "owner-input",
             evidence: [{ sourceUnitId: "other-work" }],
+          }),
+          record("mixed", {
+            _tag: "memory",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            claim: "Remote browser credentials from both Topics",
+            basis: "owner-input",
+            evidence: [{ sourceUnitId: "other-work" }, { sourceUnitId: "first-work" }],
           }),
           record("kept", {
             _tag: "correction",
             scope: { _tag: "project", sharedProjectId: "shared-a" },
-            statement: "Project context stays available",
+            statement: "Browser context stays available",
             supersedes: null,
           }),
         ],
-        sources: [foreignWork, source("project-source")],
+        sources: [foreignWork, source("first-work", "shared-a", "one"), source("project-source")],
       }),
       request({ branch: "feature" }),
     );
@@ -1315,7 +1535,7 @@ describe("shared context work provenance", () => {
     expect(outcome.view.records).toEqual([
       {
         ref: { recordId: "kept", revision: 1 },
-        text: "Project context stays available",
+        text: "Browser context stays available",
         authority: "correction",
         scope: "project",
         evidence: [],
@@ -1330,6 +1550,17 @@ describe("shared context work provenance", () => {
         excerpt: "Recent work",
       },
     ]);
+    const selected = selectLines(outcome.view, {
+      currentRequestText: "Remote browser credentials",
+      maxBytes: 4_000,
+      envelope: { frame: (body) => body },
+    });
+    if (selected.kind !== "brief") throw new Error("Expected an approved project lesson");
+    expect(selected.delivered).toEqual([
+      { kind: "source", sourceUnitId: "project-source" },
+      { kind: "record", ref: { recordId: "kept", revision: 1 } },
+    ]);
+    expect(selected.omitted).toEqual([]);
   });
 });
 
@@ -1537,6 +1768,22 @@ describe("shared context offline freshness", () => {
       kind: "stale",
       reason: "relay-unreachable",
       lastSyncedRevision: 8,
+    });
+    const empty = authorizeView(
+      { ...base, sources: [], partition: { ...base.partition, mode: "relay-unreachable" } },
+      request(),
+    );
+    if (empty.kind !== "view") throw new Error("Expected an empty offline view");
+    expect(
+      selectLines(empty.view, {
+        currentRequestText: "remote",
+        maxBytes: 4_000,
+        envelope: { frame: (body) => body },
+      }),
+    ).toMatchObject({
+      kind: "brief",
+      delivered: [],
+      coverage: { freshness: outcome.view.freshness },
     });
     expect(outcome.view.recentSources).toEqual([
       {

@@ -8,6 +8,7 @@ import type {
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { mSource, msg } from "gt-i18n";
+import { projectLessonForm } from "./records.ts";
 import { capacityForm, control, topicLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
@@ -382,6 +383,28 @@ function requestRow(
           "Review the memory it replaces before you approve.",
           { _tag: "record", recordId: command.supersedes.recordId },
         );
+      if (command.scope._tag === "project" && request.proposer._tag === "thread-agent") {
+        const review = projectLessonForm(
+          data.overview,
+          command.scope.sharedProjectId,
+          command.statement,
+          null,
+          request.requestId,
+        );
+        const description = describeCommand(command, data, names);
+        return row(
+          description,
+          `Pending · ${description}`,
+          {
+            ...named(
+              `Review pending memory for ${names.project(command.scope.sharedProjectId)}`,
+              formAction("Review and edit", review),
+            ),
+            blocked: null,
+          },
+          null,
+        );
+      }
       return direct(command);
     case "decide-control-request":
       return row(

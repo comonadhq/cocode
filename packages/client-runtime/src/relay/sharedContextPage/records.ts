@@ -1,4 +1,6 @@
 import type {
+  AccountOverview,
+  ControlRequestId,
   RecordId,
   RecordRef,
   RecordScope,
@@ -18,6 +20,7 @@ import {
   type PanelAction,
   type PanelForm,
 } from "../sharedContextPanel.ts";
+import type { Destination } from "./projectMemory.ts";
 import type { ListState, SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
@@ -76,6 +79,48 @@ const ref = (record: SharedRecord): RecordRef => ({
   revision: record.revision,
 });
 
+export function projectLessonForm(
+  overview: Pick<AccountOverview, "accountId" | "sharedProjects">,
+  sharedProjectId: SharedProjectId,
+  statement: string,
+  checkout: Destination | null,
+  requestId?: ControlRequestId,
+): PanelForm {
+  const name =
+    overview.sharedProjects.find((p) => p.sharedProjectId === sharedProjectId)?.name ??
+    sharedProjectId;
+  const disclosure = mSource(
+    msg`Linked environments can send this memory to agents in “${{ name }}” across topics. Saving shares only this text and leaves capture unchanged. Deleting the chat keeps the memory. Older servers may send it without checking relevance.`,
+  );
+  return {
+    fields: [field("statement", "Memory", statement, "multiline")],
+    key: "project-memory",
+    command: (values) => ({
+      _tag: "correct-memory",
+      scope: { _tag: "project", sharedProjectId },
+      statement: values.statement?.trim(),
+      supersedes: null,
+    }),
+    title:
+      requestId !== undefined
+        ? msg("Review pending project memory")
+        : statement === ""
+          ? msg("Add a project memory")
+          : msg("Remember for this project"),
+    description:
+      requestId === undefined
+        ? disclosure
+        : `${disclosure} ${msg("Editing rejects the original proposal before saving your version.")}`,
+    submitLabel: requestId === undefined ? msg("Save memory") : msg("Approve memory"),
+    projectMemory: {
+      kind: "save",
+      accountId: overview.accountId,
+      checkout,
+      request: requestId === undefined ? null : { requestId, statement },
+    },
+  };
+}
+
 type MemoryTarget =
   | { readonly kind: "new" }
   | { readonly kind: "project"; readonly sharedProjectId: SharedProjectId }
@@ -88,7 +133,9 @@ type MemoryTarget =
 
 export function memoryForm(target: MemoryTarget, data: SharedContextAccountData): PanelForm {
   const base = {
-    description: msg("Your memory takes priority over generated suggestions in its scope."),
+    description: msg(
+      "Your memory takes priority over generated suggestions in its scope. Older servers may send project memories without checking relevance.",
+    ),
     submitLabel: msg("Save memory"),
   };
   switch (target.kind) {
@@ -129,17 +176,7 @@ export function memoryForm(target: MemoryTarget, data: SharedContextAccountData)
       };
     }
     case "project":
-      return {
-        ...base,
-        title: msg("Add a project memory"),
-        fields: [field("statement", "Memory", "", "multiline")],
-        command: (values) => ({
-          _tag: "correct-memory",
-          scope: { _tag: "project", sharedProjectId: target.sharedProjectId },
-          statement: values.statement,
-          supersedes: null,
-        }),
-      };
+      return projectLessonForm(data.overview, target.sharedProjectId, "", null);
     case "replace":
       return {
         ...base,
@@ -281,6 +318,14 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
               data,
             ),
           ),
+          ...(body.scope._tag === "project" && forgotten === undefined
+            ? [
+                formAction(
+                  "Remember for this project",
+                  projectLessonForm(data.overview, body.scope.sharedProjectId, body.claim, null),
+                ),
+              ]
+            : []),
           forgotten === undefined
             ? { kind: "forget", label: msg("Forget"), record: ref(record) }
             : control("Undo forgetting", {

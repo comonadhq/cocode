@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "ios-stability",
-  "base": "42c3d1b91e99ce749cd9f68e6d6c0c95c42e51d7",
+  "base": "5c8244734ad080535ecef64eb6d02464a016c2bb",
   "scope": [
     {
       "path": "apps/mobile/index.ts",
@@ -80,7 +80,7 @@
       "obligation": "IOS-FAULTS"
     },
     {
-      "path": ".astack/proof/brand-fix-and-sync-audit.json",
+      "path": ".astack/proof/cross-harness-memory.json",
       "obligation": "IOS-FAULTS"
     },
     {

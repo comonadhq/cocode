@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- client-runtime tests do not depend on @effect/platform-node.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, RunId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
 import {
   AccountId,
   AccountOverview,
@@ -18,6 +18,7 @@ import {
   ImportGrantId,
   RecordId,
   SharedRecord,
+  SharedProjectId,
   SharedRecordKind,
   Suppression,
   type ExposureTarget,
@@ -4375,5 +4376,134 @@ describe("shared context page model", () => {
         decision: "reject",
       },
     });
+  });
+});
+
+describe("project memory in a thread", () => {
+  const thread = {
+    environmentId: macbook,
+    projectId: checkout,
+    threadId: ThreadId.make("thread-a"),
+  };
+  const overview = account({ links: [link(checkout, "active", false)] }).overview;
+  it("keeps only a masked sentence or the user's selection in the pending action", () => {
+    const text = "Use password=fixture-value for tests. Leave the chat private.";
+    expect(Page.rememberProjectMemory(thread, text).statement).toBe(
+      "Use password=************* for tests.",
+    );
+    expect(Page.rememberProjectMemory(thread, text, "fixture-value").statement).toBe(
+      "*************",
+    );
+    expect(Page.rememberProjectMemory(thread, text, "Leave the chat private.").statement).toBe(
+      "Leave the chat private.",
+    );
+  });
+
+  it("copies a prior project claim into an independent correction without changing its source", () => {
+    const original = decodeRecord({
+      recordId: "prior",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "prior-run", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "project-a" },
+        claim: "Use the relay.",
+        basis: "repository-observation",
+        evidence: [],
+      },
+    });
+    const row = Page.buildPage(account({}, [original]), context(), "memories", firstPages).records
+      .rows[0];
+    const promote = row?.more.find(
+      (action) => action.intent.label === "Remember for this project",
+    )?.intent;
+    if (promote?.kind !== "form") throw new Error("Missing project memory form");
+    expect(promote.form.fields[0]?.value).toBe("Use the relay.");
+    expect(buildControl(promote.form, { statement: "Use vp." })).toMatchObject({
+      _tag: "Success",
+      success: {
+        _tag: "correct-memory",
+        scope: { _tag: "project", sharedProjectId: "project-a" },
+        statement: "Use vp.",
+        supersedes: null,
+      },
+    });
+  });
+
+  it("shows an unavailable revision without replacing the text of another revision", () => {
+    const sent = checked(undefined, {
+      link: { kind: "linked", sharedProjectId: "project-a", captureEnabled: false },
+      projectMemoryDelivery: {
+        kind: "sent",
+        threadId: thread.threadId,
+        runId: "run",
+        memories: [
+          { ref: { recordId: "r", revision: 1 }, statement: null },
+          { ref: { recordId: "s", revision: 2 }, statement: "Use vp." },
+        ],
+      },
+    });
+    expect(Page.projectMemoryDelivery(overview, thread, sent)).toEqual({
+      label: "2 memories sent",
+      statements: [
+        { key: "r:1", text: "This revision is no longer available." },
+        { key: "s:2", text: "Use vp." },
+      ],
+    });
+  });
+
+  it("hides a receipt from a different thread, project or account and treats a missing receipt as unknown", () => {
+    const linked = {
+      kind: "linked",
+      sharedProjectId: "project-a",
+      captureEnabled: false,
+    } satisfies typeof SharedContextStatusResult.Encoded.link;
+    const sent = checked(undefined, {
+      link: linked,
+      projectMemoryDelivery: {
+        kind: "sent",
+        runId: "turn-1",
+        threadId: thread.threadId,
+        memories: [{ ref: { recordId: "r", revision: 1 }, statement: "Use vp." }],
+      },
+    });
+    expect(Page.projectMemoryDelivery(overview, thread, sent)).toEqual({
+      label: "1 memory sent",
+      statements: [{ key: "r:1", text: "Use vp." }],
+    });
+    const behind = checked(undefined, {
+      ...sent,
+      availability: {
+        kind: "active",
+        accountId: "account-a",
+        mode: "current",
+        lastSyncedRevision: 41,
+      },
+    });
+    expect(Page.projectMemoryDelivery(overview, thread, behind)).toEqual({
+      label: "Sync pending",
+      statements: [],
+    });
+    expect(
+      Page.projectMemoryDelivery(overview, thread, checked(undefined, { link: linked })),
+    ).toEqual({ label: "Delivery unknown", statements: [] });
+    expect(
+      Page.projectMemoryDelivery(overview, { ...thread, latestRunId: RunId.make("turn-2") }, sent),
+    ).toEqual({ label: "Delivery unknown", statements: [] });
+    for (const status of [
+      { ...sent, projectId: ProjectId.make("checkout-b") },
+      { ...sent, link: { ...linked, sharedProjectId: SharedProjectId.make("project-b") } },
+    ]) {
+      expect(Page.projectMemoryDelivery(overview, thread, status).statements).toEqual([]);
+    }
+    expect(
+      Page.projectMemoryDelivery(overview, { ...thread, threadId: ThreadId.make("thread-b") }, sent)
+        .statements,
+    ).toEqual([]);
+    expect(
+      Page.projectMemoryDelivery({ ...overview, accountId: AccountId.make("other") }, thread, sent)
+        .statements,
+    ).toEqual([]);
   });
 });

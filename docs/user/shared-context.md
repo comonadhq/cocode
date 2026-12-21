@@ -7,6 +7,24 @@ Shared context carries selected memories, accepted plans, and recent work across
 - Sign in to your CoCode account in **Settings → Sharing & access** and link each host machine you want to participate ([Remote access](./remote-access.md)).
 - Shared context is opt-in. Existing thread history and provider memory files stay untouched until you enable capture or run an explicit import.
 
+## Reuse a lesson in another thread
+
+1. In an agent reply, choose **Remember for this project**. On web or desktop, you can select the useful sentence first.
+2. If the folder has no link, choose or create a shared project and approve the link. Capture stays off for a new link.
+3. Check the destination and edit the text. Include the file name, command, or subject that a future request will mention. Choose **Save memory**.
+
+CoCode shares the approved text across the linked project. You can keep the rest of the conversation private with capture off.
+For example, save "Run the integration suite with pnpm test:integration" in Claude Code. Ask Codex to check the integration suite in a new thread.
+
+Updated servers match words and paths locally. They send up to three matching project memories without an extra model call.
+Older servers can send saved memories without checking relevance. A different phrase can miss a match.
+
+In the destination thread settings, choose **Check memories sent** to inspect the latest turn. A receipt shows what CoCode sent. The agent can still make a different choice.
+An older server may have no receipt. To stop future sends, turn off **Brief delivery**.
+
+In **Settings → Shared context → Overview and memories**, review pending agent suggestions, or choose **Change** or **Delete** for your memory.
+Deleting the chat keeps the saved memory. Changes apply after each environment syncs. A provider can retain text it already received.
+
 ## Terms
 
 | Term               | Meaning                                                                   |

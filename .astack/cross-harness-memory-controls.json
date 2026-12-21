@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "specs": [".astack/cross-harness-memory-contract.md"],
+  "tests": [
+    "apps/server/scripts/migrate-dev-db.test.ts",
+    "apps/server/src/sharedContext/SharedContext.test.ts",
+    "apps/server/src/sharedContext/SharedContextStore.test.ts",
+    "apps/server/src/sharedContext/brief.test.ts",
+    "apps/server/src/orchestration-v2/ProviderTurnStartSharedContext.test.ts",
+    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+    "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "MEMORY-OWNER",
+      "controls": [
+        "project-memory-caller",
+        "project-memory-owner-release",
+        "sc-audience-callers",
+        "sc-exposed-retrieval",
+        "sc-useronly-agent-proposes",
+        "sc-scope-retrieval-current",
+        "sc-budget-retrieval-outcomes"
+      ]
+    },
+    {
+      "criterion": "MEMORY-SAVE",
+      "controls": [
+        "project-memory-save",
+        "project-memory-browser",
+        "sc-flow-pending",
+        "sc-flow-form-receipt",
+        "sc-switch-flow-fence",
+        "sc-req-forget-subject",
+        "sc-destroy-fresh-preview",
+        "sc-destroy-confirm-consequence",
+        "sco-s3-reviewed-digest-flow",
+        "b02-batch-flow",
+        "sco-s2-guest-expiry-web",
+        "sco-s2-inherited-capture-web",
+        "sco-s2-capture-confirmation-web"
+      ]
+    },
+    {
+      "criterion": "MEMORY-RECALL",
+      "controls": [
+        "project-memory-switch",
+        "project-memory-envelope",
+        "sc-budget-total-envelope",
+        "sc-scope-record-evidence",
+        "sc-budget-history-growth",
+        "sc-budget-framed-history",
+        "sc-workscope-attach-rules",
+        "sc-scope-visible-ids",
+        "sc-revalidate-binding-exposure",
+        "sc-forget-rebuild",
+        "sc-fresh-no-generation",
+        "sc-source-metadata-authority",
+        "sc-recapture-thread-delivery",
+        "sc-delete-selection-revision-fence",
+        "sc-fresh-retrieval-recent-bound",
+        "sc-offline-stale-coverage",
+        "sco-s3-topic-authority",
+        "sc-workscope-service-selection",
+        "sco-s3-topic-authority-service",
+        "sc-brief-session-and-switch",
+        "int-fresh-shared-context",
+        "sc-switch-delivery-gates"
+      ]
+    },
+    {
+      "criterion": "MEMORY-READ",
+      "controls": [
+        "sync-fix-52391",
+        "project-memory-cold",
+        "sc-restore-local-hold",
+        "sc-cursor-store-atomic-apply",
+        "sc-capture-cursor-atomic",
+        "sc-delete-offline-resurrection",
+        "sc-offline-store-hold-states",
+        "sc-restore-hold-delivery",
+        "sco-s1-scoped-cache-race",
+        "sco-s1-fresh-view-race",
+        "sco-s2-capture-sync-store",
+        "sco-s2-capture-sync-server",
+        "sco-s3-hydrate-authority",
+        "sco-s3-hydrate-authority-service",
+        "sco-s3-hydrate-answer",
+        "sc-offline-stale-cache"
+      ]
+    },
+    {
+      "criterion": "MEMORY-RECEIPT",
+      "controls": [
+        "project-memory-receipt",
+        "project-memory-reset",
+        "sc-brief-service-delivery",
+        "sc-refresh-service-receipt",
+        "sc-refresh-receipts",
+        "sc-revalidate-deferred",
+        "sco-s3-brief-receipt",
+        "sco-s3-delivery-reset-race"
+      ]
+    },
+    {
+      "criterion": "MEMORY-HISTORY",
+      "controls": [
+        "sc-controls-queue-retention-state",
+        "sc-scanreplay-preview-restart",
+        "sc-scanreplay-service-selection",
+        "sco-s2-localdelete-store",
+        "sco-s2-localdelete-server",
+        "sco-s1-preview-witness-flow",
+        "sc-destroy-clear-held",
+        "sc-perm-model-lookup",
+        "sc-offline-access-list",
+        "sc-perm-folder-picker",
+        "sco-s2-localdelete-unknown-web",
+        "sco-s2-localdelete-target-web"
+      ]
+    }
+  ]
+}
