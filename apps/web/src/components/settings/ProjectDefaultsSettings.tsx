@@ -1,9 +1,7 @@
 import { managedRuntimeModeDenial } from "@cocode/client-runtime/contract-labels";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ModelSelection,
-  type WorktreeSubmodules,
-} from "@cocode/contracts";
+import type { WorktreeSubmodules } from "@cocode/contracts/environment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";

@@ -1,5 +1,6 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
-import { ProjectId, type VcsStatusResult } from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { VcsStatusResult } from "@cocode/contracts/git";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

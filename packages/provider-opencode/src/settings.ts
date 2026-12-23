@@ -1,12 +1,12 @@
 // Shared with the client settings form; keep schema code browser-safe.
+import { TrimmedString } from "@cocode/contracts/baseSchemas";
+import { CustomModelSetting } from "@cocode/contracts/model";
 import {
-  CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
   secretSetting,
-  SettingsSecretValue,
-  TrimmedString,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
+import { SettingsSecretValue } from "@cocode/contracts/settingsSecretValue";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

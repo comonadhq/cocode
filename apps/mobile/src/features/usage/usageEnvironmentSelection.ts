@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 /** Null follows all environments, including ones connected after the menu opened. */
 export function toggleUsageEnvironment(

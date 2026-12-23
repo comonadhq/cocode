@@ -1,4 +1,4 @@
-import { RunId } from "@cocode/contracts";
+import { RunId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

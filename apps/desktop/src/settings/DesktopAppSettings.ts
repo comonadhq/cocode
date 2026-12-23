@@ -3,7 +3,7 @@ import {
   DesktopUpdateChannelSchema,
   type DesktopServerExposureMode,
   type DesktopUpdateChannel,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import { resolveSymlinkTarget } from "@cocode/shared/symlink";
 import * as Context from "effect/Context";

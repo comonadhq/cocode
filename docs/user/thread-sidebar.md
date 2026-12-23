@@ -57,6 +57,8 @@ Use **New thread in group** to start a separate draft. A fork or a thread that y
 
 The pull request count shows how many listed threads have a pull request. **Pin group** pins the threads under that heading. **Unpin group** also unpins members in other projects and snoozed members. Those threads stay snoozed.
 
+On mobile, long press the group's heading or tap its **⋯**. You can pin, settle, reopen or snooze the threads under that heading, ungroup them, or open **Edit group** to change the group's name and icon.
+
 ### Group threads by project on mobile
 
 Turn on **Settings → Labs → Boring sidebar (group by project)** to group active threads into collapsible project folders. Pinned threads stay above the folders. Snoozed and Settled stay below them.

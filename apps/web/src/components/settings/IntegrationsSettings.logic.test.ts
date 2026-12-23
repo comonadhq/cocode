@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { type EnvironmentId, managedPolicyDeniedMessage } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { managedPolicyDeniedMessage } from "@cocode/contracts/managedPolicy";
 
 import { clearBrowserProfileData, importPolicyRefusal } from "./IntegrationsSettings";
 

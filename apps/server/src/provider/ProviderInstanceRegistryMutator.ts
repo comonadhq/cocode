@@ -2,8 +2,8 @@
 import type {
   ProviderInstanceConfigMap,
   ProviderInstanceId,
-  SecretReference,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
+import type { SecretReference } from "@cocode/contracts/secretReference";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

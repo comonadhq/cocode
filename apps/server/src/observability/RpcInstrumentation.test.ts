@@ -1,10 +1,9 @@
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
-  WS_METHODS,
-  WsRpcGroup,
-  type ServerSelfUpdateResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { WS_METHODS, WsRpcGroup } from "@cocode/contracts/rpc";
+import type { ServerSelfUpdateResult } from "@cocode/contracts/server";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -16,7 +15,7 @@ import type * as Tracer from "effect/Tracer";
 import * as Headers from "effect/http/Headers";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
-import { RequestId } from "effect/rpc/RpcMessage";
+import * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
@@ -92,7 +91,7 @@ it.effect("starts each RPC in its own trace, linked to the connection span", () 
         ),
         {
           client: new Rpc.ServerClient(0),
-          requestId: RequestId(1),
+          requestId: RpcMessage.RequestId(1),
           remoteParentSpan: undefined,
           rpc: Rpc.make(WS_METHODS.reviewGetDiffPreview),
           payload: {},

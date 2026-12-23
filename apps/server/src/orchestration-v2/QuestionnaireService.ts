@@ -1,9 +1,5 @@
-import {
-  CommandId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2RuntimeRequest,
-} from "@cocode/contracts";
+import { CommandId, RuntimeRequestId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2RuntimeRequest } from "@cocode/contracts/orchestrationV2";
 import type { AskQuestionsInput, QuestionnaireResult } from "@cocode/contracts/questionnaireMcp";
 import {
   questionRoundRequestQuestions,

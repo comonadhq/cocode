@@ -2,21 +2,23 @@
  * Translatable copies of the English labels in `@cocode/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
  */
+import type { BrowserImportFailureReason } from "@cocode/contracts/browserImport";
 import {
-  type BrowserImportFailureReason,
-  isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
-  type ProjectCloneSnapshot,
-  type ProjectCloneStage,
-  type ProviderRuntimeModeLimit,
+} from "@cocode/contracts/managedPolicy";
+import {
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
-  type RuntimeMode,
+} from "@cocode/contracts/orchestrationV2";
+import type { ProjectCloneSnapshot, ProjectCloneStage } from "@cocode/contracts/projectClone";
+import { isRuntimeModeAbove, type RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@cocode/contracts/server";
+import {
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
-} from "@cocode/contracts";
+} from "@cocode/contracts/worktreeSetup";
 import type { IdleCompactionMode } from "@cocode/contracts/settings";
 import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";

@@ -1,10 +1,8 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type {
-  AuthMcpClientAccess,
-  EnvironmentId,
-  OrchestrationV2TurnItem,
-} from "@cocode/contracts";
+import type { AuthMcpClientAccess } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 

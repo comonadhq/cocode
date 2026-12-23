@@ -8,9 +8,10 @@ import {
   getThreadSortTimestamp,
   toSortableTimestamp,
 } from "@cocode/client-runtime/state/thread-sort";
-import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
 import type { SidebarProjectSortOrder } from "@cocode/contracts/settings";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";

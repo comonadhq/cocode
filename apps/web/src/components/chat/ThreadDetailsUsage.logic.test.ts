@@ -1,11 +1,10 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-  type UsageLimitSourceSnapshot,
-  UsageLimitSourceId,
-} from "@cocode/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type {
+  ServerProviderUsageLimits,
+  UsageLimitSourceSnapshot,
+} from "@cocode/contracts/providerUsageLimits";
+import type { ServerProvider } from "@cocode/contracts/server";
+import { UsageLimitSourceId } from "@cocode/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
 import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ContextMenuItem } from "@cocode/contracts";
+import type { ContextMenuItem } from "@cocode/contracts/ipc";
 
 import {
   buildSidebarThreadMenuItems,

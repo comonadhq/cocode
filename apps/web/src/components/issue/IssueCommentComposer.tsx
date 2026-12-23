@@ -6,7 +6,8 @@ import {
   issueCommentDraftAtom,
 } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { IssueCommentAudience, IssueRef } from "@cocode/contracts/issue";
 import { useMessages, msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";

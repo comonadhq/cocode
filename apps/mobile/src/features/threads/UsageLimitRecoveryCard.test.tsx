@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,

@@ -1,4 +1,5 @@
-import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

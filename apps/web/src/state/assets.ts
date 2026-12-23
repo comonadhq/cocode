@@ -4,7 +4,7 @@ import {
   createProjectFaviconUrlAtomFamily,
 } from "@cocode/client-runtime/state/assets";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";

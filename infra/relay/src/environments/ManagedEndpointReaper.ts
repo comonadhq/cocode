@@ -13,7 +13,10 @@ import {
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 
-const MANAGED_ENDPOINT_GRACE_PERIOD_MINUTES = 5;
+// Idle tunnels cost nothing, while a deleted one costs ~8 Cloudflare calls to recreate when its
+// host returns; keep them through a laptop's lunch break or short sleep.
+const MANAGED_ENDPOINT_GRACE_PERIOD_MINUTES = 120;
+const MANAGED_ENDPOINT_SWEEP_INTERVAL_MINUTES = 5;
 // Never-connected tunnels may still be pairing; allow an hour.
 const MANAGED_ENDPOINT_INACTIVE_GRACE_PERIOD_MINUTES = 60;
 const MANAGED_ENDPOINT_SWEEP_PAGE_SIZE = 100;
@@ -178,7 +181,7 @@ const make = Effect.gen(function* () {
       });
     const prefix = managedEndpointTunnelNamePrefix(namespace);
     const slot = Math.floor(
-      now.epochMilliseconds / (MANAGED_ENDPOINT_GRACE_PERIOD_MINUTES * 60 * 1_000),
+      now.epochMilliseconds / (MANAGED_ENDPOINT_SWEEP_INTERVAL_MINUTES * 60 * 1_000),
     );
     let listRequests = 0;
     let truncated = false;

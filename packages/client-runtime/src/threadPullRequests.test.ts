@@ -1,8 +1,8 @@
-import {
-  ProjectId,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+} from "@cocode/contracts/threadPullRequest";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
 
@@ -173,6 +173,31 @@ describe("resolveThreadPullRequestChains", () => {
     expect(chains.map((chain) => [chain.kind, chain.layers.map((layer) => layer.number)])).toEqual([
       ["native", [5, 6]],
       ["derived", [8]],
+    ]);
+  });
+
+  it("nests a follow-up under the open PR when a closed PR shares its head branch", () => {
+    const chains = resolveThreadPullRequestChains([
+      link(1, { snapshot: snapshot({ state: "closed", headBranch: "feat", baseBranch: "main" }) }),
+      link(2, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(3, { snapshot: snapshot({ state: "open", headBranch: "feat2", baseBranch: "feat" }) }),
+    ]);
+    expect(chains.map((chain) => [chain.kind, chain.layers.map((layer) => layer.number)])).toEqual([
+      ["derived", [1]],
+      ["derived", [2, 3]],
+    ]);
+  });
+
+  it("keeps a follow-up flat when two open PRs share its base branch", () => {
+    const chains = resolveThreadPullRequestChains([
+      link(1, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(2, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(3, { snapshot: snapshot({ state: "open", headBranch: "feat2", baseBranch: "feat" }) }),
+    ]);
+    expect(chains.map((chain) => chain.layers.map((layer) => layer.number))).toEqual([
+      [1],
+      [2],
+      [3],
     ]);
   });
 });

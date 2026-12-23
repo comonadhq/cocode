@@ -1,5 +1,6 @@
 import type { MediaReference } from "@cocode/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { AssetResource } from "@cocode/contracts/assets";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { FileBackedComposerAttachment } from "./composerImages";
 
 export type AttachPreviewFile = (

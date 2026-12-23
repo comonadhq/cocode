@@ -15,12 +15,10 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@cocode/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type ScopedThreadRef,
-  type ThreadId,
-  type ContextMenuSource,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ContextMenuSource } from "@cocode/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Sc from "@cocode/contracts/sharedContext";
 import * as Authority from "@cocode/shared/sharedContext/authority";
 import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";

@@ -1,4 +1,5 @@
-import { MessageId, RunId, type ScreenReaderAnnouncements } from "@cocode/contracts";
+import { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ScreenReaderAnnouncements } from "@cocode/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";

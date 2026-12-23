@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";

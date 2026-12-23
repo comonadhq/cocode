@@ -3,15 +3,14 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@cocode/client-runtime/environment";
-import type {
-  DeviceServiceState,
-  EnvironmentId,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ServerConfig,
-  ThreadId,
-} from "@cocode/contracts";
-import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { DeviceServiceState } from "@cocode/contracts/device";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
+import type { ServerConfig } from "@cocode/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import {

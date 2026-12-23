@@ -43,6 +43,7 @@ public final class CoCodeNativeControlsModule: Module {
       Events("onSelectionChange", "onCompose")
       Prop("tabs") { (view: CoCodeSidebarTabBarView, value: [String]) in view.tabs = value }
       Prop("selectedTab") { (view: CoCodeSidebarTabBarView, value: String) in view.selectedTab = value }
+      Prop("tabLabels") { (view: CoCodeSidebarTabBarView, value: [String: String]) in view.tabLabels = value }
       Prop("selectedColor") { (view: CoCodeSidebarTabBarView, value: UIColor) in view.selectedColor = value }
       Prop("showsCompose") { (view: CoCodeSidebarTabBarView, value: Bool) in view.showsCompose = value }
       Prop("composeLabel") { (view: CoCodeSidebarTabBarView, value: String) in view.composeLabel = value }
@@ -67,6 +68,14 @@ public final class CoCodeNativeControlsModule: Module {
 
     AsyncFunction("signDpop") { (privateKey: Data, signingInput: Data) in
       try CoCodeDpopKeys.sign(privateKey: privateKey, signingInput: signingInput)
+    }
+
+    AsyncFunction("compressText") { (text: String) in
+      try (Data(text.utf8) as NSData).compressed(using: .lzfse) as Data
+    }
+
+    AsyncFunction("decompressText") { (data: Data) in
+      String(bytes: try (data as NSData).decompressed(using: .lzfse) as Data, encoding: .utf8)
     }
 
     AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in

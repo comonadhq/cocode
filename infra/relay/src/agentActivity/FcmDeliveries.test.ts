@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { RelayAgentActivityState } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
@@ -82,6 +82,7 @@ const config = {
   cloudMintPublicKey: "unused",
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 } satisfies RelayConfiguration.RelayConfiguration["Service"];
 
 function harness() {
@@ -131,8 +132,7 @@ function harness() {
       invalidateDeliveryToken: () => Effect.void,
     }),
     Layer.succeed(AgentActivityRows.AgentActivityRows, {
-      upsert: () => Effect.void,
-      remove: () => Effect.void,
+      write: () => Effect.succeed(true),
       pruneTerminal: () => Effect.void,
       listForUser: () =>
         Effect.sync(() =>

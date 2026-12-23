@@ -1,4 +1,5 @@
-import type { ScopedThreadRef, ThreadId } from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 
 /** Base UI updates omit undefined; clear actions with defined actionProps and empty children, treated as
  * invisible. */

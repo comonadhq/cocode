@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { and, eq, exists, isNull, ne, notExists } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { AccountId } from "@cocode/contracts/sharedContext";
 
 import * as RelayDb from "../db.ts";

@@ -1,12 +1,11 @@
+import { EnvironmentAuthorizationError } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 import * as Cause from "effect/Cause";

@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@cocode/contracts";
+import type { ServerProviderSkill } from "@cocode/contracts/server";
 import { SKILL_MENTION_PATTERN } from "@cocode/shared/composerInlineTokens";
 
 /**

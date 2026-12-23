@@ -1,4 +1,4 @@
-import type { ProviderInstanceEnvironment } from "@cocode/contracts";
+import type { ProviderInstanceEnvironment } from "@cocode/contracts/providerInstance";
 import { stripAppImageRuntimeEnv } from "@cocode/shared/appImageRuntimeEnv";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { vendorCliInstallDirectories } from "@cocode/shared/vendorCliInstall";

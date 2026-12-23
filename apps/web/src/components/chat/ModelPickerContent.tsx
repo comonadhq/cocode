@@ -1,13 +1,12 @@
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@cocode/contracts";
+} from "@cocode/contracts/keybindings";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@cocode/contracts/model";
+import type { ProviderInstanceId, ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { resolveSelectableModel } from "@cocode/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {

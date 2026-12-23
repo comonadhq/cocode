@@ -1,8 +1,8 @@
-import {
-  type ModelCapabilities,
-  type ProviderOptionChoice,
-  type ProviderOptionDescriptor,
-} from "@cocode/contracts";
+import type {
+  ModelCapabilities,
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
+} from "@cocode/contracts/model";
 import { createModelCapabilities } from "@cocode/shared/model";
 import * as Predicate from "effect/Predicate";
 import { PI_ANTHROPIC_FAST_MODE_MODELS } from "./mcpExtensionSource.ts";

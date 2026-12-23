@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/models
 import { isPickableProjectMember } from "@cocode/client-runtime/state/project-grouping";
 import { resolveThreadListRowStatus } from "@cocode/client-runtime/state/thread-list";
 import { filterSearchableThreads } from "@cocode/client-runtime/state/thread-search";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 /** Matches plugins/home-widgets-ios/CoCodeIntents/CoCodeIntentCatalog.swift. */
 export interface IntentCatalog {

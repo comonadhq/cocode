@@ -1,10 +1,7 @@
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  type ProviderApprovalOption,
-  ProviderDriverKind,
-  type RuntimeMode,
-} from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ProviderApprovalOption, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import type { GrokSettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

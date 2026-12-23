@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   ControlReceipt,
   ControlRejection,

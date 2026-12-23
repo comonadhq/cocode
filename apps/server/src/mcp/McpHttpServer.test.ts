@@ -1,21 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, EventId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { DeviceId } from "@cocode/contracts/device";
+import { IssueTrackerKind } from "@cocode/contracts/issue";
 import {
-  DeviceId,
-  EnvironmentId,
-  EventId,
-  IssueTrackerKind,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
-  PreviewTabId,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderInteractionMode,
-  RuntimeMode,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestratorMcp";
+import { PreviewTabId } from "@cocode/contracts/preview";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as NetService from "@cocode/shared/Net";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
@@ -32,16 +28,17 @@ import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import { TestClock } from "effect/testing";
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import {
-  FetchHttpClient,
-  HttpBody,
-  HttpClient,
-  HttpClientRequest,
-  HttpRouter,
-  HttpServer,
-} from "effect/http";
+import * as TestClock from "effect/testing/TestClock";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -654,6 +651,21 @@ it.effect("[control:delegate-object] decodes quoted targets and advertises the o
     expect(advertisedJsonSchema(OrchestratorToolkit.tools.delegate_task)).toMatchObject({
       properties: { target: { type: "object" } },
     });
+  }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
+it.effect.each([
+  { name: "object", encode: (target: unknown) => target },
+  { name: "JSON text", encode: (target: unknown) => JSON.stringify(target) },
+])("rejects unknown delegate target keys: $name", ({ encode }) => {
+  const calls: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const target = encode({ providerInstanceId: "antigravity", modelName: "claude-opus-5-5" });
+    const error = yield* Effect.flip(callTool("delegate_task", { task: "Inspect", target }));
+    expect(error).toBeInstanceOf(McpSchema.InvalidParams);
+    expect(error.message).toContain('Unknown argument "target.modelName"');
+    expect(error.message).toContain("target.model,");
+    expect(calls).toEqual([]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
@@ -1462,15 +1474,13 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
   const messages: Array<unknown> = [];
   const logger = Logger.make(({ message }) => messages.push(message));
   const layerAuth = Layer.mergeAll(
-    McpClients.layer.pipe(
-      Layer.provideMerge(EnvironmentAuth.layer),
-      Layer.provide(ManagedPolicy.layerTest()),
-    ),
+    McpClients.layer.pipe(Layer.provideMerge(EnvironmentAuth.layer)),
     McpSessionRegistry.layer,
   ).pipe(
     Layer.provideMerge(layerEnvironment),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provide(ServerSecretStore.layer),
+    Layer.provideMerge(ManagedPolicy.layerTest()),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-auth-header-test-" }),
@@ -2497,6 +2507,18 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       });
       expect(badArgs.result?.isError).toBe(true);
       expect(badArgs.result?.content?.[0]?.text).toContain("Expected inputSchema:");
+      const withToolSummary = yield* proxying.call("tool_call", {
+        name: "delegate_task",
+        arguments: {},
+        toolSummary: "Delegate a child task",
+      });
+      expect(withToolSummary.result?.structuredContent).toEqual({ ok: true });
+      const unknownToolCallArg = yield* proxying.call("tool_call", {
+        name: "schedule_task",
+        args: {},
+      });
+      expect(unknownToolCallArg.error?.message).toContain('Unknown argument "args"');
+      expect(unknownToolCallArg.error?.message).toContain("Accepted arguments: name, arguments.");
       expect(yield* other.listed).toEqual([
         "delegate_task",
         "device_close",

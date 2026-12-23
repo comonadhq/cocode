@@ -1,11 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ScheduledTaskId,
-} from "@cocode/contracts";
+import { EnvironmentId, NodeId, ScheduledTaskId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { projectThreadAwarenessV2 } from "@cocode/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 

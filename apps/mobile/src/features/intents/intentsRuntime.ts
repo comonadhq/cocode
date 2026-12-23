@@ -4,21 +4,22 @@ import { resolveComposerDispatchMode } from "@cocode/client-runtime/state/compos
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@cocode/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  clampManagedRuntimeMode,
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
   MessageId,
   ProjectId,
   ScheduledTaskId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { clampManagedRuntimeMode } from "@cocode/contracts/managedPolicy";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@cocode/contracts/providerPolicy";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react-native";
 import { Platform } from "react-native";
 

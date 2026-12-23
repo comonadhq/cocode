@@ -7,14 +7,14 @@ import {
   resolveReviewCommentSectionTitle,
 } from "@cocode/shared/reviewCommentFormat";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import type {
-  ChatAttachment,
   ComposerContextId,
   EnvironmentContextRecord,
-  EnvironmentId,
-  PreviewAnnotationPayload,
   ThreadContextRecord,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@cocode/contracts/ipc";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@cocode/shared/video";
@@ -481,7 +481,9 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
   return (
     <div className="space-y-2 overflow-hidden rounded-lg border border-border/70 bg-background/70 p-3">
       <div className="space-y-1">
-        <div className="truncate text-xs font-medium text-foreground">{comment.filePath}</div>
+        <div dir="ltr" className="truncate text-xs font-medium text-foreground">
+          {comment.filePath}
+        </div>
         <div className="text-secondary-label text-2xs">
           {reviewCommentSectionText(sectionTitle, messages)} ·{" "}
           {reviewCommentRangeText(comment.rangeLabel, messages)}

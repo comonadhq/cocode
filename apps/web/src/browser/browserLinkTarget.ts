@@ -1,13 +1,11 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthPreviewOperateScope } from "@cocode/contracts/auth";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { BrowserLinkTarget } from "@cocode/contracts/settings";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { readEnvironmentScope } from "~/state/session";
 import { isPreviewAvailableFor } from "./previewRuntime";
-import { isWebUrl } from "./webUrl";
+import { isWebUrl } from "@cocode/shared/url";
 
 export { isWebUrl };
 

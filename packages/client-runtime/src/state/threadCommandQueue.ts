@@ -1,11 +1,10 @@
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

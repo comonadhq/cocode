@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -30,6 +31,7 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.max
 
 class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
@@ -590,6 +592,10 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
   var textPasteThresholdBytes = 0
   var maxInputChars = Int.MAX_VALUE
   var clipboardFragment = ""
+  private var touchDownX = 0f
+  private var touchDownY = 0f
+  private var touchDragged = false
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
   /**
    * Editable TextView hints do not ellipsize, so long placeholders wrap and grow the composer.
@@ -670,6 +676,30 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
         afterLength: Int
       ): Boolean = deleteAdjacentChip(beforeLength, afterLength) ||
         super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+    }
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      touchDownX = event.x
+      touchDownY = event.y
+    }
+    updateTouchDragged(event)
+    return super.onTouchEvent(event)
+  }
+
+  // Touch drops a pending long press only if a drag scrolls, so at a scroll limit it would select.
+  override fun performLongClick(): Boolean = !touchDragged && super.performLongClick()
+
+  // Latched until the touch ends, so sliding back within slop does not re-enable the long press.
+  private fun updateTouchDragged(event: MotionEvent) {
+    touchDragged = when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+      MotionEvent.ACTION_MOVE -> touchDragged || (
+        event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+          (abs(event.x - touchDownX) >= touchSlop || abs(event.y - touchDownY) >= touchSlop)
+        )
+      else -> touchDragged
     }
   }
 

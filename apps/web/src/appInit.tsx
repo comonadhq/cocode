@@ -3,10 +3,11 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@cocode/client-runtime/environment";
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import type { ClientSettings } from "@cocode/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
+import { scratchProjectDefaultLabel } from "@cocode/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
@@ -41,6 +42,7 @@ import { startThemeWallpaperDisplay } from "./themeWallpaperDisplay";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
+  ensureClientSettingsHydrated,
   getClientSettings,
   isClientSettingsHydrated,
   subscribeClientSettingsHydration,
@@ -55,6 +57,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
+import { isLocalEnvironmentDisabled } from "./localEnvironment";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { useThreadPopoutStore } from "./threadPopoutStore";
@@ -183,7 +186,7 @@ function startDocumentTitle(router: AppRouter): void {
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
-      projectTitle: project?.isScratch ? m(msg("No project")) : (project?.title ?? null),
+      projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
       threadTitle: thread?.title ?? null,
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
@@ -290,6 +293,17 @@ export function startAppServices(): AppRouter {
 
   startClientAppearance();
   startI18n();
+  if (isElectron && !isLocalEnvironmentDisabled()) {
+    const writeConnectionLabel = async () => {
+      await whenLocaleReady();
+      const panel = document.getElementById("boot-shell-progress");
+      if (!panel) return;
+      const m = await getMessages();
+      panel.dataset.connecting = m(msg("Connecting to environment"));
+    };
+    void writeConnectionLabel();
+    void ensureClientSettingsHydrated().then(writeConnectionLabel, () => undefined);
+  }
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);

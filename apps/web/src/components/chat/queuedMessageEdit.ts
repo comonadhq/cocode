@@ -1,15 +1,17 @@
 import { resolveQueuedEditExit } from "@cocode/client-runtime/queued-run-edit";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
   ChatImageAttachment,
+} from "@cocode/contracts/chatAttachment";
+import type {
   ComposerContextId,
   ComposerContextRecord,
-  EnvironmentId,
-  ModelSelection,
   OrchestrationMessageContext,
   ResponseContextRecord,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,

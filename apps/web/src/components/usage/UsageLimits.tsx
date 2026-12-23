@@ -1,13 +1,13 @@
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
   type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
-  ServerProvider,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
-  UsageProviderKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerUsageLimits";
+import { ServerProvider } from "@cocode/contracts/server";
+import { UsageProviderKind } from "@cocode/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@cocode/client-runtime/state/provider-instance-display";
 import { resetCreditFailureText } from "@cocode/client-runtime/state/usage";

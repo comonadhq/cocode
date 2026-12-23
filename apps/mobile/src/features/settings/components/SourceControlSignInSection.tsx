@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { type M, useGT, useMessages } from "gt-react-native";
-import type { SourceControlSignInPrompt } from "@cocode/contracts";
+import type { SourceControlSignInPrompt } from "@cocode/contracts/sourceControl";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,

@@ -1,9 +1,6 @@
-import {
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ProviderSessionId,
-  ThreadId,
-} from "@cocode/contracts";
+import { ProviderSessionId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ModelSelection } from "@cocode/contracts/modelSelection";
+import { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
 import { modelSelectionsEqual } from "@cocode/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

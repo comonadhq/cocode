@@ -9,7 +9,8 @@ import {
 } from "@cocode/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@cocode/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@cocode/client-runtime/work-log/command-label";
-import type { EnvironmentId, ThreadId, ThreadPullRequestLink } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import {
   isPullRequestWatchTask,
   pullRequestWatchTaskId,

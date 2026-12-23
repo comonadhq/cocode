@@ -4,10 +4,10 @@ import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
   trimAsciiWhitespace,
   type RunId,
-  type ScopedThreadRef,
   type ThreadId,
   type TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

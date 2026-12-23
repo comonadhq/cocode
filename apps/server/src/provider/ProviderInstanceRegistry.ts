@@ -1,18 +1,20 @@
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
 import {
-  PROVIDER_DISPLAY_NAMES,
-  providerInstanceConfigEnabledFlag,
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ProviderDriverKind,
   type ResolvedProviderInstanceEnvironment,
-  type SecretReference,
+} from "@cocode/contracts/providerInstance";
+import type { SecretReference } from "@cocode/contracts/secretReference";
+import type { ServerProvider } from "@cocode/contracts/server";
+import { providerInstanceConfigEnabledFlag } from "@cocode/contracts/settings";
+import {
   secretReferencesInSettings,
-  type ServerProvider,
   type SettingsSecretSlot,
   withSettingsSecrets,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settingsSecretValue";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

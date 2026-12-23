@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 
 import {
   COCODE_MCP_BEARER_ENV,

@@ -1,4 +1,4 @@
-import { missingWorkspaceMessage } from "@cocode/contracts";
+import { missingWorkspaceMessage } from "@cocode/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 export class ProviderInstanceNotFoundError extends Schema.TaggedError<ProviderInstanceNotFoundError>()(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerContextId, EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ComposerContextId } from "@cocode/contracts/composerContext";
 import { ENRICHED_INLINE_FILE_LINK_REGEX, threadChipTargets } from "./enrichedLinkPresentation";
 
 describe("Enriched link presentation", () => {

@@ -1,16 +1,13 @@
+import { GitRefName, MessageId, ThreadId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
-  GitRefName,
   linkOriginIsFenced,
-  MessageId,
-  type ModelSelection,
-  ThreadId,
-  OrchestratorMcpFailure,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
-  type TaskFolderError,
-  type Project as ProjectRecord,
-  type ServerProvider,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
+import type { Project as ProjectRecord } from "@cocode/contracts/project";
+import type { ServerProvider } from "@cocode/contracts/server";
+import type { TaskFolderError } from "@cocode/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -567,6 +564,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               )?.supportedRuntimeModes,
             });
           }
+          const launchedFrom = McpInvocationContext.callerThread(scope);
           const result = yield* ThreadMessageIntake.launchThread({
             commandId,
             threadId,
@@ -604,6 +602,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(linkOrigin === undefined ? {} : { linkOrigin }),
             // Kept only alongside linkOrigin: thread.create drops it otherwise.
             ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+            ...(launchedFrom === undefined ? {} : { launchedFrom }),
             // A link's word for it, like `delegatedFrom`: nothing else may name a run.
             ...(linkOrigin === undefined || input.workflowRun === undefined
               ? {}

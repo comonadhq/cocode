@@ -1,4 +1,4 @@
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 

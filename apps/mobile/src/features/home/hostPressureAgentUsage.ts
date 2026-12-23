@@ -1,4 +1,4 @@
-import type { HostPressureAgent } from "@cocode/contracts";
+import type { HostPressureAgent } from "@cocode/contracts/resourceTelemetry";
 import { formatBytes } from "@cocode/shared/formatBytes";
 import { part, plural, type useGT } from "gt-react-native";
 

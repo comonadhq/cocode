@@ -5,7 +5,7 @@ import {
   SharedContextPage,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { AccountId } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { useNavigate } from "@tanstack/react-router";

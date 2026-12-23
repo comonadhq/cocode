@@ -1,4 +1,4 @@
-import { GitCommandError } from "@cocode/contracts";
+import { GitCommandError } from "@cocode/contracts/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

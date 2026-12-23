@@ -1,13 +1,13 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { formatConjunctionList } from "@cocode/client-runtime/list-format";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
 import {
   defaultInstanceIdForDriver,
-  PROVIDER_DISPLAY_NAMES,
-  type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
-  type ServerProvider,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

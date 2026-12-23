@@ -1,8 +1,5 @@
-import {
-  type ModelCapabilities,
-  ProviderDriverKind,
-  type ProviderOptionDescriptor,
-} from "@cocode/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@cocode/contracts/model";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { type CustomModelDefinition, createModelCapabilities } from "@cocode/shared/model";
 import { mSource, msg, type M, type Msg } from "gt-react";
 

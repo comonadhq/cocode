@@ -1,11 +1,11 @@
+import type { AuthMcpClientAccess } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   type PeerLinkCreateInput,
   type PeerLinkFailureKind,
   type PeerLinkSummary,
   peerLinkFailureKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/peerLink";
 import * as Result from "effect/Result";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

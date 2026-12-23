@@ -2,7 +2,7 @@ import type {
   PullRequestComment,
   PullRequestDetail,
   PullRequestReviewThread,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 
 type EditingSubject = Pick<
   PullRequestDetail,

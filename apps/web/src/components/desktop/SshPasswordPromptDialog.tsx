@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { settlePromise } from "@cocode/client-runtime/state/runtime";
-import type { DesktopSshPasswordPromptRequest } from "@cocode/contracts";
+import type { DesktopSshPasswordPromptRequest } from "@cocode/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { type M, msg, T, useGT, Var, useMessages } from "gt-react";

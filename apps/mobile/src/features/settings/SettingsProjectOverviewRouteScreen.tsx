@@ -5,7 +5,7 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
-import { AuthOrchestrationOperateScope } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import { AccountId } from "@cocode/contracts/sharedContext";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { planProjectRemoval } from "@cocode/client-runtime/state/projects";

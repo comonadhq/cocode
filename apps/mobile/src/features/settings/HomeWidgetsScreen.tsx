@@ -4,10 +4,11 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@cocode/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type HomeWidget } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { HomeWidget } from "@cocode/contracts/homeWidget";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

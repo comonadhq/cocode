@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appSignInTargetForRemote, sourceControlClients } from "./sourceControlClients.ts";

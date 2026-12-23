@@ -1,9 +1,9 @@
 import { assert } from "@effect/vitest";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
   OrchestrationV2ThreadProjection,
   ProviderReplayTranscript,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {

@@ -1,12 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { isProviderCheckoutInvestigationCapable } from "@cocode/contracts/server";
 import {
-  isProviderCheckoutInvestigationCapable,
-  type ProviderInstanceId,
   type ServerSettings,
   type SourceControlWritingStyleMode,
-} from "@cocode/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@cocode/contracts/settings";
+  DEFAULT_UNIFIED_SETTINGS,
+} from "@cocode/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import {
   resolveReviewGuideModelSelection,
@@ -273,7 +273,6 @@ export function SourceControlWritingSettingsSection() {
             {editingAllInstructions ? (
               <>
                 <Textarea
-                  dir="auto"
                   value={allInstructions ?? ""}
                   onChange={(event) => setAllInstructions(event.target.value)}
                   rows={4}
@@ -314,7 +313,6 @@ export function SourceControlWritingSettingsSection() {
         ) : style.mode === "custom" ? (
           <div className="mt-3 max-w-2xl pb-3.5">
             <Textarea
-              dir="auto"
               key={style.customInstructions}
               ref={customInstructionsRef}
               defaultValue={style.customInstructions}
@@ -480,7 +478,6 @@ export function SourceControlWritingSettingsSection() {
           >
             <div className="mt-3 max-w-2xl pb-3.5">
               <Textarea
-                dir="auto"
                 key={`${scopeKey}:${mixedReviewGuideInstructions}:${settings.reviewGuideInstructions}`}
                 aria-label={gt`Review guide instructions`}
                 onChange={() => {

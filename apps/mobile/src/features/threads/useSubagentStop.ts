@@ -3,13 +3,12 @@ import {
   resolveOverviewSubagentStopTarget,
   type OverviewSubagentStopTarget,
 } from "@cocode/client-runtime/state/thread-subagents";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@cocode/contracts/orchestrationV2";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 

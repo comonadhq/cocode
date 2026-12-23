@@ -1,3 +1,4 @@
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   type DeviceActionInput,
   type DeviceCloseInput,
@@ -30,8 +31,7 @@ import {
   type DeviceHostSummary,
   LOCAL_DEVICE_HOST_ID,
   LOCAL_DEVICE_HOST_LABEL,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/device";
 import { extractPng } from "@cocode/shared/png";
 import { SshCommandError } from "@cocode/ssh/errors";
 import * as FileSystem from "effect/FileSystem";
@@ -1930,13 +1930,9 @@ export const make = Effect.gen(function* () {
     readonly deviceHosts: ReadonlyArray<SshDeviceHostConfig>;
     readonly easDeviceHosts: ReadonlyArray<EasDeviceHostConfig>;
     readonly simlockDeviceHosts: ReadonlyArray<SimlockDeviceHostConfig>;
-    readonly simlockDeviceHostsEnabled: boolean;
   }): ReadonlyArray<DeviceHostConfig> => {
     const hosts: Array<DeviceHostConfig> = [...value.deviceHosts];
-    for (const host of [
-      ...value.easDeviceHosts,
-      ...(value.simlockDeviceHostsEnabled ? value.simlockDeviceHosts : []),
-    ]) {
+    for (const host of [...value.easDeviceHosts, ...value.simlockDeviceHosts]) {
       if (!hosts.some((existing) => existing.id === host.id)) hosts.push(host);
     }
     return hosts;

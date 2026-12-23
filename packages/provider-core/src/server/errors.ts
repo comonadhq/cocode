@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 
 export class ProviderDriverError extends Schema.TaggedError<ProviderDriverError>()(

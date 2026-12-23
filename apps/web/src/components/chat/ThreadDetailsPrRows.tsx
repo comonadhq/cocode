@@ -1,11 +1,8 @@
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { VcsStatusResult } from "@cocode/contracts/git";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import {
   pullRequestListLines,

@@ -3,11 +3,9 @@ import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   ASSISTANT_CITATION_MAX_ID_LENGTH,
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type AssistantCitation,
-} from "@cocode/contracts";
+} from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,

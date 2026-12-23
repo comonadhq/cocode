@@ -4,7 +4,7 @@ import {
   SharedContextPanel,
   type ManagedRelaySession,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useMessages } from "gt-react-native";
 import { use, useEffect, useState, useSyncExternalStore } from "react";

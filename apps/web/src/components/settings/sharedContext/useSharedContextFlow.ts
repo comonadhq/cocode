@@ -5,7 +5,7 @@ import {
   type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   AccountOverview,
   ControlReceipt,

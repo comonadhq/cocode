@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { type McpProtocol, McpSchema, Tool } from "effect/ai";
+import type * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 
 type Json = unknown;
 type JsonObject = { [key: string]: Json };

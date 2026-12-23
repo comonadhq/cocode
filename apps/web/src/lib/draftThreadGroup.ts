@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadGroup } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ThreadGroup } from "@cocode/contracts/orchestrationV2";
 
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 

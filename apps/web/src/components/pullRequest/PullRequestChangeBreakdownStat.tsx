@@ -1,5 +1,6 @@
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
-import type { EnvironmentId, PullRequestRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestRef } from "@cocode/contracts/pullRequest";
 import { T } from "gt-react";
 import { useState } from "react";
 

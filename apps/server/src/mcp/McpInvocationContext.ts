@@ -1,15 +1,16 @@
+import type { AuthMcpClientAccess } from "@cocode/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@cocode/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -178,6 +179,12 @@ export interface McpInvocationScope {
   /** Set from `cocode-tool-exposure` when an ACP client defers optional CoCode MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
+
+/** The thread whose agent is calling: one here, or a linked environment's calling through its link. */
+export const callerThread = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+): OrchestrationV2ThreadReference | undefined =>
+  scope.thread === undefined ? scope.client?.senderThread : { threadId: scope.thread.threadId };
 
 /**
  * CoCode renders `cocode-thread://` links as thread chips. Other MCP clients cannot open them, so

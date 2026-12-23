@@ -1,4 +1,5 @@
-import { type EnvironmentId, sessionGrantsScope } from "@cocode/contracts";
+import { sessionGrantsScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,

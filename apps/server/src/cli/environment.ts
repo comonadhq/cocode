@@ -1,11 +1,11 @@
+import { AuthMcpClientAccess } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@cocode/contracts/environment";
 import {
-  AuthMcpClientAccess,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  EnvironmentId,
   PeerLinkError,
   peerLinkFailureKind,
   type PeerLinkSummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/peerLink";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

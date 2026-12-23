@@ -1,19 +1,21 @@
 import { expect, it } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   SecretRef,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import {
+  DEFAULT_SERVER_SETTINGS,
   ServerSettingsError,
   type ServerSettingsPatch,
-  ThreadId,
-  type OrchestrationV2DomainEvent,
   type ServerSettings,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

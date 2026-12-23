@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { makeAcpContractDriver } from "@cocode/provider-acp/testing";
 import * as AdapterContract from "@cocode/provider-testing/adapterContract";
 import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";

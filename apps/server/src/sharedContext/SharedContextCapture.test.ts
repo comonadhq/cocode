@@ -5,16 +5,17 @@ import {
   EnvironmentId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   EventId,
   MessageId,
   TurnItemId,
+} from "@cocode/contracts/baseSchemas";
+import {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEventJson,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
   AccountId,
   AccountRevision,

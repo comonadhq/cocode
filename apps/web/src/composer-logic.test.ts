@@ -1,4 +1,5 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,

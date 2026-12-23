@@ -1,8 +1,6 @@
-import type {
-  DesktopPreviewColorScheme,
-  PreviewViewportSetting,
-  ScopedThreadRef,
-} from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { DesktopPreviewColorScheme } from "@cocode/contracts/ipc";
+import type { PreviewViewportSetting } from "@cocode/contracts/preview";
 import { useShallow } from "zustand/react/shallow";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -332,6 +330,8 @@ export function HostedBrowserWebview(props: {
     const bridge = window.desktopBridge?.preview;
     if (!clientSettingsHydrated || !bridge || !serverDriven) return;
     withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, shown));
+    // Registration can already have reported the new visibility before the old effect cleans up.
+    if (!shown) return;
     return () => withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, false));
   }, [clientSettingsHydrated, runtimeTabId, serverDriven, shown]);
 

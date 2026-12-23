@@ -1,5 +1,6 @@
 import { serviceTierSpeed } from "@cocode/client-runtime/model-traits";
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@cocode/contracts";
+import type { ProviderOptionDescriptor } from "@cocode/contracts/model";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { getProviderOptionCurrentValue } from "@cocode/shared/model";
 import { mSource, msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";

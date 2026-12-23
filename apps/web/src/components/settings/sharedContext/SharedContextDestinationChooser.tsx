@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   EnvironmentBindingView,
   ExposureGrant,
   ProjectLink,
 } from "@cocode/contracts/sharedContext";
 import { CalendarClockIcon, MessageSquareIcon } from "lucide-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type RefObject, useState } from "react";
 
 import { useQuietThreadShells } from "../../../state/entities";

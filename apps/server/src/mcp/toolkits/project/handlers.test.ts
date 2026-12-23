@@ -4,29 +4,22 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import { expect, it } from "@effect/vitest";
-import {
-  COCODE_PROJECT_FILE_NAME,
-  EnvironmentId,
-  EventId,
-  GitCommandError,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type ModelSelection,
-  type OrchestrationV2ThreadShell,
-  type RuntimeMode,
-  type ServerProvider,
-  type ThreadEnvMode,
-} from "@cocode/contracts";
+import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { COCODE_PROJECT_FILE_NAME } from "@cocode/contracts/cocodeProjectFile";
+import type { ThreadEnvMode } from "@cocode/contracts/environment";
+import { GitCommandError } from "@cocode/contracts/git";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { OrchestrationV2ThreadShell } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ServerProvider } from "@cocode/contracts/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 

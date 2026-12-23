@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { normalizeSearchText } from "@cocode/shared/searchRanking";
 
 /** Matches a thread link picker's query in the reader's locale, or with accents folded away. */

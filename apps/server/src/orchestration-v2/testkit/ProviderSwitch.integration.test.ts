@@ -7,19 +7,10 @@ import { historyResponseItems } from "@cocode/provider-core/server/handoffBudget
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
-  type ChatAttachment,
   EventId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -27,8 +18,18 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  ProviderDriverKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurnTokenUsage,
+  OrchestrationV2ThreadProjection,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

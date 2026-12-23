@@ -1,5 +1,8 @@
-import { EnvironmentId, type AssetResource } from "@cocode/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { AssetResource } from "@cocode/contracts/assets";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeLongLivedAssetUrlFamily } from "./longLivedAssetUrls";

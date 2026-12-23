@@ -12,8 +12,8 @@ import type {
   PullRequestMergeability,
   PullRequestReviewThread,
   PullRequestViewerPermissions,
-} from "@cocode/contracts";
-import { SourceControlProviderKind } from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import {
   PullRequestProviderError,
   type ProviderChangeRequest,

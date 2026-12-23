@@ -6,7 +6,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { COCODE_PROJECT_FILE_NAME, type CoCodeProjectFile } from "@cocode/contracts";
+import {
+  COCODE_PROJECT_FILE_NAME,
+  type CoCodeProjectFile,
+} from "@cocode/contracts/cocodeProjectFile";
 import { CoCodeProjectFileFromJson } from "@cocode/shared/cocodeProjectFile";
 import { LEGACY_PROJECT_FILE_NAME } from "@cocode/shared/legacyIdentity";
 

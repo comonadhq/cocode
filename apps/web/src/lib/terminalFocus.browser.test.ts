@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { useRightPanelStore } from "../rightPanelStore";

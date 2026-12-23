@@ -1,6 +1,6 @@
 import { SharedContextAccount, SharedContextLocal } from "@cocode/client-runtime/relay";
 import * as Layer from "effect/Layer";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { runtime } from "../lib/runtime";
 import { connectionAtomRuntime } from "../connection/runtime";
 

@@ -4,32 +4,31 @@ import type { TimestampFormat } from "@cocode/contracts/settings";
 import { mSource, msg, plural, part as gtPart } from "gt-react";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import { isLocalLoopbackHost, isWildcardHost } from "@cocode/shared/hostClassification";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@cocode/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
+import type { ServerClientSessionRecord, ServerPairingLinkRecord } from "~/environments/primary";
 import {
-  isLoopbackHostname,
-  type ServerClientSessionRecord,
-  type ServerPairingLinkRecord,
-} from "~/environments/primary";
-import {
-  type AdvertisedEndpoint,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthGrantScope,
   type AuthPairingLink,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  type DesktopBridge,
-  type DesktopServerExposureState,
-  type DesktopSshEnvironmentTarget,
-  type DesktopUpdateState,
-  type DesktopWslState,
-  type EnvironmentId,
   type ServerAuthPolicy,
-  type ServerDirectEndpoint,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type {
+  DesktopBridge,
+  DesktopServerExposureState,
+  DesktopSshEnvironmentTarget,
+  DesktopUpdateState,
+  DesktopWslState,
+} from "@cocode/contracts/ipc";
+import type { AdvertisedEndpoint } from "@cocode/contracts/remoteAccess";
+import type { ServerDirectEndpoint } from "@cocode/contracts/server";
 import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,
@@ -67,15 +66,12 @@ export function isQrShareableEndpoint(endpoint: AdvertisedEndpoint): boolean {
   return endpoint.status !== "unavailable" && endpoint.reachability !== "loopback";
 }
 
-/** Desktop skips Tailscale probing until network/Serve is enabled to avoid macOS prompts; absence then
- * means unchecked. */
-export function missingTailscaleEndpointDescription(
+/** Desktop skips Tailscale probing until network/Serve is enabled to avoid macOS prompts; a missing
+ * endpoint then means unchecked, not unavailable. */
+export function isTailscaleDetectionSkipped(
   state: Pick<DesktopServerExposureState, "mode" | "tailscaleServeEnabled"> | null,
-  resolve: MessageResolver = mSource,
-): string {
-  return state && state.mode !== "network-accessible" && !state.tailscaleServeEnabled
-    ? resolve(msg("Turn on Network access to detect Tailscale."))
-    : resolve(msg("Start Tailscale to set up HTTPS access through MagicDNS."));
+): boolean {
+  return state !== null && state.mode !== "network-accessible" && !state.tailscaleServeEnabled;
 }
 
 export function resolveTailscaleServeBaseUrl(
@@ -482,11 +478,17 @@ export function resolveCurrentOriginPairingUrl(
 ): string | null {
   const url = new URL("/pair", currentHref);
   // The packaged desktop window loads from cocode://app, which no other device can open.
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || isLoopbackHostname(url.hostname)) {
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    isLocalLoopbackHost(url.hostname) ||
+    isWildcardHost(url.hostname)
+  ) {
     return null;
   }
   // Every `.localhost` name resolves to loopback (RFC 6761), so it names the scanning device.
   if (/(?:^|\.)localhost\.?$/u.test(url.hostname)) return null;
+  // WHATWG URL serializes IPv4-mapped IPv6 loopback (127.0.0.0/8) and wildcard (0.0.0.0) in hex.
+  if (/^\[::ffff:(?:7f[\da-f]{2}:|0:0\]$)/u.test(url.hostname)) return null;
   return setPairingTokenOnUrl(url, credential).toString();
 }
 

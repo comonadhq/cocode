@@ -1,12 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  type ScheduledTask,
-} from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId, ScheduledTaskId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ScheduledTask } from "@cocode/contracts/scheduledTask";
+import * as Atom from "effect/reactivity/Atom";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

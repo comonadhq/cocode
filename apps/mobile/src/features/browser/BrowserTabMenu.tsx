@@ -1,15 +1,15 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
   PREVIEW_ZOOM_LEVELS,
   type PreviewAdjustInput,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
-} from "@cocode/contracts";
+} from "@cocode/contracts/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@cocode/shared/previewViewport";
 import { msg, useGT, useMessages } from "gt-react-native";
 

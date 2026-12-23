@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";

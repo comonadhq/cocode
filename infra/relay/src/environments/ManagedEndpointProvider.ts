@@ -29,6 +29,7 @@ import {
 } from "../deploymentConfig.ts";
 import * as CloudflareApiPause from "./CloudflareApiPause.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "./ManagedEndpointConnectorTokens.ts";
 import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 
 export class ManagedEndpointProvisioningNotConfigured extends Schema.TaggedError<ManagedEndpointProvisioningNotConfigured>()(
@@ -573,6 +574,7 @@ const make = Effect.gen(function* () {
   const dns = yield* ManagedEndpointDnsClient;
   const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
   const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
+  const connectorTokens = yield* ManagedEndpointConnectorTokens.ManagedEndpointConnectorTokens;
 
   const updateExistingDnsRecords = Effect.fnUntraced(function* (
     records: ReadonlyArray<{ readonly id: string }>,
@@ -690,10 +692,37 @@ const make = Effect.gen(function* () {
     if (Option.isNone(recorded) || recorded.value.deletedAt) {
       return Option.none<ManagedEndpointProvisioningResult>();
     }
-    const connectorToken = yield* tunnels
-      .getToken(tunnelId)
-      .pipe(Effect.mapError((cause) => failed("get-tunnel-token", cause)));
-    yield* Effect.annotateCurrentSpan({ "relay.managed_endpoint.reused_ready_tunnel": true });
+    const cachedToken = yield* connectorTokens.open(tunnelId, allocation.connectorToken);
+    let connectorToken: string;
+    if (Option.isSome(cachedToken)) {
+      connectorToken = cachedToken.value;
+    } else {
+      connectorToken = yield* tunnels
+        .getToken(tunnelId)
+        .pipe(Effect.mapError((cause) => failed("get-tunnel-token", cause)));
+      const sealed = yield* connectorTokens.seal(tunnelId, connectorToken);
+      if (Option.isSome(sealed)) {
+        // The token is already in hand; a failed cache fill only costs a fetch next time.
+        yield* allocations
+          .recordConnectorToken({
+            userId: allocation.userId,
+            environmentId: allocation.environmentId,
+            tunnelId,
+            generation: allocation.generation,
+            connectorToken: sealed.value,
+          })
+          .pipe(
+            Effect.catchTags({
+              ManagedEndpointAllocationPersistenceError: (error) =>
+                Effect.logWarning("Could not cache connector token", error),
+            }),
+          );
+      }
+    }
+    yield* Effect.annotateCurrentSpan({
+      "relay.managed_endpoint.reused_ready_tunnel": true,
+      "relay.managed_endpoint.connector_token_cached": Option.isSome(cachedToken),
+    });
     return Option.some<ManagedEndpointProvisioningResult>({
       endpoint: managedEndpointForHostname(allocation.hostname),
       runtime: {
@@ -1529,6 +1558,7 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const sealedConnectorToken = yield* connectorTokens.seal(tunnel.id, connectorToken);
       const ready = yield* allocations
         .markReady({
           userId: input.userId,
@@ -1536,6 +1566,7 @@ const make = Effect.gen(function* () {
           tunnelId: tunnel.id,
           generation: dnsGeneration,
           origin: input.origin,
+          connectorToken: Option.getOrNull(sealedConnectorToken),
         })
         .pipe(
           Effect.mapError(

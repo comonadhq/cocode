@@ -1,4 +1,4 @@
-import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
 import type {
   AccountQuery,
   ControlRequest,

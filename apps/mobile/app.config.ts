@@ -287,7 +287,7 @@ const config: ExpoConfig = {
       : { appleTeamId: repoEnv.APPLE_TEAM_ID?.trim() || BRAND_APPLE_TEAM_ID }),
     associatedDomains: [`applinks:${BRAND_HOST}`, `webcredentials:${BRAND_HOST}`],
     entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
     infoPlist: {
       CFBundleDisplayName: variant.appName,
@@ -492,6 +492,7 @@ const config: ExpoConfig = {
       ? ["./plugins/withWidgetLogoAsset.cjs", homeWidgetsAndIntentsPlugin, widgetsPlugin]
       : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidOptionalHardwareFeatures.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",

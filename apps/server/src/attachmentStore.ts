@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 
-import type { ChatAttachment } from "@cocode/contracts";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,

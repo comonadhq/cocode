@@ -7,9 +7,10 @@ import {
   type DeviceStreamStatus,
 } from "@cocode/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DevicePlatform } from "@cocode/contracts/device";
 import type { M } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { refreshDeviceHubAccess } from "~/state/device";
 import { deviceStreamScreenAtom } from "./deviceStreamScreen";

@@ -4,7 +4,8 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { installedLauncherVersion, runServicePreflight } from "../cloud/servicePreflight.ts";
@@ -12,7 +13,6 @@ import {
   decodeServiceLauncherContext,
   SERVICE_LAUNCHER_CONTEXT_ENV,
 } from "../cloud/serviceProtocol.ts";
-import { resolveBaseDir } from "../os-jank.ts";
 import { databaseLiveBytes } from "../persistence/databaseMigrationHead.ts";
 import { migrationPrefetchBytes } from "../persistence/Migrations.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
@@ -33,14 +33,12 @@ export const trialUnderLauncher = Effect.fn("cli.service_preflight.trial")(funct
   // one still running: a committed update repoints it without restarting the launcher.
   if (launcher.waitsForMigrations) return undefined;
   const available = yield* HostProcess.AvailableMemoryBytes;
-  // The server's database is in <CoCode home>/userdata. A shell on the host may not have its COCODE_HOME.
+  // The server's database is in <CoCode home>/userdata. Always pass --base-dir so an outside shell's
+  // COCODE_HOME cannot redirect the update away from this service.
   const path = yield* Path.Path;
   const baseDir = path.dirname(path.dirname(databasePath));
   return {
-    updateCommand:
-      baseDir === (yield* resolveBaseDir(undefined))
-        ? "cocode update --yes"
-        : `cocode update --yes --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`,
+    updateCommand: `cocode update --yes --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`,
     launcherVersion:
       launcherProtocol === 3
         ? yield* installedLauncherVersion().pipe(Effect.provide(ProcessRunner.layer))

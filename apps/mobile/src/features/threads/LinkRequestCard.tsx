@@ -21,12 +21,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-} from "@cocode/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@cocode/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";

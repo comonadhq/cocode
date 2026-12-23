@@ -5,13 +5,12 @@ import * as Dialog from "./ui/Dialog";
 import { useOpenPullRequest } from "../native/useOpenPullRequest";
 import { SourceFileSurface } from "../features/files/SourceFileSurface";
 import { filePreviewKind } from "@cocode/shared/filePreview";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import type {
   ComposerContextRecord,
   ElementContextSource,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { useFormattingLocale } from "../i18n/formattingLocale";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";

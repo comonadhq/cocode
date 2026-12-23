@@ -4,13 +4,11 @@ import {
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
-import {
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,

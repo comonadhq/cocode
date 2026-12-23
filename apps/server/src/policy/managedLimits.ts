@@ -1,9 +1,6 @@
-import {
-  type ManagedPolicyClient,
-  type ManagedPolicyDocument,
-  SERVER_EXIT_CODE_MANAGED_POLICY,
-  type ServerAuthPolicy,
-} from "@cocode/contracts";
+import type { ServerAuthPolicy } from "@cocode/contracts/auth";
+import { SERVER_EXIT_CODE_MANAGED_POLICY } from "@cocode/contracts/desktopBootstrap";
+import type { ManagedPolicyClient, ManagedPolicyDocument } from "@cocode/contracts/managedPolicy";
 import type { RelayManagedEndpointRuntimeConfig } from "@cocode/contracts/relay";
 import * as Effect from "effect/Effect";
 import * as Runtime from "effect/Runtime";

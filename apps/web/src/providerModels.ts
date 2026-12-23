@@ -1,13 +1,14 @@
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
+  type ModelCapabilities,
+} from "@cocode/contracts/model";
+import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type ModelCapabilities,
   type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@cocode/contracts/server";
 import { createModelCapabilities, resolveSelectableModel } from "@cocode/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({

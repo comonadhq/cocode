@@ -1,4 +1,4 @@
-import { CommandId, type RunId } from "@cocode/contracts";
+import { CommandId, type RunId } from "@cocode/contracts/baseSchemas";
 import { causeErrorTag, errorTag } from "@cocode/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -388,7 +388,7 @@ export const layerExecutor: Layer.Layer<
                     const messageId = effect.request.messageId;
                     const projection = yield* threads.getThreadRecords(
                       effect.threadId,
-                      ["messages", "runs"],
+                      ["messages"],
                       { messageIds: [effect.request.messageId] },
                     );
                     const message = projection.messages.find((row) => row.id === messageId);
@@ -413,7 +413,10 @@ export const layerExecutor: Layer.Layer<
                     const projection = yield* threads.getThreadRecords(
                       effect.threadId,
                       ["messages", "runs"],
-                      { messageIds: [effect.request.messageId] },
+                      {
+                        messageIds: [effect.request.messageId],
+                        runForMessageId: effect.request.messageId,
+                      },
                     );
                     const messageId = effect.request.messageId;
                     const message = projection.messages.find((item) => item.id === messageId);

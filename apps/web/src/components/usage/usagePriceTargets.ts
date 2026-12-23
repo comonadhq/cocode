@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ServerSettingsPatch,
-  UsageModelPriceOverride,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ServerSettingsPatch, UsageModelPriceOverride } from "@cocode/contracts/settings";
 import { getMessages, msg } from "gt-react";
 
 export interface UsagePriceTarget {

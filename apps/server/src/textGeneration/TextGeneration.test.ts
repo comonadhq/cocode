@@ -1,14 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-  type ServerProvider,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import type { ManagedServerProvider } from "@cocode/provider-core/server/snapshot";
 import * as TextGenerationOperations from "@cocode/provider-core/server/textGenerationOperations";

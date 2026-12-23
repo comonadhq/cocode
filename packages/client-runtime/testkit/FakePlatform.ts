@@ -1,12 +1,11 @@
-import {
-  type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type ServerConfig,
-  type ThreadId,
-  type VcsListRefsResult,
-} from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { VcsListRefsResult } from "@cocode/contracts/git";
+import type { DesktopSshEnvironmentTarget } from "@cocode/contracts/ipc";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+} from "@cocode/contracts/orchestrationV2";
+import type { ServerConfig } from "@cocode/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

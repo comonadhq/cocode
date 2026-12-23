@@ -7,8 +7,8 @@ import {
   AuthAdministrativeClientScopes,
   CLOUD_CONNECT_SUBJECT,
   connectDeviceVerificationCode,
-  SOCKET_COMPRESSION_QUERY_PARAM,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { SOCKET_COMPRESSION_QUERY_PARAM } from "@cocode/contracts/environment";
 import {
   computeDpopAccessTokenHash,
   computeDpopJwkThumbprint,

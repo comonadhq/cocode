@@ -1,4 +1,8 @@
-import type { AuthClientMetadata, AuthConnectDevice, AuthPairingLink } from "@cocode/contracts";
+import type {
+  AuthClientMetadata,
+  AuthConnectDevice,
+  AuthPairingLink,
+} from "@cocode/contracts/auth";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

@@ -1,8 +1,8 @@
+import type { ServerSettings } from "@cocode/contracts/settings";
 import {
   requireSettingsSecretLiteral,
-  type ServerSettings,
   type SettingsSecretUnresolvedError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settingsSecretValue";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { normalizeHost } from "@cocode/source-control-core/server/pullRequestUtils";
 import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";

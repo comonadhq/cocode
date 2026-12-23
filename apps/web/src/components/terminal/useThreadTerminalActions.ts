@@ -1,8 +1,5 @@
-import {
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@cocode/contracts/auth";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@cocode/shared/projectScripts";

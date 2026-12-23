@@ -1,13 +1,13 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProjectReadFileResult } from "@cocode/contracts/project";
 import {
   COCODE_PROJECT_FILE_NAME,
-  type EnvironmentId,
-  type ProjectReadFileResult,
   type CoCodeProjectFile,
-} from "@cocode/contracts";
+} from "@cocode/contracts/cocodeProjectFile";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   getProjectFileQueryAtom,
@@ -39,10 +39,13 @@ export async function readCoCodeProjectFile(
   signal?: AbortSignal,
 ): Promise<CoCodeProjectFile | null> {
   const query = getProjectFileQueryAtom(environmentId, workspaceRoot, COCODE_PROJECT_FILE_NAME);
+  const current = appAtomRegistry.get(query);
   // A refresh that fails, or stalls on a reconnecting host, keeps the last file read.
-  const lastRead = Option.getOrNull(AsyncResult.value(appAtomRegistry.get(query)));
+  const lastRead = Option.getOrNull(AsyncResult.value(current));
   const refreshWait = AbortSignal.timeout(REFRESH_WAIT_MS);
   const result = await executeAtomQuery(appAtomRegistry, query, {
+    // This read settles on a cached failure and unmounts before revalidate-on-mount can retry it.
+    refresh: AsyncResult.isFailure(current) && !current.waiting,
     reportDefect: false,
     reportFailure: false,
     signal:

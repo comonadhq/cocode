@@ -1,14 +1,14 @@
 import { translatableMessage } from "@cocode/client-runtime/errors";
 import { msg } from "gt-react-native";
 
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { VoiceTranscriptionDestination } from "@cocode/contracts/settings";
 import {
-  AuthOrchestrationOperateScope,
   type CloudSpeechModelId,
   type CloudSpeechProvider,
-  type EnvironmentId,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  type VoiceTranscriptionDestination,
-} from "@cocode/contracts";
+} from "@cocode/contracts/speech";
 import {
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
@@ -20,13 +20,17 @@ import {
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
 } from "@cocode/client-runtime/voice-input";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
-import { effectiveSpeechLanguage } from "@cocode/shared/speech";
+import { voiceM4aMode, effectiveSpeechLanguage } from "@cocode/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { requireOptionalNativeModule } from "expo";
+import { File } from "expo-file-system";
 import { fetch as expoFetch } from "expo/fetch";
 
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -173,6 +177,8 @@ function environmentTranscriber(
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  const mode = voiceM4aMode(prepared.descriptor?.capabilities);
+  const useM4a = mode === "decode" || (mode === "passthrough" && provider !== undefined);
   return createEnvironmentTranscriber({
     canSend,
     prepare: async (signal) => {
@@ -202,6 +208,7 @@ function environmentTranscriber(
           )
         : "auto";
     },
+    readM4a: useM4a ? (uri) => new File(uri).bytes() : undefined,
     decode: decodeRecording,
     upload: async (pcm, signal) =>
       (

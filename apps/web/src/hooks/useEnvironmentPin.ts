@@ -3,7 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ResolvedKeybindingsConfig } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@cocode/contracts/keybindings";
 import { useMessages, msg } from "gt-react";
 import type { KeyboardEvent } from "react";
 

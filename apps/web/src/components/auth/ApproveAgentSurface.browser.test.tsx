@@ -1,10 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { setManagedRelaySession } from "@cocode/client-runtime/relay";
-import {
-  AuthAccessTokenType,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  type AuthMcpApprovalDetails,
-} from "@cocode/contracts";
+import { AuthAccessTokenType, type AuthMcpApprovalDetails } from "@cocode/contracts/auth";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
 import { RelayAccessTokenType, RelayEnvironmentConnectScope } from "@cocode/contracts/relay";
 import { GoTrueClient, type Session } from "@supabase/supabase-js";
 import { expect, it, vi } from "vite-plus/test";

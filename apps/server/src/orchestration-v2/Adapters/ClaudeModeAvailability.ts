@@ -1,4 +1,5 @@
-import type { ClaudeSettings, ProviderRuntimeModeLimitReason } from "@cocode/contracts";
+import type { ProviderRuntimeModeLimitReason } from "@cocode/contracts/server";
+import type { ClaudeSettings } from "@cocode/contracts/settings";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import { resolveSettings as resolveClaudeSettings } from "@anthropic-ai/claude-agent-sdk";
 import * as Effect from "effect/Effect";
@@ -6,10 +7,8 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import {
-  ClaudeAgentSdkQueryRunnerError,
-  readClaudeLaunchArgSettings,
-} from "./ClaudeAdapterSupport.ts";
+import { readClaudeLaunchArgSettings } from "../../provider/Drivers/ClaudeSkills.ts";
+import { ClaudeAgentSdkQueryRunnerError } from "./ClaudeAdapterSupport.ts";
 
 export interface ClaudeBypassAvailability {
   readonly bypassDisabled: boolean;

@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
 
 export type ModelEsque = {

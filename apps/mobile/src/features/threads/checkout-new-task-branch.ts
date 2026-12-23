@@ -6,10 +6,10 @@ import type {
   VcsListRefsResult,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/git";
 import { deriveLocalBranchNameFromRemoteRef } from "@cocode/shared/git";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react-native";
 
 const VCS_REF_QUERY_MAX_LENGTH = 256;

@@ -1,9 +1,5 @@
-import {
-  mcpServerTransportSummary,
-  type EnvironmentId,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@cocode/contracts";
+import { mcpServerTransportSummary } from "@cocode/contracts/agentTools";
+import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { environmentMcpGrantApplies } from "@cocode/shared/agentTools";
 import { useAtomValue } from "@effect/atom-react";
@@ -126,7 +122,11 @@ export function McpSignInCard({
           <p className="truncate text-sm font-medium text-foreground">
             {gt`Sign in to ${{ server }}`}
           </p>
-          {summary ? <p className="truncate text-xs text-muted-foreground">{summary}</p> : null}
+          {summary ? (
+            <p dir="auto" className="truncate text-xs text-muted-foreground">
+              {summary}
+            </p>
+          ) : null}
         </div>
         <Button type="button" size="xs" className="shrink-0" onClick={() => void begin()}>
           <T>Sign in</T>

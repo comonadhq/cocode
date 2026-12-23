@@ -1,10 +1,9 @@
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@cocode/contracts/auth";
+import { PortSchema } from "@cocode/contracts/baseSchemas";
 import {
-  type AuthEnvironmentScope,
-  AuthStandardClientScopes,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PortSchema,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environment";
 import { resolveWorktreeCoCodeHome } from "@cocode/shared/devHome";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@cocode/shared/hostClassification";
@@ -28,8 +27,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as NodeOS from "node:os";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";

@@ -5,7 +5,7 @@ import {
   type SharedContextBatch,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   BATCH_CONTROL_ITEM_LIMIT,
   type ControlRequestId,

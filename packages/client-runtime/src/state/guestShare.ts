@@ -1,4 +1,5 @@
-import { managedCapabilityDenial, type ServerConfig } from "@cocode/contracts";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
+import type { ServerConfig } from "@cocode/contracts/server";
 
 /**
  * Whether an environment offers "Share with guest": the user may create links there, and its

@@ -122,7 +122,7 @@ The iOS app is installed through TestFlight. The bundle id is `uk.co.comonad.coc
 
 ## Providers
 
-Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. CoCode installs the CLI and saves the sign-in on the selected computer. You can also use the [Welcome page](./welcome-page.md#agents) for Claude Code, Codex, and Antigravity.
+Open **Settings → Providers**, select the environment, and enable the providers you use. CoCode installs the CLI and saves the sign-in on the selected computer. On mobile, tap a provider to turn it on, sign in, or change its settings and environment variables. Add and install providers on web or desktop. You can also use the [Welcome page](./welcome-page.md#agents) for Claude Code, Codex, and Antigravity.
 
 | Provider         | Install and authenticate                                                                                                 | Guide                                     |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |

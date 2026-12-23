@@ -13,15 +13,19 @@ import * as NodeZlib from "node:zlib";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ComposerContextRecord } from "@cocode/contracts/composerContext";
+import { DeviceOperationError, DeviceSummary } from "@cocode/contracts/device";
 import {
-  ComposerContextRecord,
-  DeviceOperationError,
-  DeviceSummary,
   OrchestratorMcpTaskRole,
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+} from "@cocode/contracts/orchestratorMcp";
+import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
-  ProviderInstanceId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/previewAutomation";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { PullRequestState } from "@cocode/contracts/pullRequest";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
@@ -34,20 +38,16 @@ import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import * as McpSchema from "effect/ai/McpSchema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import * as Contracts from "@cocode/contracts";
-import {
-  EnvironmentId,
-  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  PullRequestState,
-  ThreadId,
-} from "@cocode/contracts";
+import * as SecretRequest from "@cocode/contracts/secretRequest";
 import { projectComposerContextForProvider } from "@cocode/shared/composerContextReferences";
 import { formatThreadLink } from "@cocode/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
@@ -1741,7 +1741,7 @@ export const cocodeDefault = (
 /** The machine the fake threads live on. */
 const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 
-const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE as
+const unsavedSecretNote = (SecretRequest as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE as
   | Readonly<Record<string, string>>
   | undefined;
 

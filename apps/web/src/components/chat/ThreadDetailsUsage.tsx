@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-  type UsageLimitSourceSnapshots,
-} from "@cocode/contracts";
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type {
+  ServerProviderUsageWindow,
+  UsageLimitSourceSnapshots,
+} from "@cocode/contracts/providerUsageLimits";
+import type { ServerProvider } from "@cocode/contracts/server";
 import {
   type LimitPace,
   type LimitPoolMember,
@@ -18,7 +18,7 @@ import {
 } from "@cocode/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@cocode/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { groupBy } from "effect/Array";
+import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
@@ -124,7 +124,7 @@ export function ThreadDetailsUsage({
     ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
   ];
   const groups = Object.entries(
-    groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
+    Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
     const limits = group.map(({ key, window }) => ({
       key,

@@ -1,15 +1,14 @@
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
 import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
-  OrchestrationProjectShell,
-  ServerProvider,
-  ProviderDriverKind,
-  ProviderInstanceId,
   OrchestrationV2Subagent,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import {
   resolveSubagentMetadata,
-  subagentDetailPreview,
+  subagentCardPreview,
 } from "@cocode/client-runtime/state/subagent-display";
 import { formatSelectedEffort } from "@cocode/client-runtime/state/thread-execution";
 import { resolveSelectableModel } from "@cocode/shared/model";
@@ -60,12 +59,18 @@ export function SubagentTooltipContent(props: {
     modelLabel,
     modelSlug,
     workspace: metadata,
-  } = resolveSubagentMetadata({ ...props, modelSelection: childSelection }, messages);
+  } = resolveSubagentMetadata(
+    {
+      ...props,
+      modelSelection: props.model?.trim() ? props.modelSelection : childSelection,
+    },
+    messages,
+  );
   const hasProjectRow =
     props.parentThread !== undefined &&
     props.childProject !== undefined &&
     props.childProject.id !== props.parentThread.projectId;
-  const preview = subagentDetailPreview(props);
+  const preview = subagentCardPreview(props);
   const providerModel = props.provider?.models.find((candidate) => candidate.slug === modelSlug);
   const childModel = props.provider
     ? (resolveSelectableModel(

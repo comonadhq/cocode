@@ -12,13 +12,13 @@ import {
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { AuthRelayWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthRelayWriteScope,
-  type EnvironmentId,
   connectReachabilityHelpUrl,
   formatConnectReachable,
-  resolveEnvironmentMachineKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentHttp";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
 import {
   connectionRoutes,
   hasSavedBearerRoute,
@@ -380,6 +380,7 @@ export function SavedBackendListRow({
               hostLabel={environment.label}
               diagnosis={diagnosis}
               onRetry={() => void retryNow(environmentId)}
+              reloadsToRetry={environment.connection.signInMissing === true}
               onAddRoute={relayOnly ? () => onAddRoute(environment) : null}
             />
           ) : null}

@@ -1,4 +1,5 @@
-import { MessageId, ProviderDriverKind, ThreadId, TurnItemId } from "@cocode/contracts";
+import { MessageId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import { assert, it } from "vite-plus/test";

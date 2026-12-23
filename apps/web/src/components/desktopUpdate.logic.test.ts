@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { DesktopUpdateState } from "@cocode/contracts";
+import type { DesktopUpdateState } from "@cocode/contracts/ipc";
 
 import {
   getDesktopUpdateActionError,

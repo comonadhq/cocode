@@ -1,14 +1,13 @@
+import type { ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   IssueOperationError,
-  OrchestratorMcpFailure,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
   type ThreadIssueLink,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import type { OrchestrationV2ThreadShell } from "@cocode/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

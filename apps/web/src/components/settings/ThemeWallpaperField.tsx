@@ -1,8 +1,6 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  THEME_WALLPAPER_MAX_BYTES,
-} from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { THEME_WALLPAPER_MAX_BYTES } from "@cocode/contracts/themeWallpaper";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ChangeEvent } from "react";
 

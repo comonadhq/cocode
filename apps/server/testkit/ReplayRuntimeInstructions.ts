@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@cocode/contracts";
+import type { ProviderReplayTranscript } from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 
 import { buildRuntimeInstructions } from "@cocode/provider-core/server/runtimeInstructions";
 

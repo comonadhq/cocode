@@ -12,7 +12,7 @@ import {
   PAIRING_TOKEN_ALPHABET,
   parseMcpApprovalCode,
   type ServerAuthBootstrapMethod,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   isValidDesktopBootstrapToken,

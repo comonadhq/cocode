@@ -1,13 +1,10 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/models";
 import { threadCanChangeProject } from "@cocode/client-runtime/state/peerLinks";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadWorkspaceDestination,
-} from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ThreadWorkspaceDestination } from "@cocode/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   dispatchCommandPalette,

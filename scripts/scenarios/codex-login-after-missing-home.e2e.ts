@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { writeFakeCli } from "@cocode/provider-testing/fakeCli";
 import { expect } from "e2e";
 import * as Duration from "effect/Duration";

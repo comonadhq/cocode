@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId } from "@cocode/contracts";
+import { ProviderSessionId } from "@cocode/contracts/baseSchemas";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";

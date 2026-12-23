@@ -2,13 +2,12 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeWS from "@effect/platform-node/NodeWS";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
-  WsRpcGroup,
-  type OrchestrationProjectShell,
   type OrchestrationV2ThreadShell,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { WS_METHODS, WsRpcGroup } from "@cocode/contracts/rpc";
 import type { RelayAgentActivityState } from "@cocode/contracts/relay";
 import { projectThreadAwarenessV2 } from "@cocode/shared/agentAwareness";
 import * as Cause from "effect/Cause";
@@ -133,6 +132,7 @@ const main = Effect.gen(function* () {
           allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
           hostedAppUrl: "https://code.comonad.co.uk",
           apnsDeliveryJobSigningSecret: Redacted.make(""),
+          managedEndpointConnectorTokenKey: Redacted.make(""),
           cloudMintPrivateKey: Redacted.make(""),
           cloudMintPublicKey: "",
           managedEndpointBaseDomain: undefined,

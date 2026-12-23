@@ -1,14 +1,14 @@
+import { worstHostPressureLevel } from "@cocode/contracts/resourceTelemetry";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
   applyUsageLimitSourceCheckStamps,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import { applyServerSettingsWirePatch } from "@cocode/contracts/settings";
 import { mergeWithDefaultKeybindings } from "@cocode/shared/keybindings";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -311,14 +311,22 @@ export function applyServerConfigProjection(
         });
       });
     case "usageLimitSourcesUpdated":
-      return Option.map(current, (projection) => ({
-        config: {
-          ...projection.config,
-          usageLimitSources: event.payload.sources.length > 0 ? event.payload.sources : undefined,
-        },
-        latestEvent: event,
-        source: "live",
-      }));
+      return Option.flatMap(current, (projection) => {
+        const previous = projection.config.usageLimitSources;
+        if (event.payload.sources.length === 0) {
+          // Omit rather than set undefined, so a reconnect snapshot still reuses this config.
+          if (!Object.hasOwn(projection.config, "usageLimitSources")) return current;
+          const { usageLimitSources: _previous, ...config } = projection.config;
+          return Option.some({ config, latestEvent: event, source: "live" });
+        }
+        const usageLimitSources = reuseUnchanged(previous, event.payload.sources);
+        if (usageLimitSources === previous) return current;
+        return Option.some({
+          config: { ...projection.config, usageLimitSources },
+          latestEvent: event,
+          source: "live",
+        });
+      });
     // Callers expand compact and unchanged wire events first.
     case "compactSnapshot":
     case "snapshotUnchanged":

@@ -1,4 +1,4 @@
-import type { ResolvedKeybindingsConfig } from "@cocode/contracts";
+import type { ResolvedKeybindingsConfig } from "@cocode/contracts/keybindings";
 import {
   parseScopedThreadKey,
   scopedThreadKey,

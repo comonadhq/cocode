@@ -1,13 +1,11 @@
-import {
-  SecretReference,
-  type EnvironmentId,
-  type SecretProviderConfig,
-  type SecretProviderId,
-  type SecretProviderKind,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { SecretReference, type SecretProviderId } from "@cocode/contracts/secretReference";
+import type { SecretProviderConfig, SecretProviderKind } from "@cocode/contracts/settings";
 import { builtInSecretProviderDefinitions } from "@cocode/secret-provider-definitions/registry";
-import { invalidSecretReferenceText } from "@cocode/client-runtime/secret-request";
-import { hasFeatureFlag } from "@cocode/client-runtime/state/server";
+import {
+  invalidSecretReferenceText,
+  supportsSecretReferences,
+} from "@cocode/client-runtime/secret-request";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -42,7 +40,7 @@ export function useSecretSources(environmentId: EnvironmentId): ReadonlyArray<Se
   const providers = useEnvironmentSettings(environmentId, (settings) => settings.secretProviders);
   const supported = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
-    (config) => hasFeatureFlag(config, "secretProviders") && config?.secretReferences === true,
+    supportsSecretReferences,
   );
   if (!supported) return NO_SECRET_SOURCES;
   return (Object.entries(providers) as Array<[SecretProviderId, SecretProviderConfig]>)

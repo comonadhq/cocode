@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   PreviewStreamControl,
   PreviewStreamEvents,

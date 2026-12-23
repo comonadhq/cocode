@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@cocode/contracts";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadAllowsProviderSwitch } from "./thread-provider-switching";

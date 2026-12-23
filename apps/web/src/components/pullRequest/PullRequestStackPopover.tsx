@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef, PullRequestStackMembership } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestRef, PullRequestStackMembership } from "@cocode/contracts/pullRequest";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";

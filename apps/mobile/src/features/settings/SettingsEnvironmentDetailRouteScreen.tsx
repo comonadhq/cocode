@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
+import { isProviderCheckPending } from "@cocode/client-runtime/state/provider-instance-display";
 import {
   serverUpdateFailureText,
   writeAgentMcpServerOff,
@@ -12,18 +13,18 @@ import {
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@cocode/contracts/environment";
+import { isManagedSettingPath } from "@cocode/contracts/managedPolicy";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { disabledAgentMcpServers } from "@cocode/shared/agentTools";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { managedUpdatesDenial } from "@cocode/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@cocode/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -518,11 +519,17 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                               ? gt`${{
                                   version: provider.installed
                                     ? (provider.version ?? gt`Version unknown`)
-                                    : gt`Not installed`,
+                                    : provider.driver !== "acpRegistry" &&
+                                        isProviderCheckPending(provider)
+                                      ? gt`Checking…`
+                                      : gt`Not installed`,
                                 }} · Latest ${{ latest: provider.versionAdvisory.latestVersion }}`
                               : provider.installed
                                 ? (provider.version ?? gt`Version unknown`)
-                                : gt`Not installed`}
+                                : provider.driver !== "acpRegistry" &&
+                                    isProviderCheckPending(provider)
+                                  ? gt`Checking…`
+                                  : gt`Not installed`}
                           </Text>
                           {provider.updateState && provider.updateState.status !== "idle" ? (
                             <Text

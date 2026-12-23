@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@cocode/contracts";
+import { ProviderSessionId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Deferred from "effect/Deferred";

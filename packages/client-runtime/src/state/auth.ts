@@ -7,13 +7,13 @@ import type {
   AuthRevokeClientSessionInput,
   AuthRevokeConnectDeviceInput,
   AuthRevokePairingLinkInput,
-  ServerConfig,
-} from "@cocode/contracts";
-import { WS_METHODS } from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { WS_METHODS } from "@cocode/contracts/rpc";
+import type { ServerConfig } from "@cocode/contracts/server";
 import * as Effect from "effect/Effect";
-import type { HttpClient } from "effect/http";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as Stream from "effect/Stream";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { subscribe } from "../rpc/client.ts";

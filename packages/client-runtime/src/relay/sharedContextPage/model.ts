@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import {

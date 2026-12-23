@@ -1,3 +1,4 @@
+import { type ProjectId, TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import {
   ISSUE_MEMORY_COMMENT_LIMIT,
   ISSUE_MEMORY_DRAFT_LIMIT,
@@ -12,12 +13,12 @@ import {
   type IssueMemoryDraftResult,
   type IssueMemorySourceCoverage,
   type IssueRef,
-  type ProjectId,
-  type ServerProvider,
+} from "@cocode/contracts/issue";
+import type { ServerProvider } from "@cocode/contracts/server";
+import {
   type ServerSettings as ServerSettingsValue,
-  TrimmedNonEmptyString,
   textGeneratorForSelection,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

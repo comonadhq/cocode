@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -43,6 +43,7 @@ import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HostRequests from "../environments/HostRequests.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "../environments/ManagedEndpointConnectorTokens.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "../environments/ManagedEndpointReaper.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
@@ -67,6 +68,7 @@ const configLayer = RelayConfiguration.layer({
   cloudMintPublicKey: "unused",
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 
 const services = Layer.merge(configLayer, PgliteRelayDb.layerMigrated);
@@ -242,6 +244,7 @@ function makeCronSiblings(options?: { readonly failDpop?: boolean }) {
     EnvironmentCredentials.layer,
     LiveActivities.layer,
     ManagedEndpointAllocations.layer,
+    ManagedEndpointConnectorTokens.layer,
     ManagedTunnelLimits.layer,
     RelayTokens.layer.pipe(Layer.provide(CloudMintSigner.layer)),
   ).pipe(Layer.provideMerge(baseLayers));

@@ -1,4 +1,8 @@
-import type { OrchestrationV2Run, OrchestrationV2RunStatus, RunId } from "@cocode/contracts";
+import type { RunId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2RunStatus,
+} from "@cocode/contracts/orchestrationV2";
 import { latestExecutedRun } from "@cocode/shared/orchestrationV2ThreadError";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

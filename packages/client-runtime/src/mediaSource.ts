@@ -1,4 +1,5 @@
-import type { AssetResource, ThreadId } from "@cocode/contracts";
+import type { AssetResource } from "@cocode/contracts/assets";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   audioMimeTypeFromExtension,
   mediaMimeType,

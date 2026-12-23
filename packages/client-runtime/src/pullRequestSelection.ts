@@ -1,4 +1,7 @@
-import { PULL_REQUEST_CHANGE_BATCH_LIMIT, type PullRequestLabelCandidate } from "@cocode/contracts";
+import {
+  PULL_REQUEST_CHANGE_BATCH_LIMIT,
+  type PullRequestLabelCandidate,
+} from "@cocode/contracts/pullRequest";
 import { foldPullRequestCompletionSearch } from "@cocode/shared/pullRequestComposerTrigger";
 
 /** Picks that differ from the host, keyed by candidate. Nothing is sent until the picker closes. */

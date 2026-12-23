@@ -18,7 +18,7 @@ import { useAuth, useUser } from "../cloud/supabaseAuth";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { useAtomMount } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
@@ -321,6 +321,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        serverPage("SettingsTools", "wrench.and.screwdriver", gt`Tools`),
       ],
     },
     {

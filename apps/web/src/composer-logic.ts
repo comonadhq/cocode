@@ -1,16 +1,15 @@
 import "./composer-markdown-math";
 import type { ClientSettings } from "@cocode/contracts/settings";
-import type {
-  AssistantCitation,
-  EnvironmentId,
-  ResolvedKeybindingsConfig,
-} from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@cocode/contracts/keybindings";
 import { composerRequiresModifier } from "@cocode/client-runtime/composer-shortcut-context";
 import type { ComposerPathSearchTarget } from "@cocode/client-runtime/state/threads";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@cocode/shared/assistantCitations";
+import type { ComposerContextReferenceOccurrence } from "@cocode/shared/composerContextReferences";
 import { detectComposerTrigger, type ComposerTrigger } from "@cocode/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
@@ -28,7 +27,7 @@ export {
   type ComposerTrigger,
   type ComposerTriggerKind,
 } from "@cocode/shared/composerTrigger";
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear" | "fork";
+export type ComposerSlashCommand = "model" | "secret" | "side" | "btw" | "clear" | "fork";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export function isPathSuggestionCurrent(
@@ -193,10 +192,11 @@ export function collapseExpandedComposerCursor(
   text: string,
   cursorInput: number,
   literalText = false,
+  contextReferences?: ReadonlyArray<ComposerContextReferenceOccurrence>,
 ): number {
   if (literalText) return clampCursor(text, cursorInput);
   const expandedCursor = clampCursor(text, cursorInput);
-  const segments = splitPromptIntoComposerSegments(text);
+  const segments = splitPromptIntoComposerSegments(text, contextReferences);
   if (segments.length === 0) {
     return expandedCursor;
   }

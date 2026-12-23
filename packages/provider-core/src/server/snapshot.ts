@@ -1,8 +1,6 @@
-import type {
-  ProviderUsageLimitsUpdate,
-  ServerProvider,
-  ServerSettingsError,
-} from "@cocode/contracts";
+import type { ProviderUsageLimitsUpdate } from "@cocode/contracts/providerUsageLimits";
+import type { ServerProvider } from "@cocode/contracts/server";
+import type { ServerSettingsError } from "@cocode/contracts/settings";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";

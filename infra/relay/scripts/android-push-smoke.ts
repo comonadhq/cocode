@@ -91,6 +91,7 @@ const main = Effect.gen(function* () {
     allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
     hostedAppUrl: "https://code.comonad.co.uk",
     apnsDeliveryJobSigningSecret: Redacted.make(""),
+    managedEndpointConnectorTokenKey: Redacted.make(""),
     cloudMintPrivateKey: Redacted.make(""),
     cloudMintPublicKey: "",
     managedEndpointBaseDomain: undefined,

@@ -1,9 +1,7 @@
-import {
-  ProviderInstanceId,
-  RunId,
-  type OrchestrationV2ThreadProjection,
-  type ServerProvider,
-} from "@cocode/contracts";
+import { RunId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolveModelSwitchChange,

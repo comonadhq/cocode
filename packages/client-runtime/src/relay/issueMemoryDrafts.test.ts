@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  type IssueMemoryDraftResult,
-} from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueMemoryDraftResult } from "@cocode/contracts/issue";
 import {
   AccountId,
   AccountOverview,
@@ -14,7 +10,7 @@ import {
   type DirectAccountControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "@effect/vitest";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import { issueIdentityKey } from "../state/issues.ts";
 import { ManagedRelaySharedContextError } from "./managedRelay.ts";

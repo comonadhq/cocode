@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";

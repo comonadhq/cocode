@@ -1,11 +1,7 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderAuthState,
-  type ProviderInstallState,
-  type ServerProvider,
-} from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@cocode/contracts/providerSetup";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 

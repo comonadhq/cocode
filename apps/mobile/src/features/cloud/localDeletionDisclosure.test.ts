@@ -1,11 +1,11 @@
 import type { SharedContextPage } from "@cocode/client-runtime/relay";
 import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { AccountId, type DeletionScope } from "@cocode/contracts/sharedContext";
 import { SharedContextLocalDeletionResult } from "@cocode/contracts/sharedContextRpc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConfirmDialogRequest } from "../../components/ui/Dialog.types";

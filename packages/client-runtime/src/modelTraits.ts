@@ -1,8 +1,5 @@
-import type {
-  ModelSelection,
-  ProviderOptionChoice,
-  ProviderOptionDescriptor,
-} from "@cocode/contracts";
+import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

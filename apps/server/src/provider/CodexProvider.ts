@@ -1,5 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -21,21 +21,20 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
 
+import {
+  type CustomModelSetting,
+  type ModelCapabilities,
+  type ProviderOptionDescriptor,
+  PREFERRED_DEFAULT_CODEX_MODELS,
+} from "@cocode/contracts/model";
+import { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import type {
-  CodexSettings,
-  CustomModelSetting,
   ServerProvider,
   ServerProviderState,
-  ModelCapabilities,
-  ProviderOptionDescriptor,
   ServerProviderModel,
   ServerProviderSkill,
-} from "@cocode/contracts";
-import {
-  PREFERRED_DEFAULT_CODEX_MODELS,
-  RuntimeMode,
-  ServerSettingsError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import { type CodexSettings, ServerSettingsError } from "@cocode/contracts/settings";
 
 import { codexModelFamily, createModelCapabilities } from "@cocode/shared/model";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
@@ -149,8 +148,10 @@ const CODEX_CLIENT_NAME = "CoCode";
 const CODEX_AUTH_PROBE_TIMEOUT_MS = 20_000;
 const CODEX_DISCOVERY_MARGIN_MS = 250;
 // `codex-cli 0.159.0`, `codex-cli 0.160.0-alpha.1` or the npm CLI's bare `0.1.4161006`.
+// Match the whole output so another binary's `name v1.2.3` or multi-line banner cannot supply a version.
 // Keep a prerelease suffix so compatibility stays unknown for it, as it does for `initialize`.
-const CODEX_CLI_VERSION_PATTERN = /(?:^|\s)v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?=\s|$)/u;
+const CODEX_CLI_VERSION_PATTERN =
+  /^(?:codex-cli[ \t]+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[ \t]*(?:\r?\n)?$/u;
 
 const CODEX_PRESENTATION = {
   displayName: "Codex",
@@ -178,7 +179,7 @@ const CODEX_RUNTIME_MODE_SANDBOX_MODES = {
   "auto-accept-edits": "workspace-write",
   auto: "workspace-write",
   "full-access": "danger-full-access",
-} as const satisfies Record<RuntimeMode, CodexSchema.V2ConfigRequirementsReadResponse__SandboxMode>;
+} as const satisfies Record<RuntimeMode, CodexSchema.V2SandboxMode>;
 
 /** The modes whose sandbox Codex's managed requirements (requirements.toml or MDM) allow. */
 export function codexSupportedRuntimeModes(
@@ -279,9 +280,7 @@ export function codexDefaultReasoningEffortOverride(model: string): "medium" | u
   return codexModelFamily(model) === "gpt-6-astra" ? "medium" : undefined;
 }
 
-export function mapCodexModelCapabilities(
-  model: CodexSchema.V2ModelListResponse__Model,
-): ModelCapabilities {
+export function mapCodexModelCapabilities(model: CodexSchema.V2Model): ModelCapabilities {
   const reasoningOptions = model.supportedReasoningEfforts.map(({ reasoningEffort }) =>
     reasoningEffort ===
     (codexDefaultReasoningEffortOverride(model.model) ?? model.defaultReasoningEffort)
@@ -638,7 +637,7 @@ export const codexAppServerEnvironment = (
   ...environment,
 });
 
-export function buildCodexInitializeParams(): CodexSchema.V1InitializeParams {
+export function buildCodexInitializeParams(): CodexSchema.InitializeParams {
   return {
     clientInfo: {
       name: CODEX_CLIENT_NAME,
@@ -1368,7 +1367,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       : CODEX_PRESENTATION,
     enabled: codexSettings.enabled,
     checkedAt,
-    models: pipe(
+    models: Function.pipe(
       appendCustomCodexModels(snapshot.models ?? [], codexSettings.customModels),
       applyPreferredCodexDefaultModel,
       (models) => applyConfiguredCodexServiceTier(models, snapshot.serviceTier),

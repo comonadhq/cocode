@@ -1,14 +1,8 @@
-import {
-  CommandId,
-  MessageId,
-  ThreadId,
-  type ChatAttachment,
-  type ModelSelection,
-  type OrchestrationMessageContext,
-  type ProjectId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@cocode/contracts";
+import { CommandId, MessageId, ThreadId, type ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@cocode/contracts/composerContext";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,

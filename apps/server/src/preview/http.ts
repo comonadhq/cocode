@@ -1,4 +1,5 @@
-import { AuthPreviewOperateScope, EnvironmentHttpApi } from "@cocode/contracts";
+import { AuthPreviewOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
@@ -17,7 +18,7 @@ export const layer = HttpApiBuilder.group(
     return handlers.handle(
       "open",
       Effect.fn("environment.preview.open")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
+        yield* annotateEnvironmentRequest(args.endpoint.identifier);
         yield* requireEnvironmentScope(AuthPreviewOperateScope);
         return yield* threadBrowser.open(args.payload).pipe(
           Effect.map((target) => ({ target })),

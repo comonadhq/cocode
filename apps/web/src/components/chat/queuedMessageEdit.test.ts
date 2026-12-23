@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  ThreadId,
-  TurnItemId,
-} from "@cocode/contracts";
+import { EnvironmentId, MessageId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
   environmentContextRecord,

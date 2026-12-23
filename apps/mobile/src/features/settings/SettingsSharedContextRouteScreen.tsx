@@ -7,7 +7,7 @@ import {
   managedRelaySessionAtom,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ControlRequestId, RecordId } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";

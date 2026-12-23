@@ -1,18 +1,15 @@
+import { CommandId, EventId, ProjectId, ThreadId, type RunId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2LinkOrigin,
+} from "@cocode/contracts/orchestrationV2";
 import {
-  CommandId,
-  EventId,
   threadMoveMessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2LinkOrigin,
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
-  type ProviderInteractionMode,
-  ProjectId,
-  type RunId,
-  type RuntimeMode,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestratorMcp";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

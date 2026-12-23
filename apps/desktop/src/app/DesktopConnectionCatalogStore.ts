@@ -13,7 +13,7 @@ import {
   ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
   type ConnectionCatalogDocument as RuntimeConnectionCatalogDocumentType,
 } from "@cocode/client-runtime/platform";
-import type { PersistedSavedEnvironmentRecord } from "@cocode/contracts";
+import type { PersistedSavedEnvironmentRecord } from "@cocode/contracts/ipc";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

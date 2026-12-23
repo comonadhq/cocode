@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 /**
  * Toggles one connected environment in the Settings scope. `null` means every environment.

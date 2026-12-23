@@ -1,6 +1,6 @@
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { assetEnvironment } from "./state/assets";

@@ -1,11 +1,11 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
 import {
   resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   type ServerConfig,
   type ServerProvider,
-} from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+} from "@cocode/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 export type ThreadListProvider = Pick<
   ServerProvider,

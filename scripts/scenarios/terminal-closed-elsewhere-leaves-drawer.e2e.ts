@@ -1,4 +1,4 @@
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

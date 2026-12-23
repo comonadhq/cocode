@@ -1,14 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import { ChatAttachmentId, type ChatAttachment } from "@cocode/contracts/chatAttachment";
 import {
-  ChatAttachmentId,
   ComposerContextId,
-  MessageId,
-  RunId,
-  type ChatAttachment,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
 import {

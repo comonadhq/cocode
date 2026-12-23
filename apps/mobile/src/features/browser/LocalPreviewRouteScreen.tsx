@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AuthOrchestrationReadScope, EnvironmentId, ThreadId } from "@cocode/contracts";
+import { AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";

@@ -1,9 +1,9 @@
 import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ClientOs,
-  DesktopBridge,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ClientOs } from "@cocode/contracts/baseSchemas";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

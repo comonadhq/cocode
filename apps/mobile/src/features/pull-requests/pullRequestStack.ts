@@ -3,7 +3,7 @@ import {
   pullRequestStackMergeScope,
 } from "@cocode/client-runtime/pull-request-stack";
 import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-control-clients";
-import type { PullRequestStack } from "@cocode/contracts";
+import type { PullRequestStack } from "@cocode/contracts/pullRequest";
 import { mSource, msg, select } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

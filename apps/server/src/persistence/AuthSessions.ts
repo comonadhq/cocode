@@ -12,10 +12,9 @@ import {
   AuthEnvironmentScopes,
   AuthMcpClientAccess,
   AuthMcpClientCredential,
-  AuthSessionId,
-  NonNegativeInt,
   ServerAuthSessionMethod,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { AuthSessionId, NonNegativeInt } from "@cocode/contracts/baseSchemas";
 
 import {
   type AuthSessionRepositoryError,

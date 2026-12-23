@@ -76,12 +76,14 @@ On the server machine itself, drive threads directly without OAuth:
 ```sh
 id=$(cocode thread start . "Find why the tests are slow")
 cocode thread send "$id" "Now fix it" --wait
+cocode thread send "$id" "Start over: review the diff" --fresh
 cocode thread show "$id"
 cocode thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- To start a fresh provider session in the same thread, pass `--fresh` to `cocode thread send`. The composer's `/clear` does not work here: `cocode thread send` passes it to the provider as ordinary message text.
 
 ### Change the model
 
@@ -96,7 +98,7 @@ The command prints the saved selection. It leaves the permission mode unchanged.
 
 ### Answer a question
 
-`cocode thread list` shows `needs input` when a thread needs a response. `thread send` still queues a message behind the current turn.
+`cocode thread list` shows `needs input` when a thread needs a response. `cocode thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
 
 Run `cocode thread questions "$id"` to find the request ID, question ID, and option values. Add `--json` for scripts.
 For a request with one question, pass the exact option value or your own text if the question allows it.

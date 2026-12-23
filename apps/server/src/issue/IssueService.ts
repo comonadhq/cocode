@@ -11,12 +11,12 @@ import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import {
   IssueOperationError,
   IssueTrackerKind,
   IssueUnavailableError,
   type IssueTrackerAccountId,
-  SourceControlProviderKind,
   type IssueCandidates,
   type IssueCandidatesInput,
   type IssueCommentInput,
@@ -42,9 +42,9 @@ import {
   type IssueTrackerProjectBinding,
   issueTrackerBindingScopes,
   type IssueUpdateInput,
-  type OrchestrationProjectShell,
-  type ProjectId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,
@@ -181,6 +181,9 @@ function toIssueError(operation: string): (error: IssueTrackerError) => IssueErr
           cause: error,
         });
 }
+
+/** A key naming its team or project, like ENG-7; git hosts number their issues. */
+const PREFIXED_KEY = /^[a-z][a-z0-9_]*-\d+$/i;
 
 const isNotFound = (error: IssueError) =>
   error._tag === "IssueOperationError" && error.reason === "not-found";
@@ -916,26 +919,33 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
-    const trimmedKey = select?.key?.trim().toLowerCase();
-    const isStandaloneTracker = (tracker: IssueTrackerKind) =>
-      registry.standaloneKinds.includes(tracker);
+    const key = select?.key?.trim();
+    const prefix = key?.toLowerCase();
+    const prefixed = key !== undefined && PREFIXED_KEY.test(key);
+    const strictKeyScope = select?.strictKeyScope === true;
+    const isStandalone = (candidate: SupportedProject) =>
+      registry.standaloneKinds.includes(candidate.tracker);
     const own =
-      named === undefined
-        ? (supported.find((candidate) =>
-            trimmedKey?.startsWith(`${candidate.scope.toLowerCase()}-`),
-          ) ??
-          (select?.strictKeyScope === true
-            ? trimmedKey !== undefined && /^[a-z][a-z0-9_]*-[1-9]\d*$/u.test(trimmedKey)
+      named !== undefined
+        ? supported.find((candidate) => candidate.scope.toLowerCase() === named)
+        : (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
+          (strictKeyScope
+            ? prefixed
               ? undefined
-              : supported.find((candidate) => !isStandaloneTracker(candidate.tracker))
-            : supported[0]))
-        : supported.find((candidate) => candidate.scope.toLowerCase() === named);
+              : supported.find((candidate) => !isStandalone(candidate))
+            : prefixed
+              ? supported.find(isStandalone)
+              : supported[0]));
     if (own === undefined) {
-      const requested = select?.scope?.trim() ?? select?.key?.trim() ?? "";
+      const requested = select?.scope?.trim() ?? key ?? "";
+      const usableScopes = [...new Set(supported.map((candidate) => candidate.scope))].join(", ");
       return yield* new IssueOperationError({
         operation: "projectScope",
         reason: "not-found",
-        detail: `This project does not track ${requested}. Use one of: ${[...new Set(supported.map((candidate) => candidate.scope))].join(", ")}.`,
+        detail:
+          named === undefined && !strictKeyScope
+            ? `This project does not track ${requested}. Name the project bound to its team, or pass the issue's URL.`
+            : `This project does not track ${requested}. Use one of: ${usableScopes}.`,
       });
     }
     return { projectId, tracker: own.tracker, host: own.host, scope: own.scope };

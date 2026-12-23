@@ -1,21 +1,20 @@
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
+import type { CheckpointScopeId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ThreadTurnRepositoryDiff } from "@cocode/contracts/checkpointDiff";
+import type { VcsStatusResult } from "@cocode/contracts/git";
 import {
   repositoryRewindCheckpoint,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2CheckpointFileTotals,
+  type OrchestrationV2CheckpointScope,
+  type OrchestrationV2ThreadProjection,
+} from "@cocode/contracts/orchestrationV2";
+import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
-} from "@cocode/contracts";
-import type {
-  CheckpointScopeId,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointFileTotals,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadTurnRepositoryDiff,
-  VcsStatusResult,
-  WorkspaceFolder,
-} from "@cocode/contracts";
+  type WorkspaceFolder,
+} from "@cocode/contracts/workspaceFolders";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@cocode/shared/gitPatchPath";
 import { fileBasename, isAbsolutePath } from "@cocode/shared/path";
 

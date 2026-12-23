@@ -1,5 +1,5 @@
 import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { useFocusEffect } from "@react-navigation/native";

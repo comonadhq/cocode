@@ -10,9 +10,10 @@ import {
   createRuntimeCommand,
   runAtomCommand,
 } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord, RelayHostRequest } from "@cocode/contracts/relay";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import * as Runtime from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";

@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@cocode/contracts";
+import type { UsageProviderKind } from "@cocode/contracts/usage";
 
 export function providerColors(scheme: "light" | "dark"): Record<UsageProviderKind, string> {
   return {

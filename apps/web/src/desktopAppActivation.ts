@@ -1,13 +1,13 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
   DesktopAppActivationFailure,
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-  EnvironmentId,
+} from "@cocode/contracts/desktopAppActivation";
+import type {
   ExecutionEnvironmentPlatformOs,
-  ProjectId,
   ScopedProjectRef,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environment";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;

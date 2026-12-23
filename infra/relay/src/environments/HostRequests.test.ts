@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { RelayEnvironmentLinkProofPayload } from "@cocode/contracts/relay";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { hostKeyThumbprint, hostRequestAddressDigest } from "@cocode/shared/hostRequest";
@@ -31,6 +31,7 @@ import * as EnvironmentLinker from "./EnvironmentLinker.ts";
 import * as HostRequests from "./HostRequests.ts";
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import * as RelayDb from "../db.ts";
+import { relayHostRequests } from "../persistence/schema.ts";
 
 const keyPair = () =>
   NodeCrypto.generateKeyPairSync("ed25519", {
@@ -68,6 +69,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: relayKeys.publicKey,
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 
 function sign(payload: object, typ: string, privateKey: string): string {
@@ -96,12 +98,23 @@ const signed = (keys: Keys, typ: string, extra: object) =>
     return sign({ ...base, ...extra }, typ, keys.privateKey);
   });
 
-const createProof = (options: { readonly keys?: Keys; readonly address?: string } = {}) =>
+interface ProofOptions {
+  readonly keys?: Keys;
+  readonly address?: string;
+  readonly hostName?: string;
+}
+
+const createProof = (options: ProofOptions = {}) =>
   signed(options.keys ?? hostKeys, RELAY_HOST_REQUEST_TYP, {
     action: "create",
     address: options.address ?? "Theo@Example.com",
     managedTunnelsEnabled: true,
-    reported: { hostName: "build-box", platform: "linux", arch: "x64", version: "1.0.0" },
+    reported: {
+      hostName: options.hostName ?? "build-box",
+      platform: "linux",
+      arch: "x64",
+      version: "1.0.0",
+    },
   });
 
 const actionProof = (requestId: string, action: "poll" | "cancel", keys = hostKeys) =>
@@ -223,6 +236,7 @@ function makeHarness() {
     Layer.provideMerge(tokensLayer),
     Layer.provideMerge(RelayConfiguration.layer(config)),
     Layer.provideMerge(EffectNodeCrypto.layerSignature),
+    Layer.provideMerge(EffectNodeCrypto.layerDigest),
     Layer.provideMerge(SecureRandom.layerWebCrypto),
     Layer.provideMerge(databaseLayer),
   );
@@ -249,11 +263,25 @@ const approveAndPoll = (requestId: string) =>
     });
   });
 
-const pollRequest = Effect.fn("HostRequests.test.poll")(function* (requestId: string) {
+const pollRequest = Effect.fn("HostRequests.test.poll")(function* (
+  requestId: string,
+  keys: Keys = hostKeys,
+) {
   const requests = yield* service;
   return yield* requests.poll({
     requestId,
-    proof: yield* actionProof(requestId, "poll"),
+    proof: yield* actionProof(requestId, "poll", keys),
+    observed: null,
+  });
+});
+
+const submit = Effect.fn("HostRequests.test.submit")(function* (
+  options: ProofOptions & { readonly clientIp?: string } = {},
+) {
+  const requests = yield* service;
+  return yield* requests.create({
+    clientIp: options.clientIp ?? "203.0.113.10",
+    proof: yield* createProof(options),
     observed: null,
   });
 });
@@ -266,7 +294,7 @@ describe("HostRequests", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(START);
         const requests = yield* service;
-        const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+        const created = yield* submit();
         expect(created).toMatchObject({ status: "pending", challenge: null });
 
         yield* TestClock.adjust("6 days");
@@ -313,7 +341,7 @@ describe("HostRequests", () => {
     return Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const requests = yield* service;
-      const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const created = yield* submit();
       const polled = yield* approveAndPoll(created.requestId);
       harness.setFailLink(true);
       const failed = yield* Effect.flip(
@@ -334,7 +362,7 @@ describe("HostRequests", () => {
       );
       expect(retry).toMatchObject({ _tag: "HostRequestConflict", status: "linked" });
 
-      const again = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const again = yield* submit();
       expect(again).toMatchObject({ status: "pending" });
       expect(again.requestId).not.toBe(created.requestId);
     }).pipe(Effect.provide(harness.layer));
@@ -347,7 +375,7 @@ describe("HostRequests", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(START);
         const requests = yield* service;
-        const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+        const created = yield* submit();
         const db = yield* RelayDb.RelayDb;
         yield* db.$client`SET ROLE cocode_relay`;
         expect((yield* requests.list(OWNER)).map((row) => row.requestId)).toEqual([
@@ -429,7 +457,7 @@ describe("HostRequests", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(START);
         const requests = yield* service;
-        const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+        const created = yield* submit();
         const polled = yield* approveAndPoll(created.requestId);
         const db = yield* RelayDb.RelayDb;
         yield* db.$client`UPDATE auth.users SET deleted_at = now() WHERE id = ${OWNER}::uuid`;
@@ -446,7 +474,7 @@ describe("HostRequests", () => {
     return Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const requests = yield* service;
-      const created = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const created = yield* submit();
 
       const wrongKey = yield* Effect.flip(
         requests.approve({
@@ -494,7 +522,7 @@ describe("HostRequests", () => {
     return Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const requests = yield* service;
-      const cancelled = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const cancelled = yield* submit();
       const view = yield* requests.cancel({
         requestId: cancelled.requestId,
         proof: yield* actionProof(cancelled.requestId, "cancel"),
@@ -509,7 +537,7 @@ describe("HostRequests", () => {
       );
       expect(late).toMatchObject({ _tag: "HostRequestConflict", status: "cancelled" });
 
-      const rejected = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const rejected = yield* submit();
       const approve = Effect.result(
         requests.approve({
           userId: OWNER,
@@ -527,7 +555,7 @@ describe("HostRequests", () => {
       });
       expect(polled).toMatchObject({ status: "rejected", challenge: null });
 
-      const expiring = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const expiring = yield* submit();
       yield* TestClock.adjust("8 days");
       expect(yield* requests.list(OWNER)).toEqual([]);
       const tooLate = yield* Effect.flip(
@@ -542,36 +570,125 @@ describe("HostRequests", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("reuses identical retries and replaces a changed request", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const first = yield* submit();
+      const retry = yield* submit();
+      expect(retry.requestId).toBe(first.requestId);
+
+      const changed = yield* submit({ address: "other@example.com" });
+      expect(changed.requestId).not.toBe(first.requestId);
+      expect((yield* pollRequest(first.requestId)).status).toBe("cancelled");
+      expect((yield* pollRequest(changed.requestId)).status).toBe("pending");
+    }).pipe(Effect.provide(makeHarness().layer)),
+  );
+
   it.effect(
-    "reuses identical retries, replaces a changed request, and caps pending per address",
-    () => {
-      const harness = makeHarness();
-      return Effect.gen(function* () {
+    "allows five requests a day per recipient and network, and a cancel or reject refunds none",
+    () =>
+      Effect.gen(function* () {
         yield* TestClock.setTime(START);
         const requests = yield* service;
-        const first = yield* requests.create({ proof: yield* createProof(), observed: null });
-        const retry = yield* requests.create({ proof: yield* createProof(), observed: null });
-        expect(retry.requestId).toBe(first.requestId);
-
-        const changed = yield* requests.create({
-          proof: yield* createProof({ address: "other@example.com" }),
-          observed: null,
-        });
-        expect(changed.requestId).not.toBe(first.requestId);
-        expect((yield* pollRequest(first.requestId)).status).toBe("cancelled");
-
-        for (let index = 0; index < 10; index += 1) {
-          yield* requests.create({
-            proof: yield* createProof({ keys: keyPair() }),
-            observed: null,
-          });
+        const cancel = (requestId: string) =>
+          Effect.flatMap(actionProof(requestId, "cancel"), (proof) =>
+            requests.cancel({ requestId, proof }),
+          );
+        for (let index = 0; index < 5; index += 1) {
+          const { requestId } = yield* submit();
+          const ended =
+            index % 2 === 0
+              ? yield* requests.reject({ userId: OWNER, requestId })
+              : yield* cancel(requestId);
+          expect(ended.status).toBe(index % 2 === 0 ? "rejected" : "cancelled");
         }
-        const limited = yield* Effect.flip(
-          requests.create({ proof: yield* createProof(), observed: null }),
+        expect((yield* Effect.flip(submit()))._tag).toBe("HostRequestRateLimited");
+        expect((yield* Effect.flip(submit({ clientIp: "::ffff:203.0.113.10" })))._tag).toBe(
+          "HostRequestRateLimited",
         );
-        expect(limited._tag).toBe("HostRequestRateLimited");
-        expect((yield* pollRequest(changed.requestId)).status).toBe("pending");
-      }).pipe(Effect.provide(harness.layer));
-    },
+
+        expect((yield* submit({ address: "other@example.com" })).status).toBe("pending");
+        const elsewhere = yield* submit({ clientIp: "198.51.100.7" });
+        expect(elsewhere.status).toBe("pending");
+        yield* cancel(elsewhere.requestId);
+
+        const db = yield* RelayDb.RelayDb;
+        const rows = yield* db.select().from(relayHostRequests);
+        expect(rows).toHaveLength(7);
+        expect(new Set(rows.map((row) => row.networkDigest)).size).toBe(3);
+        expect(JSON.stringify(rows)).not.toContain("203.0.113.10");
+
+        yield* TestClock.adjust("86399 seconds");
+        expect((yield* Effect.flip(submit()))._tag).toBe("HostRequestRateLimited");
+        yield* TestClock.adjust("1 second");
+        expect((yield* submit()).status).toBe("pending");
+      }).pipe(Effect.provide(makeHarness().layer)),
+  );
+
+  it.effect("counts every address in one IPv6 /64 as the same network", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      for (let index = 1; index <= 5; index += 1) {
+        yield* submit({ keys: keyPair(), clientIp: `2001:db8::${index}` });
+      }
+      const sameNetwork = yield* Effect.flip(submit({ clientIp: "2001:db8::ffff:0:0:1" }));
+      expect(sameNetwork._tag).toBe("HostRequestRateLimited");
+      expect((yield* submit({ clientIp: "2001:db8:0:1::1" })).status).toBe("pending");
+    }).pipe(Effect.provide(makeHarness().layer)),
+  );
+
+  it.effect("displaces the oldest request of the largest network once ten are pending", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const send = Effect.fnUntraced(function* (clientIp: string) {
+        yield* TestClock.adjust("1 second");
+        const keys = keyPair();
+        const { requestId } = yield* submit({ keys, clientIp });
+        return { requestId, keys };
+      });
+      const statuses = Effect.forEach((sent: { requestId: string; keys: Keys }) =>
+        Effect.map(pollRequest(sent.requestId, sent.keys), (view) => view.status),
+      );
+
+      const single = yield* send("192.0.2.1");
+      const large = yield* Effect.forEach(Array.from({ length: 5 }), () => send("192.0.2.2"));
+      const small = yield* Effect.forEach(Array.from({ length: 4 }), () => send("192.0.2.3"));
+      const pending = (count: number) => Array.from({ length: count }, () => "pending");
+      expect(yield* statuses([single, ...large, ...small])).toEqual(pending(10));
+
+      const tied = yield* send("192.0.2.3");
+      expect(yield* statuses([single, ...large, ...small, tied])).toEqual([
+        ...pending(6),
+        "expired",
+        ...pending(4),
+      ]);
+
+      const newcomer = yield* send("192.0.2.4");
+      expect(yield* statuses([single, ...large, ...small, tied, newcomer])).toEqual([
+        "pending",
+        "expired",
+        ...pending(4),
+        "expired",
+        ...pending(5),
+      ]);
+    }).pipe(Effect.provide(makeHarness().layer)),
+  );
+
+  it.effect("strips unusable characters from the reported host name", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const requests = yield* service;
+      yield* submit({ keys: keyPair(), hostName: "\u673a / box:\u202e_1.example" });
+      yield* TestClock.adjust("1 second");
+      yield* submit({ keys: keyPair(), hostName: "/ :\u202e" });
+      yield* TestClock.adjust("1 second");
+      yield* submit({ keys: keyPair(), hostName: "h".repeat(64) });
+      const listed = yield* requests.list(OWNER);
+      expect(listed.map((request) => request.reported.hostName)).toEqual([
+        "h".repeat(63),
+        "unknown",
+        "\u673abox_1.example",
+      ]);
+    }).pipe(Effect.provide(makeHarness().layer)),
   );
 });

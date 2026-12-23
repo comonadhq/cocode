@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
 import { signRelayJwt } from "@cocode/shared/relayJwt";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Digest from "effect/crypto/Digest";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,6 +30,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
     bundleId: "uk.co.comonad.cocode.dev",
   },
   apnsDeliveryJobSigningSecret: Redacted.make("job-secret"),
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
   supabaseIssuer: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1",
   supabaseJwksUrl: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/.well-known/jwks.json",
   allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
@@ -44,6 +46,7 @@ const layer = RelayTokens.layer.pipe(
   Layer.provide(RelayConfiguration.layer(config)),
   Layer.provideMerge(Signature.layerWebCrypto),
   Layer.provide(SecureRandom.layerWebCrypto),
+  Layer.provide(Digest.layerWebCrypto),
 );
 
 describe("RelayTokens", () => {

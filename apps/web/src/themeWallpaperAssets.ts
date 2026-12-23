@@ -1,9 +1,10 @@
-import type { EnvironmentId, ThemeWallpaperAsset } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ThemeWallpaperAsset } from "@cocode/contracts/themeWallpaper";
 import { EnvironmentRegistry } from "@cocode/client-runtime/connection";
 import { executeConnectedEnvironmentHttpRequest } from "@cocode/client-runtime/state/environmentHttpAuth";
 import { inspectThemeWallpaper } from "@cocode/shared/themeWallpaperImage";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "./connection/runtime";
 import { appAtomRegistry } from "./rpc/atomRegistry";

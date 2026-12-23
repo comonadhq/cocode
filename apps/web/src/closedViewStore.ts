@@ -1,10 +1,8 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
-import {
-  ChatFileAttachment,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@cocode/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
+import { ChatFileAttachment } from "@cocode/contracts/chatAttachment";
+import { ScopedThreadRef } from "@cocode/contracts/environment";
+import { PreviewSessionSnapshot } from "@cocode/contracts/preview";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

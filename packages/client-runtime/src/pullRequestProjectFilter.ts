@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 
 interface FilterProject {
   readonly id: ProjectId;

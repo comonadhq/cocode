@@ -1,13 +1,12 @@
+import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageAccessRequest,
   type UsageProviderKind,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/usage";
 import {
   refreshUsage,
   usageSummaryInput,
@@ -18,7 +17,8 @@ import {
   unansweredUsageAccessRequests,
 } from "@cocode/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@cocode/shared/usageMerge";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, useMessages } from "gt-react-native";
 import { use, useCallback, useMemo } from "react";
 

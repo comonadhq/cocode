@@ -1,4 +1,4 @@
-import { CommandId, type ThreadId } from "@cocode/contracts";
+import { CommandId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -4,7 +4,8 @@ import {
   SharedContextPanel,
   type ManagedRelaySession,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId, FilesystemBrowseEntry } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { FilesystemBrowseEntry } from "@cocode/contracts/filesystem";
 import type { ProjectLink, ProviderRootGrant } from "@cocode/contracts/sharedContext";
 import * as Cause from "effect/Cause";
 import { mSource } from "gt-react";

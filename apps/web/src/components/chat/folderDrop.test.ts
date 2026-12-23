@@ -1,5 +1,5 @@
 import { BearerConnectionTarget, SshConnectionTarget } from "@cocode/client-runtime/connection";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canFallbackLocalFileToPath, folderDropTarget } from "./folderDrop";

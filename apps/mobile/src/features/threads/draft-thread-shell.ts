@@ -1,12 +1,7 @@
 import { presentThreadShell } from "@cocode/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ThreadId,
-  ProjectId,
-  ModelSelection,
-  RuntimeMode,
-  ProviderInteractionMode,
-} from "@cocode/contracts";
+import type { EnvironmentId, ThreadId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { RuntimeMode, ProviderInteractionMode } from "@cocode/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-react-native";
 

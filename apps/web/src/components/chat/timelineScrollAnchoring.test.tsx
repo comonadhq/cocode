@@ -1,4 +1,4 @@
-import { MessageId, RunId } from "@cocode/contracts";
+import { MessageId, RunId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { observeTimelineRun } from "./timelineScrollAnchoring";
 

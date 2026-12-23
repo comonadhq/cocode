@@ -1,4 +1,4 @@
-import type { ThreadId } from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   injectMcpAppCsp,
   MCP_APP_MAX_HTML_BYTES,

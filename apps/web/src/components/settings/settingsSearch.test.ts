@@ -1,7 +1,8 @@
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { foldSearchQuery, scoreSearchTerms } from "@cocode/shared/paletteSearch";
 import { describe, expect, it } from "vite-plus/test";
-import { makeProviderSettingsSchema, SourceControlProviderKind } from "@cocode/contracts";
+import { makeProviderSettingsSchema } from "@cocode/contracts/settings";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@cocode/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
@@ -13,9 +14,9 @@ import {
   isSettingsSearchScopeAvailable,
   movedSettingsPath,
   searchSettings,
-  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
+  settingsNavGroups,
   sourceControlHostSearchItems,
   sourceControlHostSettingsSearchId,
   type SettingsSearchItem,
@@ -86,6 +87,7 @@ describe("searchSettings", () => {
     expect(ids("browsing")).toContain("browser-profiles");
     expect(ids("branches")).toContain("worktree-branch-naming");
     expect(ids("follow-ups")).toContain("follow-up-behavior");
+    expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
   });
 
   it("[control:sync-fix-53398] finds worktree cleanup settings by their exact displayed titles in the palette", () => {
@@ -159,7 +161,7 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = new Set(settingsNavGroups(enabled, true).flatMap((group) => group.paths));
+      const navPaths = new Set(settingsNavGroups(enabled).flatMap((group) => group.paths));
       const searchPaths = searchSettings(
         "1password",
         filterAvailableSettingsSearchItems({
@@ -169,26 +171,6 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.has("/settings/secrets")).toBe(enabled);
       expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
-    }
-  });
-
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
     }
   });
 

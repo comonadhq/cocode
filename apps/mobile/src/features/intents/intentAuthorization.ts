@@ -9,8 +9,10 @@ import {
   AuthOrchestrationOperateScope,
   type AuthSessionState,
   sessionGrantsScope,
-} from "@cocode/contracts";
-import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+} from "@cocode/contracts/auth";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

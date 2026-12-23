@@ -1,13 +1,13 @@
 import {
   CommandId,
   type EnvironmentId,
-  MAX_MCP_WAIT_TIMEOUT_MS,
   MessageId,
-  type OrchestrationV2Run,
   type ProjectId,
   type RunId,
   type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@cocode/contracts/orchestrationV2";
+import { MAX_MCP_WAIT_TIMEOUT_MS } from "@cocode/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -73,6 +73,7 @@ export const deliverLaunchNotice = Effect.fn("mcp.deliverLaunchNotice")(function
     text: `The thread you launched, ${launch.link ?? threadId}, ended with status ${status}. Read it with cocode_thread_read threadId ${threadId}${host}.`,
     notification: {
       source: { kind: "system", launchedThreadId: threadId },
+      threads: [{ threadId, ...(environmentId === undefined ? {} : { environmentId }) }],
       outcome:
         status === "completed" || status === "failed"
           ? status

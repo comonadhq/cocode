@@ -15,7 +15,9 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -310,7 +312,7 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
   link: (record: LocalHostRequest, challenge: string) => Effect.Effect<unknown, E, R>,
 ) {
   const record = yield* readLocalHostRequest;
-  if (record === null || !isActiveHostRequestStatus(record.status)) return false;
+  if (record === null || !isActiveHostRequestStatus(record.status)) return null;
   const update = (patch: Parameters<typeof updateHostRequestIfCurrent>[1]) =>
     updateHostRequestIfCurrent(record.requestId, patch);
 
@@ -322,11 +324,11 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
           terminal === null
             ? { lastError: error.message }
             : { status: terminal, lastError: `${error.message}. ${RETRY_HINT}` },
-        ).pipe(Effect.as(null));
+        ).pipe(Effect.as(terminal === null ? record.requestId : null));
       },
     }),
   );
-  if (view === null) return true;
+  if (view === null || typeof view === "string") return view;
 
   if (view.status === "linked") {
     yield* update(
@@ -337,15 +339,16 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
             lastError: `${record.lastError ?? "The approval was used, but this machine did not finish linking."} ${RETRY_HINT}`,
           },
     );
-    return false;
+    return null;
   }
   if (yield* isLinkedLocally) {
     yield* cancelHostRequest(record).pipe(Effect.ignore);
     yield* update({ status: "cancelled", lastError: "This machine is already linked." });
-    return false;
+    return null;
   }
   yield* update({ status: view.status, expiresAt: view.expiresAt, lastError: null });
-  if (view.challenge === null) return isActiveHostRequestStatus(view.status);
+  if (view.challenge === null)
+    return isActiveHostRequestStatus(view.status) ? record.requestId : null;
   const linked = yield* Effect.exit(link(record, view.challenge));
   if (linked._tag === "Failure") {
     const error = Cause.squash(linked.cause);
@@ -354,9 +357,9 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
       requestId: record.requestId,
       cause: linked.cause,
     });
-    return true;
+    return record.requestId;
   }
-  return false;
+  return null;
 });
 
 const FAST_POLL = Duration.seconds(10);
@@ -366,19 +369,30 @@ const FAST_POLL_WINDOW = Duration.minutes(30);
 export const runHostEnrollment = Effect.fn("cloud.host_enrollment.run")(function* <E, R>(
   link: (record: LocalHostRequest, challenge: string) => Effect.Effect<unknown, E, R>,
 ) {
+  let activeRequestId: string | null = null;
   let activeSince: number | null = null;
   while (true) {
-    const keepGoing = yield* stepHostEnrollment(link).pipe(
+    // `undefined`: the poll failed, so keep polling the same request.
+    const requestId = yield* stepHostEnrollment(link).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)
           ? Effect.interrupt
           : Effect.logWarning("CoCode Connect host enrollment poll failed", { cause }).pipe(
-              Effect.as(true),
+              Effect.as(undefined),
             ),
       ),
     );
     const now = yield* Clock.currentTimeMillis;
-    activeSince = keepGoing ? (activeSince ?? now) : null;
+    if (requestId === null) {
+      activeRequestId = null;
+      activeSince = null;
+    } else if (requestId !== undefined && requestId !== activeRequestId) {
+      // A replacement request gets its own fast window.
+      activeRequestId = requestId;
+      activeSince = now;
+    } else {
+      activeSince ??= now;
+    }
     const fast = activeSince !== null && now - activeSince < Duration.toMillis(FAST_POLL_WINDOW);
     yield* Effect.sleep(fast ? FAST_POLL : SLOW_POLL);
   }

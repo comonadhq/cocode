@@ -1,17 +1,14 @@
-import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+import { graphemeSegmenter } from "@cocode/shared/graphemes";
 
-import {
-  type CommandId,
-  type EventId,
-  MAX_SCRIPT_ID_LENGTH,
-  type ModelSelection,
-  type ProjectIconOverride,
-  ProjectId,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  SCRIPT_RUN_COMMAND_PATTERN,
-  type ThreadEnvMode,
-} from "@cocode/contracts";
+import { type CommandId, type EventId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ThreadEnvMode } from "@cocode/contracts/environment";
+import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from "@cocode/contracts/keybindings";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type {
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+} from "@cocode/contracts/project";
 import { countProjectMonogramGraphemes } from "@cocode/shared/projectMonogram";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";

@@ -7,7 +7,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   awaitCliNotarization,
@@ -222,63 +223,74 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("prunes foreign onnxruntime-node bindings after staging CLI runtime externals", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-cli-onnx-prune-" });
-      const repoRoot = yield* path.fromFileUrl(new URL("..", import.meta.url));
-      const stageDir = path.join(root, "stage");
-      yield* fs.makeDirectory(stageDir, { recursive: true });
+  it.effect(
+    "prunes foreign onnxruntime-node bindings and spare Cursor SDK builds after staging CLI runtime externals",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-cli-onnx-prune-" });
+        const repoRoot = yield* path.fromFileUrl(new URL("..", import.meta.url));
+        const stageDir = path.join(root, "stage");
+        yield* fs.makeDirectory(stageDir, { recursive: true });
 
-      const spawner = ChildProcessSpawner.make(() =>
-        Effect.gen(function* () {
-          for (const target of ["linux/x64", "linux/arm64", "darwin/arm64"]) {
-            const dir = path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6", target);
-            yield* fs.makeDirectory(dir, { recursive: true });
-            yield* fs.writeFileString(path.join(dir, "onnxruntime_binding.node"), target);
-          }
-          return ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-            exitStatus: Effect.succeed({
-              _tag: "Exited",
-              code: ChildProcessSpawner.ExitCode(0),
-            }),
-            isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
-            unref: Effect.succeed(Effect.void),
-            stdin: Sink.drain,
-            stdout: Stream.empty,
-            stderr: Stream.empty,
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-          });
-        }),
-      );
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.gen(function* () {
+            for (const target of ["linux/x64", "linux/arm64", "darwin/arm64"]) {
+              const dir = path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6", target);
+              yield* fs.makeDirectory(dir, { recursive: true });
+              yield* fs.writeFileString(path.join(dir, "onnxruntime_binding.node"), target);
+            }
+            for (const build of ["cjs", "esm", "bundled"]) {
+              const dir = path.join(stageDir, "node_modules/@cursor/sdk/dist", build);
+              yield* fs.makeDirectory(dir, { recursive: true });
+              yield* fs.writeFileString(path.join(dir, "index.js"), build);
+            }
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited",
+                code: ChildProcessSpawner.ExitCode(0),
+              }),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.empty,
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            });
+          }),
+        );
 
-      yield* stageRuntimeExternals({
-        repoRoot,
-        stageDir,
-        platform: "linux",
-        arch: "x64",
-        version: "0.0.0-test",
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+        yield* stageRuntimeExternals({
+          repoRoot,
+          stageDir,
+          platform: "linux",
+          arch: "x64",
+          version: "0.0.0-test",
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
-      assert.isTrue(
-        yield* fs.exists(
-          path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/x64"),
-        ),
-      );
-      assert.isFalse(
-        yield* fs.exists(
-          path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/arm64"),
-        ),
-      );
-      assert.isFalse(
-        yield* fs.exists(path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/darwin")),
-      );
-    }).pipe(Effect.scoped),
+        assert.isTrue(
+          yield* fs.exists(
+            path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/x64"),
+          ),
+        );
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/arm64"),
+          ),
+        );
+        assert.isFalse(
+          yield* fs.exists(path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/darwin")),
+        );
+        assert.deepEqual(
+          yield* fs.readDirectory(path.join(stageDir, "node_modules/@cursor/sdk/dist")),
+          ["cjs"],
+        );
+      }).pipe(Effect.scoped),
   );
 });

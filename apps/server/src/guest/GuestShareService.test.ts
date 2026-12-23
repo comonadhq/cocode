@@ -3,22 +3,23 @@ import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  ChatAttachmentId,
   CommandId,
   EventId,
-  GUEST_SHARE_TTL_MS,
-  type GuestStreamEvent,
   MessageId,
-  type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ChatAttachmentId } from "@cocode/contracts/chatAttachment";
+import { GUEST_SHARE_TTL_MS } from "@cocode/contracts/guestShare";
+import type { GuestStreamEvent } from "@cocode/contracts/guestStream";
+import type {
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -51,6 +52,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
+import { docxFixture, docxParagraph } from "../../testkit/docxFixture.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -95,6 +97,7 @@ const layerConnect = (getHostname: Effect.Effect<string | null>) =>
       requestRecovery: () => Effect.void,
       restartConnector: () => Effect.succeed(false),
       tunnelConnected: Stream.empty,
+      tunnelWanted: Stream.empty,
       withLinkStateLock: (effect) => effect,
     }),
   );
@@ -519,7 +522,7 @@ const writeItem = (
   fields:
     | Pick<
         Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
-        "type" | "status" | "input" | "output"
+        "type" | "status" | "input" | "output" | "savedOutputPath"
       >
     | Pick<
         Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
@@ -574,10 +577,15 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
       status: "completed",
       input: "ls /work/src",
       output: "/work/src/auth.ts\n",
+      savedOutputPath: "/home/private/tool-results/log.txt",
     });
 
     const detail = (yield* guestShares.item(session, command)).item;
-    assert.deepInclude(detail, { input: "ls /work/src", output: "/work/src/auth.ts\n" });
+    assert.deepInclude(detail, {
+      input: "ls /work/src",
+      output: "/work/src/auth.ts\n",
+      savedOutputPath: null,
+    });
     const edit = yield* writeItem("item:edit", {
       type: "file_change",
       status: "completed",
@@ -603,7 +611,13 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
       yield* Stream.runCollect(yield* guestShares.commandOutput(session, command)),
     );
     assert.deepEqual(frames, [
-      { kind: "replace", text: "/work/src/auth.ts\n", truncated: false, running: false },
+      {
+        kind: "replace",
+        text: "/work/src/auth.ts\n",
+        savedOutputPath: null,
+        truncated: false,
+        running: false,
+      },
     ]);
     // Only with a session, and only for an item of this thread.
     const refused: ReadonlyArray<Effect.Effect<unknown, GuestShareService.GuestShareAccessError>> =
@@ -900,10 +914,11 @@ it.effect("ends a running command's output when the link expires, before the nex
 
 const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13);
 const MIB = 1024 * 1024;
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const guestNotes = {
-  name: "notes.rtf",
-  contentType: "application/rtf",
-  bytes: new TextEncoder().encode(String.raw`{\rtf1 Available}`),
+  name: "notes.docx",
+  contentType: DOCX_MIME,
+  bytes: docxFixture(docxParagraph("Available")),
 };
 
 /** Files as the multipart parser leaves them: on disk, with the browser's name and type. */
@@ -1043,7 +1058,7 @@ it.effect("exposes extracted guest document text and serves original files", () 
         guestNotes,
         {
           name: "malformed.docx",
-          contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          contentType: DOCX_MIME,
           bytes: new TextEncoder().encode(malformedText),
         },
         {
@@ -1056,9 +1071,15 @@ it.effect("exposes extracted guest document text and serves original files", () 
     const [message] = yield* waitingMessages;
     const [notes, malformed, pdf] = requirePresent(message?.attachments);
     const notesFile = yield* guestShares.attachment(session, requirePresent(notes).id);
+    assert.deepInclude(notesFile.attachment, {
+      type: "file",
+      name: "notes.docx",
+      mimeType: DOCX_MIME,
+      sizeBytes: guestNotes.bytes.length,
+    });
     const extracted = yield* DocumentText.resolveExtractedTextPath(notesFile.path);
     assert.equal(extracted, extractedTextPath(notesFile.path));
-    assert.equal(yield* fileSystem.readFileString(requirePresent(extracted)), "Available");
+    assert.include(yield* fileSystem.readFileString(requirePresent(extracted)), "Available");
     const malformedFile = yield* guestShares.attachment(session, requirePresent(malformed).id);
     assert.equal(yield* fileSystem.readFileString(malformedFile.path), malformedText);
     assert.isFalse(yield* fileSystem.exists(extractedTextPath(malformedFile.path)));
@@ -1096,7 +1117,7 @@ it.effect("[control:quality-guest-document] releases guest copies on cancel", ()
       );
       assert.equal(result, "extracted");
       assert.isTrue(
-        (yield* storedFiles).some((name) => name.endsWith(extractedTextPath("x.rtf").slice(1))),
+        (yield* storedFiles).some((name) => name.endsWith(extractedTextPath("x.docx").slice(1))),
       );
       yield* Fiber.interrupt(submission);
       assert.deepEqual(yield* storedFiles, before);

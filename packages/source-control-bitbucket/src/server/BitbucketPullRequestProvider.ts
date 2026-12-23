@@ -1,10 +1,14 @@
-import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@cocode/contracts";
+import {
+  resolvePullRequestAuthorFilter,
+  type PullRequestCapabilities,
+  type PullRequestViewerPermissions,
+} from "@cocode/contracts/pullRequest";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { rollupCheckStatuses } from "@cocode/source-control-core/server/pullRequestChecks";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@cocode/contracts";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import * as BitbucketPullRequestApi from "./BitbucketPullRequestApi.ts";

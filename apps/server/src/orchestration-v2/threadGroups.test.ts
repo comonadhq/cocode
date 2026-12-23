@@ -1,4 +1,4 @@
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { assert, it } from "vite-plus/test";
 import { newGroupFor } from "./threadGroups.ts";
 

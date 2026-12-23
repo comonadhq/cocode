@@ -1,4 +1,4 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@cocode/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@cocode/contracts/ipc";
 
 import { useThreadPopoutStore } from "./threadPopoutStore";
 

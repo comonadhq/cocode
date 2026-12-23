@@ -4,10 +4,10 @@ import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
-  type EnvironmentId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import { useEnvironments } from "../../../state/environments";

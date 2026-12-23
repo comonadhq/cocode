@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

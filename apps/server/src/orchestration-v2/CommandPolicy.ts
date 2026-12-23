@@ -1,17 +1,15 @@
+import { CommandId, ThreadId, type RunId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
-  type ChatAttachment,
-  CommandId,
   type OrchestrationV2Command,
-  OrchestrationV2ProviderCapabilities,
   type OrchestrationV2GoalCommand,
   type OrchestrationV2ProviderGoalStatus,
-  type ModelSelection,
   type OrchestrationV2Run,
+  OrchestrationV2ProviderCapabilities,
   OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-  type RunId,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { isSlashCommand } from "@cocode/shared/composerTrigger";
 import { modelSelectionsEqual } from "@cocode/shared/model";
 import { latestExecutedRun } from "@cocode/shared/orchestrationV2ThreadError";
@@ -82,7 +80,9 @@ export function isProviderSignOutPrompt(message: {
 export function isNativeMaintenanceCommand(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly context?: import("@cocode/contracts").OrchestrationMessageContext | undefined;
+  readonly context?:
+    | import("@cocode/contracts/composerContext").OrchestrationMessageContext
+    | undefined;
 }): boolean {
   return (
     message.attachments.length === 0 &&

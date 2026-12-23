@@ -1,4 +1,6 @@
-import type { ModelCapabilities, ProviderDriverKind, ServerProviderModel } from "@cocode/contracts";
+import type { ModelCapabilities } from "@cocode/contracts/model";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProviderModel } from "@cocode/contracts/server";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

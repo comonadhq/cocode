@@ -1,4 +1,5 @@
-import { AuthSettingsWriteScope, type EnvironmentId } from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Option from "effect/Option";
 
 import { subscribeAtomChanges } from "./rpc/atomRegistry";

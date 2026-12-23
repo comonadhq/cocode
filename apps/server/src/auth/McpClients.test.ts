@@ -1,6 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthCreateMcpPatInput, MCP_PAT_ACTIVE_LIMIT, MCP_PAT_PREFIX } from "@cocode/contracts";
+import {
+  AuthCreateMcpPatInput,
+  MCP_PAT_ACTIVE_LIMIT,
+  MCP_PAT_PREFIX,
+} from "@cocode/contracts/auth";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

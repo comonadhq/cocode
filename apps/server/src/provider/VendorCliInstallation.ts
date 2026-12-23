@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ProviderInstallState } from "@cocode/contracts/providerSetup";
 import { collectUint8StreamText } from "@cocode/provider-core/server/collectStreamText";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {

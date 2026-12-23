@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,

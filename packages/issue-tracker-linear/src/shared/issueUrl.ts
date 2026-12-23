@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@cocode/contracts";
+import { IssueTrackerKind } from "@cocode/contracts/issue";
 
 export const LINEAR_KIND = IssueTrackerKind.make("linear");
 export const LINEAR_HOST = "linear.app";

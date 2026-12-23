@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { type ManagedPolicyDocument, SERVER_EXIT_CODE_MANAGED_POLICY } from "@cocode/contracts";
+import { SERVER_EXIT_CODE_MANAGED_POLICY } from "@cocode/contracts/desktopBootstrap";
+import type { ManagedPolicyDocument } from "@cocode/contracts/managedPolicy";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { layerTailscaleServeOwnership, TAILSCALE_SERVE_ROUTES_FILENAME } from "@cocode/tailscale";
 import { assert, it } from "@effect/vitest";
@@ -11,7 +12,8 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as EnvironmentAuthPolicy from "../auth/EnvironmentAuthPolicy.ts";
 import * as ServerConfig from "../config.ts";
@@ -168,6 +170,10 @@ it.effect(
           Effect.provide(
             Layer.mergeAll(
               ManagedPolicy.layerTest(policy),
+              Layer.effect(
+                ServerOwnership.ServerOwnership,
+                ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath),
+              ),
               layerTailscaleServeOwnership(config.stateDir).pipe(
                 Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
                 Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),

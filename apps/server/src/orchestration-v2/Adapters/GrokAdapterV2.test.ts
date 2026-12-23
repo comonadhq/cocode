@@ -1,21 +1,22 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  ChatAttachmentId,
-  ChatImageAttachment,
   ProjectId,
   MessageId,
   NodeId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2UserInputQuestion,
-  type OrchestrationV2RuntimeRequest,
-  ProviderInstanceId,
   ProviderSessionId,
   type ProviderTurnId,
-  type RuntimeMode,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ChatAttachmentId, ChatImageAttachment } from "@cocode/contracts/chatAttachment";
+import type {
+  OrchestrationV2UserInputQuestion,
+  OrchestrationV2RuntimeRequest,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { GrokSettings } from "@cocode/provider-grok/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";

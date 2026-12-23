@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import type { MarkedText } from "@cocode/client-runtime/errors";
-import { EnvironmentId, ThreadId, type ServerConfig } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ServerConfig } from "@cocode/contracts/server";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;

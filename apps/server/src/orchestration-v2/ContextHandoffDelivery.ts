@@ -1,9 +1,9 @@
-import { isCompactionCommandMessage } from "@cocode/contracts";
-import type {
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ProviderThread,
-  RunId,
-} from "@cocode/contracts";
+import type { RunId } from "@cocode/contracts/baseSchemas";
+import {
+  isCompactionCommandMessage,
+  type OrchestrationV2ContextHandoff,
+  type OrchestrationV2ProviderThread,
+} from "@cocode/contracts/orchestrationV2";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@cocode/provider-core/server/failure";
 import * as Effect from "effect/Effect";
@@ -131,12 +131,9 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                     nativeThreadId,
                     status,
                     ...(input.runId === undefined ? {} : { runId: input.runId }),
-                    omittedItemIds: [
-                      ...(handoff.history?.omittedItemIds ?? []),
-                      ...(handoff.history?.messages ?? [])
-                        .filter((message) => omittedItemIds.has(message.itemId))
-                        .map((message) => message.itemId),
-                    ],
+                    omittedItemIds: (handoff.history?.messages ?? [])
+                      .filter((message) => omittedItemIds.has(message.itemId))
+                      .map((message) => message.itemId),
                     itemIds: selected.messages
                       .filter((message) =>
                         handoff.history?.messages.some(

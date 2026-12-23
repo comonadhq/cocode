@@ -8,7 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { hostShellWord } from "../cli/invocation.ts";
@@ -206,9 +206,8 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
         {},
       ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
       const word = hostShellWord(yield* HostProcess.Platform, baseDir);
-      const option = directory === ".cocode" ? "" : ` --base-dir ${word}`;
       expect(reason).toContain(`copy ${databasePath} and any -wal and -shm files`);
-      expect(reason).toContain(`\`cocode update --yes${option}\``);
+      expect(reason).toContain(`\`cocode update --yes --base-dir ${word}\``);
     }),
   );
 

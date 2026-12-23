@@ -62,6 +62,7 @@ const snapshotsLayer = McpClientSnapshots.layer.pipe(
       cloudMintPublicKey: "unused",
       managedEndpointBaseDomain: undefined,
       managedEndpointNamespace: undefined,
+      managedEndpointConnectorTokenKey: Redacted.make("unused"),
     }),
   ),
 );

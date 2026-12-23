@@ -3,7 +3,7 @@ import {
   createPreviewStreamClient,
   type PreviewStreamClient,
 } from "@cocode/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { previewPdfAssetUrl } from "@cocode/shared/preview";
 import { useSyncExternalStore } from "react";

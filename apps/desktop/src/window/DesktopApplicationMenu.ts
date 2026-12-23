@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { desktopDownloadPage } from "@cocode/shared/cliRelease";
-import type { DesktopUpdateChannel } from "@cocode/contracts";
+import type { DesktopUpdateChannel } from "@cocode/contracts/ipc";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 

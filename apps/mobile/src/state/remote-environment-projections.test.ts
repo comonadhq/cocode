@@ -3,11 +3,12 @@ import type {
   PreparedConnection,
 } from "@cocode/client-runtime/connection";
 import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
-import type { ServerConfig } from "@cocode/contracts";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   createRemoteEnvironmentProjectionAtoms,

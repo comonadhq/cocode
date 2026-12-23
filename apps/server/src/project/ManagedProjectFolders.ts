@@ -1,12 +1,7 @@
-import {
-  CommandId,
-  GitCommandError,
-  type GitManagerServiceError,
-  ProjectId,
-  type ProjectScript,
-  type ThreadId,
-  VcsProcessSpawnError,
-} from "@cocode/contracts";
+import { CommandId, ProjectId, type ThreadId } from "@cocode/contracts/baseSchemas";
+import { GitCommandError, type GitManagerServiceError } from "@cocode/contracts/git";
+import type { ProjectScript } from "@cocode/contracts/project";
+import { VcsProcessSpawnError } from "@cocode/contracts/vcs";
 import { foldLatinDiacritics, newProjectFolderName } from "@cocode/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

@@ -1,10 +1,10 @@
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ServerProvider } from "@cocode/contracts/server";
 import {
-  type ModelSelection,
-  PROVIDER_DISPLAY_NAMES,
-  type ServerProvider,
   type ServerSettings as ServerSettingsValue,
   textGeneratorForSelection,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import { readCustomModelEntries } from "@cocode/shared/model";
 import {
   ContentDigest,

@@ -4,7 +4,7 @@ import type {
   PullRequestComment,
   PullRequestDetail,
   PullRequestViewerPermissions,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

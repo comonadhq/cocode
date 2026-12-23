@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@cocode/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@cocode/contracts/ipc";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 
 const FALLBACK_TRIAGE_COMMAND = `npx ${BRAND_NPM_PACKAGE} triage`;

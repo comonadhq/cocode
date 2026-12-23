@@ -6,10 +6,10 @@ import {
   AuthMcpClientAccess,
   AuthMcpPatTtlDays,
   AuthRevokePairingLinkInput,
-  AuthSessionId,
   AuthStandardClientScopes,
-  ExecutionEnvironmentDescriptor,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { AuthSessionId } from "@cocode/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@cocode/contracts/environment";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -20,8 +20,13 @@ import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";

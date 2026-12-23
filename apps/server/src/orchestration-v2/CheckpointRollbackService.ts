@@ -1,15 +1,17 @@
 import {
   CheckpointId,
   CheckpointScopeId,
+  ProviderThreadId,
+  ThreadId,
   type CommandId,
+} from "@cocode/contracts/baseSchemas";
+import {
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
-  type OrchestrationV2DomainEvent,
-  ProviderThreadId,
   repositoryRewindCheckpoint,
-  ThreadId,
-  VcsProcessExitError,
-} from "@cocode/contracts";
+  type OrchestrationV2DomainEvent,
+} from "@cocode/contracts/orchestrationV2";
+import { VcsProcessExitError } from "@cocode/contracts/vcs";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

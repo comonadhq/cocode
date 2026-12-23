@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
-  type EnvironmentId,
   type UsageBucket,
   UsageDay,
   type UsageProviderKind,
   UsageSummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 

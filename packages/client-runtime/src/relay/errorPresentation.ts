@@ -1,4 +1,4 @@
-import type { DpopFailureReason } from "@cocode/contracts";
+import type { DpopFailureReason } from "@cocode/contracts/baseSchemas";
 import type { RelayEnvironmentStatusResponse, RelayProtectedError } from "@cocode/contracts/relay";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

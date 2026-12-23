@@ -5,13 +5,13 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@cocode/source-control-core/shared/definition";
-import {
-  PullRequestUnavailableError,
-  type ServerSettings,
-  type SourceControlAppAccessInput,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlProviderKind,
-} from "@cocode/contracts";
+import { PullRequestUnavailableError } from "@cocode/contracts/pullRequest";
+import type { ServerSettings } from "@cocode/contracts/settings";
+import type {
+  SourceControlAppAccessInput,
+  SourceControlProviderDiscoveryItem,
+  SourceControlProviderKind,
+} from "@cocode/contracts/sourceControl";
 import { parseGitRemoteRepository } from "@cocode/shared/git";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

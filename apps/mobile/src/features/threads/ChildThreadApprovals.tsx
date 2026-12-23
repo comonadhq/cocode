@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import type { ChildThreadApproval } from "@cocode/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,

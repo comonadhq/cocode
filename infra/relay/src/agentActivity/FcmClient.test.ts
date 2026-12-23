@@ -42,6 +42,7 @@ const config = {
   allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
   hostedAppUrl: "https://code.comonad.co.uk",
   apnsDeliveryJobSigningSecret: Redacted.make("unused"),
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
   cloudMintPrivateKey: Redacted.make("unused"),
   cloudMintPublicKey: "unused",
   managedEndpointBaseDomain: undefined,

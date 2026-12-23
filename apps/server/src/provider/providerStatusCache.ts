@@ -1,8 +1,8 @@
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
-  type ProviderInstanceId,
   type ServerProvider,
   ServerProvider as ServerProviderSchema,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
 import { causeErrorTag } from "@cocode/shared/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

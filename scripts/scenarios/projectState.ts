@@ -1,10 +1,7 @@
-import {
-  AuthOrchestrationOperateScope,
-  CommandId,
-  EnvironmentHttpApi,
-  type ProjectMutation,
-  ProjectId,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { CommandId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import type { ProjectMutation } from "@cocode/contracts/project";
 import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import { readLiveServerRuntimeState } from "@cocode/shared/serverRuntimeState";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -14,7 +11,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { FetchHttpClient, HttpClientError } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import { ScenarioError } from "./shell.ts";

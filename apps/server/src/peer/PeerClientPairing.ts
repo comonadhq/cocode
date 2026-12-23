@@ -1,16 +1,15 @@
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@cocode/contracts/auth";
+import type { AuthSessionId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 import {
-  type AuthEnvironmentScope,
-  type AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentHttpApi,
-  managedCapabilityDenial,
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
   type PeerLinkClientPairingResult,
   PeerLinkError,
   type PeerLinkLinkPairingInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

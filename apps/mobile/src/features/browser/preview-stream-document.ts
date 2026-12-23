@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@cocode/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@cocode/contracts";
+import type { PreviewStreamHostSetup } from "@cocode/contracts/preview";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,

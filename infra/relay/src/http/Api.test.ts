@@ -53,10 +53,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Sc from "@cocode/contracts/sharedContext";
 import {
+  RELAY_CLOUD_MINT_KEYS_PATH,
   RelayEnvironmentAuth,
   RelayEnvironmentPrincipal,
   RelayApi,
@@ -65,6 +65,7 @@ import {
 } from "@cocode/contracts/relay";
 import { relayRequestFailureDetail } from "@cocode/client-runtime/relay";
 import {
+  RELAY_ACTIVITY_PUBLISH_TYP,
   RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
   RELAY_MCP_CLIENTS_PUBLISH_TYP,
   signRelayJwt,
@@ -79,6 +80,7 @@ import {
   verifyEnvironmentTunnelRecoveryProof,
 } from "./Api.ts";
 import * as RelayHttpApi from "./Api.ts";
+import * as DocsPage from "./docsPage.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
@@ -90,6 +92,7 @@ import * as HookInbox from "../hooks/HookInbox.ts";
 import type { HeldHook } from "../hooks/HookInboxStore.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "../environments/ManagedEndpointConnectorTokens.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
@@ -124,6 +127,7 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   cloudMintPublicKey: relayCloudMintKeys.publicKey,
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 };
 
 const managedRelaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
@@ -373,6 +377,7 @@ function makeRelayRuntimeLayer(options?: {
       Layer.mergeAll(
         EnvironmentLinks.layer,
         ManagedEndpointAllocations.layer,
+        ManagedEndpointConnectorTokens.layer,
         ManagedTunnelLimits.layer,
       ),
     ),
@@ -1399,6 +1404,102 @@ describe("relay MCP client snapshot routes", () => {
   );
 });
 
+describe("relay agent activity publish route", () => {
+  it.effect("applies a signed proof once and answers its replay with replayed_nonce", () =>
+    Effect.gen(function* () {
+      const environmentId = "environment-1";
+      const threadId = "thread-1";
+      const keys = yield* Effect.promise(() => generateKeyPair("EdDSA", { extractable: true }));
+      const environmentPublicKey = yield* Effect.promise(() => exportSPKI(keys.publicKey));
+      const issuedAt = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+      const proof = yield* signRelayJwt({
+        privateKey: yield* Effect.promise(() => exportPKCS8(keys.privateKey)),
+        typ: RELAY_ACTIVITY_PUBLISH_TYP,
+        payload: {
+          iss: `cocode-env:${environmentId}`,
+          aud: relaySettings.relayIssuer,
+          sub: environmentId,
+          jti: "publish-1",
+          iat: issuedAt,
+          exp: issuedAt + 300,
+          environmentId,
+          threadId,
+          state: null,
+        },
+      });
+      const httpEffect = yield* HttpRouter.toHttpEffect(
+        HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.server)).pipe(
+          Layer.provide(RelayHttpApi.layerServerApi),
+          Layer.provide(
+            Layer.succeed(RelayEnvironmentAuth, {
+              environmentBearer: (effect) =>
+                Effect.provideService(effect, RelayEnvironmentPrincipal, {
+                  environmentId,
+                  environmentPublicKey,
+                }),
+            }),
+          ),
+          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
+        ),
+      );
+      const publish = Effect.gen(function* () {
+        const response = yield* sendRelayRequest(
+          httpEffect,
+          new Request(
+            `https://relay.test/v1/environments/${environmentId}/threads/${threadId}/agent-activity`,
+            {
+              method: "POST",
+              headers: {
+                authorization: "Bearer environment-credential",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ state: null, proof }),
+            },
+          ),
+        );
+        const body: unknown = yield* Effect.promise(() =>
+          HttpServerResponse.toWeb(response).json(),
+        );
+        return { status: response.status, body };
+      });
+
+      expect(yield* publish).toEqual({ status: 200, body: { ok: true, deliveries: [] } });
+      expect(yield* publish).toEqual({
+        status: 401,
+        body: {
+          _tag: "RelayAgentActivityPublishProofInvalidError",
+          code: "agent_activity_publish_proof_invalid",
+          reason: "replayed_nonce",
+          traceId: expect.any(String),
+        },
+      });
+    }).pipe(Effect.scoped, Effect.provide(makeRelayRuntimeLayer())),
+  );
+});
+
+describe("relay cloud mint keys route", () => {
+  it.effect("lists no manifests before a rotation and forbids caching the answer", () =>
+    Effect.gen(function* () {
+      const httpEffect = yield* HttpRouter.toHttpEffect(
+        HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.metadata)).pipe(
+          Layer.provide(RelayHttpApi.layerMetadataApi),
+          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
+        ),
+      );
+      const response = HttpServerResponse.toWeb(
+        yield* sendRelayRequest(
+          httpEffect,
+          new Request(`https://relay.test${RELAY_CLOUD_MINT_KEYS_PATH}`),
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("pragma")).toBe("no-cache");
+      expect(yield* Effect.promise(() => response.json())).toEqual({ manifests: [] });
+    }).pipe(Effect.scoped, Effect.provide(makeRelayRuntimeLayer())),
+  );
+});
+
 describe("relay routing fallback", () => {
   it.effect("publishes activity for escaped delegated thread IDs longer than 100 characters", () =>
     Effect.gen(function* () {
@@ -1431,6 +1532,7 @@ describe("relay routing fallback", () => {
           verify: (input) =>
             Effect.sync(() => {
               verified.push(input);
+              return { jti: `publish-${verified.length}` };
             }),
         }),
       );
@@ -1480,11 +1582,12 @@ describe("relay routing fallback", () => {
         expect(response.status).toBe(200);
       }
       expect(published).toEqual(
-        threadIds.map((threadId) => ({
+        threadIds.map((threadId, index) => ({
           environmentId,
           environmentPublicKey,
           threadId,
           state: null,
+          proofJti: `publish-${index + 1}`,
         })),
       );
       expect(verified.map((input) => input.threadId)).toEqual(threadIds);
@@ -1540,7 +1643,7 @@ describe("relay OpenAPI and docs routes", () => {
               EnvironmentBinding.layerSharedContextEnvironmentAuth,
             ]),
           ),
-          HttpApiScalar.layer(RelayApi, { path: "/docs" }),
+          DocsPage.layer,
           RelayHttpApi.layerDocsRedirectRoute,
         ).pipe(Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]));
         const httpEffect = yield* HttpRouter.toHttpEffect(

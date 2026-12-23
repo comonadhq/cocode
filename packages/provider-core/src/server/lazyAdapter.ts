@@ -1,9 +1,6 @@
-import {
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  TextGenerationError,
-} from "@cocode/contracts";
+import { TextGenerationError } from "@cocode/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -4,7 +4,7 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateCheckResult,
   DesktopUpdateState,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import { desktopUpdateChannelOf } from "@cocode/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 

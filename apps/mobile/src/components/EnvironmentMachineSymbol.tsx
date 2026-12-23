@@ -1,4 +1,4 @@
-import type { EnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
 import { msg, useMessages, type Msg } from "gt-react-native";
 
 import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";

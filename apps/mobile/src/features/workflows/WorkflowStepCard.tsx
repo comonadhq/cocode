@@ -9,20 +9,18 @@ import {
   type WorkflowBeat,
   type WorkflowRunNode,
 } from "@cocode/client-runtime/workflows";
+import { answeredAgo, answeredByAgo, answeredByYouAgo } from "@cocode/client-runtime/relative-time";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { resolveLinkedThreadOpen } from "@cocode/client-runtime/linked-thread";
-import {
-  EnvironmentId,
-  ThreadId,
-  type ScopedThreadRef,
-  type WorkflowRunDetail,
-} from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { WorkflowRunDetail } from "@cocode/contracts/workflow";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
-import { getMessages, T, Var, useGT } from "gt-react-native";
+import { getMessages, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -156,28 +154,16 @@ export function BeatCard(props: {
       )}
       {answer?.answeredAt == null ? null : (
         <Text className="text-xs text-foreground-muted">
-          {isOwnWorkflowAnswer(answer, props.sessionId) ? (
-            <T>
-              by you,{" "}
-              <Var>
-                <RelativeTime timestamp={answer.answeredAt} />
-              </Var>
-            </T>
-          ) : answer.answeredBy === null ? (
-            <T>
-              answered{" "}
-              <Var>
-                <RelativeTime timestamp={answer.answeredAt} />
-              </Var>
-            </T>
-          ) : (
-            <T>
-              by <Var>{answer.answeredBy}</Var>,{" "}
-              <Var>
-                <RelativeTime timestamp={answer.answeredAt} />
-              </Var>
-            </T>
-          )}
+          <RelativeTime
+            timestamp={answer.answeredAt}
+            sentence={
+              isOwnWorkflowAnswer(answer, props.sessionId)
+                ? answeredByYouAgo
+                : answer.answeredBy === null
+                  ? answeredAgo
+                  : answeredByAgo(answer.answeredBy)
+            }
+          />
         </Text>
       )}
       {withdrawal === null ? null : (

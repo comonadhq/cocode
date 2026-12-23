@@ -8,9 +8,10 @@ import {
   threadTitleActions,
   threadTitleDeadline,
 } from "@cocode/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Option from "effect/Option";
 
 import { environmentCatalog } from "../../connection/catalog";

@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@cocode/client-runtime/environment";
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "./terminalUiStateStore";

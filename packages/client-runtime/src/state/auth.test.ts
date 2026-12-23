@@ -1,4 +1,4 @@
-import { AuthSessionId } from "@cocode/contracts";
+import { AuthSessionId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 

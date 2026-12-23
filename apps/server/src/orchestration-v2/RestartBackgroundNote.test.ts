@@ -2,17 +2,21 @@ import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+} from "@cocode/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 
 import {

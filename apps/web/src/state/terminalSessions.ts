@@ -7,18 +7,14 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@cocode/client-runtime/state/terminal";
-import {
-  EnvironmentId,
-  ThreadId,
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  TerminalAttachInput,
-  type TerminalSummary,
-} from "@cocode/contracts";
+import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { TerminalAttachInput, type TerminalSummary } from "@cocode/contracts/terminal";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { formatEnvironmentQueryError } from "./query";
 import { terminalEnvironment } from "./terminal";

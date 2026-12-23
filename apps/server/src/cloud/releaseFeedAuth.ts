@@ -2,7 +2,8 @@ import { BRAND_RELEASES_URL } from "@cocode/shared/brand";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { CloudCliTokenManager } from "./CliTokenManager.ts";
 

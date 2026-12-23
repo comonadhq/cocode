@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Owns Playwright resources and their idle timer outside the Effect runtime.
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts";
-import { constVoid } from "effect/Function";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
+import * as Function from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { Browser, BrowserContext, BrowserType, CDPSession } from "playwright-core";
+import type { Browser, BrowserContext, BrowserType, CDPSession, Page } from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
@@ -30,11 +30,25 @@ function isCdpSession(value: unknown): value is CdpSession {
   );
 }
 
-const stubWorkerBadges = (client: Browser | BrowserContext) => {
-  if (!Predicate.hasProperty(client, "_connection")) return;
+/** Playwright's in-process object behind a client one. A Playwright update may move what it holds. */
+const implOf = (client: Browser | BrowserContext | Page): unknown => {
+  if (!Predicate.hasProperty(client, "_connection")) return undefined;
   const connection = client._connection;
-  if (!Predicate.isObject(connection) || typeof connection["toImpl"] !== "function") return;
-  const impl: unknown = connection["toImpl"](client);
+  return Predicate.isObject(connection) && typeof connection["toImpl"] === "function"
+    ? connection["toImpl"](client)
+    : undefined;
+};
+
+const mainFrameSession = (page: Page) => {
+  const impl = implOf(page);
+  const delegate = Predicate.isObject(impl) ? impl["delegate"] : undefined;
+  const frame = Predicate.isObject(delegate) ? delegate["_mainFrameSession"] : undefined;
+  const session = Predicate.isObject(frame) ? frame["_client"] : undefined;
+  return isCdpSession(session) ? session : undefined;
+};
+
+const stubWorkerBadges = (client: Browser | BrowserContext) => {
+  const impl = implOf(client);
   if (!Predicate.isObject(impl)) return;
   const browser = impl["_browser"];
   const root = (Predicate.isObject(browser) ? browser["_session"] : undefined) ?? impl["_session"];
@@ -45,7 +59,7 @@ const stubWorkerBadges = (client: Browser | BrowserContext) => {
     const send = session.send.bind(session);
     session.send = (method, params) => {
       if (method === "Runtime.runIfWaitingForDebugger") {
-        void send("Runtime.evaluate", { expression: BADGE_STUB }).catch(constVoid);
+        void send("Runtime.evaluate", { expression: BADGE_STUB }).catch(Function.constVoid);
       }
       return send(method, params);
     };
@@ -135,6 +149,100 @@ export const presentAsChrome = async (
   if (identity) await cdp.send("Emulation.setUserAgentOverride", identity);
 };
 
+const previewPermissions = new WeakMap<BrowserContext, Promise<void>>();
+
+/**
+ * Chromium drops a context's overrides when the session that set them detaches, and a later grant
+ * replaces the whole set, so one context-long session grants both at once. Loopback only, as on
+ * desktop: Playwright's `local-network-access` would also grant LAN, which the desktop denies.
+ */
+export const grantPreviewPermissions = (context: BrowserContext, page: Page) => {
+  let granted = previewPermissions.get(context);
+  if (!granted) {
+    granted = setPreviewPermissions(context, page);
+    previewPermissions.set(context, granted);
+    void granted.catch(() => previewPermissions.delete(context));
+  }
+  return granted;
+};
+
+const pageBrowserContextId = async (context: BrowserContext, page: Page) => {
+  const pageSession = await context.newCDPSession(page);
+  try {
+    const { targetInfo } = await pageSession.send("Target.getTargetInfo");
+    return targetInfo.browserContextId;
+  } finally {
+    await pageSession.detach().catch(Function.constVoid);
+  }
+};
+
+const setPreviewPermissions = async (context: BrowserContext, page: Page) => {
+  const browser = context.browser();
+  if (!browser) throw new Error("The preview context has no browser.");
+  const browserContextId = await pageBrowserContextId(context, page);
+  // Registered before the session exists, so a close during its creation still detaches it.
+  let session: CDPSession | undefined;
+  let closed = false;
+  context.once("close", () => {
+    closed = true;
+    void session?.detach().catch(Function.constVoid);
+  });
+  const created = await browser.newBrowserCDPSession();
+  session = created;
+  try {
+    if (closed) throw new Error("The preview context closed.");
+    await created.send("Browser.grantPermissions", {
+      ...(browserContextId ? { browserContextId } : {}),
+      permissions: ["clipboardSanitizedWrite", "loopbackNetwork"],
+    });
+  } catch (cause) {
+    await created.detach().catch(Function.constVoid);
+    throw cause;
+  }
+};
+
+/** Extension profiles run full Chrome, which puts every tab in one window. */
+const sharedWindowContexts = new WeakSet<BrowserContext>();
+
+/**
+ * Stops and starts the frames of a headless page by hiding it like a background tab, so its timers
+ * and sockets go on. Chromium counts the focus emulation Playwright turns on for each page as
+ * someone watching it, and only the session that turned it on can turn it off. Without that session
+ * the page paints on.
+ */
+export const pagePainting = async (page: Page) => {
+  const session = mainFrameSession(page);
+  if (session && sharedWindowContexts.has(page.context())) return undefined;
+  const target = (await session?.send("Browser.getWindowForTarget").catch(Function.constVoid)) as
+    | { readonly windowId: number }
+    | undefined;
+  if (!session || !target) return undefined;
+  const { windowId } = target;
+  const emulateFocus = (enabled: boolean) =>
+    session.send("Emulation.setFocusEmulationEnabled", { enabled }).catch(Function.constVoid);
+  const setWindow = (windowState: "normal" | "minimized") =>
+    session
+      .send("Browser.setWindowBounds", { windowId, bounds: { windowState } })
+      .catch(Function.constVoid);
+  let fullscreen = false;
+  // The commands leave at once, so whatever the caller sends next finds the page as it asked.
+  return (painting: boolean) => {
+    if (painting) {
+      if (!fullscreen) void setWindow("normal");
+      void emulateFocus(true);
+      return;
+    }
+    fullscreen = false;
+    void emulateFocus(false);
+    void setWindow("minimized");
+    // Chromium does not minimize a page in fullscreen, and "normal" would take it out of that.
+    void session.send("Browser.getWindowBounds", { windowId }).then((window) => {
+      const { bounds } = window as { readonly bounds: { readonly windowState?: string } };
+      fullscreen = bounds.windowState === "fullscreen";
+    }, Function.constVoid);
+  };
+};
+
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
@@ -203,7 +311,7 @@ export class ServerBrowserContexts {
     } catch (cause) {
       throw (await this.options.diagnose?.(executable, cause)) ?? cause;
     } finally {
-      await release?.().catch(constVoid);
+      await release?.().catch(Function.constVoid);
     }
   }
 
@@ -255,7 +363,7 @@ export class ServerBrowserContexts {
     if (!browser || this.browser !== launched || this.pendingSharedContexts > 0) return;
     if (browser.contexts().length > 0) return;
     this.browser = undefined;
-    await browser.close().catch(constVoid);
+    await browser.close().catch(Function.constVoid);
   }
 
   contextFor(profileId: string, isolationKey?: string): Promise<BrowserContext> {
@@ -263,7 +371,8 @@ export class ServerBrowserContexts {
     const key = JSON.stringify([profileId, isolationKey ?? null]);
     const cached = this.contexts.get(key);
     if (cached) return cached;
-    const cleared = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
+    const cleared =
+      this.profileTransitions.get(key)?.catch(Function.constVoid) ?? Promise.resolve();
     const pending = cleared
       .then(() => {
         if (this.closing) throw new Error("The preview browser is closed.");
@@ -274,9 +383,9 @@ export class ServerBrowserContexts {
           if (this.contexts.get(key) === pending) this.contexts.delete(key);
           this.options.onContextClose?.(context);
         });
-        for (const page of context.pages()) await page.close().catch(constVoid);
+        for (const page of context.pages()) await page.close().catch(Function.constVoid);
         if (this.closing) {
-          await context.close().catch(constVoid);
+          await context.close().catch(Function.constVoid);
           throw new Error("The preview browser is closed.");
         }
         return context;
@@ -305,6 +414,7 @@ export class ServerBrowserContexts {
         executablePath,
       }),
     );
+    if (extensionDirs.length > 0) sharedWindowContexts.add(context);
     stubWorkerBadges(context);
     return context;
   }
@@ -322,10 +432,10 @@ export class ServerBrowserContexts {
     const context = await this.sharedContext();
     try {
       const page = await context.newPage();
-      page.once("close", () => void context.close().catch(constVoid));
+      page.once("close", () => void context.close().catch(Function.constVoid));
       return page;
     } catch (cause) {
-      await context.close().catch(constVoid);
+      await context.close().catch(Function.constVoid);
       throw cause;
     }
   }
@@ -336,7 +446,7 @@ export class ServerBrowserContexts {
     const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
-      await browser.close().catch(constVoid);
+      await browser.close().catch(Function.constVoid);
       throw new Error("The desktop tab has no page.");
     }
     return { browser, page };
@@ -349,7 +459,8 @@ export class ServerBrowserContexts {
     const key = JSON.stringify([profileId, null]);
     const detached = this.contexts.get(key);
     if (detached) this.contexts.delete(key);
-    const previous = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
+    const previous =
+      this.profileTransitions.get(key)?.catch(Function.constVoid) ?? Promise.resolve();
     const transition = previous.then(() => work(detached));
     this.profileTransitions.set(key, transition);
     const cleanup = () => {
@@ -373,7 +484,7 @@ export class ServerBrowserContexts {
       try {
         await options?.onBeforeClose?.(context);
       } finally {
-        await context.close().catch(constVoid);
+        await context.close().catch(Function.constVoid);
       }
     });
   }
@@ -418,7 +529,7 @@ export class ServerBrowserContexts {
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
     ]);
     const browser = await this.browser?.catch(() => undefined);
-    await browser?.close().catch(constVoid);
+    await browser?.close().catch(Function.constVoid);
     this.contexts.clear();
   }
 }

@@ -1,12 +1,12 @@
-import {
-  type PullRequestActor,
-  type PullRequestCheck,
-  type PullRequestChecksState,
-  type PullRequestComment,
-  type PullRequestReviewCommentDraft,
-  type PullRequestReviewThread,
-  type PullRequestState,
-} from "@cocode/contracts";
+import type {
+  PullRequestActor,
+  PullRequestCheck,
+  PullRequestChecksState,
+  PullRequestComment,
+  PullRequestReviewCommentDraft,
+  PullRequestReviewThread,
+  PullRequestState,
+} from "@cocode/contracts/pullRequest";
 import { sortChecks } from "@cocode/source-control-core/server/pullRequestChecks";
 import type {
   ProviderChangeRequest,

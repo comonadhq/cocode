@@ -2,9 +2,9 @@ import * as NodeNet from "node:net";
 
 import {
   connectReachabilityHelpUrl,
-  type EnvironmentConnectReachability,
   formatConnectReachable,
-} from "@cocode/contracts";
+  type EnvironmentConnectReachability,
+} from "@cocode/contracts/environmentHttp";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import { readTailscaleExitNode, type TailscaleExitNode } from "@cocode/tailscale";
@@ -21,8 +21,10 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { RuntimeConnectTunnel } from "../serverRuntimeState.ts";

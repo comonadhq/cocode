@@ -20,8 +20,9 @@ import type {
   SpeechTranscriptionOptions,
   SpeechStreamText,
   EnvironmentSpeechStatus,
-} from "@cocode/contracts";
-import type { CloudSpeechModelId, CloudSpeechProvider } from "@cocode/contracts";
+  CloudSpeechModelId,
+  CloudSpeechProvider,
+} from "@cocode/contracts/speech";
 import * as Schema from "effect/Schema";
 
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";

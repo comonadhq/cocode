@@ -1,12 +1,11 @@
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
-import {
-  type CustomModelSetting,
-  type ModelCapabilities,
-  type ServerProvider,
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-} from "@cocode/contracts";
+import type { CustomModelSetting, ModelCapabilities } from "@cocode/contracts/model";
+import type {
+  ServerProvider,
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+} from "@cocode/contracts/server";
 import type { GrokSettings } from "../settings.ts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import { causeErrorTag } from "@cocode/shared/observability";

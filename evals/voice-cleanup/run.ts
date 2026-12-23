@@ -1,11 +1,9 @@
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  CodexSettings,
-  DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  ProviderInstanceId,
-} from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { CodexSettings } from "@cocode/contracts/settings";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT } from "@cocode/contracts/speech";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import type { DevicePlatform } from "@cocode/contracts";
+import type { DevicePlatform } from "@cocode/contracts/device";
 
 export interface DeviceShapeProfile {
   readonly id: "ios-phone" | "ios-tablet" | "android-phone" | "android-tablet";

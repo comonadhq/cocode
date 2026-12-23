@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@cocode/contracts";
+import type { ProjectIconColor } from "@cocode/contracts/project";
 import {
   BUILT_IN_THEMES,
   COCODE_CHAT_THEME,

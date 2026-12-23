@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type PublishedThemeWallpaperRevision,
   ThemeWallpaperAsset,
-} from "@cocode/contracts";
+} from "@cocode/contracts/themeWallpaper";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

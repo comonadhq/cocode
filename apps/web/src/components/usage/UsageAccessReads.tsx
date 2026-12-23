@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { T } from "gt-react";
 
 /** What turning on usage access lets CoCode read for this agent. Keep in step with its usage reader. */

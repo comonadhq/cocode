@@ -1,11 +1,11 @@
-import { ProjectMutation, type Project } from "@cocode/contracts";
+import { ProjectMutation, type Project } from "@cocode/contracts/project";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { makeScenarioProjects } from "./projectState.ts";
 

@@ -42,7 +42,7 @@ Older hosts can start scheduled tasks without the gate check.
 | `cocode environment` | Link or manage peer environments (`cocode environment link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). Use `name [<name>]` or `name --reset` to manage this host's shared name.  |
 | `cocode auth`        | Manage pairing codes, sessions, access tokens, and CoCode Connect device approvals (`pairing create`, `session list/revoke/issue`, `token create/list/revoke`, `connect-device list/approve/revoke`). |
 | `cocode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                   |
-| `cocode policy`      | Validate, inspect, and generate MDM templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                                 |
+| `cocode policy`      | Validate, inspect, sign, and generate MDM templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                                   |
 
 ## Diagnostics and maintenance
 

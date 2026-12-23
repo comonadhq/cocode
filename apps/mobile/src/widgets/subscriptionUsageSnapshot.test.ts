@@ -1,15 +1,14 @@
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@cocode/contracts/providerUsageLimits";
 import {
   applyServerProviderCheckStamps,
   applyUsageLimitSourceCheckStamps,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   serverProviderCheckStamps,
-  UsageLimitSourceId,
   usageLimitSourceCheckStamps,
   type ServerProvider,
-  type UsageLimitSourceSnapshot,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import { UsageLimitSourceId } from "@cocode/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 

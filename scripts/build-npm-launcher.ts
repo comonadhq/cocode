@@ -7,8 +7,10 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { COCODE_CLI_OAUTH_CLIENT_ID } from "@cocode/shared/auth";
 import { BRAND_NPM_PACKAGE, BRAND_RELEASES_URL } from "@cocode/shared/brand";

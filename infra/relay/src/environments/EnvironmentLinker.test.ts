@@ -1,7 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync or sign.
 import * as NodeCrypto from "node:crypto";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   RelayEnvironmentLinkProofPayload,
   RelayEnvironmentLinkRequest,
@@ -33,6 +33,7 @@ import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinker from "./EnvironmentLinker.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "./ManagedEndpointConnectorTokens.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 
@@ -62,6 +63,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: relayKeyPair.publicKey,
   managedEndpointBaseDomain: "example.test",
   managedEndpointNamespace: "test",
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 const isEnvironmentLinkProofInvalid = Schema.is(EnvironmentLinker.EnvironmentLinkProofInvalid);
 
@@ -241,6 +243,7 @@ function layerTest(options?: {
         ManagedEndpointProvider.layerTunnelClient(cloudflare.tunnelClient),
         ManagedEndpointProvider.layerDnsClient(cloudflare.dnsClient),
         ManagedEndpointAllocations.layer,
+        ManagedEndpointConnectorTokens.layer,
         ManagedTunnelLimits.layer,
       ),
     ),

@@ -8,7 +8,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import type * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, msg } from "gt-react-native";
 
 export type LiveActivityStatus = "checking" | "enabled" | "disabled" | "signed-out" | "linking";

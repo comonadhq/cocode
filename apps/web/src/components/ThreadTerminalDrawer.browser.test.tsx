@@ -2,18 +2,15 @@ import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
 } from "@cocode/client-runtime/state/terminal";
-import {
-  EnvironmentId,
-  ThreadId,
-  TerminalProcessChangedError,
-  type ScopedThreadRef,
-  type FilesystemEntryMetadata,
-  type ResolvedKeybindingsConfig,
-  type TerminalSummary,
-} from "@cocode/contracts";
-import { Cause } from "effect";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { FilesystemEntryMetadata } from "@cocode/contracts/filesystem";
+import type { ResolvedKeybindingsConfig } from "@cocode/contracts/keybindings";
+import { TerminalProcessChangedError, type TerminalSummary } from "@cocode/contracts/terminal";
+import * as Cause from "effect/Cause";
 import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@cocode/shared/keybindings";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { GhosttyTerminalSurfaceOptions } from "@cocode/terminal-ghostty/surface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";

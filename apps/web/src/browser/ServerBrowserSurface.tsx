@@ -15,11 +15,8 @@ import {
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
 } from "@cocode/client-runtime/preview/server-browser-stream";
-import type {
-  EnvironmentId,
-  PreviewStreamHostSetup,
-  PreviewViewportSetting,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PreviewStreamHostSetup, PreviewViewportSetting } from "@cocode/contracts/preview";
 import {
   type ClipboardEvent,
   type FormEvent,

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

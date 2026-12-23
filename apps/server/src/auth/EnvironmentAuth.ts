@@ -14,19 +14,23 @@ import {
   AuthMcpClientAccess,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
-  type AuthSessionId,
   type AuthSessionState,
   authScopeResponse,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
+  mcpClientScopes,
+} from "@cocode/contracts/auth";
+import {
+  type AuthSessionId,
   DpopFailureReason,
   type DpopFailureReason as DpopFailureReasonType,
+} from "@cocode/contracts/baseSchemas";
+import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
-  mcpClientScopes,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentHttp";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

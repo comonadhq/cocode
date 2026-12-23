@@ -1,10 +1,10 @@
+import type { RepositoryIdentity } from "@cocode/contracts/environment";
 import {
   IssueTrackerKind,
   issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
-  type RepositoryIdentity,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
 import {
   LINEAR_HOST,
   LINEAR_KIND,

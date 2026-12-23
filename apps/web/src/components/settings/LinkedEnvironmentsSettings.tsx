@@ -11,12 +11,9 @@ import {
   staleLinkChoices,
   linkRequestFailureMessage,
 } from "@cocode/client-runtime/link-request";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type PeerLinkSummary,
-} from "@cocode/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@cocode/contracts/peerLink";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,

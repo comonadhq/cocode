@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@cocode/contracts";
+import type { ProjectIconColor } from "@cocode/contracts/project";
 import { projectIconColorClassName } from "../projectIconColors";
 import { cn } from "~/lib/utils";
 

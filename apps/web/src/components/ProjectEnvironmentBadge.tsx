@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
 import { useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";

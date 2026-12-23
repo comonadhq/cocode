@@ -3,13 +3,11 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@cocode/client-runtime/environment";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type CoCodeProjectFile,
-  type ThreadGroup,
-  type ThreadId,
-} from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
+import type { ThreadGroup } from "@cocode/contracts/orchestrationV2";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
+import type { CoCodeProjectFile } from "@cocode/contracts/cocodeProjectFile";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
   composerDraftHasUserContent,

@@ -1,4 +1,5 @@
-import type { ClientSettingsPatch, DesktopSnapShotState, SnapShotSound } from "@cocode/contracts";
+import type { DesktopSnapShotState } from "@cocode/contracts/ipc";
+import type { ClientSettingsPatch, SnapShotSound } from "@cocode/contracts/settings";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

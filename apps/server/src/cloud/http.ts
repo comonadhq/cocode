@@ -2,17 +2,21 @@ import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
-  EnvironmentCloudEndpointUnavailableError,
-  EnvironmentHttpApi,
+} from "@cocode/contracts/auth";
+import {
   EnvironmentHttpBadRequestError,
   EnvironmentHttpConflictError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentConnectHttp";
+import {
+  EnvironmentCloudEndpointUnavailableError,
+  EnvironmentHttpApi,
+} from "@cocode/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
-import { HttpServerResponse } from "effect/http";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { requireEnvironmentScope } from "../auth/http.ts";
@@ -66,6 +70,9 @@ const connectErrorCases = {
   CloudLinkAuthorizationMissingError: unauthorized,
   CloudLinkProofRejectedError: unauthorized,
   CloudLinkProofReplayedError: conflict,
+  // Not a 401: the proof may be valid under a key this host has not discovered yet.
+  CloudLinkProofUnavailableError: (error: CloudLink.CloudLinkProofUnavailableError) =>
+    Effect.fail(new EnvironmentHttpInternalServerError({ message: error.message })),
   CloudLinkTunnelSupersededError: conflict,
   CloudLinkInternalError: (error: CloudLink.CloudLinkInternalError) =>
     internalServerError(error, error.cause),

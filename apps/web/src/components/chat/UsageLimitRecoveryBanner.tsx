@@ -1,11 +1,11 @@
 import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
-import {
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2LimitRecoveryUpdate,
-  type RunId,
-} from "@cocode/contracts";
+import type { RunId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2LimitRecovery,
+  OrchestrationV2LimitRecoveryUpdate,
+} from "@cocode/contracts/orchestrationV2";
 import { type TimestampFormat } from "@cocode/contracts/settings";
 import { deadlineStore } from "@cocode/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@cocode/client-runtime/state/thread-execution";

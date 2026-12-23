@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { THEME_WALLPAPER_MAX_BYTES } from "@cocode/contracts";
+import { THEME_WALLPAPER_MAX_BYTES } from "@cocode/contracts/themeWallpaper";
 import { inspectThemeWallpaper } from "./themeWallpaperImage.ts";
 
 const PNG = new Uint8Array(

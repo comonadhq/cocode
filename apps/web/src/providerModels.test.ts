@@ -1,8 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ModelCapabilities,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+import type { ModelCapabilities } from "@cocode/contracts/model";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProviderModel } from "@cocode/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderModelCapabilities } from "./providerModels";

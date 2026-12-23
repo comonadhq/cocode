@@ -61,6 +61,12 @@ describe("resolveCoCodeMcpSummaryAction", () => {
     expect(resolveCoCodeMcpSummaryAction("cocode_thread_configure", {})).toBe(
       "thread-configuration",
     );
+    expect(
+      resolveCoCodeMcpSummaryAction("cocode_thread_configure", {
+        toolName: "cocode_thread_configure",
+        args: { modelSelection: { provider: "codex", model: "gpt-5" } },
+      }),
+    ).toBe("thread-configure");
     expect(resolveCoCodeMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );

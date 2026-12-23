@@ -18,14 +18,10 @@ import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   AuthStandardClientScopes,
-  EnvironmentId,
-  ProjectId,
-  ScheduledTaskId,
-  ServerConfig,
-  ThreadId,
-  type FilesystemBrowseEntry,
-  type FilesystemBrowseResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { FilesystemBrowseEntry, FilesystemBrowseResult } from "@cocode/contracts/filesystem";
+import { ServerConfig } from "@cocode/contracts/server";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -45,7 +41,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

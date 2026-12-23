@@ -10,8 +10,8 @@ import {
   AuthStandardClientScopes,
   CLOUD_CONNECT_SUBJECT,
   connectDeviceVerificationCode,
-  ORCHESTRATION_PROTOCOL_VERSION,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
 import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -25,8 +25,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 

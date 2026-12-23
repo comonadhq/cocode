@@ -4,16 +4,17 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
-  type DefaultAppearancePreference,
   EnvironmentTheme,
-  type ServerSettingsError,
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
-  type PublishedThemeWallpaperRevision,
   THEME_CSS_MAX_BYTES,
-  type ThemeWallpaperMimeType,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import type { DefaultAppearancePreference, ServerSettingsError } from "@cocode/contracts/settings";
+import type {
+  PublishedThemeWallpaperRevision,
+  ThemeWallpaperMimeType,
+} from "@cocode/contracts/themeWallpaper";
 import { fromJsonStringPretty } from "@cocode/shared/schemaJson";
 import type { StoredSidebarRowLayout } from "@cocode/shared/sidebarRowLayout";
 import { themeCssLoadsRemoteFiles } from "@cocode/shared/themeCss";
@@ -97,7 +98,7 @@ export class EnvironmentThemeRefusedError extends Schema.TaggedError<Environment
   },
 ) {
   override get message(): string {
-    const known = this.known ? ` Available: ${this.known.join(", ")}.` : "";
+    const known = this.known ? ` Available: ${this.known.join(", ") || "none"}.` : "";
     return `Theme "${this.themeId}" ${this.problem}${known}`;
   }
 }
@@ -385,50 +386,55 @@ const make = Effect.gen(function* () {
     { readonly revision: PublishedThemeWallpaperRevision; readonly valid: boolean }
   >();
 
-  const refresh = refreshSemaphore.withPermits(1)(
-    Effect.gen(function* () {
-      const directory = yield* fs
-        .realPath(environmentThemesDir)
-        .pipe(Effect.orElseSucceed(() => null));
-      const verified = new Map<
-        string,
-        { readonly revision: PublishedThemeWallpaperRevision; readonly valid: boolean }
-      >();
-      const themes = yield* readPublishedThemes(
-        environmentThemesDir,
-        Ref.set(pathMissing, true),
-        (themeId) =>
-          Effect.gen(function* () {
-            if (directory === null) return undefined;
-            for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
-              const candidate = NodePath.join(directory, `${themeId}${extension}`);
-              const file = yield* openThemeWallpaperFile(candidate);
-              if (file === null) continue;
-              const previous = verifiedWallpapers.get(candidate);
-              const valid =
-                previous?.revision === file.revision
-                  ? previous.valid
-                  : (yield* file.read)?.mimeType === mimeType;
-              verified.set(candidate, { revision: file.revision, valid });
-              if (valid) return file.revision;
-            }
-            return undefined;
-          }).pipe(Effect.scoped),
-      ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-      verifiedWallpapers = verified;
-      // Compare the whole value so new fields cannot silently miss republishes.
-      const [changed, next] = yield* Ref.modify(
-        published,
-        (previous): readonly [readonly [boolean, PublishedThemes], PublishedThemes] => {
-          if (Equal.equals(previous.themes, themes)) return [[false, previous], previous];
-          const updated: PublishedThemes = { seq: previous.seq + 1, themes };
-          return [[true, updated], updated];
-        },
-      );
-      if (changed) yield* PubSub.publish(changes, next).pipe(Effect.asVoid);
-      return next;
-    }),
-  );
+  const readThemes = Effect.gen(function* () {
+    const directory = yield* fs
+      .realPath(environmentThemesDir)
+      .pipe(Effect.orElseSucceed(() => null));
+    const verified = new Map<
+      string,
+      { readonly revision: PublishedThemeWallpaperRevision; readonly valid: boolean }
+    >();
+    const themes = yield* readPublishedThemes(
+      environmentThemesDir,
+      Ref.set(pathMissing, true),
+      (themeId) =>
+        Effect.gen(function* () {
+          if (directory === null) return undefined;
+          for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
+            const candidate = NodePath.join(directory, `${themeId}${extension}`);
+            const file = yield* openThemeWallpaperFile(candidate);
+            if (file === null) continue;
+            const previous = verifiedWallpapers.get(candidate);
+            const valid =
+              previous?.revision === file.revision
+                ? previous.valid
+                : (yield* file.read)?.mimeType === mimeType;
+            verified.set(candidate, { revision: file.revision, valid });
+            if (valid) return file.revision;
+          }
+          return undefined;
+        }).pipe(Effect.scoped),
+    ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+    verifiedWallpapers = verified;
+    return themes;
+  });
+  const commitThemes = Effect.fn("EnvironmentThemeService.commitThemes")(function* (
+    themes: ReadonlyArray<EnvironmentTheme>,
+  ) {
+    // Compare the whole value so new fields cannot silently miss republishes.
+    const [changed, next] = yield* Ref.modify(
+      published,
+      (previous): readonly [readonly [boolean, PublishedThemes], PublishedThemes] => {
+        if (Equal.equals(previous.themes, themes)) return [[false, previous], previous];
+        const updated: PublishedThemes = { seq: previous.seq + 1, themes };
+        return [[true, updated], updated];
+      },
+    );
+    if (changed) yield* PubSub.publish(changes, next).pipe(Effect.asVoid);
+    return next;
+  });
+  const refreshUnlocked = Effect.flatMap(readThemes, commitThemes);
+  const refresh = refreshSemaphore.withPermits(1)(refreshUnlocked);
 
   yield* fs
     .makeDirectory(environmentThemesDir, { recursive: true })
@@ -524,24 +530,32 @@ const make = Effect.gen(function* () {
         problem: "would replace a file that could not be backed up. Use another theme id.",
       });
     }
-    const servedBefore = (yield* refresh).themes.map((theme) => theme.id);
     // Puts back what was there, so a failed apply does not take a working theme away.
-    const revert = Option.match(previous, {
+    const undoFile = Option.match(previous, {
       onNone: () => fs.remove(destination, { force: true }),
       onSome: replace,
-    }).pipe(Effect.ignore, whileLocked, Effect.andThen(refresh), Effect.asVoid);
+    }).pipe(Effect.ignore, whileLocked);
+    const revert = undoFile.pipe(Effect.andThen(refresh), Effect.asVoid);
 
-    yield* replace(contents).pipe(
-      Effect.mapError(
-        (cause) => new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED, cause }),
-      ),
-    );
-    // The reader stops at its count and size limits, so this file can go unserved, or it can
-    // push another theme out. Both count as a failed publish.
-    const served = new Set((yield* refresh).themes.map((theme) => theme.id));
-    if (served.has(themeId) && servedBefore.every((id) => served.has(id))) return revert;
-    yield* revert;
-    return yield* new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED });
+    // Hold the refresh lock across write, check, and undo so a refused publish is never broadcast.
+    yield* Effect.gen(function* () {
+      const servedBefore = (yield* refreshUnlocked).themes.map((theme) => theme.id);
+      yield* replace(contents).pipe(
+        Effect.mapError(
+          (cause) => new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED, cause }),
+        ),
+      );
+      // The reader stops at its count and size limits, so this file can go unserved, or it can
+      // push another theme out. Both count as a failed publish.
+      const themes = yield* readThemes;
+      const served = new Set(themes.map((theme) => theme.id));
+      if (served.has(themeId) && servedBefore.every((id) => served.has(id))) {
+        return yield* commitThemes(themes);
+      }
+      yield* undoFile;
+      return yield* new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED });
+    }).pipe(refreshSemaphore.withPermits(1));
+    return revert;
   });
 
   const apply: EnvironmentThemeService["Service"]["apply"] = Effect.fn(

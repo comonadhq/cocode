@@ -1,4 +1,4 @@
-import { type EnvironmentId, NonNegativeInt } from "@cocode/contracts";
+import { type EnvironmentId, NonNegativeInt } from "@cocode/contracts/baseSchemas";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import * as Routine from "@cocode/shared/sharedContext/routine";

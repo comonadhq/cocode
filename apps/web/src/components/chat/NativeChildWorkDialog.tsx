@@ -1,10 +1,9 @@
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2GetNativeChildWorkResult,
   OrchestrationV2NativeChildStep,
   OrchestrationV2NativeChildWork,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import { T, useGT } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
 import { useState } from "react";

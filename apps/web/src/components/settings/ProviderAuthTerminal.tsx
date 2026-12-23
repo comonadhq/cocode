@@ -1,4 +1,4 @@
-import type { ProviderAuthResponse } from "@cocode/contracts";
+import type { ProviderAuthResponse } from "@cocode/contracts/providerSetup";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { GhosttyTerminalSurface } from "@cocode/terminal-ghostty/surface";

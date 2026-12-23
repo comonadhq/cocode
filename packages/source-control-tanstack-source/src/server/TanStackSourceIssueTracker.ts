@@ -4,7 +4,7 @@ import {
   type IssueComment,
   type IssueEvent,
   type IssueState,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
 import {
   IssueTrackerError,
   type IssueScopeTarget,

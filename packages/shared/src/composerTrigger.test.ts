@@ -118,6 +118,24 @@ describe("detectComposerTrigger", () => {
     },
   );
 
+  it("detects a pull request right after full-width punctuation", () => {
+    for (const [text, query] of [
+      ["请看，#", ""],
+      ["请看，#123", "123"],
+      ["请看，#123，#456", "456"],
+    ] as const) {
+      expect(detectComposerTrigger(text, text.length)).toEqual({
+        kind: "pull-request",
+        query,
+        rangeStart: text.lastIndexOf("#"),
+        rangeEnd: text.length,
+      });
+    }
+    for (const text of ["请看，#123，再看", "color:#fff", "foo#123"]) {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    }
+  });
+
   it.each(["$", ":"])("detects %s skill prefixes and their source range", (prefix) => {
     const text = `Use ${prefix}review`;
     expect(detectComposerTrigger(text, text.length)).toEqual({
@@ -150,6 +168,35 @@ describe("detectComposerTrigger", () => {
     });
   });
 
+  it("detects a skill right after full-width punctuation", () => {
+    const text = "请用，$review";
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "skill",
+      query: "review",
+      rangeStart: "请用，".length,
+      rangeEnd: text.length,
+    });
+    expect(detectComposerTrigger("价格，$5", "价格，$5".length)).toBeNull();
+    const colon = "请用，:review";
+    expect(detectComposerTrigger(colon, colon.length)).toEqual({
+      kind: "skill",
+      query: "review",
+      rangeStart: "请用，".length,
+      rangeEnd: colon.length,
+    });
+    expect(detectComposerTrigger("请用，:review，再看", "请用，:review，再看".length)).toBeNull();
+  });
+
+  it("detects a path right after full-width punctuation", () => {
+    const text = "请看，@src";
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "path",
+      query: "src",
+      rangeStart: "请看，".length,
+      rangeEnd: text.length,
+    });
+  });
+
   it("[control:sync-suggestions-52564] starts a new path query at a second mention after full-width punctuation", () => {
     const text = "请看，@src/a.ts，@b";
     expect(detectComposerTrigger(text, text.length)).toEqual({
@@ -162,12 +209,30 @@ describe("detectComposerTrigger", () => {
     expect(detectComposerTrigger(named, named.length)).toMatchObject({ query: "docs/说明，草稿" });
   });
 
+  it("opens a path mention after a word-leading parenthesis and closes on an extra )", () => {
+    for (const [text, query] of [
+      ["see (@src", "src"],
+      ["(@app/(home)/a.ts", "app/(home)/a.ts"],
+    ] as const) {
+      expect(detectComposerTrigger(text, text.length)).toEqual({
+        kind: "path",
+        query,
+        rangeStart: text.indexOf("@"),
+        rangeEnd: text.length,
+      });
+    }
+    for (const text of ["(@src/app.ts)", "foo(@bar"]) {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    }
+  });
+
   it.each([
     "budget $9.99",
     "only $.99",
     "about €20",
     "raise $10k",
     "$1,000",
+    "[budget $50]",
     "*about $20/month*",
     "**Total: $5**",
     "~~was $10~~",

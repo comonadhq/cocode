@@ -1,6 +1,7 @@
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@cocode/shared/nodeRuntime";
-import { type ModelSelection, ProviderDriverKind } from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type { KiroSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@cocode/shared/model";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -176,7 +177,7 @@ export interface KiroAdapterOptions {
   ) => Effect.Effect<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
     EffectAcpErrors.AcpError,
-    ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
+    ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
   >;
   readonly assertComplete?: Effect.Effect<void, EffectAcpErrors.AcpError>;
   readonly testHooks?: Parameters<typeof makeAcpAdapter>[0]["testHooks"];

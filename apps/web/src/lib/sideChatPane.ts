@@ -3,11 +3,9 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@cocode/client-runtime/side-thread";
-import type {
-  OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-  SideThreadOpenTarget,
-} from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { OrchestrationV2ThreadShell } from "@cocode/contracts/orchestrationV2";
+import type { SideThreadOpenTarget } from "@cocode/contracts/settings";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@cocode/client-runtime/linked-thread";

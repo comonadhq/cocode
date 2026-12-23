@@ -9,14 +9,17 @@ import type {
   AuthConnectDeviceRequest,
   AuthEnvironmentScope,
   ServerAuthSessionMethod,
-  AuthSessionId,
   AuthSessionState,
-} from "@cocode/contracts";
-import { EnvironmentHttpCommonError, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@cocode/contracts";
-import type { EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType } from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { AuthSessionId } from "@cocode/contracts/baseSchemas";
+import {
+  EnvironmentHttpCommonError,
+  type EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType,
+} from "@cocode/contracts/environmentHttp";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@cocode/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClientError } from "effect/http";
+import * as HttpClientError from "effect/http/HttpClientError";
 
 import {
   getPairingTokenFromUrl,

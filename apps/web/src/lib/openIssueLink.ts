@@ -1,4 +1,6 @@
-import type { EnvironmentId, IssueTrackerConnectionList, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { IssueTrackerConnectionList } from "@cocode/contracts/issue";
 import { resolveIssueLinkTarget } from "@cocode/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";

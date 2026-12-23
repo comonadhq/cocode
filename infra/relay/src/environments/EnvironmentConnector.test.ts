@@ -21,7 +21,9 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
@@ -76,6 +78,7 @@ const settings = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: cloudKeyPair.publicKey,
   managedEndpointBaseDomain: "example.test",
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 
 function signTestJwt(payload: object, typ: string, privateKey: string): string {
@@ -191,6 +194,7 @@ function makeAllocations(
     updatedAt: "2026-05-25T00:00:00.000Z",
     generation: 1,
     tunnelReleasedAt: null,
+    connectorToken: null,
   },
 ): ManagedEndpointAllocations.ManagedEndpointAllocations["Service"] {
   return {
@@ -200,6 +204,7 @@ function makeAllocations(
     recordTunnel: () => Effect.die("unused"),
     recordDns: () => Effect.die("unused"),
     markReady: () => Effect.die("unused"),
+    recordConnectorToken: () => Effect.die("unused"),
     enableRecovery: () => Effect.die("unused"),
     listByTunnelNames: () => Effect.die("unused"),
     claimRelease: () => Effect.die("unused"),
@@ -403,6 +408,7 @@ describe("EnvironmentConnector", () => {
       updatedAt: "2026-05-25T00:00:00.000Z",
       generation: 2,
       tunnelReleasedAt: "2026-05-26T00:00:00.000Z",
+      connectorToken: null,
     });
 
     return Effect.gen(function* () {

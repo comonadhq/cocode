@@ -3,7 +3,7 @@ import {
   type PullRequestCapabilities,
   type PullRequestListState,
   type PullRequestViewerPermissions,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { normalizeHost } from "@cocode/source-control-core/server/pullRequestUtils";
 import {
   PullRequestProviderError,
@@ -589,7 +589,7 @@ export const make = Effect.gen(function* () {
           [readPull("getViewerPermissions", input), viewerOf(input.host)],
           { concurrency: 2 },
         );
-        return permissionsOf(pull, viewer);
+        return { ...permissionsOf(pull, viewer), headSha: pull.headSha };
       },
     ),
 

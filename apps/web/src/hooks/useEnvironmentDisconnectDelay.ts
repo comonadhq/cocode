@@ -1,5 +1,5 @@
 import { deadlineAfter } from "@cocode/client-runtime/clock";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ProjectId, type EnvironmentId } from "@cocode/contracts";
+import { ProjectId, type EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   AccountId,
   BindingId,

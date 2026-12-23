@@ -1,6 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { AuthConnectDeviceRepository } from "../persistence/AuthConnectDevices.ts";
-import { AuthStandardClientScopes } from "@cocode/contracts";
+import { AuthStandardClientScopes } from "@cocode/contracts/auth";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";

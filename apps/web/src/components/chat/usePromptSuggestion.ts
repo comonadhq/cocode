@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2Run, RunId } from "@cocode/contracts";
+import type { EnvironmentId, RunId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@cocode/contracts/orchestrationV2";
 import { useSyncExternalStore } from "react";
 
 import type { Thread } from "../../types";

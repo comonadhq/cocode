@@ -1,16 +1,14 @@
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
-import type {
-  CommandId,
-  EnvironmentId,
-  ProjectMutation,
-  ProjectTrackedFolder,
-  ProjectId,
-  ServerConfig,
-  ServerSettings,
-  SourceControlDiscoveryResult,
-  SourceControlRepositoryInfo,
-} from "@cocode/contracts";
-import { FilesystemBrowseError, SourceControlProviderKind } from "@cocode/contracts";
+import type { CommandId, EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { FilesystemBrowseError } from "@cocode/contracts/filesystem";
+import type { ProjectMutation, ProjectTrackedFolder } from "@cocode/contracts/project";
+import type { ServerConfig } from "@cocode/contracts/server";
+import type { ServerSettings } from "@cocode/contracts/settings";
+import {
+  type SourceControlDiscoveryResult,
+  type SourceControlRepositoryInfo,
+  SourceControlProviderKind,
+} from "@cocode/contracts/sourceControl";
 import {
   cloneUrlProtocol,
   cloneUrlRepositoryPath,

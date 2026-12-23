@@ -3,7 +3,13 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- client-runtime tests do not depend on @effect/platform-node.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { EnvironmentId, ProjectId, RunId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
 import {
   AccountId,
   AccountOverview,

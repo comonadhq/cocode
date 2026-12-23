@@ -3,20 +3,22 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@cocode/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@cocode/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAccess";
+import { EnvironmentId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
-  EnvironmentId,
   resolveBrowserProfiles,
   type BrowserProfile,
-  type PreviewEvent,
-  type PreviewListResult,
-  type PreviewSessionSnapshot,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserProfile";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@cocode/contracts/preview";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";

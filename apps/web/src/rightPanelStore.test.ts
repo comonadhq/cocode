@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";

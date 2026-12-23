@@ -7,7 +7,6 @@ import type {
   RelayAgentActivityState,
 } from "@cocode/contracts/relay";
 import { RELAY_ACTIVITY_PUBLISH_TYP } from "@cocode/shared/relayJwt";
-import { stableStringify } from "@cocode/shared/relaySigning";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,11 +15,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayConfiguration from "../Config.ts";
-import * as RelayDb from "../db.ts";
-import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
-import { relayDpopProofs } from "../persistence/schema.ts";
 import * as EnvironmentPublishSignatures from "./EnvironmentPublishSignatures.ts";
 
 const keyPair = NodeCrypto.generateKeyPairSync("ed25519", {
@@ -45,6 +40,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: keyPair.publicKey,
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 const state: RelayAgentActivityState = {
   environmentId: "env" as RelayAgentActivityState["environmentId"],
@@ -70,13 +66,15 @@ function signTestJwt(payload: object, privateKey: string): string {
   return `${signingInput}.${NodeCrypto.sign(null, Buffer.from(signingInput), privateKey).toString("base64url")}`;
 }
 
-const freshRequest = Effect.gen(function* () {
+const requestWithJti = Effect.fn("EnvironmentPublishSignatures.test.request")(function* (
+  jti: string,
+) {
   const now = yield* DateTime.now;
   const payload = {
     iss: "cocode-env:env",
     aud: "https://relay.example.test",
     sub: "env",
-    jti: "publish-jti",
+    jti,
     iat: Math.floor(now.epochMilliseconds / 1_000),
     exp: Math.floor(DateTime.add(now, { minutes: 5 }).epochMilliseconds / 1_000),
     environmentId: state.environmentId,
@@ -91,42 +89,52 @@ const freshRequest = Effect.gen(function* () {
 
 const testLayer = EnvironmentPublishSignatures.layer.pipe(
   Layer.provide(RelayConfiguration.layer(config)),
-  Layer.provide(DpopProofs.layer),
-  Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provideMerge(NodeCryptoLayer.layer),
 );
 
 describe("EnvironmentPublishSignatures", () => {
-  it.effect("verifies activity JWTs and scopes replay storage to the environment key", () =>
+  it.effect("returns the proof id and leaves reuse to the activity row", () =>
     Effect.gen(function* () {
-      const db = yield* RelayDb.RelayDb;
-      const request = yield* freshRequest;
-      const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
-      yield* signatures.verify({
+      const input = {
         environmentId: state.environmentId,
         environmentPublicKey: keyPair.publicKey,
         threadId: state.threadId,
-        request,
-      });
-      const rows = yield* db.select().from(relayDpopProofs);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]?.jti).toBe("publish-jti");
-      expect(rows[0]?.thumbprint).toBe(
-        `env-publish:${NodeCrypto.createHash("sha256")
-          .update(
-            stableStringify({
+        request: yield* requestWithJti("publish-jti"),
+      };
+      const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
+      expect(yield* signatures.verify(input)).toEqual({ jti: "publish-jti" });
+      expect(yield* signatures.verify(input)).toEqual({ jti: "publish-jti" });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("accepts a proof id of 255 characters and rejects a longer one", () =>
+    Effect.gen(function* () {
+      const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
+      const verifyJti = (jti: string) =>
+        requestWithJti(jti).pipe(
+          Effect.flatMap((request) =>
+            signatures.verify({
               environmentId: state.environmentId,
               environmentPublicKey: keyPair.publicKey,
+              threadId: state.threadId,
+              request,
             }),
-          )
-          .digest("base64url")}`,
-      );
+          ),
+        );
+      expect(yield* verifyJti("j".repeat(255))).toEqual({ jti: "j".repeat(255) });
+      expect(yield* Effect.flip(verifyJti("j".repeat(256)))).toMatchObject({
+        _tag: "EnvironmentPublishSignatureInvalid",
+        environmentId: state.environmentId,
+        threadId: state.threadId,
+        reason: "invalid_signature_or_payload",
+        stage: "validate_claims",
+      });
     }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("rejects top-level state tampering", () =>
     Effect.gen(function* () {
-      const request = yield* freshRequest;
+      const request = yield* requestWithJti("publish-jti");
       const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
       const result = yield* Effect.result(
         signatures.verify({
@@ -145,39 +153,6 @@ describe("EnvironmentPublishSignatures", () => {
             threadId: state.threadId,
             reason: "invalid_signature_or_payload",
             stage: "validate_claims",
-          });
-        }
-      }
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("rejects replayed activity JWT ids", () =>
-    Effect.gen(function* () {
-      const request = yield* freshRequest;
-      const signatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
-      yield* signatures.verify({
-        environmentId: state.environmentId,
-        environmentPublicKey: keyPair.publicKey,
-        threadId: state.threadId,
-        request,
-      });
-      const result = yield* Effect.result(
-        signatures.verify({
-          environmentId: state.environmentId,
-          environmentPublicKey: keyPair.publicKey,
-          threadId: state.threadId,
-          request,
-        }),
-      );
-      expect(Result.isFailure(result)).toBe(true);
-      if (Result.isFailure(result)) {
-        expect(isEnvironmentPublishSignatureInvalid(result.failure)).toBe(true);
-        if (isEnvironmentPublishSignatureInvalid(result.failure)) {
-          expect(result.failure).toMatchObject({
-            environmentId: state.environmentId,
-            threadId: state.threadId,
-            reason: "replayed_nonce",
-            stage: "consume_nonce",
           });
         }
       }

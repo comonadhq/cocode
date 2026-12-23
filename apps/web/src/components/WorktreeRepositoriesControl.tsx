@@ -4,7 +4,7 @@ import {
   type WorktreeRepositoryChoice,
 } from "@cocode/client-runtime/state/thread-repositories";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import { trimAsciiWhitespace } from "@cocode/contracts";
+import { trimAsciiWhitespace } from "@cocode/contracts/baseSchemas";
 import { foldSearchText } from "@cocode/shared/path";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -168,6 +168,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
                   <T>Start from this branch where a repository has it</T>
                 </MenuGroupLabel>
                 <MenuSearchInput
+                  dir="ltr"
                   value={baseBranch}
                   onChange={(event) =>
                     setWorktreeBaseBranch(

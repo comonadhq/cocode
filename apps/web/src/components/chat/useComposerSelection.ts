@@ -1,19 +1,16 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import type { UnifiedSettings } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ServerProvider } from "@cocode/contracts/server";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
 import { createModelSelection, normalizeSelectionOptions } from "@cocode/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-  RuntimeMode,
-} from "@cocode/contracts";
 import type { deriveThreadStructureRuntime } from "@cocode/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";

@@ -1,6 +1,6 @@
 import type { WorkEntryIconName } from "@cocode/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type ToolActivityIcon } from "@cocode/contracts";
+import type { ToolActivityIcon } from "@cocode/contracts/providerRuntime";
 import { toolActivityFaviconUrl } from "@cocode/shared/favicon";
 import { getProjectFaviconCacheKey } from "@cocode/shared/projectFavicon";
 import { use, useState } from "react";

@@ -4,7 +4,7 @@ import {
   SharedContextPage,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { ProjectId } from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { Link } from "@tanstack/react-router";
 import { type MouseEvent, useRef } from "react";

@@ -13,16 +13,16 @@ import {
 } from "@cocode/client-runtime/provider-instance-ids";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { ProviderClientDefinition } from "@cocode/provider-core/client";
+import type { AcpRegistrySearchAgent } from "@cocode/contracts/acpRegistry";
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@cocode/contracts/managedPolicy";
 import {
-  type AcpRegistrySearchAgent,
-  AuthProvidersManageScope,
   ProviderInstanceId,
   ProviderDriverKind,
-  type EnvironmentId,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
-  isManagedDriverAllowed,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
 
 import {
   useEnvironmentSettings,
@@ -31,7 +31,8 @@ import {
 
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { managedInstanceLocks } from "@cocode/client-runtime/provider-instance-settings";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -44,7 +45,8 @@ import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
-import { ProviderSettingsForm, deriveProviderSettingsFields } from "./ProviderSettingsForm";
+import { deriveProviderSettingsFields } from "@cocode/client-runtime/provider-settings-form";
+import { ProviderSettingsForm } from "./ProviderSettingsForm";
 import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wizard";
 import {
   ADD_PROVIDER_WIZARD_STEPS,
@@ -585,7 +587,6 @@ export function AddProviderInstanceDialog({
                               definition={driverOption}
                               value={configDraft}
                               idPrefix="add-provider-acpRegistry-manual"
-                              variant="settings"
                               onChange={setConfigDraft}
                               environmentId={environmentId}
                             />
@@ -681,7 +682,6 @@ export function AddProviderInstanceDialog({
                   control={
                     <Input
                       id="add-provider-label"
-                      dir="auto"
                       aria-describedby="add-provider-label-description"
                       size="sm"
                       className="w-full @min-[32rem]/settings-row:w-56"
@@ -754,7 +754,6 @@ export function AddProviderInstanceDialog({
                     definition={driverOption}
                     value={configDraft}
                     idPrefix={`add-provider-${driver}`}
-                    variant="settings"
                     onChange={setConfigDraft}
                     managed={
                       driverLocks && { keys: driverLocks.configKeys, reason: driverLocks.reason }

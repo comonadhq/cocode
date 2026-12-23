@@ -1,7 +1,7 @@
-import type { BrowserSearchEngine } from "@cocode/contracts";
+import type { BrowserSearchEngine } from "@cocode/contracts/settings";
 import * as Schema from "effect/Schema";
 
-import { isLocalLoopbackHost, normalizeHostname } from "./hostClassification.ts";
+import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
 
 const TAB_ID_PREFIX = "tab_";
 let nextPreviewTabSequence = 0;
@@ -84,8 +84,12 @@ const ADDRESS_HOST_PATTERN = new RegExp(
   String.raw`^(?:${LOCALHOST_NAME}|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$`,
   "i",
 );
+// user@domain and nothing else: no password, port, path or backslash, and a last label that starts
+// with a letter, so an IPv4 form such as alice@127.1 stays an address.
+const BARE_EMAIL_PATTERN = /^[^\s@:/?#\\]+@(?:[^\s@:/?#\\.]+\.)+\p{L}[^\s@:/?#\\.]*\.?$/u;
 const BARE_HOST_PORT_PATTERN = /^[^/?#:@]+:\d+(?:[/?#]|$)/;
-const URL_SCHEME_WITH_AUTHORITY_PATTERN = /^[a-z][a-z\d+.-]*:\/\//i;
+const URL_SCHEME_WITH_AUTHORITY_PATTERN = /^(?:[a-z][a-z\d+.-]*:\/\/|https?:\/)/i;
+const PROTOCOL_RELATIVE_AUTHORITY_PATTERN = /^\/\/[^/?#\\\s]/;
 const KNOWN_NON_WEB_SCHEMES: ReadonlySet<string> = new Set([
   "about:",
   "blob:",
@@ -159,8 +163,10 @@ export function resolveAddressBarInput(
   const trimmed = rawInput.trim();
   if (URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed) || trimmed.length === 0)
     return normalizePreviewUrl(trimmed);
-  if (/\s/.test(trimmed)) {
-    const [, host, port] = /^([^/?#:@]+|\[[^/?#@]+\])(:\d+)?[/?#]/.exec(trimmed) ?? [];
+  const protocolRelative = PROTOCOL_RELATIVE_AUTHORITY_PATTERN.test(trimmed);
+  const address = protocolRelative ? trimmed.slice(2) : trimmed;
+  if (/\s/.test(address)) {
+    const [, host, port] = /^([^/?#:@]+|\[[^/?#@]+\])(:\d+)?[/?#]/.exec(address) ?? [];
     const hostPattern = port === undefined ? LOCALHOST_NAME_PATTERN : ADDRESS_HOST_PATTERN;
     if (host === undefined || !hostPattern.test(host))
       return fillSearchUrlTemplate(searchUrlTemplate, trimmed);
@@ -181,7 +187,14 @@ export function resolveAddressBarInput(
       }
       return fillSearchUrlTemplate(searchUrlTemplate, trimmed);
     }
-    const authority = trimmed.split(/[/?#]/, 1)[0] ?? "";
+    if (!protocolRelative && BARE_EMAIL_PATTERN.test(address)) {
+      let loopback = false;
+      try {
+        loopback = isLoopbackHostname(new URL(`https://${address}`).hostname);
+      } catch {}
+      if (!loopback) return fillSearchUrlTemplate(searchUrlTemplate, trimmed);
+    }
+    const authority = address.split(/[/?#]/, 1)[0] ?? "";
     const host = authority.replace(/^[^@]*@/, "").replace(/:\d+$/, "");
     const hasPort = host.length < authority.replace(/^[^@]*@/, "").length;
     if (!hasPort && !ADDRESS_HOST_PATTERN.test(host) && !/^[^.]+(?:\.[^.]+)+\.?$/.test(host))
@@ -193,6 +206,15 @@ export function resolveAddressBarInput(
     if (!isPreviewUrlNormalizationError(error)) throw error;
   }
   return fillSearchUrlTemplate(searchUrlTemplate, trimmed);
+}
+
+// RFC 6761 keeps every *.localhost name on loopback, and Chromium resolves them there.
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    isLocalLoopbackHost(hostname) ||
+    isWildcardHost(hostname) ||
+    normalizeHostname(hostname).endsWith(".localhost")
+  );
 }
 
 export function normalizePreviewUrl(rawUrl: string): string {
@@ -209,7 +231,10 @@ export function normalizePreviewUrl(rawUrl: string): string {
     });
   }
   const useHttp = LOOPBACK_PREFIX_PATTERN.test(trimmed);
-  const hasExplicitScheme = URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed);
+  const hasExplicitScheme =
+    URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed) ||
+    ((explicitProtocol === "http:" || explicitProtocol === "https:") &&
+      !BARE_HOST_PORT_PATTERN.test(trimmed));
   const candidate = hasExplicitScheme ? trimmed : `${useHttp ? "http" : "https"}://${trimmed}`;
   let parsed: URL;
   try {
@@ -229,10 +254,7 @@ export function normalizePreviewUrl(rawUrl: string): string {
       protocol: parsed.protocol,
     });
   }
-  // RFC 6761 keeps every *.localhost name on loopback, and Chromium resolves them there.
-  const loopback =
-    isLocalLoopbackHost(parsed.hostname) ||
-    normalizeHostname(parsed.hostname).endsWith(".localhost");
+  const loopback = isLoopbackHostname(parsed.hostname);
   // Re-parse rather than swap the protocol so an explicit :443 survives as a non-default HTTP port.
   if (!hasExplicitScheme && !useHttp && loopback) {
     return new URL(`http://${trimmed}`).href;

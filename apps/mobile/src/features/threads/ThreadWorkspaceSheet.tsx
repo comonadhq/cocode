@@ -5,7 +5,7 @@ import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";

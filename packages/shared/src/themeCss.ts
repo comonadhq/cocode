@@ -1,4 +1,4 @@
-import { ThemeCssFields } from "@cocode/contracts";
+import { ThemeCssFields } from "@cocode/contracts/server";
 import { find, ident, parse } from "css-tree";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

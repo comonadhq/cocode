@@ -1,4 +1,4 @@
-import { managedUpdatesMessage, type ManagedPolicyDocument } from "@cocode/contracts";
+import { managedUpdatesMessage, type ManagedPolicyDocument } from "@cocode/contracts/managedPolicy";
 
 /** Why the policy refuses an update a user asked for, or undefined when it allows it. */
 export function managedUpdateRefusal(document: ManagedPolicyDocument | undefined) {

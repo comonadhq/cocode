@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { msg } from "gt-react-native";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
 import {

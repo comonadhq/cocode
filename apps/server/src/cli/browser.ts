@@ -1,9 +1,7 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  EnvironmentPreviewOpenUrl,
-  ThreadId,
-} from "@cocode/contracts";
+import { AuthPreviewOperateScope } from "@cocode/contracts/auth";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentPreviewOpenUrl } from "@cocode/contracts/environmentHttp";
+import type { BrowserLinkTarget } from "@cocode/contracts/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
 import { directoryCandidateNames } from "@cocode/shared/directoryEntries";
@@ -15,7 +13,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -77,13 +78,33 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
   return home ? path.join(home, ".cocode") : yield* resolveBaseDir(undefined);
 });
 
-const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {
+// One `apt-cache policy` call for every name: each call loads the whole package cache, which takes about a second.
+const aptOffered = Effect.fn("browserSetup.aptOffered")(function* (names: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const policy = yield* spawner
-    .string(ChildProcess.make("apt-cache", ["policy", name], { stdin: "ignore", stderr: "ignore" }))
+    .string(
+      ChildProcess.make("apt-cache", ["policy", ...names], {
+        stdin: "ignore",
+        stderr: "ignore",
+        env: { LC_ALL: "C" },
+        extendEnv: true,
+      }),
+    )
     .pipe(Effect.orElseSucceed(() => ""));
-  const candidate = /Candidate:\s*(\S+)/.exec(policy)?.[1];
-  return candidate !== undefined && candidate !== "(none)";
+  const offered = new Set<string>();
+  let current: string | undefined;
+  for (const line of policy.split("\n")) {
+    const header = /^(\S+?)(?::\S+)?:$/.exec(line);
+    if (header) {
+      current = header[1];
+      continue;
+    }
+    const candidate = /^\s+Candidate:\s*(\S+)/.exec(line)?.[1];
+    if (current !== undefined && candidate !== undefined && candidate !== "(none)") {
+      offered.add(current);
+    }
+  }
+  return offered;
 });
 
 const installedBinary = Effect.fn("browserSetup.installedBinary")(function* (
@@ -304,8 +325,11 @@ const browserSetupCommand = Command.make("setup", {
               ...PreviewBrowserHost.FULL_CHROME_EXTRA_DEBIAN_PACKAGES,
             ]
           : PreviewBrowserHost.DEBIAN_PACKAGES;
-        const packages = yield* Effect.forEach(candidatePackages, (names) =>
-          Effect.findFirst(names, aptOffers).pipe(Effect.map(Option.getOrElse(() => names[0]!))),
+        const offered = yield* aptOffered(
+          candidatePackages.filter((names) => names.length > 1).flat(),
+        );
+        const packages = candidatePackages.map(
+          (names) => names.find((name) => offered.has(name)) ?? names[0]!,
         );
         yield* runStep("install the browser's libraries", "apt-get", [
           "install",

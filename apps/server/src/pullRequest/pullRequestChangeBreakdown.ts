@@ -1,4 +1,4 @@
-import type { PullRequestChangeBreakdown } from "@cocode/contracts";
+import type { PullRequestChangeBreakdown } from "@cocode/contracts/pullRequest";
 import { summarizeChangedFiles } from "@cocode/shared/changedFileKind";
 import type { ProviderFileStats } from "@cocode/source-control-core/server/PullRequestProvider";
 

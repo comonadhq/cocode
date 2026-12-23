@@ -1,4 +1,4 @@
-import type { EnvironmentCloudLinkStateResult } from "@cocode/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@cocode/contracts/environmentHttp";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveMcpGate } from "./mcpGate";

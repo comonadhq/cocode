@@ -1,4 +1,4 @@
-import type { PullRequestReviewPosition } from "@cocode/contracts";
+import type { PullRequestReviewPosition } from "@cocode/contracts/pullRequest";
 
 import { HUNK_HEADER, headerPath } from "./pullRequestReviewGuideNormalize.ts";
 

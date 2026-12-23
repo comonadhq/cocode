@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type HostPressure,
   HostPressureKind,
   hostPressureWarningKinds,
-} from "@cocode/contracts";
+} from "@cocode/contracts/resourceTelemetry";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 

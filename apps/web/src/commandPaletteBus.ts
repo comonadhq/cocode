@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestLinkedThreadsResult } from "@cocode/contracts/pullRequest";
 
 import type { DraftId } from "./composerDraftStore";
 import {

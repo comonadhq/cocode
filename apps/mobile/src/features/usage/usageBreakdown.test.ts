@@ -1,4 +1,4 @@
-import { USAGE_CONTRACT_VERSION } from "@cocode/contracts";
+import { USAGE_CONTRACT_VERSION } from "@cocode/contracts/usage";
 import { mergeUsage, type ModelTotals, type ProviderTotals } from "@cocode/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
 

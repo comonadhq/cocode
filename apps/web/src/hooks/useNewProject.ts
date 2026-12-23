@@ -8,7 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
 import { type M, msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";

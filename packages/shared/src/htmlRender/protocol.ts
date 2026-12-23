@@ -10,6 +10,8 @@ export const THEME_FRAGMENT_KEY = "cocode-theme";
 
 export const CONTAIN_SCROLL_FRAGMENT_KEY = "cocode-contain-scroll";
 
+export const INERT_LINKS_FRAGMENT_KEY = "cocode-inert-links";
+
 export const FILE_PREVIEW_SCROLL_METHOD = "cocode/notifications/file-preview-scroll";
 export const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "cocode/file-preview/restore-scroll";
 export const FILE_PREVIEW_SCROLL_RESTORED_METHOD =

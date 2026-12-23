@@ -3,7 +3,7 @@ import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
   DesktopSshEnvironmentEnsureOptions,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import * as NetService from "@cocode/shared/Net";
 import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
 import { parseUrl } from "@cocode/shared/url";

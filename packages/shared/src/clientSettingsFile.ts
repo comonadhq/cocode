@@ -1,4 +1,4 @@
-import { ClientSettingsSchema } from "@cocode/contracts";
+import { ClientSettingsSchema } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

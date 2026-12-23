@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@cocode/contracts";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";

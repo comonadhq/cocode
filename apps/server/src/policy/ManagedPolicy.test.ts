@@ -1,23 +1,23 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import {
-  DEFAULT_SERVER_SETTINGS,
   ManagedPolicyLimits,
   ManagedProviderInstance,
   ManagedProviderLimits,
   ManagedUpdatesPolicy,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerSettings,
-} from "@cocode/contracts";
+} from "@cocode/contracts/managedPolicy";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@cocode/contracts/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
 
@@ -28,7 +28,9 @@ import { listManageableSettings } from "./managedSettings.ts";
 
 const base = { schemaVersion: 1, organization: "Example Corp" };
 
-it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
+const layerPolicy = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer);
+
+it.layer(layerPolicy)("ManagedPolicy.load", (it) => {
   const loadFrom = (contents: string | undefined) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -61,6 +63,11 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
           settings: {
             "storageCleanup.logsAfterDays": { value: 30, locked: true },
             defaultRuntimeMode: { value: "approval-required", locked: false },
+            // Removed since; locked off, they carry over as limits.
+            linkedEnvironmentsEnabled: { value: false, locked: true },
+            mcpGatewayEnabled: { value: false, locked: true },
+            // Removed since; locked off, it carries over as a locked empty list.
+            simlockDeviceHostsEnabled: { value: false, locked: true },
           },
           limits: {
             webhookTasks: false,
@@ -73,11 +80,13 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
       assert.deepEqual(policy.summary, {
         organization: "Example Corp",
         supportUrl: "https://it.example/cocode",
-        lockedSettings: ["storageCleanup.logsAfterDays"],
+        lockedSettings: ["storageCleanup.logsAfterDays", "simlockDeviceHosts"],
         limits: {
           webhookTasks: false,
           browserExtensions: false,
           previewTunnel: false,
+          linkedEnvironments: false,
+          mcpGateway: false,
           updates: { mode: "off" },
         },
       });
@@ -359,6 +368,35 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
+  it.effect("clears disallowed speech cleanup model selections under allowedDrivers", () =>
+    Effect.gen(function* () {
+      const policy = yield* loadFrom(
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { providers: { allowedDrivers: ["codex"] } },
+        }),
+      );
+      const allowed = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4-mini" };
+      assert.isNull(
+        policy.providers.applyLimits({
+          ...DEFAULT_SERVER_SETTINGS,
+          speechPostProcessingModelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-haiku-4-5",
+          },
+        }).speechPostProcessingModelSelection,
+      );
+      assert.deepEqual(
+        policy.providers.applyLimits({
+          ...DEFAULT_SERVER_SETTINGS,
+          speechPostProcessingModelSelection: allowed,
+        }).speechPostProcessingModelSelection,
+        allowed,
+      );
+    }),
+  );
+
   it.effect("[control:policy-unknown-driver] refuses provider limits it cannot enforce", () =>
     Effect.gen(function* () {
       const reasons = yield* Effect.forEach(
@@ -518,6 +556,9 @@ it.effect("reads the dev policy path only on the dev channel", () =>
   Effect.gen(function* () {
     const devFile = "/scratch/policy.json";
     const machine = Layer.mergeAll(
+      NodeCrypto.layer,
+      FetchHttpClient.layer,
+      Path.layer,
       FileSystem.layerNoop({
         exists: (path) => Effect.succeed(path === devFile),
         readFileString: () => Effect.succeed(JSON.stringify(base)),

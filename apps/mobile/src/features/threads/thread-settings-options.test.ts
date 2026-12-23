@@ -2,12 +2,10 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@cocode/client-runtime/model-traits";
-import {
-  ProviderInstanceId,
-  type ManagedPolicySummary,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-} from "@cocode/contracts";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import type { ProviderOptionDescriptor } from "@cocode/contracts/model";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

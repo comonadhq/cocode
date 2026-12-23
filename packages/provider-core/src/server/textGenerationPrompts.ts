@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { limitTitleMessage, VOICE_MESSAGE } from "./threadTitleContext.ts";
-import type { BranchNamingOptions, ChatAttachment } from "@cocode/contracts";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { BranchNamingOptions } from "@cocode/contracts/settings";
 
 import { limitSection } from "./textGenerationUtils.ts";
 import type { ReviewGuideStackLayer } from "./textGeneration.ts";

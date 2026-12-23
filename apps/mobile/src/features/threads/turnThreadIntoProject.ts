@@ -5,7 +5,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import * as Haptics from "expo-haptics";
 import { getMessages, msg } from "gt-react-native";
 

@@ -1,11 +1,8 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type VcsStatusResult,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { VcsStatusResult } from "@cocode/contracts/git";
+import type { ThreadLinkedPullRequest } from "@cocode/contracts/threadPullRequest";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
   isAtomCommandInterrupted,

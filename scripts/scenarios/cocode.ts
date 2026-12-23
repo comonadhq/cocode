@@ -2,13 +2,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
-import {
-  type ClientSettings,
-  EnvironmentHttpApi,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProjectId,
-  WsRpcGroup,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import { WsRpcGroup } from "@cocode/contracts/rpc";
+import type { ClientSettings } from "@cocode/contracts/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -18,16 +16,15 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import {
-  Cookies,
-  FetchHttpClient,
-  HttpClient,
-  HttpClientError,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-import { Socket } from "effect/socket";
+import * as Cookies from "effect/http/Cookies";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
 
 import { APP_DIR, COCODE_HOME } from "../e2e.config.ts";
 import { makeScenarioProjects } from "./projectState.ts";

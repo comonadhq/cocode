@@ -16,6 +16,10 @@ client of a restarted server reconnects in the same second; with a short cap, a
 client that can never connect retries all day. Offline states and authentication
 failures wait for a wakeup instead of spending attempts on unchanged conditions.
 
+A better route connects beside the live session, which ends only once the new one is ready. That is
+what makes it safe to reconnect over the last working route first, whatever the saved order. Otherwise
+a LAN address the device has left delays every reconnect.
+
 Foregrounding, a network change, an explicit retry, an offline report, and a
 request the socket leaves unanswered probe the established session, and only a
 failed probe reconnects. Offline reports are
@@ -78,6 +82,10 @@ Cached projections remain readable offline. They must neither imply a live
 connection nor overwrite newer live data during a reconnect. Loading and
 resuming snapshots belongs to the shared state services, so every view agrees
 on which data is current.
+
+Clients stop waiting for an offline machine only when its `alwaysOn` value is `false`, so an absent
+value counts as always on. Automatic update downloads do the opposite: they run only on `true`, because
+a wrong guess spends a traveler's data.
 
 The shell snapshot loads over HTTP, which needs only the prepared connection, so
 the [shell state](../../packages/client-runtime/src/state/shell.ts) can ask for
@@ -159,9 +167,17 @@ not advance the cached cursor beyond the applied data, and an old scope must not
 overwrite its successor's cache. Preserve pagination data on reuse, but clear
 canceled loading state.
 
+A replay cursor is a sequence number plus the `eventLogId` it came with. A database restored from a
+backup hands out the same numbers again, so a number alone can name a history the server no longer has.
+Keep, save and send the two together. The server answers a pair it does not hold with a snapshot.
+
 The [RPC boundary](../../packages/client-runtime/src/rpc/client.ts) resolves
 requests against the current session at execution time. Durable subscriptions
 follow replacement sessions. After a transport failure they wait for the
 supervisor; an expected domain failure may resubscribe on the same healthy
 session. Reconnection does not automatically replay mutations, whose retry and
 idempotency rules belong to the operation.
+
+Attachment bytes travel on their own HTTP request, so a running upload must outlive a lost socket. On a
+link that drops often, an upload that starts over each time never finishes. Only its start needs the
+connection.

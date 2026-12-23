@@ -5,14 +5,13 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import {
-  type CodexSettings,
-  DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  type ServerProviderModel,
-  TextGenerationError,
-} from "@cocode/contracts";
+import { TextGenerationError } from "@cocode/contracts/git";
+import { DEFAULT_TEXT_GENERATION_REASONING_EFFORT } from "@cocode/contracts/model";
+import type { ServerProviderModel } from "@cocode/contracts/server";
+import type { CodexSettings } from "@cocode/contracts/settings";
 import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 
@@ -101,7 +100,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   getModels: Effect.Effect<ReadonlyArray<ServerProviderModel>> = Effect.succeed([]),
   resolveRuntime?: Effect.Effect<
     import("../provider/CodexManagedRuntime.ts").CodexEffectiveRuntime,
-    import("@cocode/contracts").ProviderSetupError,
+    import("@cocode/contracts/providerSetup").ProviderSetupError,
     Scope.Scope
   >,
 ) {

@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
-import type { AuthConnectDevice, EnvironmentId } from "@cocode/contracts";
+import type { AuthConnectDevice } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
 import {
   type AtomCommandResult,

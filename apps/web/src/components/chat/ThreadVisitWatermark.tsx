@@ -3,8 +3,8 @@ import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@cocode/client-runtime/state/entities";
 import { threadWokeAt } from "@cocode/client-runtime/state/thread-settled";
 import { createThreadVisitTracker } from "@cocode/client-runtime/state/thread-visits";
-import { type ScopedThreadRef } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";

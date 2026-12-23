@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import { assert, it } from "vite-plus/test";
 
 import { devAppPattern } from "./dev-app-cleanup.ts";
+import { makeDevelopmentEnvironmentScript } from "./electron-launcher.mjs";
 
 it
   // oxlint-disable-next-line cocode/no-global-process-runtime -- Native pgrep is unavailable on Windows.
@@ -65,3 +66,14 @@ it
     }
   },
 );
+
+it("dev environment script carries the desktop user data override into link cold starts", () => {
+  const script = makeDevelopmentEnvironmentScript({
+    VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
+    COCODE_DESKTOP_USER_DATA_DIR: "/tmp/side-by-side-profile",
+  });
+  assert.include(
+    script,
+    `if [ -z "\${COCODE_DESKTOP_USER_DATA_DIR:-}" ]; then export COCODE_DESKTOP_USER_DATA_DIR='/tmp/side-by-side-profile'; fi`,
+  );
+});

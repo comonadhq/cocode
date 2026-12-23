@@ -1,12 +1,11 @@
+import { TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { ProviderSetupError } from "@cocode/contracts/providerSetup";
 import {
-  ProviderSetupError,
-  TrimmedNonEmptyString,
   ServerProviderCompatibilityStatus,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
 import { brokenVersionDetail } from "@cocode/provider-core/server/compatibility";
 import { satisfiesSemverRange } from "@cocode/shared/semver";
 import * as Schema from "effect/Schema";

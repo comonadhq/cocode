@@ -1,9 +1,9 @@
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import {
-  type ChatAttachment,
   isCompactionCommandMessage,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@cocode/shared/composerContextReferences";
 import { voiceMessageDuration } from "@cocode/shared/speech";

@@ -3,15 +3,10 @@ import {
   getCloneDirectoryName,
   projectSubdirectory,
 } from "@cocode/client-runtime/operations/projects";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadHandoffProjectChoice,
-  type TurnItemId,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ProjectId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ThreadHandoffProjectChoice } from "@cocode/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@cocode/shared/cloneUrl";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

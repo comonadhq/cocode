@@ -1,4 +1,7 @@
-import { PreviewCaptureFailure, type PreviewCaptureFailureEncoded } from "@cocode/contracts";
+import {
+  PreviewCaptureFailure,
+  type PreviewCaptureFailureEncoded,
+} from "@cocode/contracts/previewCapture";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

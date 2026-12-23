@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, type DeviceHostSummary } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DeviceHostSummary } from "@cocode/contracts/device";
 import {
   checkDeviceHostConnections,
   parseDeviceHostDraft,

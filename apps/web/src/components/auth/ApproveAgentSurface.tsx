@@ -1,13 +1,12 @@
+import { ConnectionTransientError } from "@cocode/client-runtime/connection";
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import {
   type ConnectMcpApprovalCall,
   ConnectMcpApprovalUnavailableError,
 } from "@cocode/client-runtime/state/connectMcpApproval";
-import {
-  type AuthMcpApprovalDetails,
-  AuthMcpAuthorizationRequest,
-  EnvironmentId,
-} from "@cocode/contracts";
+import { type AuthMcpApprovalDetails, AuthMcpAuthorizationRequest } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -27,6 +26,7 @@ import {
 } from "./ConnectAgentSurface";
 
 const isUnavailable = Schema.is(ConnectMcpApprovalUnavailableError);
+const isConnectionTransientError = Schema.is(ConnectionTransientError);
 const decodeRequest = Schema.decodeUnknownOption(
   Schema.Struct({
     ...AuthMcpAuthorizationRequest.fields,
@@ -51,11 +51,20 @@ function connectTransport(
   ): Promise<McpApprovalAnswer<AuthMcpApprovalDetails>> => {
     const result = await runConnectMcpApproval(environmentId, call);
     if (Result.isFailure(result)) {
+      const { failure } = result;
+      const m = await getMessages();
+      if (isConnectionTransientError(failure) && failure.verificationCode !== undefined) {
+        return {
+          kind: "error",
+          message: errorDisplayMessage(failure, m) ?? failure.message,
+          deviceCode: failure.verificationCode,
+        };
+      }
       return {
         kind: "error",
-        message: isUnavailable(result.failure)
-          ? result.failure.message
-          : (await getMessages())(msg("Could not reach this environment. Try again.")),
+        message: isUnavailable(failure)
+          ? failure.message
+          : m(msg("Could not reach this environment. Try again.")),
       };
     }
     onEnvironment({ url: result.success.environmentUrl, label: result.success.environmentLabel });

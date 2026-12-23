@@ -1,5 +1,10 @@
 /// <reference lib="dom" />
-import type { IssueComment, IssueCommentsPage, IssueDetail, IssueRef } from "@cocode/contracts";
+import type {
+  IssueComment,
+  IssueCommentsPage,
+  IssueDetail,
+  IssueRef,
+} from "@cocode/contracts/issue";
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";

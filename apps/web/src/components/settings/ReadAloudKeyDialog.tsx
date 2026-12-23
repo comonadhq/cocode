@@ -4,21 +4,15 @@ import {
 } from "@cocode/client-runtime/secret-request";
 import { hasFeatureFlag } from "@cocode/client-runtime/state/server";
 import { getCloudSpeechKeys, setCloudSpeechKey } from "@cocode/client-runtime/voice-input";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  CloudSpeechApiKey,
-  CLOUD_SPEECH_PROVIDER_NAMES,
-  READ_ALOUD_LABELS,
-  isSecretReference,
-  type CloudSpeechSynthesisProvider,
-  type SecretProviderId,
-  type SettingsSecretValue,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import { READ_ALOUD_LABELS, type CloudSpeechSynthesisProvider } from "@cocode/contracts/readAloud";
+import type { SecretProviderId } from "@cocode/contracts/secretReference";
+import { isSecretReference, type SettingsSecretValue } from "@cocode/contracts/settingsSecretValue";
+import { CloudSpeechApiKey, CLOUD_SPEECH_PROVIDER_NAMES } from "@cocode/contracts/speech";
 import { T, useGT, useMessages, Var } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import type { EnvironmentPresentation } from "../../state/environments";

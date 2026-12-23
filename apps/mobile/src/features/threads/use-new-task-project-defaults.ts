@@ -1,8 +1,9 @@
 import { resolveFilesystemReadAccess } from "@cocode/client-runtime/state/filesystem";
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import type { ProjectReadFileResult } from "@cocode/contracts";
-import { DEFAULT_SERVER_SETTINGS, COCODE_PROJECT_FILE_NAME } from "@cocode/contracts";
+import { COCODE_PROJECT_FILE_NAME } from "@cocode/contracts/cocodeProjectFile";
+import type { ProjectReadFileResult } from "@cocode/contracts/project";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 
@@ -79,11 +80,17 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
   const defaultWorkspaceModeSettled =
     projectSettings.sources.defaultThreadEnvMode !== "environment" ||
     (!cocodeProjectFileQuery.isPending && !fileAccessPending);
+  const retryFailedProjectFile = () => {
+    if (cocodeProjectFileQuery.error !== null && !cocodeProjectFileQuery.isPending) {
+      cocodeProjectFileQuery.refresh();
+    }
+  };
   return {
     serverConfig,
     isScratch,
     projectSettings,
     defaultWorkspaceMode,
     defaultWorkspaceModeSettled,
+    retryFailedProjectFile,
   };
 }

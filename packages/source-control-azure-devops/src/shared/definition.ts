@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { canonicalRepositoryPath } from "@cocode/shared/git";
 import {
   buildCommitUrl,

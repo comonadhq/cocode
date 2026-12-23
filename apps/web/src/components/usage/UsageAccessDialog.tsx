@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderUsageAccess,
   withProviderUsageAccess,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
 import { resolveProviderInstanceDisplayName } from "@cocode/client-runtime/state/provider-instance-display";
 import { usageAccessReadsLabel } from "@cocode/client-runtime/state/usage-access";
 import {

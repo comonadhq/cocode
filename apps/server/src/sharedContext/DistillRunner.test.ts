@@ -1,11 +1,14 @@
+import { TextGenerationError } from "@cocode/contracts/git";
 import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  DEFAULT_TEXT_GENERATION_MODEL,
+} from "@cocode/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { ServerProvider } from "@cocode/contracts/server";
+import {
   type ServerSettings as ServerSettingsValue,
-  TextGenerationError,
   TextGeneratorError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import {
   AccountRevision,
   ContentDigest,
@@ -25,10 +28,6 @@ import {
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  DEFAULT_TEXT_GENERATION_MODEL,
-} from "@cocode/contracts";
 import type { DeepPartial } from "@cocode/shared/Struct";
 import {
   assemble,
@@ -54,7 +53,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";

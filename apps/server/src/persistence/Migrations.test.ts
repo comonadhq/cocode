@@ -14,15 +14,10 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import {
-  CommandId,
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type DatabaseMigrationProgress as Progress,
-  type OrchestrationV2AppThread,
-} from "@cocode/contracts";
+import { CommandId, EventId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { DatabaseMigrationProgress as Progress } from "@cocode/contracts/server";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,

@@ -1,4 +1,4 @@
-import { READ_ALOUD_SPEEDS } from "@cocode/contracts";
+import { READ_ALOUD_SPEEDS } from "@cocode/contracts/readAloud";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PauseIcon, PlayIcon, SquareIcon } from "lucide-react";

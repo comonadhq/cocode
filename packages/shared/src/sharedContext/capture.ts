@@ -1,4 +1,4 @@
-import type { ThreadId } from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
   AccountRevision,
   CoverageGapReason,

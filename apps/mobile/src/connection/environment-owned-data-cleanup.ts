@@ -1,7 +1,7 @@
 import { safeErrorLogAttributes } from "@cocode/client-runtime/errors";
 import { Persistence } from "@cocode/client-runtime/platform";
 import { clearIssueCommentDraftsEnvironment } from "@cocode/client-runtime/state/issues";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

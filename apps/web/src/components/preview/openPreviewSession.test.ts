@@ -1,16 +1,13 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ServerConfig,
-  type PreviewListProfilesResult,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewListProfilesResult, PreviewSessionSnapshot } from "@cocode/contracts/preview";
+import { ServerConfig } from "@cocode/contracts/server";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import * as ClientRuntime from "@cocode/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 const decodeServerConfig = Schema.decodeSync(ServerConfig);
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

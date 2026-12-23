@@ -10,7 +10,7 @@ import {
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import { runAtomCommand, type AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
   AccountId,
   AccountOverview,
@@ -29,7 +29,7 @@ import type {
 } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource, msg, part, plural, type M } from "gt-react-native";
 
 export const MOBILE_LOCK_POLICY: SharedContextAccountCache.LockPolicy = "every-flow-row";

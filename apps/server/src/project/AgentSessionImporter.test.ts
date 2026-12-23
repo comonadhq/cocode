@@ -1,21 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  type AgentSessionSource,
-  EventId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  MessageId,
-  RunId,
-  ThreadId,
-  type ApplicationStoredEvent,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderThread,
-  type ServerSettingsError,
-} from "@cocode/contracts";
+import type { AgentSessionSource } from "@cocode/contracts/agentSessions";
+import type { ApplicationStoredEvent } from "@cocode/contracts/applicationEvent";
+import { EventId, ProjectId, MessageId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderThread,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerSettingsError } from "@cocode/contracts/settings";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as AcpRegistryRuntimeCoordinator from "@cocode/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -414,13 +409,17 @@ const makeImporter = Effect.fn(function* (
   };
 });
 
+const runtimeOf = Effect.fn(function* (threadId: ThreadId) {
+  const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+  return (yield* runtimes.list()).find((runtime) => runtime.threadId === threadId);
+});
+
 it.effect(
   "ignores owned sessions, including archived and deleted threads, but imports other instances and unowned sessions",
   () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const events = yield* EventStore.EventStoreV2;
-      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
       const active = candidate(CODEX_MODEL_SELECTION, "active");
       const archived = candidate(
         CLAUDE_MODEL_SELECTION,
@@ -462,7 +461,7 @@ it.effect(
         const threadId = importId(source);
         expect(yield* Effect.option(projections.getThread(threadId))).toEqual(Option.none());
         expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual([]);
-        expect(yield* runtimes.getByThreadId({ threadId })).toEqual(Option.none());
+        expect(yield* runtimeOf(threadId)).toBeUndefined();
       }
       expect(
         yield* Effect.forEach(owners, (id) =>
@@ -502,7 +501,7 @@ it.effect(
         expect(records.thread.branch).toBe(source.worktree?.branch ?? null);
         expect(records.thread.activeProviderThreadId).toBe(records.providerThreads[0]?.id);
         expect(records.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(nativeId(source));
-        expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
+        expect(yield* runtimeOf(threadId)).toMatchObject({
           providerInstanceId: source.source.providerInstanceId,
           resumeCursor:
             source.source.provider === "claudeAgent"
@@ -554,7 +553,7 @@ it.effect(
           (message) => message.text,
         ),
       ).toEqual(["Fix it", "Fixed"]);
-      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
+      expect(yield* runtimeOf(threadId)).toMatchObject({
         providerInstanceId: source.source.providerInstanceId,
         resumeCursor: { threadId: source.source.providerSessionId },
         runtimePayload: { importedTranscripts: [source.source] },
@@ -565,7 +564,6 @@ it.effect(
 it.effect("counts only new threads when re-importing cached and recovered transcripts", () =>
   Effect.gen(function* () {
     const events = yield* EventStore.EventStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
     const cached = candidate(
       CLAUDE_MODEL_SELECTION,
       "020e7f00-dce6-406b-8ec6-ed90498945d6",
@@ -597,9 +595,7 @@ it.effect("counts only new threads when re-importing cached and recovered transc
         repeated.published.flatMap((stored) => ("event" in stored ? [stored.event.threadId] : [])),
       ),
     ).toEqual(new Set([importId(fresh)]));
-    expect(
-      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: importId(recovered) })),
-    ).toMatchObject({
+    expect(yield* runtimeOf(importId(recovered))).toMatchObject({
       runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
     });
   }).pipe(Effect.scoped, Effect.provide(persistence)),
@@ -635,7 +631,7 @@ it.effect(
           (message) => message.text,
         ),
       ).toEqual(["Fix it", "Fixed", "Continue outside CoCode", "Native continuation"]);
-      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
+      expect(yield* runtimeOf(threadId)).toMatchObject({
         runtimePayload: { importedTranscripts: [continued.source] },
       });
     }).pipe(Effect.scoped, Effect.provide(persistence)),
@@ -1114,48 +1110,6 @@ it.effect("skips the native history when the thread is deleted while it loads", 
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("counts only new threads when re-importing cached and recovered transcripts", () =>
-  Effect.gen(function* () {
-    const events = yield* EventStore.EventStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const cached = candidate(
-      CLAUDE_MODEL_SELECTION,
-      "020e7f00-dce6-406b-8ec6-ed90498945d6",
-      "claudeAgent",
-    );
-    const recovered = candidate(CODEX_MODEL_SELECTION, "recovered");
-    const initial = yield* makeImporter([cached, recovered]);
-    expect(yield* initial.run).toEqual({ importedCount: 2, skippedCount: 0 });
-    const before = yield* events.read({ threadId: importId(recovered) }).pipe(Stream.runCollect);
-    recovered.source.size += 100;
-    recovered.source.mtimeMs += 1;
-    const duplicate = { ...recovered.source, filePath: "/tmp/duplicate.jsonl" };
-    const fresh = candidate(CODEX_MODEL_SELECTION, "fresh");
-    const repeated = yield* makeImporter([
-      { _tag: "AlreadyImported", source: cached.source },
-      recovered,
-      { _tag: "Duplicate", source: duplicate },
-      fresh,
-      { _tag: "Skipped" },
-    ]);
-
-    expect(yield* repeated.run).toEqual({ importedCount: 1, skippedCount: 1 });
-    expect(yield* events.read({ threadId: importId(recovered) }).pipe(Stream.runCollect)).toEqual(
-      before,
-    );
-    expect(
-      new Set(
-        repeated.published.flatMap((stored) => ("event" in stored ? [stored.event.threadId] : [])),
-      ),
-    ).toEqual(new Set([importId(fresh)]));
-    expect(
-      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: importId(recovered) })),
-    ).toMatchObject({
-      runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
-    });
-  }).pipe(Effect.scoped, Effect.provide(persistence)),
-);
-
 it.effect(
   "[control:int-transcript-budget] repeated imports reach linked-worktree sessions behind the scan budget",
   () =>
@@ -1253,7 +1207,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
       const source = candidate(CODEX_MODEL_SELECTION, "ceiling");
       const threadId = importId(source);
       const importer = yield* makeImporter(
@@ -1273,8 +1226,6 @@ it.effect(
       );
       expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
       expect((yield* projections.getThread(threadId)).runtimeMode).toBe("auto-accept-edits");
-      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimeMode).toBe(
-        "auto-accept-edits",
-      );
+      expect((yield* runtimeOf(threadId))?.runtimeMode).toBe("auto-accept-edits");
     }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

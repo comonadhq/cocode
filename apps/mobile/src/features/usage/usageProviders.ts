@@ -1,8 +1,6 @@
-import {
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
-  type UsageProviderKind,
-} from "@cocode/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { UsageProviderKind } from "@cocode/contracts/usage";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { providerColors } from "./providerColors";
 

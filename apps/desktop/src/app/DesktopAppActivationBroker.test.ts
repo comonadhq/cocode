@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId, type DesktopAppActivationRequest } from "@cocode/contracts";
+import { ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { DesktopAppActivationRequest } from "@cocode/contracts/desktopAppActivation";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DesktopAppActivationBroker } from "./DesktopAppActivationBroker.ts";

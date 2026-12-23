@@ -1,5 +1,6 @@
 import { orderPinnedEnvironmentsFirst } from "@cocode/client-runtime/state/presentation";
-import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

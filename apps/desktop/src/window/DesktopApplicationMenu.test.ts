@@ -7,11 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type DesktopUpdateCheckResult,
-  type DesktopUpdateState,
-} from "@cocode/contracts";
+import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@cocode/contracts/ipc";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -77,7 +74,6 @@ const environmentInput = {
 
 const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   metadata: Effect.die("unexpected metadata read"),
-  name: Effect.succeed("CoCode"),
   systemLocale: Effect.succeed("en-US"),
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
@@ -90,8 +86,6 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   setAboutPanelOptions: () => Effect.void,
   setAppUserModelId: () => Effect.void,
   getAppMetrics: Effect.succeed([]),
-  setAsDefaultProtocolClient: () => Effect.succeed(true),
-  setDesktopName: () => Effect.void,
   setDockIcon: () => Effect.void,
   appendCommandLineSwitch: () => Effect.void,
   onBeforeQuitForUpdate: () => Effect.void,

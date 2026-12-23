@@ -1,4 +1,6 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ProjectScript } from "@cocode/contracts/project";
+import type { ServerSettings } from "@cocode/contracts/settings";
 
 type ProjectScriptSettings = Pick<
   ServerSettings,

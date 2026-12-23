@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { ApplicationStoredEvent } from "@cocode/contracts/applicationEvent";
+import { EventId, NodeId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
-  ApplicationStoredEvent,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
-} from "@cocode/contracts";
-import { EventId, NodeId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -483,7 +484,19 @@ describe("omitOlderSettledShells", () => {
         });
         const old = row("old", 30);
         const moved = row("thread:import:moved", 35);
-        const all = [...newest, old, moved, remoteParent, remoteChildParent, idleChild];
+        // Hidden from thread lists: neither counted nor among the 25 newest.
+        const step = (id: string, settledDaysAgo: number) =>
+          row(id, settledDaysAgo, {
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: ThreadId.make(id),
+              workflowStep: true,
+            },
+          });
+        // "late-step" is newer than the 25th listed thread, but not among the 25 newest settled.
+        const steps = [step("new-step", 0), step("late-step", 2.35), step("old-step", 30)];
+        const all = [...newest, ...steps, old, moved, remoteParent, remoteChildParent, idleChild];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -510,6 +523,7 @@ describe("omitOlderSettledShells", () => {
         });
         expect(snapshot.threads.map((thread) => thread.id)).toEqual([
           ...newest.map((thread) => thread.id),
+          "new-step",
           "thread:import:moved",
           "remote-parent",
           "remote-child-parent",

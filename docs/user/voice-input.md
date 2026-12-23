@@ -2,6 +2,8 @@
 
 Dictate into a thread, a comment or a desktop browser annotation. Stop recording to review the transcript in your draft.
 
+With a model that accepts audio, you can also attach an existing `.wav` or `.m4a` file. [ACP Registry and local ACP agents](./providers-acp.md) that advertise audio prompts receive up to 10 MiB of WAV audio per message. If FFmpeg is available on the host, CoCode can convert AAC recordings in M4A files to WAV within that limit. Other files remain available by path.
+
 ## Choose where audio goes
 
 On web and desktop, choose a destination in **Settings → Voice → Transcribe with** before you record.
@@ -14,6 +16,8 @@ Choose **Off** to disable voice input on this device.
 
 On iOS 26 or later, CoCode uses on-device transcription by default. The first use can download a speech model for offline use. To use a paired environment or cloud provider, open **Settings → Voice → Transcribe on**. Turn off **Enable dictation** to cancel a recording and hide the microphone on this device. Your destination stays the same when you turn dictation back on.
 
+When a client sends an M4A recording for local transcription, the host needs FFmpeg on its PATH to decode it. Cloud dictation can forward M4A without FFmpeg.
+
 ## Set up a local transcription model
 
 Choose an environment in **Settings → Voice**. Review the suggested model and its size before you select **Download**.
@@ -21,6 +25,8 @@ Choose an environment in **Settings → Voice**. Review the suggested model and 
 Open **Advanced** to browse models by language. Select **Use model** for an installed model. CoCode can reuse files from Handy or the Hugging Face cache. On web and desktop, **Use existing** links a model file on the environment. CoCode cannot use Core ML, ONNX or MLX builds here.
 
 Under **Advanced**, you can also configure streaming transcription, hardware and the idle unload timeout. **Auto** tries the CPU once if the GPU fails.
+
+**Unload now** under **Advanced** frees the loaded model from memory while the engine is idle. On iOS, open **Settings → Voice → Advanced → Model memory**. The model stays downloaded and selected. Hovering over or focusing the microphone, or returning to a mobile composer, can load it again before you record. Choose **Immediately** as the idle unload timeout to skip automatic preloading.
 
 ## Dictate and shortcuts
 

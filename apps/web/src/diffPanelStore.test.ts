@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@cocode/contracts";
+import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

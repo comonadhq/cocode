@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts/orchestrationV2";
 
 export const CursorProviderCapabilities = {
   sessions: {

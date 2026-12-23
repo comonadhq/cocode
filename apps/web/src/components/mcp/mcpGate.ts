@@ -1,7 +1,7 @@
 import type {
   EnvironmentCloudLinkStateResult,
   EnvironmentConnectReachability,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentHttp";
 import type { Discovery } from "@cocode/client-runtime/relay";
 import type { RelayManagedEndpoint } from "@cocode/contracts/relay";
 

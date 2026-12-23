@@ -1,4 +1,4 @@
-import { resolveEnvironmentMachineKind } from "@cocode/contracts";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
 import { msg, T, useGT, useMessages } from "gt-react";
 
 import {

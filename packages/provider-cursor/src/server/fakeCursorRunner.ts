@@ -1,10 +1,7 @@
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
-import {
-  type ModelSelection,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@cocode/contracts";
+import { ProviderSessionId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@cocode/provider-core/server/ProviderContinuationRequests";
 import * as AdapterHarness from "@cocode/provider-testing/adapterHarness";

@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@cocode/contracts";
+import type { UsageProviderKind } from "@cocode/contracts/usage";
 import type { DailyTotals } from "@cocode/shared/usageMerge";
 
 import { PROVIDER_ORDER } from "./usageProviders";

@@ -1,4 +1,4 @@
-import type { DeviceHostSummary, DevicePlatform } from "@cocode/contracts";
+import type { DeviceHostSummary, DevicePlatform } from "@cocode/contracts/device";
 import {
   Camera,
   ChevronLeft,

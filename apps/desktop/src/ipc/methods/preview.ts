@@ -1,6 +1,15 @@
 import {
   BrowserExtensionListResult,
   BrowserExtensionUpdateResult,
+  InstalledBrowserExtension,
+  StagedBrowserExtension,
+} from "@cocode/contracts/browserExtension";
+import {
+  BrowserImportResult,
+  BrowserImportSource,
+  DesktopPreviewImportCookiesInputSchema,
+} from "@cocode/contracts/browserImport";
+import {
   DesktopPreviewAnnotationSendEnabledInputSchema,
   DesktopPreviewAnnotationThemeInputSchema,
   DesktopPreviewAnnotationVoiceStateSchema,
@@ -18,10 +27,7 @@ import {
   DesktopPreviewSetCaptureDrawnInputSchema,
   DesktopPreviewSetColorSchemeInputSchema,
   DesktopPreviewSetZoomFactorInputSchema,
-  BrowserImportResult,
-  BrowserImportSource,
   DesktopPreviewClearDataInputSchema,
-  DesktopPreviewImportCookiesInputSchema,
   DesktopPreviewListExtensionsInputSchema,
   DesktopPreviewStageExtensionInputSchema,
   DesktopPreviewInstallExtensionInputSchema,
@@ -38,13 +44,10 @@ import {
   DesktopPortForwardSchema,
   DesktopSharesLoopbackInputSchema,
   DesktopPreviewWebviewConfigSchema,
-  InstalledBrowserExtension,
   PreviewAnnotationSubmissionResultSchema,
-  PreviewCaptureFailure,
-  PreviewForwardedShortcut,
-  MAX_KEYBINDINGS_COUNT,
-  StagedBrowserExtension,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
+import { PreviewForwardedShortcut, MAX_KEYBINDINGS_COUNT } from "@cocode/contracts/keybindings";
+import { PreviewCaptureFailure } from "@cocode/contracts/previewCapture";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -272,6 +275,11 @@ const openDevTools = tabMethod(
   IpcChannels.PREVIEW_OPEN_DEVTOOLS_CHANNEL,
   "desktop.ipc.preview.openDevTools",
   (manager, tabId) => manager.openDevTools(tabId),
+);
+const closeDevTools = tabMethod(
+  IpcChannels.PREVIEW_CLOSE_DEVTOOLS_CHANNEL,
+  "desktop.ipc.preview.closeDevTools",
+  (manager, tabId) => manager.closeDevTools(tabId),
 );
 const cancelPickElement = tabMethod(
   IpcChannels.PREVIEW_CANCEL_PICK_ELEMENT_CHANNEL,
@@ -680,6 +688,7 @@ export const methods = [
   setShown,
   setCaptureDrawn,
   openDevTools,
+  closeDevTools,
   clearCookies,
   clearCache,
   getPreviewConfig,

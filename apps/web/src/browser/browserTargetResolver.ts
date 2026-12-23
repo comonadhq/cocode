@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   BrowserNavigationTarget,
-  EnvironmentId,
   PreviewUrlResolution,
-} from "@cocode/contracts";
+} from "@cocode/contracts/previewAutomation";
 import { isLoopbackHost, normalizePreviewUrl } from "@cocode/shared/preview";
 import {
   isLocalLoopbackHost,

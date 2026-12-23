@@ -1,12 +1,10 @@
 import { managedUpdatesDenial } from "@cocode/client-runtime/contract-labels";
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
-import {
-  type DesktopUpdateChannel,
-  type EnvironmentId,
-  PROVIDER_DISPLAY_NAMES,
-  type ProviderDriverKind,
-  type ServerConfig,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DesktopUpdateChannel } from "@cocode/contracts/ipc";
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
 import { formatConjunctionList } from "@cocode/client-runtime/list-format";
 import { getLocale, type M, mSource, msg, plural, part } from "gt-react";

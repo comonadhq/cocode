@@ -1,24 +1,24 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type {
-  ModelSelection,
-  ProviderInstanceId,
-  ProjectId,
-  ServerProvider,
-  ServerSettings as ServerSettingsValue,
-} from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import { TextGenerationError } from "@cocode/contracts/git";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
+  type ServerProvider,
   isProviderAvailable,
   isProviderTextGenerationCapable,
+} from "@cocode/contracts/server";
+import {
+  type ServerSettings as ServerSettingsValue,
   resolveProjectProviderInstanceEnabled,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@cocode/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@cocode/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGeneration";
-import { TextGenerationError } from "@cocode/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";

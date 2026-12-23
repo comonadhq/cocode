@@ -1,6 +1,6 @@
 import { isolatedComposerDrafts } from "../../test/isolatedComposerDrafts";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProjectId } from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
 import { useUiStateStore } from "../uiStateStore";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import type * as Context from "effect/Context";

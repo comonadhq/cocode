@@ -1,20 +1,15 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type ThreadTitleRegenerationOutcome,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ThreadTitleRegenerationOutcome } from "@cocode/contracts/threadTitle";
 import { AccountId, type DeletionScope } from "@cocode/contracts/sharedContext";
 import { SharedContextLocalDeletionResult } from "@cocode/contracts/sharedContextRpc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const decodeLocalDeletion = Schema.decodeSync(SharedContextLocalDeletionResult);

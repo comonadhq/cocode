@@ -3,6 +3,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle/Postgres";
 import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
+import * as Aead from "effect/crypto/Aead";
 import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -17,7 +18,6 @@ import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 
 import { RelayApi } from "@cocode/contracts/relay";
 import {
@@ -32,8 +32,10 @@ import {
   traceRelayHttpRequestWith,
   withoutCapturedParentSpan,
 } from "./http/Api.ts";
+import { CloudMintKeyPair } from "./auth/CloudMintKeyPair.ts";
 import * as CloudMintSigner from "./auth/CloudMintSigner.ts";
 import * as RelayHttpApi from "./http/Api.ts";
+import * as DocsPage from "./http/docsPage.ts";
 import { reportRelayCause, reportRelayEvent } from "./sentry.ts";
 import { runRelayMaintenanceCron } from "./cron.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
@@ -45,6 +47,7 @@ import * as RelayTokens from "./auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "./environments/ManagedEndpointConnectorTokens.ts";
 import * as LiveActivities from "./agentActivity/LiveActivities.ts";
 import * as McpClientSnapshots from "./mcpClients/McpClientSnapshots.ts";
 import * as RelayDb from "./db.ts";
@@ -85,6 +88,7 @@ import * as SharedContextEnvironmentBinding from "./sharedContext/EnvironmentBin
 import * as SharedContextLedger from "./sharedContext/SharedContextLedger.ts";
 
 const layerWebcrypto = Layer.mergeAll(
+  Aead.layerWebCrypto,
   Digest.layerWebCrypto,
   Mac.layerWebCrypto,
   Signature.layerWebCrypto,
@@ -118,8 +122,11 @@ const layerRelayApi = Layer.mergeAll(
   SharedContextHttp.layerSharedContextEnvironmentApi,
 );
 
-const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
 const ApnsDeliveryJobSigningSecret = Alchemy.makeRandom("ApnsDeliveryJobSigningSecret", {
+  bytes: 32,
+});
+// Replacing it only turns every cached connector token into a cache miss.
+const ManagedEndpointConnectorTokenKey = Alchemy.makeRandom("ManagedEndpointConnectorTokenKey", {
   bytes: 32,
 });
 
@@ -150,6 +157,7 @@ export const layer = Api.make(
     const relayApiZone = yield* RelayApiZone;
     const managedEndpointZone = yield* ManagedEndpointZone;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
+    const randomConnectorTokenKey = yield* ManagedEndpointConnectorTokenKey;
 
     const apnsEnabled = yield* Config.Boolean("APNS_ENABLED").pipe(Config.withDefault(true));
     const apnsCredentials = apnsEnabled
@@ -168,6 +176,7 @@ export const layer = Api.make(
       ),
     );
     const apnsDeliveryJobSigningSecret = yield* randomApnsDeliveryJobSigningSecret;
+    const connectorTokenKey = yield* randomConnectorTokenKey;
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
 
@@ -255,6 +264,7 @@ export const layer = Api.make(
         ...(legacyTunnelGraceMinutes === undefined ? {} : { legacyTunnelGraceMinutes }),
         sharedContextQuietClaimRenewals,
         sharedContextThreadCaptureExclusion,
+        managedEndpointConnectorTokenKey: yield* connectorTokenKey,
       });
     });
 
@@ -353,6 +363,7 @@ export const layer = Api.make(
           CloudflareApiPause.layer,
           EnvironmentLinks.layer,
           ManagedEndpointAllocations.layer,
+          ManagedEndpointConnectorTokens.layer,
           ManagedTunnelLimits.layer,
         ),
       ),
@@ -455,7 +466,7 @@ export const layer = Api.make(
         HttpApiBuilder.layer(RelayApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(layerApp),
         ),
-        HttpApiScalar.layer(RelayApi, { path: "/docs" }),
+        DocsPage.layer,
         RelayHttpApi.layerDocsRedirectRoute,
         CliLogin.layer(layerRuntime),
       ).pipe(

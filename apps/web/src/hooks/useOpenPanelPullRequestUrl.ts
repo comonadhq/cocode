@@ -1,7 +1,9 @@
 import { pullRequestReferenceHostTarget } from "@cocode/client-runtime/change-request-links";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@cocode/contracts";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   readPullRequestDetailSnapshot,

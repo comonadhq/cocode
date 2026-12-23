@@ -1,4 +1,4 @@
-import type { FilesystemEntryMetadata } from "@cocode/contracts";
+import type { FilesystemEntryMetadata } from "@cocode/contracts/filesystem";
 import { filePreviewDelimiter } from "@cocode/shared/delimitedPreview";
 import { joinPath, resolveMarkdownLinkPath, resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import {

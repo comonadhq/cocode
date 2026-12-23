@@ -20,6 +20,7 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
 import * as Sqlite from "./Sqlite.ts";
@@ -43,6 +44,7 @@ const storageLayer = (file: boolean) =>
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
       ),
     ),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provideMerge(file ? Sqlite.layerConfig : Sqlite.layerMemory),
     Layer.provideMerge(testConfig),
     Layer.provide(NodeServices.layer),
@@ -106,6 +108,7 @@ const reclaimLayer = (
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
       ),
     ),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(Layer.succeed(DatabaseStorage.ServerRestart, restart)),
     Layer.provide(
       Layer.effectDiscard(
@@ -251,6 +254,7 @@ it.effect(
                 ),
               ),
             ),
+            Layer.provide(ServerSettings.layerTest()),
             Layer.provideMerge(Sqlite.layerMemory),
           ),
         ),

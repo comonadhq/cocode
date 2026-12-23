@@ -1,21 +1,19 @@
+import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthFilesystemReadScope,
-  AuthOrchestrationReadScope,
   BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
   BrowserExtensionError,
-  DEFAULT_BROWSER_PROFILE_ID,
-  EnvironmentId,
   type BrowserExtensionListResult,
   type BrowserExtensionSourceInput,
   type BrowserExtensionSourceKind,
   type BrowserExtensionUpdateResult,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
-  findBrowserProfile,
   isExtensionEligibleProfileId,
-  managedCapabilityDenial,
   parseChromeWebStoreInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserExtension";
+import { DEFAULT_BROWSER_PROFILE_ID, findBrowserProfile } from "@cocode/contracts/browserProfile";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -24,7 +22,8 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { FolderOpenIcon, PackagePlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";

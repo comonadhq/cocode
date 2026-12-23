@@ -1,4 +1,4 @@
-import type { PullRequestInvolvement, PullRequestListState } from "@cocode/contracts";
+import type { PullRequestInvolvement, PullRequestListState } from "@cocode/contracts/pullRequest";
 import {
   CalendarArrowDownIcon,
   CalendarArrowUpIcon,

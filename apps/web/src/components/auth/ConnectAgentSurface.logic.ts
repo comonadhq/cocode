@@ -2,9 +2,9 @@ import {
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
   type AuthMcpClientAccess,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { isRuntimeModeAbove } from "@cocode/contracts/providerPolicy";
 import { isLoopbackHost } from "@cocode/shared/preview";
 
 /**

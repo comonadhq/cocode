@@ -1,7 +1,7 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/environment";
 
-import type { ScopedThreadRef } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { isThreadPoppedOut } from "../../threadPopoutStore";

@@ -1,4 +1,5 @@
-import type { OrchestrationV2ProviderCapabilities, RuntimeMode } from "@cocode/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts/orchestrationV2";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { AcpProviderCapabilities } from "@cocode/provider-acp/server/capabilities";
 
 /**

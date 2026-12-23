@@ -5,11 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import {
-  databaseReclaimMinutes,
-  type DatabaseStorageStatus,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { databaseReclaimMinutes, type DatabaseStorageStatus } from "@cocode/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useMessages, msg, T, useGT, Var } from "gt-react";
 import { type ReactNode, useState } from "react";

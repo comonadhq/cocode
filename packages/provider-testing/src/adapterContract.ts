@@ -1,13 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type OrchestrationV2RuntimeRequest,
-  type ProviderApprovalDecision,
-  type ProviderDriverKind,
-  ProviderTurnId,
-  type ProviderUserInputAnswers,
-  RunId,
-  ThreadId,
-} from "@cocode/contracts";
+import { ProviderTurnId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2RuntimeRequest } from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type {
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+} from "@cocode/contracts/providerPolicy";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";

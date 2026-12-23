@@ -1,5 +1,5 @@
-import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts";
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts/environment";
 import { describe, expect, it } from "@effect/vitest";
 import { planThreadPullRequestMutation } from "./threadPullRequestCompatibility.ts";
 

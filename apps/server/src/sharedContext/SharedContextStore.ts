@@ -15,7 +15,7 @@ import {
   TurnItemId,
   NonNegativeInt,
   PositiveInt,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
 import {
   AccountId,
   AccountRevision,

@@ -1,9 +1,10 @@
-import { ManagedPolicyDocument, type ManagedPolicySummary } from "@cocode/contracts";
+import { ManagedPolicyDocument, type ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
 import { type ReleaseChannel } from "@cocode/shared/releaseResource";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ import {
   managedPolicyPath,
   readManagedPolicy,
   readManagedPolicyFile,
+  resolveRemotePolicy,
 } from "@cocode/shared/managedPolicyFile";
 
 import { telemetryChannel } from "../config.ts";
@@ -68,17 +70,31 @@ export function deniedBy(
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
 
-/** Links were once a setting; a policy that locked it off still switches them off. */
-const withRetiredLinksSetting = (document: ManagedPolicyDocument): ManagedPolicyDocument => {
-  const retired = document.settings?.linkedEnvironmentsEnabled;
-  if (retired === undefined) return document;
-  const { linkedEnvironmentsEnabled: _retired, ...settings } = document.settings ?? {};
+/**
+ * Settings since removed. A policy that locked one off still applies: links and the MCP gateway
+ * become limits, and Simlock pools a locked empty list.
+ */
+const withRetiredSettings = (document: ManagedPolicyDocument): ManagedPolicyDocument => {
+  const {
+    linkedEnvironmentsEnabled: links,
+    mcpGatewayEnabled: gateway,
+    simlockDeviceHostsEnabled: simlock,
+    ...settings
+  } = document.settings ?? {};
+  if (links === undefined && gateway === undefined && simlock === undefined) return document;
+  const lockedOff = (entry: typeof links) => entry?.locked === true && entry.value === false;
+  const limits = {
+    ...(lockedOff(links) ? { linkedEnvironments: false } : {}),
+    ...(lockedOff(gateway) ? { mcpGateway: false } : {}),
+    ...document.limits,
+  };
   return {
     ...document,
-    settings,
-    ...(retired.locked && retired.value === false
-      ? { limits: { linkedEnvironments: false, ...document.limits } }
-      : {}),
+    settings: {
+      ...settings,
+      ...(lockedOff(simlock) ? { simlockDeviceHosts: { value: [], locked: true } } : {}),
+    },
+    ...(Object.keys(limits).length === 0 ? {} : { limits }),
   };
 };
 
@@ -87,7 +103,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
   path: string,
   input: ManagedPolicyDocument | undefined,
 ) {
-  const document = input === undefined ? undefined : withRetiredLinksSetting(input);
+  const document = input === undefined ? undefined : withRetiredSettings(input);
   if (document === undefined) {
     return ManagedPolicy.of({
       path,
@@ -140,6 +156,7 @@ function summarizeLimits(
     previewTunnel,
     worktreeLayoutCommands,
     linkedEnvironments,
+    mcpGateway,
     providers,
   } = document.limits ?? {};
   const updates = document.limits?.updates;
@@ -154,6 +171,7 @@ function summarizeLimits(
     ...(previewTunnel === undefined ? {} : { previewTunnel }),
     ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(linkedEnvironments === undefined ? {} : { linkedEnvironments }),
+    ...(mcpGateway === undefined ? {} : { mcpGateway }),
     ...(providers?.allowedDrivers === undefined && !hasLockedFields
       ? {}
       : {
@@ -168,9 +186,14 @@ function summarizeLimits(
   };
 }
 
+const checkRemote = (document: ManagedPolicyDocument) => fromDocument("remote", document);
+
 /** Read and validate the policy at `path`. A missing file means no policy. */
 export const load = Effect.fn("ManagedPolicy.load")(function* (path: string) {
-  return yield* fromDocument(path, yield* readManagedPolicyFile(path));
+  const document = yield* readManagedPolicyFile(path);
+  if (document === undefined) return yield* fromDocument(path, undefined);
+  const found = yield* resolveRemotePolicy({ source: path, document }, checkRemote, false);
+  return yield* fromDocument(found.source, found.document);
 });
 
 /** Release builds ignore the dev path, because any override a user can set gets around the policy. */
@@ -185,7 +208,7 @@ export const make = Effect.fn("ManagedPolicy.make")(function* (channel: ReleaseC
   const policy = yield* Option.match(devPath, {
     onSome: load,
     onNone: () =>
-      readManagedPolicy(platform).pipe(
+      readManagedPolicy(platform, checkRemote).pipe(
         Effect.flatMap((found) =>
           fromDocument(found?.source ?? managedPolicyPath(platform), found?.document),
         ),
@@ -201,7 +224,9 @@ export const make = Effect.fn("ManagedPolicy.make")(function* (channel: ReleaseC
   return policy;
 });
 
-export const layer = Layer.effect(ManagedPolicy, make(telemetryChannel));
+export const layer = Layer.effect(ManagedPolicy, make(telemetryChannel)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 /** A policy for tests. `undefined` means no policy. */
 export const layerTest = (document?: ManagedPolicyDocument) =>

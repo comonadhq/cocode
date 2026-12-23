@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type { ProviderMaintenanceCapabilities } from "@cocode/provider-core/server/maintenanceResolver";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

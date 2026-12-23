@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { managedUpdatesDenial } from "@cocode/client-runtime/contract-labels";
-import { type DesktopBridge, type DesktopUpdateState } from "@cocode/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@cocode/contracts/ipc";
 import { desktopDownloadPage } from "@cocode/shared/cliRelease";
 import * as Schema from "effect/Schema";
 import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
@@ -504,6 +504,11 @@ function SidebarUpdateControl() {
         manualVersion
           ? [gt`Update CoCode to ${{ version: manualVersion }} manually on this machine.`]
           : []
+      }
+      releaseNotes={
+        localUpdateVersion !== null && state && state.releaseNotes.length > 0 ? (
+          <SidebarUpdateReleaseNotes embedded shell={window.desktopBridge} state={state} />
+        ) : null
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}

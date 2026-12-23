@@ -1,4 +1,4 @@
-import { ModelSelection } from "@cocode/contracts";
+import { ModelSelection } from "@cocode/contracts/modelSelection";
 import type { UsageSpeed } from "@cocode/provider-core/server/usage";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

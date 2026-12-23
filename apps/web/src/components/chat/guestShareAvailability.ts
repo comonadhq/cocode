@@ -1,6 +1,6 @@
 import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
-import type { EnvironmentId } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";

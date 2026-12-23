@@ -1,10 +1,7 @@
-import {
-  ProviderOptionDescriptor,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { ProviderOptionDescriptor } from "@cocode/contracts/model";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@cocode/contracts/server";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import { createModelCapabilities } from "@cocode/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

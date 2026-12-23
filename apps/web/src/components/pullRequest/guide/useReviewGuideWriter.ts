@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestRef } from "@cocode/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages, msg } from "gt-react";

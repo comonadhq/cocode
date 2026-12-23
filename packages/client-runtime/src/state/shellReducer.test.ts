@@ -1,11 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  OrchestrationV2ShellHttpSnapshot,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ThreadPullRequestLink,
-} from "@cocode/contracts";
+import { ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { OrchestrationV2ShellHttpSnapshot } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

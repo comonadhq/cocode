@@ -4,7 +4,8 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
 } from "@cocode/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
+import type { DesktopSshEnvironmentTarget } from "@cocode/contracts/ipc";
 import * as Option from "effect/Option";
 import { mSource, msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";

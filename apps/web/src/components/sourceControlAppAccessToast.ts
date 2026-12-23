@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { appSignInTargetForRemote } from "@cocode/client-runtime/source-control-clients";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react";

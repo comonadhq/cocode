@@ -2,9 +2,11 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthSessionState,
-  EnvironmentScopeRequiredError,
-} from "@cocode/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+} from "@cocode/contracts/auth";
+import { EnvironmentScopeRequiredError } from "@cocode/contracts/environmentConnectHttp";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 

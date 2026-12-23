@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@cocode/contracts";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import type { ComponentProps } from "react";
 
 import { Switch } from "../ui/switch";

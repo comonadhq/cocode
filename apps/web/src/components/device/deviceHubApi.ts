@@ -1,6 +1,6 @@
 import { withDeviceHubQuery } from "@cocode/client-runtime/state/deviceHubAccess";
 import type { DeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform } from "@cocode/contracts";
+import type { DevicePlatform } from "@cocode/contracts/device";
 
 export interface DeviceAxElement {
   readonly id: string;

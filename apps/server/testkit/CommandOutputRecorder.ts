@@ -1,4 +1,4 @@
-import type { TurnItemId } from "@cocode/contracts";
+import type { TurnItemId } from "@cocode/contracts/baseSchemas";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

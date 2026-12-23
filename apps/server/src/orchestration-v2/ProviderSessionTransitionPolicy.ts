@@ -1,9 +1,6 @@
-import type {
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { modelSelectionsEqual } from "@cocode/shared/model";
 
 import type { ProviderContinuationIdentity } from "@cocode/provider-core/server/driver";

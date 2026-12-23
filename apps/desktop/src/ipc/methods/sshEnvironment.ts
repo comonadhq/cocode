@@ -5,8 +5,16 @@ import {
   type RemoteEnvironmentAuthError,
 } from "@cocode/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@cocode/client-runtime/environment";
+import { AuthAccessTokenResult, AuthSessionState } from "@cocode/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@cocode/contracts/environment";
+import { EnvironmentScopeRequiredError } from "@cocode/contracts/environmentConnectHttp";
 import {
   EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentRequestInvalidError,
+} from "@cocode/contracts/environmentHttp";
+import {
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
   DesktopSshBearerRequestInputSchema,
@@ -16,14 +24,7 @@ import {
   DesktopSshHttpBaseUrlInputSchema,
   DesktopSshPasswordPromptCancelledType,
   DesktopSshPasswordPromptResolutionInputSchema,
-  ExecutionEnvironmentDescriptor,
-  EnvironmentInternalError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import { SshHttpBridgeError } from "@cocode/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@cocode/ssh/tunnel";
 import * as Effect from "effect/Effect";

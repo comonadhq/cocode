@@ -1,11 +1,10 @@
 import { mSource, getMessages, msg, type Msg } from "gt-react";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatAttachment,
-  type EnvironmentId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/chatAttachment";
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
 import { translatableError, errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
@@ -24,7 +23,7 @@ import { create } from "zustand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   DraftId,

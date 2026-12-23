@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "../auth/AuthProvider";
 import { findErrorTraceId, thrownErrorMessage } from "@cocode/client-runtime/errors";
-import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@cocode/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { ManagedRelay } from "@cocode/client-runtime/relay";
 import {
   isAtomCommandInterrupted,

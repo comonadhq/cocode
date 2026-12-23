@@ -14,8 +14,8 @@ import { REASONING_EFFORT_OPTION_IDS } from "@cocode/client-runtime/state/thread
 import {
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2Subagent,
-  type ServerProvider,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { resolveSelectableModel } from "@cocode/shared/model";
 import { mSource, msg } from "gt-react-native";
 

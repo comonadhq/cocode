@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { RelayManagedEndpoint } from "@cocode/contracts/relay";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

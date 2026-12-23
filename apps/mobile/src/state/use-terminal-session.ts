@@ -6,13 +6,9 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@cocode/client-runtime/state/terminal";
-import {
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  ThreadId,
-  type EnvironmentId,
-  type TerminalAttachInput,
-} from "@cocode/contracts";
+import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@cocode/contracts/auth";
+import { ThreadId, type EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { TerminalAttachInput } from "@cocode/contracts/terminal";
 import { useMemo } from "react";
 
 import { useEnvironmentQuery } from "./query";

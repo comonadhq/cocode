@@ -1,10 +1,10 @@
 import { translatableError, thrownErrorMessage } from "@cocode/client-runtime/errors";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   type DeviceHostSummary,
   type DevicePlatformAvailability,
-  type EnvironmentId,
   SshDeviceHostConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/device";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 

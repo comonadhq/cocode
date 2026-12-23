@@ -1,4 +1,5 @@
-import type { EnvironmentId, HomeWidget } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { HomeWidget } from "@cocode/contracts/homeWidget";
 import { msg } from "gt-react-native";
 import { Platform } from "react-native";
 

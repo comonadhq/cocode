@@ -2,11 +2,9 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@cocode/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@cocode/contracts";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@cocode/contracts/server";
 import { mSource, msg, type Msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import {

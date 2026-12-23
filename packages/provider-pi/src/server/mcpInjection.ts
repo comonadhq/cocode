@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@cocode/contracts";
+import { trimUnescapedCliArgEdges } from "@cocode/contracts/baseSchemas";
 import { tokenizeCliArgs } from "@cocode/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

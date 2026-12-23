@@ -15,7 +15,7 @@ import {
   type EditorId,
   type FileManagerRevealKind,
   type LaunchEditorInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/editor";
 import { stripAppImageRuntimeEnv } from "@cocode/shared/appImageRuntimeEnv";
 import { resolveEditorCommand } from "@cocode/shared/editor";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -49,7 +49,7 @@ export {
   ExternalLauncherUnknownEditorError,
   ExternalLauncherUnsupportedEditorError,
   ExternalLauncherUnsupportedTargetError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/editor";
 export type { LaunchEditorInput };
 interface EditorLaunch {
   readonly editor: EditorId;

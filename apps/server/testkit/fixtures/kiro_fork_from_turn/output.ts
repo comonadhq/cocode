@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@cocode/contracts";
+import type { ProviderReplayTranscript } from "@cocode/contracts/orchestrationV2";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import { assertBaseProjection, assertSemanticProjectionIntegrity, field } from "../shared.ts";

@@ -1,4 +1,6 @@
-import type { EnvironmentId, SecretReference, UnifiedSettings } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { SecretReference } from "@cocode/contracts/secretReference";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
 import { parseUrl } from "@cocode/shared/url";
 import { T, useGT, Var } from "gt-react";
 import { useId, useState } from "react";
@@ -149,7 +151,6 @@ export function AddUsageLimitSourceDialog({
               </Label>
               <Input
                 id="usage-source-label"
-                dir="auto"
                 placeholder={gt`Defaults to the hub's host name`}
                 value={label}
                 onChange={(event) => setLabel(event.target.value)}

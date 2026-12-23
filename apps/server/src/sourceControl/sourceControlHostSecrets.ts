@@ -1,10 +1,9 @@
+import type { SecretReference } from "@cocode/contracts/secretReference";
+import { secretSettingsFields, type ServerSettings } from "@cocode/contracts/settings";
 import {
   isSecretReference,
   secretReferencesInSettings,
-  secretSettingsFields,
-  type SecretReference,
-  type ServerSettings,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settingsSecretValue";
 import type * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

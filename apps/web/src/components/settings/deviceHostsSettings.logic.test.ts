@@ -1,4 +1,5 @@
-import type { EnvironmentId, SshDeviceHostConfig } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { SshDeviceHostConfig } from "@cocode/contracts/device";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deviceHostRemoved,

@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  ThreadId,
-  type ThreadIssueLink,
-} from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { IssueTrackerKind, type ThreadIssueLink } from "@cocode/contracts/issue";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";

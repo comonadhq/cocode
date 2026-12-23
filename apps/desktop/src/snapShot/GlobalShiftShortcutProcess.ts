@@ -3,7 +3,7 @@
 
 import * as NodeChildProcess from "node:child_process";
 
-import type { SnapShotModifier } from "@cocode/contracts";
+import type { SnapShotModifier } from "@cocode/contracts/settings";
 
 export function startGlobalShiftShortcutProcess(
   workerPath: string,

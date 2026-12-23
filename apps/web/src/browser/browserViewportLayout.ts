@@ -4,7 +4,7 @@ import {
   PREVIEW_VIEWPORT_MIN_DIMENSION,
   type PreviewViewportSetting,
   type PreviewViewportSize,
-} from "@cocode/contracts";
+} from "@cocode/contracts/preview";
 
 export interface BrowserViewportLayout {
   readonly canvasWidth: number;

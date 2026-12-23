@@ -1,14 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
-  EnvironmentId,
   OrchestrationV2DomainEventJson,
-  ProjectId,
-  ProviderDriverKind,
-  ThreadId,
   type OrchestrationV2StoredEvent,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import {
   AccountId,
   SharedProjectId,

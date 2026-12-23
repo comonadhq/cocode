@@ -3,21 +3,20 @@ import {
   PrimaryConnectionTarget,
   type ConnectionCatalogEntry,
 } from "@cocode/client-runtime/connection";
+import type { AgentMcpServer } from "@cocode/contracts/agentTools";
+import { AuthAdministrativeClientScopes } from "@cocode/contracts/auth";
 import {
-  AuthAdministrativeClientScopes,
-  COCODE_PROJECT_FILE_NAME,
   EnvironmentId,
   ProjectId,
-  ProviderDriverKind,
   ProviderThreadId,
-  ServerConfig,
   ThreadId,
-  type AgentMcpServer,
-  type ManagedPolicySummary,
-  type OrchestrationProjectShell,
-  type ServerSettingsPatch,
-} from "@cocode/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+} from "@cocode/contracts/baseSchemas";
+import { COCODE_PROJECT_FILE_NAME } from "@cocode/contracts/cocodeProjectFile";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import { ServerConfig } from "@cocode/contracts/server";
+import { type ServerSettingsPatch, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
@@ -26,7 +25,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

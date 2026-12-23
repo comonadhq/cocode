@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 
 import { useProjects } from "~/state/entities";
 

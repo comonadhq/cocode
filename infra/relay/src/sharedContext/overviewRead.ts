@@ -1,4 +1,4 @@
-import { IsoDateTime } from "@cocode/contracts";
+import { IsoDateTime } from "@cocode/contracts/baseSchemas";
 import * as Sc from "@cocode/contracts/sharedContext";
 import * as Routine from "@cocode/shared/sharedContext/routine";
 import { and, eq } from "drizzle-orm";

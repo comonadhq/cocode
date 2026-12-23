@@ -3,24 +3,22 @@ import {
   PrimaryConnectionTarget,
   type ConnectionCatalogEntry,
 } from "@cocode/client-runtime/connection";
-import {
-  AuthAdministrativeClientScopes,
-  COCODE_PROJECT_FILE_NAME,
-  EnvironmentId,
-  ProjectId,
-  ServerConfig,
-  type ClientSettings,
-  type DesktopBridge,
-  type OrchestrationProjectShell,
-} from "@cocode/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { AuthAdministrativeClientScopes } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { COCODE_PROJECT_FILE_NAME } from "@cocode/contracts/cocodeProjectFile";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
+import { ServerConfig } from "@cocode/contracts/server";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

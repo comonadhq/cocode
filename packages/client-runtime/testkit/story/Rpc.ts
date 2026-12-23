@@ -1,15 +1,14 @@
+import { ClientActivityReportInput } from "@cocode/contracts/background";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import {
-  ClientActivityReportInput,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   ServerConfig,
   ServerConfigStreamEvent,
-  WS_METHODS,
   compactProviderModelCapabilities,
-  encodeSparseServerSettings,
   type ServerConfig as ServerConfigType,
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, encodeSparseServerSettings } from "@cocode/contracts/settings";
 import { splitSocketFrame } from "@cocode/shared/socketFrameParts";
 import { expect } from "@effect/vitest";
 import * as Clock from "effect/Clock";

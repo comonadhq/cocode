@@ -1,4 +1,4 @@
-import type { ProviderOptionSelection } from "@cocode/contracts";
+import type { ProviderOptionSelection } from "@cocode/contracts/model";
 import { appAtomRegistry } from "./atom-registry";
 import {
   modelOptionMemoryAtom,

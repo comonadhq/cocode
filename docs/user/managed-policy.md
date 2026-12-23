@@ -41,6 +41,35 @@ Use **one** source per machine (having both a configuration profile and a policy
 
 - **macOS profile**: Add a custom settings payload for preference domain `uk.co.comonad.cocode` with the policy's top-level keys (`plutil -convert xml1 -o uk.co.comonad.cocode.plist policy.json` or `cocode policy templates <dir> --policy policy.json`). Deploy as a single device profile, since CoCode ignores user profiles (profiles cannot hold `null`; use a policy file if a setting must be `null`).
 
+## Host the policy remotely
+
+Deploy a pointer once, then change the policy by replacing one file on a web server:
+
+1. Create a signing key: `openssl genpkey -algorithm ed25519 -out key.pem`, then `openssl pkey -in key.pem -pubout`. Keep `key.pem` private.
+2. Sign the policy and publish the result at an `https` URL that needs no sign-in and does not redirect: `cocode policy sign policy.json --key key.pem --url https://it.example.com/cocode.jwt > cocode.jwt`.
+3. Deploy this pointer in one of the locations above. It cannot hold `settings` or `limits` of its own. `cocode policy check` on the pointer confirms that the published policy works.
+
+```json
+{
+  "schemaVersion": 1,
+  "organization": "Example Corp",
+  "remote": {
+    "url": "https://it.example.com/cocode.jwt",
+    "publicKeys": ["-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"]
+  }
+}
+```
+
+CoCode downloads the policy every time it starts. If it cannot download or use it, it applies the last copy that worked. With no such copy, it **refuses to start**, so make sure each machine can reach the URL the first time.
+
+To start without restrictions in that case instead, add `"required": false` to `remote`. Do not use this when the policy is a security control: the saved copy is in the user's home folder, so a user who deletes it and blocks the URL gets around the policy.
+
+CoCode also accepts any earlier policy you signed for the same URL. To retire one, sign with a new key and remove the old key from the pointer.
+
+To change the signing key, deploy both public keys in `publicKeys`, publish a policy signed with the new key, then remove the old one. Versions without remote policy support refuse to start with a pointer, so update CoCode first.
+
+## Check what the server loaded
+
 Run `cocode policy show` as the user running CoCode to inspect the installed policy, fingerprint, and whether the running server has loaded it. After any policy change or removal, restart the desktop app or run `cocode service restart`. Removing a policy restores the user's own saved settings.
 
 > Note: CoCode **refuses to start** (exit code 77) if a policy is unreadable, invalid, conflicts with another policy source, uses unknown keys from a newer version, or uses unsupported keys (`limits.telemetry`, `limits.updates.feedUrl`, `limits.updates.allowNightly`, or the `kiro` provider). Always validate with `cocode policy check` and upgrade CoCode before deploying newer keys.
@@ -111,6 +140,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 - `browserExtensions: false`: Disables installing, toggling, updating, or loading browser extensions on desktop and server browsers.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
 - `worktreeLayoutCommands: false`: Disables `cocode.json` `worktreeLayout` `create`/`remove` commands.
+- `mcpGateway: false`: Leaves [MCP](./tools.md) sign-in to the agents, and starts CoCode's command servers with every Claude session. Policies that lock the older `mcpGatewayEnabled` setting to `false` keep working and mean the same.
 
 ### Providers
 

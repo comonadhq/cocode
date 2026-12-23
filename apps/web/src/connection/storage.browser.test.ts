@@ -1,6 +1,6 @@
 import { Persistence } from "@cocode/client-runtime/platform";
 import { EnvironmentQueryStore } from "@cocode/client-runtime/state/query-persistence";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

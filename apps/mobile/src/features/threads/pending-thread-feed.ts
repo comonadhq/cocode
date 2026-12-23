@@ -1,12 +1,9 @@
+import type { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ThreadGuestMessage, ThreadGuestShare } from "@cocode/contracts/guestShare";
+import { isCompactionCommandMessage } from "@cocode/contracts/orchestrationV2";
 import {
-  isCompactionCommandMessage,
-  type ChatAttachment,
-  type MessageId,
-  type RunId,
-  type ThreadGuestMessage,
-  type ThreadGuestShare,
-} from "@cocode/contracts";
-import {
+  isAsyncFeedMessage,
   LIVE_ACTIVITY_ROW_ID,
   type ThreadFeedEntry,
 } from "@cocode/client-runtime/work-log/thread-feed";
@@ -208,7 +205,12 @@ export function createThreadFeedGrouping() {
     // Folding can hide the last answer. Only that answer owns the run's footer.
     const lastAnswer = new Map<RunId, string>();
     for (const entry of options.unfoldedFeed ?? feed) {
-      if (entry.type === "message" && entry.message.role === "assistant" && entry.message.runId) {
+      if (
+        entry.type === "message" &&
+        entry.message.role === "assistant" &&
+        entry.message.runId &&
+        !isAsyncFeedMessage(entry.message)
+      ) {
         lastAnswer.set(entry.message.runId, entry.message.id);
       }
     }

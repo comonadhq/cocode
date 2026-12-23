@@ -9,7 +9,7 @@ import {
   type SidebarRowLine,
   type StoredSidebarRowLayout,
 } from "@cocode/shared/sidebarRowLayout";
-import type { ServerSettings } from "@cocode/contracts";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import { msg } from "gt-i18n";
 
 export type {

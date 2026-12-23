@@ -1,4 +1,5 @@
-import { type UnifiedSettings, UsageLimitSourceId } from "@cocode/contracts";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
+import { UsageLimitSourceId } from "@cocode/contracts/usageLimitSourceId";
 
 export function sourceIdFromUrl(
   url: string,

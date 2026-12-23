@@ -1,7 +1,7 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { visibleLinkedThreads } from "@cocode/client-runtime/state/threads";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, useGT, select } from "gt-react-native";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import * as Dialog from "../../components/ui/Dialog";
@@ -12,13 +12,12 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import { threadPullRequestLinkMode } from "@cocode/client-runtime/thread-pull-request-compatibility";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  ThreadId,
-  type PullRequestDetail,
-  type PullRequestLinkedThreadsResult,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@cocode/contracts/pullRequest";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";

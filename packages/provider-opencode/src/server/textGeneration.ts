@@ -2,12 +2,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@cocode/contracts";
+import { NonNegativeInt } from "@cocode/contracts/baseSchemas";
+import { TextGenerationError } from "@cocode/contracts/git";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import { settingsSecretLiteral } from "@cocode/contracts/settingsSecretValue";
 import { brokenVersionDetail } from "@cocode/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@cocode/shared/model";

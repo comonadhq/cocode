@@ -1,4 +1,4 @@
-import { TRIAGE_PROMPT_FILE_NAME } from "@cocode/contracts";
+import { TRIAGE_PROMPT_FILE_NAME } from "@cocode/contracts/server";
 
 const PLAYBOOK_LINK_START = `[${TRIAGE_PROMPT_FILE_NAME}](`;
 

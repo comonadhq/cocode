@@ -9,7 +9,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,7 +22,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Fiber from "effect/Fiber";
 import * as Deferred from "effect/Deferred";
 import { subscribeChatGptHandoff } from "./CodexChatGptHandoff.ts";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
@@ -109,7 +112,6 @@ const makeHarnessFor = Effect.fnUntraced(function* (
   let refreshes = 0;
   let revoked = false;
   let refreshError: string | undefined;
-  let revocationStatus = 200;
   let codeError: string | undefined;
   const revocations: URLSearchParams[] = [];
   let transient = false;
@@ -152,7 +154,6 @@ const makeHarnessFor = Effect.fnUntraced(function* (
               let text = "";
               for await (const chunk of request) text += chunk.toString();
               revocations.push(new URLSearchParams(text));
-              response.statusCode = revocationStatus;
               response.end();
               return;
             }
@@ -379,9 +380,6 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     revocations,
     setRefreshError: (value: string | undefined) => {
       refreshError = value;
-    },
-    setRevocationStatus: (value: number) => {
-      revocationStatus = value;
     },
     setCodeError: (value: string | undefined) => {
       codeError = value;
@@ -650,7 +648,7 @@ it.effect(
           'content="1;url=http://localhost:7001/settings/providers?instanceId=codex_work"',
         );
         assert.notInclude(response.body, "secret-code");
-        assert.include(response.body, 'history.replaceState(null,"","/auth/callback")');
+        assert.match(response.body, /history\.replaceState\(null,\s*"",\s*"\/auth\/callback"\)/);
         assert.notInclude(response.body, "authorization-code");
         assert.notInclude(response.body, "initial-access");
         assert.notInclude(response.body, "hidden@example.test");
@@ -910,74 +908,75 @@ it.effect.each([
 it.effect(
   "completes remote sign-in on the owning environment and reuses its exact callback for reauthorization",
   () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarnessFor(instanceId);
-      const first = yield* harness.startRemote();
-      assert.isTrue(
-        first.waiting.interaction?.type === "browser" && first.waiting.interaction.acceptsCallback,
-      );
-      yield* harness.auth.controller.complete("owner", {
-        flowId: first.waiting.flowId!,
-        callbackUrl: first.callbackUrl,
-      });
-      yield* harness.phase("succeeded");
-      assert.strictEqual(Option.getOrThrow(yield* harness.auth.read).email, "hidden@example.test");
-      const second = yield* harness.startRemote();
-      assertSameCallback(second.callbackUrl, first.callbackUrl);
-      assert.strictEqual(
-        new URL(second.waiting.authorizationUrl!).searchParams.get("client_id"),
-        "oaiapp_test",
-      );
-      yield* harness.auth.controller.complete("owner", {
-        flowId: second.waiting.flowId!,
-        callbackUrl: second.callbackUrl,
-      });
-      yield* harness.phase("succeeded");
-      assert.strictEqual(harness.exchanges.length, 2);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, FetchHttpClient.layer),
-      ),
+    provision(
+      Effect.gen(function* () {
+        const harness = yield* makeHarnessFor(instanceId);
+        const first = yield* harness.startRemote();
+        assert.isTrue(
+          first.waiting.interaction?.type === "browser" &&
+            first.waiting.interaction.acceptsCallback,
+        );
+        yield* harness.auth.controller.complete("owner", {
+          flowId: first.waiting.flowId!,
+          callbackUrl: first.callbackUrl,
+        });
+        yield* harness.phase("succeeded");
+        assert.strictEqual(
+          Option.getOrThrow(yield* harness.auth.read).email,
+          "hidden@example.test",
+        );
+        const second = yield* harness.startRemote();
+        assertSameCallback(second.callbackUrl, first.callbackUrl);
+        assert.strictEqual(
+          new URL(second.waiting.authorizationUrl!).searchParams.get("client_id"),
+          "oaiapp_test",
+        );
+        yield* harness.auth.controller.complete("owner", {
+          flowId: second.waiting.flowId!,
+          callbackUrl: second.callbackUrl,
+        });
+        yield* harness.phase("succeeded");
+        assert.strictEqual(harness.exchanges.length, 2);
+      }),
     ),
 );
 
 it.effect(
   "rejects foreign clients and malformed remote callbacks without consuming the owner's sign-in",
   () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarnessFor(instanceId);
-      const { waiting, callbackUrl } = yield* harness.startRemote();
-      assert.isTrue(Option.isNone(yield* harness.auth.read));
-      yield* Effect.flip(
-        harness.auth.controller.complete("other-client", { flowId: waiting.flowId!, callbackUrl }),
-      );
-      const wrongPort = new URL(callbackUrl);
-      wrongPort.port = wrongPort.port === "65535" ? "65534" : "65535";
-      for (const invalid of [
-        wrongPort.toString(),
-        callbackUrl.replace("/auth/callback", "/other"),
-        callbackUrl + "&state=foreign",
-        callbackUrl + "&code=duplicate",
-        callbackUrl + "&error=access_denied",
-        callbackUrl.replace("127.0.0.1", "attacker.example"),
-      ]) {
+    provision(
+      Effect.gen(function* () {
+        const harness = yield* makeHarnessFor(instanceId);
+        const { waiting, callbackUrl } = yield* harness.startRemote();
+        assert.isTrue(Option.isNone(yield* harness.auth.read));
         yield* Effect.flip(
-          harness.auth.controller.complete("owner", {
+          harness.auth.controller.complete("other-client", {
             flowId: waiting.flowId!,
-            callbackUrl: invalid,
+            callbackUrl,
           }),
         );
-      }
-      assert.strictEqual(harness.exchanges.length, 0);
-      assert.isTrue(Option.isNone(yield* harness.auth.read));
-      yield* harness.auth.controller.complete("owner", { flowId: waiting.flowId!, callbackUrl });
-      yield* harness.phase("succeeded");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, FetchHttpClient.layer),
-      ),
+        const wrongPort = new URL(callbackUrl);
+        wrongPort.port = wrongPort.port === "65535" ? "65534" : "65535";
+        for (const invalid of [
+          wrongPort.toString(),
+          callbackUrl.replace("/auth/callback", "/other"),
+          callbackUrl + "&state=foreign",
+          callbackUrl + "&code=duplicate",
+          callbackUrl + "&error=access_denied",
+          callbackUrl.replace("127.0.0.1", "attacker.example"),
+        ]) {
+          yield* Effect.flip(
+            harness.auth.controller.complete("owner", {
+              flowId: waiting.flowId!,
+              callbackUrl: invalid,
+            }),
+          );
+        }
+        assert.strictEqual(harness.exchanges.length, 0);
+        assert.isTrue(Option.isNone(yield* harness.auth.read));
+        yield* harness.auth.controller.complete("owner", { flowId: waiting.flowId!, callbackUrl });
+        yield* harness.phase("succeeded");
+      }),
     ),
 );
 

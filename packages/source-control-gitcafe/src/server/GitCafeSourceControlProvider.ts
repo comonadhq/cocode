@@ -1,17 +1,15 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
+import {
+  SourceControlProviderKind,
+  SourceControlProviderError,
+  type ChangeRequest,
+} from "@cocode/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
-import {
-  GitRefName,
-  PositiveInt,
-  SourceControlProviderError,
-  TrimmedNonEmptyString,
-  type ChangeRequest,
-} from "@cocode/contracts";
 import {
   probeSourceControlProvider,
   providerAuth,

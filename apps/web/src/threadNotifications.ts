@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ClientSettings } from "@cocode/contracts/settings";
 import { msg, type Msg } from "gt-react";
 

@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@cocode/contracts";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
 
 const SNAP_SHOT_FOCUS_EVENT = "cocode:focus-composer";
 

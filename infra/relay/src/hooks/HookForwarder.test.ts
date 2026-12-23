@@ -4,7 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { RelayApi, RelayHookDeliveryProofPayload } from "@cocode/contracts/relay";
 import { RELAY_HOOK_DELIVERY_TYP, verifyRelayJwt } from "@cocode/shared/relayJwt";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
@@ -58,6 +58,7 @@ const settings: RelayConfiguration.RelayConfiguration["Service"] = {
   cloudMintPublicKey: mintKeys.publicKey,
   managedEndpointBaseDomain: "example.test",
   managedEndpointNamespace: "dev",
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 };
 
 const environmentId = "env-hook";
@@ -71,6 +72,7 @@ const readyAllocation: ManagedEndpointAllocations.ManagedEndpointAllocation = {
   dnsRecordId: "dns-record-id",
   readyAt: "2026-05-25T00:00:00.000Z",
   tunnelReleasedAt: null,
+  connectorToken: null,
   origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
   updatedAt: "2026-05-25T00:00:00.000Z",
   generation: 1,

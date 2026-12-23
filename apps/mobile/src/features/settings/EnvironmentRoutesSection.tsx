@@ -18,7 +18,8 @@ import {
   pendingRouteOrder,
   signsInThroughConnect,
 } from "@cocode/client-runtime/connection";
-import { type EnvironmentId, sessionGrantsScope } from "@cocode/contracts";
+import { sessionGrantsScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -28,7 +29,7 @@ import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,
 } from "@cocode/shared/authScopeOptions";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";

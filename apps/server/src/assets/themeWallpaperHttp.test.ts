@@ -1,12 +1,11 @@
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import { AuthSessionId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  AuthSettingsWriteScope,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentThemeWallpapersHttpApi,
-  THEME_WALLPAPER_MAX_BYTES,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentHttp";
+import { THEME_WALLPAPER_MAX_BYTES } from "@cocode/contracts/themeWallpaper";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { it } from "@effect/vitest";

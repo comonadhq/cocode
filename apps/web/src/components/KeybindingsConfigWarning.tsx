@@ -1,9 +1,7 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EditorId,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { EditorId } from "@cocode/contracts/editor";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useMessages, T, useGT, Var } from "gt-react";
 

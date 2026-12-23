@@ -1,4 +1,4 @@
-import { type PreviewAnnotationPayload } from "@cocode/contracts";
+import type { PreviewAnnotationPayload } from "@cocode/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerImageAttachment } from "../../composerDraftStore";
