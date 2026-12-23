@@ -42,8 +42,7 @@ export const DEFAULT_MOBILE_FONT_ID: MobileFontId = Platform.OS === "ios" ? "sys
 export const DEFAULT_MOBILE_MONO_FONT_ID: MobileMonoFontId = "system";
 
 export function resolveMobileFontId(value: unknown): MobileFontId {
-  if (value === "system" || value === "geist") return value;
-  return value === "dm-sans" ? "geist" : DEFAULT_MOBILE_FONT_ID;
+  return value === "system" || value === "geist" ? value : DEFAULT_MOBILE_FONT_ID;
 }
 
 export function resolveMobileMonoFontId(value: unknown): MobileMonoFontId {

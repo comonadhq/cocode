@@ -76,20 +76,6 @@ export function matchesTestPath(file: string, filters: Array<string>) {
   );
 }
 
-// Their `test` task is in their vite.config.ts, not package.json, and runs with the root config.
-const rootConfigTestPackages = new Set([
-  "evals",
-  "infra/relay",
-  "oxlint-plugin-cocode",
-  "packages/contracts",
-  "packages/provider-core",
-  "packages/provider-cursor",
-  "packages/provider-opencode",
-  "packages/shared",
-  "packages/source-control-github",
-  "packages/source-control-gitlab",
-]);
-
 // The request arrives as a file because Linux caps one environment string at 128 KiB, which the
 // checkout's full test list nearly fills.
 export function cachedTestTasks(
@@ -148,7 +134,6 @@ export function cachedTestTasks(
     packages.set(directory, entries);
   }
   for (const [directory, entries] of packages) {
-    const name = NodePath.relative(root, directory).replaceAll("\\", "/");
     const manifest: unknown = JSON.parse(
       NodeFS.readFileSync(NodePath.join(directory, "package.json"), "utf8"),
     );
@@ -162,9 +147,7 @@ export function cachedTestTasks(
       "test" in manifest.scripts &&
       typeof manifest.scripts.test === "string"
         ? manifest.scripts.test
-        : rootConfigTestPackages.has(name)
-          ? `vp test run --config ${NodePath.posix.relative(name, "vite.config.ts")} --dir .`
-          : "vp test run";
+        : "vp test run";
     if (!command.startsWith("vp test run")) {
       throw new Error(`Unsupported test command in ${directory}`);
     }
