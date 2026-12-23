@@ -483,22 +483,35 @@ describe("CloudManagedEndpointRuntime", () => {
 
   it.effect("backs off after a stable relay client is replaced by one that never registers", () =>
     Effect.gen(function* () {
-      const fixture = yield* makeTransportSpawner();
-      const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
-      yield* runtime.applyConfig(tunnelConfig);
-      expect(yield* Queue.take(fixture.started)).toBe(0);
-      yield* fixture.observe(runtime, 0);
-      yield* TestClock.adjust(Duration.seconds(31));
-      yield* Deferred.succeed(requirePresent(fixture.exits[0]), ChildProcessSpawner.ExitCode(143));
-      expect(yield* Queue.take(fixture.started)).toBe(1);
+      const delays = yield* Queue.unbounded<unknown>();
+      const logger = Logger.make(({ message }) => {
+        const [text, attributes] = Array.isArray(message) ? message : [message];
+        if (text === "Relay client is crash-looping; delaying restart") {
+          Queue.offerUnsafe(delays, attributes);
+        }
+      });
+      yield* Effect.gen(function* () {
+        const fixture = yield* makeTransportSpawner();
+        const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
+        yield* runtime.applyConfig(tunnelConfig);
+        expect(yield* Queue.take(fixture.started)).toBe(0);
+        yield* fixture.observe(runtime, 0);
+        yield* TestClock.adjust(Duration.seconds(31));
+        yield* Deferred.succeed(
+          requirePresent(fixture.exits[0]),
+          ChildProcessSpawner.ExitCode(143),
+        );
+        expect(yield* Queue.take(fixture.started)).toBe(1);
 
-      yield* TestClock.adjust(Duration.seconds(31));
-      yield* Deferred.succeed(requirePresent(fixture.exits[1]), ChildProcessSpawner.ExitCode(1));
-      yield* TestClock.adjust(Duration.millis(500));
-      expect(fixture.spawned).toHaveLength(2);
+        yield* TestClock.adjust(Duration.seconds(31));
+        yield* Deferred.succeed(requirePresent(fixture.exits[1]), ChildProcessSpawner.ExitCode(1));
+        expect(yield* Queue.take(delays)).toMatchObject({ pid: 801, restartDelayMillis: 1_000 });
+        yield* TestClock.adjust(Duration.millis(999));
+        expect(fixture.spawned).toHaveLength(2);
 
-      yield* TestClock.adjust(Duration.millis(600));
-      expect(fixture.spawned).toHaveLength(3);
+        yield* TestClock.adjust(Duration.millis(1));
+        expect(yield* Queue.take(fixture.started)).toBe(2);
+      }).pipe(Effect.withLogger(logger));
     }),
   );
 

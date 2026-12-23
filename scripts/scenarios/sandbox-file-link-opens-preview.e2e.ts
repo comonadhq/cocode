@@ -29,7 +29,7 @@ test(
       title: "Review generated checklist",
       messages: [`See [${LABEL}](${destination})`],
     });
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await screen.getByRole("button", /^Agent See/).tap();
 
     try {
