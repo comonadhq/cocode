@@ -1445,7 +1445,11 @@ export const layerServerApi = HttpApiBuilder.group(
           if (principal.environmentId !== params.environmentId) {
             return yield* new HttpApiError.Unauthorized({});
           }
-          if (!(yield* publishRateLimiter.allow(params.environmentId))) {
+          if (
+            !(yield* publishRateLimiter.allow(
+              `${principal.environmentId}:${principal.environmentPublicKey}`,
+            ))
+          ) {
             yield* HttpEffect.appendPreResponseHandler((_request, response) =>
               Effect.succeed(
                 HttpServerResponse.setHeader(

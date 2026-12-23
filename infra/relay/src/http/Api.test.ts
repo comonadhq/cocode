@@ -313,7 +313,7 @@ function makeRelayRuntimeLayer(options?: {
   readonly settings?: RelayConfiguration.RelayConfiguration["Service"];
   readonly hookInbox?: ReturnType<typeof makeInMemoryHookInbox>;
   readonly managedEndpointClients?: ReturnType<typeof makeInMemoryManagedEndpointClients>;
-  readonly allowPublish?: (environmentId: string) => boolean;
+  readonly allowPublish?: (key: string) => boolean;
 }) {
   const settings = options?.settings ?? relaySettings;
   const hookInbox = options?.hookInbox ?? makeInMemoryHookInbox();
@@ -332,7 +332,7 @@ function makeRelayRuntimeLayer(options?: {
     hookInbox.layer,
     managedEndpointClients.layer,
     Layer.succeed(AgentActivityPublisher.AgentActivityPublishRateLimiter, {
-      allow: (environmentId) => Effect.sync(() => options?.allowPublish?.(environmentId) ?? true),
+      allow: (key) => Effect.sync(() => options?.allowPublish?.(key) ?? true),
     }),
     Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
       send: (body) =>
@@ -1483,50 +1483,67 @@ describe("relay agent activity publish route", () => {
 });
 
 describe("relay agent activity limits", () => {
-  it.effect("answers a rate limited publish with 429 before it reads the proof", () =>
-    Effect.gen(function* () {
-      const environmentId = "environment-1";
-      const httpEffect = yield* HttpRouter.toHttpEffect(
-        HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.server)).pipe(
-          Layer.provide(RelayHttpApi.layerServerApi),
-          Layer.provide(
-            Layer.succeed(RelayEnvironmentAuth, {
-              environmentBearer: (effect) =>
-                Effect.provideService(effect, RelayEnvironmentPrincipal, {
-                  environmentId,
-                  environmentPublicKey: "environment-public-key",
-                }),
-            }),
+  it.effect(
+    "answers a host over its publish limit with 429 and still serves another host with the same environment id",
+    () => {
+      const servedKeys = new Set<string>();
+      return Effect.gen(function* () {
+        const environmentId = "environment-1";
+        const httpEffect = yield* HttpRouter.toHttpEffect(
+          HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.server)).pipe(
+            Layer.provide(RelayHttpApi.layerServerApi),
+            Layer.provide(
+              Layer.succeed(RelayEnvironmentAuth, {
+                environmentBearer: (effect, { credential }) =>
+                  Effect.provideService(effect, RelayEnvironmentPrincipal, {
+                    environmentId,
+                    environmentPublicKey: Redacted.value(credential),
+                  }),
+              }),
+            ),
+            Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
           ),
-          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
-        ),
-      );
-      const response = yield* sendRelayRequest(
-        httpEffect,
-        new Request(
-          `https://relay.test/v1/environments/${environmentId}/threads/thread-1/agent-activity`,
-          {
-            method: "POST",
-            headers: {
-              authorization: "Bearer environment-credential",
-              "content-type": "application/json",
+        );
+        const publishAs = (publicKey: string) =>
+          sendRelayRequest(
+            httpEffect,
+            new Request(
+              `https://relay.test/v1/environments/${environmentId}/threads/thread-1/agent-activity`,
+              {
+                method: "POST",
+                headers: {
+                  authorization: `Bearer ${publicKey}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({ state: null, proof: "not-a-proof" }),
+              },
+            ),
+          );
+
+        expect((yield* publishAs("host-a")).status).toBe(401);
+        const limited = yield* publishAs("host-a");
+        expect(limited.status).toBe(429);
+        expect(limited.headers["retry-after"]).toBe("60");
+        expect(yield* Effect.promise(() => HttpServerResponse.toWeb(limited).json())).toEqual({
+          _tag: "RelayAgentActivityPublishRateLimitedError",
+          code: "agent_activity_publish_rate_limited",
+          retryAfterSeconds: 60,
+          traceId: expect.any(String),
+        });
+        expect((yield* publishAs("host-b")).status).toBe(401);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          makeRelayRuntimeLayer({
+            allowPublish: (key) => {
+              const allowed = !servedKeys.has(key);
+              servedKeys.add(key);
+              return allowed;
             },
-            body: JSON.stringify({ state: null, proof: "not-a-proof" }),
-          },
+          }),
         ),
       );
-      expect(response.status).toBe(429);
-      expect(response.headers["retry-after"]).toBe("60");
-      expect(yield* Effect.promise(() => HttpServerResponse.toWeb(response).json())).toEqual({
-        _tag: "RelayAgentActivityPublishRateLimitedError",
-        code: "agent_activity_publish_rate_limited",
-        retryAfterSeconds: 60,
-        traceId: expect.any(String),
-      });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(makeRelayRuntimeLayer({ allowPublish: (id) => id !== "environment-1" })),
-    ),
+    },
   );
 });
 
