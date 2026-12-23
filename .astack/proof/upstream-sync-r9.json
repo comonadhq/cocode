@@ -48,6 +48,10 @@
       "obligation": "R9-SELECTION"
     },
     {
+      "path": "README.md",
+      "obligation": "R9-SELECTION"
+    },
+    {
       "path": "apps/desktop/package.json",
       "obligation": "R9-SELECTION"
     },
@@ -848,10 +852,6 @@
       "obligation": "R9-SELECTION"
     },
     {
-      "path": "apps/mobile/plugins/withAndroidOptionalHardwareFeatures.cjs",
-      "obligation": "R9-SELECTION"
-    },
-    {
       "path": "apps/mobile/scripts/sync-context-chip-icons.mjs",
       "obligation": "R9-SELECTION"
     },
@@ -965,10 +965,6 @@
     },
     {
       "path": "apps/mobile/src/components/ui/Menu.android.tsx",
-      "obligation": "R9-SELECTION"
-    },
-    {
-      "path": "apps/mobile/src/components/ui/NativeSwitch.android.tsx",
       "obligation": "R9-SELECTION"
     },
     {
@@ -1128,6 +1124,10 @@
       "obligation": "R9-SELECTION"
     },
     {
+      "path": "apps/mobile/src/features/cloud/CloudAuthProvider.tsx",
+      "obligation": "R9-SELECTION"
+    },
+    {
       "path": "apps/mobile/src/features/cloud/CoCodeConnectProfilePage.tsx",
       "obligation": "R9-SELECTION"
     },
@@ -1162,6 +1162,10 @@
     {
       "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
       "obligation": "R9-FORK-CONTRACTS"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+      "obligation": "R9-SELECTION"
     },
     {
       "path": "apps/mobile/src/features/connection/CloudEnvironmentRows.tsx",
@@ -9640,6 +9644,10 @@
       "obligation": "R9-SELECTION"
     },
     {
+      "path": "apps/web/src/auth/AuthProvider.tsx",
+      "obligation": "R9-SELECTION"
+    },
+    {
       "path": "apps/web/src/auth/googleSignIn.ts",
       "obligation": "R9-SELECTION"
     },
@@ -15872,10 +15880,6 @@
       "obligation": "R9-SELECTION"
     },
     {
-      "path": "docs/internals/client-parity.md",
-      "obligation": "R9-SELECTION"
-    },
-    {
       "path": "docs/internals/cocode-connect.md",
       "obligation": "R9-SELECTION"
     },
@@ -15889,10 +15893,6 @@
     },
     {
       "path": "docs/internals/environment-auth.md",
-      "obligation": "R9-SELECTION"
-    },
-    {
-      "path": "docs/internals/mobile-layout.md",
       "obligation": "R9-SELECTION"
     },
     {
@@ -16221,14 +16221,6 @@
     },
     {
       "path": "infra/relay/src/agentActivity/ApnsDeliveries.ts",
-      "obligation": "R9-RELAY"
-    },
-    {
-      "path": "infra/relay/src/agentActivity/Devices.test.ts",
-      "obligation": "R9-RELAY"
-    },
-    {
-      "path": "infra/relay/src/agentActivity/Devices.ts",
       "obligation": "R9-RELAY"
     },
     {
@@ -21788,7 +21780,7 @@
       "obligation": "R9-SELECTION"
     },
     {
-      "path": "scripts/lib/cached-tests.ts",
+      "path": "scripts/lib/cli-executable-imports.ts",
       "obligation": "R9-SELECTION"
     },
     {
@@ -21929,6 +21921,18 @@
     },
     {
       "path": "scripts/scenarios/archive-lists-thread-archived-elsewhere.e2e.ts",
+      "obligation": "R9-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/citation-finds-file-in-overlapping-projects.e2e.ts",
+      "obligation": "R9-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/citation-skips-ambiguous-project-files.e2e.ts",
+      "obligation": "R9-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/citation-skips-other-project-after-ambiguous-local-search.e2e.ts",
       "obligation": "R9-SELECTION"
     },
     {
