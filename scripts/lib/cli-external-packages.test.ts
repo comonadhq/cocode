@@ -222,6 +222,11 @@ describe("findInlinedExternalPackages", () => {
 });
 
 describe("findEsmImportsOfExternalPackages", () => {
+  it("finds an import below the deep comma chains of a minified bundle", () => {
+    const source = `import("left-pad"),${"a(),".repeat(50_000)}b();`;
+    assert.deepStrictEqual(findEsmImportsOfExternalPackages(source), ["left-pad"]);
+  });
+
   it("flags static and dynamic imports of file-backed packages", () => {
     const source = [
       'import { FileFinder } from "@ff-labs/fff-node";',
