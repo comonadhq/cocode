@@ -82,7 +82,7 @@ const managedRelayAccountService = createCloudAccountService<
 });
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
-  const { authConfirmed, getToken, isLoaded, isSignedIn, userId } = useAuth({
+  const { authConfirmed, getToken, isLoaded, session } = useAuth({
     treatPendingAsSignedOut: false,
   });
   const [source] = useState(createSupabaseAccountSource);
@@ -96,8 +96,8 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Pushes the loaded Supabase account to the managed relay account service.
   useEffect(() => {
     if (!isLoaded) return;
-    source.emit(isSignedIn && userId ? { id: userId } : null, authConfirmed);
-  }, [authConfirmed, isLoaded, isSignedIn, source, userId]);
+    source.emit(session ? { id: session.user.id } : null, authConfirmed);
+  }, [authConfirmed, isLoaded, session, source]);
 
   return children;
 }

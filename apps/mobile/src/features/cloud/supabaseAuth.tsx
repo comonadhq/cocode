@@ -138,6 +138,7 @@ export function useAuth(options?: { readonly treatPendingAsSignedOut?: boolean }
   const userId = auth.session?.user.id ?? null;
   return {
     getToken: auth.getToken,
+    session: auth.session,
     isLoaded: treatPendingAsSignedOut || auth.isLoaded,
     isSignedIn: auth.isLoaded ? userId !== null : treatPendingAsSignedOut ? false : undefined,
     userId: auth.isLoaded ? userId : null,

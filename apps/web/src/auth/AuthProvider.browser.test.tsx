@@ -378,8 +378,8 @@ describe("AuthProvider Connect environment cleanup", () => {
     expect(activeAccount()).toBeNull();
 
     auth.relayEnvironmentsRemovable = true;
-    await auth.emitAuthChange("SIGNED_IN", sessionFor("third@example.com"));
-    await vi.waitFor(() => expect(activeAccount()).toBe("third@example.com"));
+    await auth.emitAuthChange("TOKEN_REFRESHED", sessionFor("second@example.com"));
+    await vi.waitFor(() => expect(activeAccount()).toBe("second@example.com"));
   });
 });
 
