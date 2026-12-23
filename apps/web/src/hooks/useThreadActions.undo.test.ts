@@ -88,11 +88,12 @@ const threadShell = vi.hoisted(() => {
 });
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
+const waitForThreadShell = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
   readThreadShell: () => (shellLoaded.current ? threadShell : null),
-  waitForThreadShell: async () => true,
+  waitForThreadShell,
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => {
@@ -204,6 +205,31 @@ describe("archive Undo", () => {
       }),
     );
   });
+});
+
+it("returns to an unarchived thread only after the shell lists it again", async () => {
+  router.state.matches = [
+    { params: { environmentId: target.environmentId, threadId: target.threadId } },
+  ];
+  await useThreadActions().archiveThread(target);
+  const asked = Promise.withResolvers<void>();
+  const listed = Promise.withResolvers<boolean>();
+  waitForThreadShell.mockImplementationOnce(() => {
+    asked.resolve();
+    return listed.promise;
+  });
+  const undone = currentUndo()();
+  await asked.promise;
+  expect(commands.unarchive).toHaveBeenCalledOnce();
+  expect(router.navigate).not.toHaveBeenCalled();
+  listed.resolve(true);
+  await undone;
+  expect(router.navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: target.environmentId, threadId: target.threadId },
+    }),
+  );
 });
 
 describe("archive navigation", () => {

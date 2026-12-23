@@ -120,7 +120,7 @@ function rotatedPages(input: {
   );
   if (laterPageCount === 0) return [];
   const count = Math.min(input.limit, laterPageCount);
-  const start = input.slot % laterPageCount;
+  const start = (input.slot * count) % laterPageCount;
   return Array.from({ length: count }, (_, index) => 2 + ((start + index) % laterPageCount));
 }
 

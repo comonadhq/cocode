@@ -72,6 +72,7 @@ import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import { useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { readAloudController } from "../../speech/readAloud";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 
@@ -1272,6 +1273,26 @@ describe("MessagesTimeline messages", () => {
     expect(screen.container.innerHTML).not.toContain("javascript:");
     await click(screen.button("Safe details"));
     expect((globalThis as { __cocodeXss?: number }).__cocodeXss).toBeUndefined();
+  });
+
+  it("reads a question round aloud from the text its rows were rendered from", async () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      readAloud: { ...DEFAULT_CLIENT_SETTINGS.readAloud, provider: "system" },
+    });
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    using toggle = vi.spyOn(readAloudController, "toggle").mockResolvedValue(undefined);
+    await using screen = await renderTimeline([
+      message("Q1. Which store?\na. Redis\nb. SQLite\n\n- Then I start.", { role: "assistant" }),
+    ]);
+    await click(screen.button("Read aloud"));
+    const spoken = requirePresent(toggle.mock.calls[0])[1];
+    const blocks = [...screen.container.querySelectorAll<HTMLElement>("[data-speech-start]")].map(
+      ({ dataset }) => spoken.slice(Number(dataset.speechStart), Number(dataset.speechEnd)),
+    );
+    expect(blocks).toEqual(["- Then I start."]);
   });
 
   const disclosureModes = ["inline", "delayed"];

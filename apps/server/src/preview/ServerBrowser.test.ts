@@ -10,7 +10,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { BrowserProfileId } from "@cocode/contracts/browserProfile";
-import { PreviewTabId } from "@cocode/contracts/preview";
+import { PreviewTabId, type PreviewViewportSetting } from "@cocode/contracts/preview";
 import type {
   PreviewAutomationResizeResult,
   PreviewAutomationSnapshot,
@@ -28,6 +28,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -451,6 +452,8 @@ const showDesktopTab = (tabId: string) => {
   shownDesktopTabs.add(tabId);
 };
 const releasedDesktopTabs: Array<string> = [];
+const desktopViewerSizes: Array<string | null> = [];
+const desktopViewerSizeOffers = new NodeEvents.EventEmitter();
 const threadProjects = new Map<ThreadId, ProjectId>();
 const projectBrowserProfileOverrides = new Map<ProjectId, BrowserProfileId>();
 let desktopConnectionStarted: PromiseWithResolvers<void> | null = null;
@@ -546,7 +549,11 @@ const dependencies = Layer.mergeAll(
         }),
       ),
     pointer: () => Effect.void,
-    viewerSize: () => Effect.void,
+    viewerSize: (_key, size) =>
+      Effect.sync(() => {
+        desktopViewerSizes.push(size && `${size.width}x${size.height}`);
+        desktopViewerSizeOffers.emit("offer");
+      }),
     turn: () => Effect.void,
   }),
   PreviewAgentActivity.layer,
@@ -680,6 +687,7 @@ beforeEach(() => {
   desktopDetachReady = Promise.withResolvers<void>();
   desktopReleased = Promise.withResolvers<void>();
   releasedDesktopTabs.length = 0;
+  desktopViewerSizes.length = 0;
   desktopConnections.length = 0;
 });
 
@@ -2891,6 +2899,7 @@ it.effect("preview_open reports a hidden desktop tab it reveals as visible", () 
       });
       const tabId = PreviewTabId.make(requirePresent(created.tabId));
       expect(created.visible).toBe(false);
+      expect(created.notVisibleReason).toContain("browser panel");
       yield* Effect.gen(function* () {
         let event;
         do event = yield* PubSub.take(events);
@@ -2907,6 +2916,7 @@ it.effect("preview_open reports a hidden desktop tab it reveals as visible", () 
       });
 
       expect(opened.visible).toBe(true);
+      expect(opened.notVisibleReason).toBeUndefined();
       expect(opened.tabs).toEqual([expect.objectContaining({ tabId, visible: true })]);
     }),
   ).pipe(Effect.provide(layer)),
@@ -3922,6 +3932,292 @@ it.effect(
         ).toEqual(["https://app-one.test/dashboard", "https://app-two.test/settings"]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a desktop tab offers its newest viewer's size only while the setting is fill", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      yield* Effect.yieldNow;
+      const first = yield* Scope.make();
+      const { tabId, viewer } = yield* openDesktopViewer.pipe(Scope.provide(first));
+      yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+      yield* viewer.input({
+        type: "viewport",
+        setting: { _tag: "freeform", width: 390, height: 844 },
+      });
+      yield* viewer.input({ type: "resize", width: 1000, height: 700 });
+      yield* viewer.input({ type: "viewport", setting: { _tag: "fill" } });
+      const second = yield* Scope.make();
+      yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Scope.provide(second));
+      yield* Scope.close(second, Exit.void);
+      yield* Scope.close(first, Exit.void);
+      expect(desktopViewerSizes).toEqual(["1200x900", null, "1000x700", "1000x700", null]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a desktop tab offers its viewer's size when the setting changes elsewhere", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manager = yield* Manager.PreviewManager;
+      yield* Effect.yieldNow;
+      const { tabId, viewer } = yield* openDesktopViewer;
+      yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+      const resize = (viewport: PreviewViewportSetting) =>
+        Effect.gen(function* () {
+          const offered = new Promise((resolve) => desktopViewerSizeOffers.once("offer", resolve));
+          yield* manager.resize({ threadId: scope.thread.threadId, tabId, viewport });
+          yield* Effect.promise(() => offered);
+        });
+      yield* resize({ _tag: "freeform", width: 390, height: 844 });
+      yield* viewer.input({ type: "resize", width: 1000, height: 700 });
+      yield* resize({ _tag: "fill" });
+      expect(desktopViewerSizes).toEqual(["1200x900", null, "1000x700"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a desktop tab stops using a viewer's size once that viewer releases control", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { viewer } = yield* openDesktopViewer;
+      yield* viewer.input({ type: "resize", width: 1200, height: 900 });
+      yield* viewer.input({ type: "releaseControl" });
+      expect(desktopViewerSizes).toEqual(["1200x900", null]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a paused viewer releases held input and keeps its control and size", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      yield* viewer.input({ type: "resize", width: 1000, height: 700 });
+      yield* viewer.input({
+        type: "mouse",
+        action: "down",
+        x: 40,
+        y: 50,
+        button: "left",
+        buttons: 1,
+      });
+      yield* viewer.input({ type: "key", action: "down", key: "Shift", code: "ShiftLeft" });
+      const context = requirePresent(contexts[0]);
+      const session = requirePresent(context.sessions.at(-1));
+      const dispatched = () =>
+        session.send.mock.calls.flatMap(([method, input]) =>
+          method.startsWith("Input.") ? [input] : [],
+        );
+      yield* Queue.clear(viewer.output);
+      session.send.mockClear();
+
+      yield* viewer.setPaused(true);
+      expect(dispatched()).toEqual([
+        { type: "keyUp", key: "Shift", code: "ShiftLeft" },
+        { type: "mouseReleased", button: "left", x: 40, y: 50, buttons: 0, clickCount: 1 },
+      ]);
+      expect((yield* Queue.clear(viewer.output)).filter((item) => item._tag === "control")).toEqual(
+        [],
+      );
+      expect(
+        yield* broker
+          .invoke<void>({ scope, tabId, operation: "press", input: { key: "Enter" } })
+          .pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "PreviewAutomationControlInterruptedError",
+        reason: "humanControl",
+      });
+
+      yield* viewer.setPaused(false);
+      yield* viewer.input({
+        type: "viewport",
+        setting: { _tag: "freeform", width: 390, height: 844 },
+      });
+      yield* viewer.input({ type: "viewport", setting: { _tag: "fill" } });
+      expect(context.page.viewportSize()).toEqual({ width: 1000, height: 700 });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a pending prompt keeps its dialogId across reconnects and the next prompt gets one",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { browser, broker, tabId } = yield* ready;
+        const page = requirePresent(contexts[0]).page;
+        const openPrompt = () =>
+          page.emit("dialog", {
+            type: () => "prompt",
+            message: () => "Enter token",
+            defaultValue: () => "initial",
+            accept: async () => undefined,
+            dismiss: async () => undefined,
+          });
+        const readDialogId = Effect.scoped(
+          Effect.gen(function* () {
+            const viewer = yield* browser.attachViewer(viewerInput(tabId, false));
+            const control = yield* Stream.fromQueue(viewer.output).pipe(
+              Stream.filter((item) => item._tag === "control"),
+              Stream.runHead,
+            );
+            return requirePresent(Option.getOrThrow(control).dialog).dialogId;
+          }),
+        );
+
+        openPrompt();
+        const firstId = yield* readDialogId;
+        expect(yield* readDialogId).toBe(firstId);
+
+        yield* broker.invoke({ scope, tabId, operation: "dialog", input: { accept: false } });
+        openPrompt();
+        expect(yield* readDialogId).not.toBe(firstId);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+const makeJpeg = (width: number, height: number) => {
+  const bytes = Buffer.alloc(17);
+  bytes.writeUInt16BE(0xffd8, 0);
+  bytes.writeUInt16BE(0xffc0, 2);
+  bytes.writeUInt16BE(11, 4);
+  bytes[6] = 8;
+  bytes.writeUInt16BE(height, 7);
+  bytes.writeUInt16BE(width, 9);
+  bytes[11] = 1;
+  bytes.writeUInt16BE(0xffd9, 15);
+  return bytes.toString("base64");
+};
+
+const interceptViewerStills = (respond: {
+  readonly capture: () => string;
+  readonly shrink: () => Promise<string>;
+}) => {
+  const context = requirePresent(contexts[0]);
+  const newCdpSession = context.newCDPSession.bind(context);
+  context.newCDPSession = async (target) => {
+    const cdp = await newCdpSession(target);
+    const send = requirePresent(cdp.send.getMockImplementation());
+    cdp.send.mockImplementation(async (method, input) => {
+      if (
+        method === "Page.captureScreenshot" &&
+        Predicate.hasProperty(input, "format") &&
+        input.format === "jpeg"
+      ) {
+        return { data: respond.capture() };
+      }
+      if (method === "Runtime.callFunctionOn") {
+        return { result: { value: await respond.shrink() } };
+      }
+      return send(method, input);
+    });
+    return cdp;
+  };
+};
+
+const nextFrame = (viewer: ServerBrowser.ServerBrowserViewer) =>
+  Stream.fromQueue(viewer.output).pipe(
+    Stream.filter((item) => item._tag === "frame"),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+  );
+
+it.effect("a stale settle still never replaces a newer live frame, and a crisp one follows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const staleShrink = Promise.withResolvers<string>();
+      const staleShrinkStarted = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(() => staleShrink.resolve("")));
+      const freshCrisp = makeJpeg(1280, 801);
+      let captures = 0;
+      interceptViewerStills({
+        capture: () => makeJpeg(2560, 1600 + ++captures),
+        shrink: () => {
+          if (captures !== 2) return Promise.resolve(freshCrisp);
+          staleShrinkStarted.resolve();
+          return staleShrink.promise;
+        },
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const viewer = yield* browser.attachViewer({
+        ...viewerInput(tabId, false),
+        maxWidth: 1280,
+        maxHeight: 800,
+        quality: 70,
+      });
+      yield* nextFrame(viewer);
+      yield* Queue.clear(viewer.output);
+      const session = requirePresent(requirePresent(contexts[0]).sessions.at(-1));
+      const stream = Effect.fnUntraced(function* (sessionId: number, label: string) {
+        const data = Buffer.from(label).toString("base64");
+        session.emit("Page.screencastFrame", { data, sessionId, metadata: {} });
+        const frame = yield* nextFrame(viewer);
+        yield* Effect.forkScoped(frame.ack);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(40));
+        return Buffer.from(frame.data).toString();
+      });
+
+      for (let frame = 1; frame <= 4; frame += 1) yield* stream(frame, `motion-${frame}`);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(205));
+      yield* Effect.promise(() => staleShrinkStarted.promise);
+      expect(yield* stream(5, "newer-live-frame")).toBe("newer-live-frame");
+      staleShrink.resolve(makeJpeg(1280, 800));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(205));
+
+      expect(Buffer.from((yield* nextFrame(viewer)).data).toString("base64")).toBe(freshCrisp);
+      expect(captures).toBe(3);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a paused viewer gets no frames and still keeps an idle agent tab open", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => now.mockRestore()));
+      const { browser, broker, tabId } = yield* ready;
+      const viewerScope = yield* Scope.fork(yield* Effect.scope);
+      const viewer = yield* browser
+        .attachViewer({ ...viewerInput(tabId, false), paused: true })
+        .pipe(Scope.provide(viewerScope));
+      const session = requirePresent(requirePresent(contexts[0]).sessions.at(-1));
+      session.emit("Page.screencastFrame", {
+        data: Buffer.from("paused").toString("base64"),
+        sessionId: 1,
+        metadata: {},
+      });
+      yield* broker.invoke({ scope, tabId, operation: "snapshot", input: {} });
+      expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 1 });
+      expect(session.send).not.toHaveBeenCalledWith("Page.startScreencast", expect.anything());
+      expect((yield* Queue.clear(viewer.output)).filter((item) => item._tag === "frame")).toEqual(
+        [],
+      );
+
+      now.mockReturnValue(31 * 60_000 + 1_000);
+      yield* TestClock.adjust("2 minutes");
+      const status = broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect((yield* status).tabId).toBe(tabId);
+      yield* viewer.setPaused(false);
+      yield* nextFrame(viewer);
+
+      yield* Scope.close(viewerScope, Exit.void);
+      now.mockReturnValue(62 * 60_000 + 1_000);
+      yield* TestClock.adjust("2 minutes");
+      expect(
+        yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "ServerBrowserTabNotFoundError" });
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 it.effect("[control:sync-fix-52822-viewer] resizes the screencast without losing control", () =>

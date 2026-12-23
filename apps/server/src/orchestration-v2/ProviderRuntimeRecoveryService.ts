@@ -751,36 +751,6 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      for (const request of requests) {
-        if (runtimeRequestDelivery(request) !== "mcp_tool_call") continue;
-        const node = projection.nodes.find((candidate) => candidate.id === request.nodeId);
-        if (node !== undefined && !runs.some((run) => run.id === node.runId)) {
-          events.push({
-            id: yield* allocateEventId(),
-            type: "node.updated",
-            threadId: projection.thread.id,
-            ...(node.runId === null ? {} : { runId: node.runId }),
-            nodeId: node.id,
-            occurredAt: now,
-            payload: { ...node, status: "cancelled", completedAt: now },
-          });
-        }
-        const item = (projection.turnItems ?? []).find(
-          (candidate) =>
-            candidate.type === "user_input_request" && candidate.requestId === request.id,
-        );
-        if (item !== undefined && !runs.some((run) => run.id === item.runId)) {
-          events.push({
-            id: yield* allocateEventId(),
-            type: "turn-item.updated",
-            threadId: projection.thread.id,
-            ...(item.runId === null ? {} : { runId: item.runId }),
-            nodeId: request.nodeId,
-            occurredAt: now,
-            payload: cancelledItem(item, now),
-          });
-        }
-      }
       for (const run of runs) {
         // A cancelled run is skipped by the next send. Keep an unbound worktree setup
         // retryable like Stop does, or that send would start in the project checkout.

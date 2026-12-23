@@ -323,6 +323,57 @@ it.layer(layerPolicy)("ManagedPolicy.load", (it) => {
     }),
   );
 
+  it.effect.each([
+    {
+      name: "a locked Claude home variable",
+      driver: "claudeAgent",
+      pin: { environment: [{ name: "CLAUDE_CONFIG_DIR", value: "/opt/claude-home" }] },
+      config: { homePath: "/home/me/.other-claude" },
+      locked: ["config.homePath", "environment.CLAUDE_CONFIG_DIR"],
+    },
+    {
+      name: "a locked Codex home variable",
+      driver: "codex",
+      pin: { environment: [{ name: "CODEX_HOME", value: "/opt/codex-home" }] },
+      config: { homePath: "/home/me/.codex-b", shadowHomePath: "/home/me/.codex-c" },
+      locked: [
+        "config.homePath",
+        "config.setupMode",
+        "config.shadowHomePath",
+        "environment.CODEX_HOME",
+      ],
+    },
+    {
+      name: "a locked OpenCode binary",
+      driver: "opencode",
+      pin: { binaryPath: "/opt/opencode" },
+      config: { serverUrl: "http://127.0.0.1:4096" },
+      locked: ["config.binaryPath", "config.serverUrl"],
+    },
+  ])("$name also owns the settings that bypass it", ({ driver, pin, config, locked }) =>
+    Effect.gen(function* () {
+      const kind = ProviderDriverKind.make(driver);
+      const instanceId = ProviderInstanceId.make(driver);
+      const policy = yield* loadFrom(
+        JSON.stringify({
+          ...base,
+          limits: { providers: { instances: { [driver]: { locked: true, ...pin } } } },
+        }),
+      );
+      assert.sameMembers(
+        [...(policy.summary?.limits?.providers?.lockedInstanceFields?.[kind] ?? [])],
+        locked,
+      );
+      const effective = policy.providers.applyLimits({
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: { [instanceId]: { driver: kind, config } },
+      }).providerInstances[instanceId]?.config;
+      for (const value of Object.values(config)) {
+        assert.notInclude(JSON.stringify(effective), value);
+      }
+    }),
+  );
+
   it.effect("tells clients which drivers run and which instance fields are locked", () =>
     Effect.gen(function* () {
       const everyDriver = BUILT_IN_DRIVERS.map((driver) => driver.driverKind);

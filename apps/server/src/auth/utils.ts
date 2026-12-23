@@ -3,8 +3,6 @@ import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
 } from "@cocode/contracts/auth";
-import { PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES } from "@cocode/contracts/chatAttachment";
-import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts/environment";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
@@ -218,30 +216,6 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
     (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
     !isForwarded(request)
   );
-}
-
-export function directUploadCapability(
-  request: AuthRequestMetadata,
-): ExecutionEnvironmentCapabilities["fileAttachments"] {
-  const { headers } = request;
-  if (headers["cf-ray"] !== undefined || headers.forwarded !== undefined) return undefined;
-  const peer = readRemoteAddressFromSource(request.source);
-  if (!peer) return undefined;
-  const local = isLoopbackIpAddress(peer);
-  const forwarded = headers["x-forwarded-for"];
-  const maxUploadBytes = PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
-  if (forwarded !== undefined) {
-    // Tailscale Serve appends its peer to X-Forwarded-For on a loopback connection.
-    const client = normalizeIpAddress(forwarded.split(",").at(-1));
-    if (!local || !client || !NodeNet.isIP(client)) return undefined;
-    return isTailnetHost(client) || isSharedAddressSpaceHost(client)
-      ? { maxUploadBytes }
-      : undefined;
-  }
-  if (local) return { maxUploadBytes };
-  return isTailnetHost(peer) || isSharedAddressSpaceHost(peer)
-    ? { maxUploadBytes, tailscalePeer: true }
-    : undefined;
 }
 
 export function deriveAuthClientMetadata(input: {

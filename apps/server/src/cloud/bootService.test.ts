@@ -311,7 +311,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                         platform === "win32"
                           ? "cocode-task.xml"
                           : platform === "darwin"
-                            ? "com.cocode.cocode.service.plist"
+                            ? BootService.BOOT_SERVICE_PLIST_FILE
                             : "cocode.service",
                     }
                   : {}),

@@ -263,7 +263,11 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
           const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
           yield* rebuildProjections(dbPath);
           const openDatabase = NodeSqliteClient.layer({ filename: dbPath });
-          yield* Effect.gen(function* () {
+          const readMetadata = Effect.flatMap(
+            SqlClient.SqlClient,
+            (sql) => sql`SELECT * FROM orchestration_v2_projection_metadata ORDER BY rowid`,
+          );
+          const metadata = yield* Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
             yield* sql`PRAGMA auto_vacuum = NONE`;
             yield* sql`VACUUM`;
@@ -274,6 +278,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
               occurred_at, actor_kind, payload_json, metadata_json, application_event_version
             ) SELECT 'unprojected-' || n, 'thread', 'thread', n, 'thread.visited',
               '2026-10-17', 'server', '{}', '{}', 2 FROM history`;
+            return yield* readMetadata;
           }).pipe(Effect.provide(openDatabase));
 
           const target = yield* maintenance.inspect(dbPath);
@@ -285,10 +290,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
             assert.deepEqual(yield* sql`SELECT COUNT(*) AS events FROM orchestration_events`, [
               { events: 3 },
             ]);
-            assert.deepEqual(
-              yield* sql`SELECT projection_name FROM orchestration_v2_projection_metadata`,
-              [{ projection_name: "thread-projections" }],
-            );
+            assert.deepEqual(yield* readMetadata, metadata);
           }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true })));
         }),
     );

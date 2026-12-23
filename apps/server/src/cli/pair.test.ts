@@ -79,6 +79,10 @@ describe("pair tailscale local target", () => {
     expect(
       resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://[fd7a:115c::1]:5733/" }),
     ).toEqual({ localPort: 5_733, localHost: "[fd7a:115c::1]" });
+    expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://[::1]:5733/" })).toEqual({
+      localPort: 5_733,
+      localHost: "[::1]",
+    });
   });
 });
 
@@ -294,7 +298,7 @@ describe("cocode pair", () => {
             }),
           });
           let magicDnsProbeCount = 0;
-          yield* captureStdout(
+          const published = yield* captureStdout(
             runCli(["pair", "--base-dir", baseDir, "--tailscale"]).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(HostProcess.Platform, "linux"),
@@ -306,6 +310,10 @@ describe("cocode pair", () => {
                   : Response.json(testDescriptor);
               }),
             ),
+          );
+          assert.include(
+            published,
+            "Remove it with `tailscale serve --https=443 --set-path=/ off`.",
           );
           const persisted = JSON.parse(NodeFS.readFileSync(provenancePath, "utf8")) as {
             readonly routes: ReadonlyArray<{
@@ -441,6 +449,50 @@ describe("cocode pair", () => {
           }),
         ),
       ).pipe(Effect.provide(layerCliRuntime)),
+  );
+
+  it.effect("refuses --tailscale before it changes Serve when the policy keeps clients local", () =>
+    withDescriptorServer((origin) =>
+      Effect.gen(function* () {
+        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-pair-policy-"));
+        const policyPath = NodePath.join(baseDir, "policy.json");
+        NodeFS.writeFileSync(
+          policyPath,
+          JSON.stringify({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { clients: ["desktop", "local-browser"] },
+          }),
+        );
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: Number(new URL(origin).port),
+          }),
+        });
+
+        const error = yield* provideCliTestLayers(
+          runCli(["pair", "--base-dir", baseDir, "--tailscale"]).pipe(
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.die("tailscale must not run")),
+            ),
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { COCODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
+              ),
+            ),
+            Effect.flip,
+          ),
+        );
+
+        assert.include(
+          String(error),
+          "Example Corp's policy does not allow remote clients, so Tailscale Serve cannot be turned on.",
+        );
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("mints a token and prints a QR pairing URL for a live server", () =>

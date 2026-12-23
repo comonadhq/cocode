@@ -27,6 +27,14 @@ it.effect("accepts legacy nightly tags when selecting the previous nightly", () 
   }),
 );
 
+it.effect("orders nonnumeric prerelease identifiers lexically by ASCII value", () =>
+  Effect.gen(function* () {
+    const previous = yield* resolvePreviousReleaseTag("stable", "v1.0.0", ["v1.0.0-B", "v1.0.0-a"]);
+
+    assert.equal(previous, "v1.0.0-a");
+  }),
+);
+
 it.effect("keeps preview tags in their own series", () =>
   Effect.gen(function* () {
     const previous = yield* resolvePreviousReleaseTag("preview", "v1.2.0-preview.20260620.2", [

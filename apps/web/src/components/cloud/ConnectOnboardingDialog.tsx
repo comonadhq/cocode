@@ -39,7 +39,10 @@ import {
 } from "~/state/session";
 import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { ManagedControl } from "../ManagedPolicy";
-import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
+import {
+  CloudEnvironmentConnectRows,
+  RemoteEnvironmentRowsSkeleton,
+} from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -442,6 +445,7 @@ function DevicesStep() {
   const savedEnvironments = environments.filter(
     (environment) => environment.entry.target._tag !== "PrimaryConnectionTarget",
   );
+  const [discoveryReady, setDiscoveryReady] = useState(false);
 
   return (
     <div className="overflow-hidden rounded-lg border">
@@ -449,13 +453,19 @@ function DevicesStep() {
         primaryEnvironmentId={primaryEnvironment?.environmentId ?? null}
         savedEnvironments={savedEnvironments}
         showSavedEnvironments
+        refreshWhileEmpty
+        onDiscoveryReady={() => setDiscoveryReady(true)}
         empty={
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            <T>
-              No other environments are published to your account yet. Publish one from another
-              device and it will show up here.
-            </T>
-          </p>
+          discoveryReady ? (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+              <T>
+                No other environments are published to your account yet. Publish one from another
+                device and it will show up here.
+              </T>
+            </p>
+          ) : (
+            <RemoteEnvironmentRowsSkeleton />
+          )
         }
       />
     </div>

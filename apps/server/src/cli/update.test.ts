@@ -634,7 +634,7 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
       yield* withoutTerminals;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode update " });
       const version = packageJson.version;
       const runtime = pinnedRuntimePaths(path, baseDir, version, "linux");
       yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
@@ -713,6 +713,7 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
         output,
         `Background service still running the version before ${version}. Run \`cocode service restart\` when you are ready to switch it to ${version}.`,
       );
+      assert.include(output, `  Run '${runtime.entryPath}'`);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),

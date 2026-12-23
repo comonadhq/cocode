@@ -34,7 +34,7 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
-  "@cocode/evals": ["cocode"],
+  "@cocode/evals": ["cocode", "@cocode/client-runtime", "@cocode/mobile", "@cocode/web"],
   "@cocode/provider-pi": ["@cocode/client-runtime"],
   "@cocode/scripts": [
     "@cocode/desktop",

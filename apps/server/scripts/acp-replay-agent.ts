@@ -110,7 +110,7 @@ function stableStringify(value: unknown): string {
 }
 
 function expandExpectedString(value: string): string {
-  return value.replaceAll("<workspace>", replayWorkspace);
+  return value.replaceAll("<workspace>", () => replayWorkspace);
 }
 
 function normalizeProductName(value: string): string {

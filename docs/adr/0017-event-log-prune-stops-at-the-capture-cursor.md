@@ -22,6 +22,9 @@ The model treats projections as current at every append, because `EventSink` com
 When the mark is at least `RETAINED_EVENT_HISTORY` (1 day) old, a pass prunes through it. Then the pass writes a new mark at the head.
 So the log always keeps the last 24 to 48 hours.
 
+The event sink also deletes `provider-session.updated` rows that a newer row of the same session replaces. It deletes them in the transaction that inserts the newer row.
+A client that resumes reads the newer row, so it gets the current session state. Capture does not read this event type.
+
 A pass keeps v1 rows, `thread.created`, `run.updated` rows with status `running` and the newest row of each stream. It also keeps the rows referenced by a live receipt's `[first_event_sequence, result_sequence]` range and each prompt anchor that a kept row references.
 The legacy pass deletes the v1 events and the receipts of threads that the importer finished via the partial legacy-receipt index. V2 receipt pruning (`thread.visit` at 1 day, other v2 receipts at 30 days) and atomic bounded replay are governed by [ADR 0029](./0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md).
 

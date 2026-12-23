@@ -11,6 +11,7 @@ import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import * as RelayDb from "../db.ts";
 import { relayAgentActivityRows, relayEnvironmentLinks } from "../persistence/schema.ts";
+import { MAX_AGENT_ACTIVITY_ROW_TTL_MS } from "./agentActivityPayloads.ts";
 
 export class AgentActivityRowUpsertPersistenceError extends Schema.TaggedError<AgentActivityRowUpsertPersistenceError>()(
   "AgentActivityRowUpsertPersistenceError",
@@ -25,17 +26,18 @@ export class AgentActivityRowUpsertPersistenceError extends Schema.TaggedError<A
   }
 }
 
-export class AgentActivityRowPruneTerminalPersistenceError extends Schema.TaggedError<AgentActivityRowPruneTerminalPersistenceError>()(
-  "AgentActivityRowPruneTerminalPersistenceError",
+export class AgentActivityRowPrunePersistenceError extends Schema.TaggedError<AgentActivityRowPrunePersistenceError>()(
+  "AgentActivityRowPrunePersistenceError",
   {
-    updatedBefore: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to prune terminal agent activity rows updated before ${this.updatedBefore}.`;
+    return "Failed to prune finished and expired agent activity rows.";
   }
 }
+
+const TERMINAL_ROW_RETENTION_MINUTES = 30;
 
 // A row remembers a proof for one to two windows. A window must outlast a proof, which the relay
 // accepts for up to seven minutes: five plus a minute of clock tolerance each way.
@@ -67,9 +69,7 @@ export class AgentActivityRows extends Context.Service<
       readonly state: RelayAgentActivityState | null;
       readonly proofJti: string;
     }) => Effect.Effect<boolean, AgentActivityRowUpsertPersistenceError>;
-    readonly pruneTerminal: (input: {
-      readonly updatedBefore: string;
-    }) => Effect.Effect<void, AgentActivityRowPruneTerminalPersistenceError>;
+    readonly prune: Effect.Effect<void, AgentActivityRowPrunePersistenceError>;
     readonly listForUser: (input: {
       readonly userId: string;
     }) => Effect.Effect<
@@ -150,37 +150,41 @@ const make = Effect.gen(function* () {
       return written.length > 0;
     }),
 
-    pruneTerminal: Effect.fn("relay.agent_activity_rows.prune_terminal")(function* (input) {
-      yield* Effect.annotateCurrentSpan({
-        "relay.agent_activity_prune.before": input.updatedBefore,
-      });
+    prune: Effect.gen(function* () {
       const now = yield* DateTime.now;
+      const terminalBefore = DateTime.formatIso(
+        DateTime.subtract(now, { minutes: TERMINAL_ROW_RETENTION_MINUTES }),
+      );
+      const expiredBefore = DateTime.formatIso(
+        DateTime.subtract(now, { milliseconds: MAX_AGENT_ACTIVITY_ROW_TTL_MS }),
+      );
+      yield* Effect.annotateCurrentSpan({
+        "relay.agent_activity_prune.terminal_before": terminalBefore,
+        "relay.agent_activity_prune.expired_before": expiredBefore,
+      });
       const proofsExpiredBefore =
         Math.floor(now.epochMilliseconds / 1_000) - 2 * PROOF_WINDOW_SECONDS;
-      yield* db
-        .delete(relayAgentActivityRows)
-        .where(
-          and(
-            sql`(${relayAgentActivityRows.stateJson} ->> 'phase' IN ('completed', 'failed') or jsonb_typeof(${relayAgentActivityRows.stateJson}) = 'null')`,
-            lt(relayAgentActivityRows.updatedAt, input.updatedBefore),
-            // `updatedAt` is the state's own time, so a just-published row can already look old.
-            // Keep it until every proof in its window has expired, or one could be replayed.
-            or(
-              isNull(relayAgentActivityRows.proofWindowStart),
-              lt(relayAgentActivityRows.proofWindowStart, proofsExpiredBefore),
+      yield* db.delete(relayAgentActivityRows).where(
+        and(
+          or(
+            and(
+              sql`(${relayAgentActivityRows.stateJson} ->> 'phase' IN ('completed', 'failed') or jsonb_typeof(${relayAgentActivityRows.stateJson}) = 'null')`,
+              lt(relayAgentActivityRows.updatedAt, terminalBefore),
             ),
+            lt(relayAgentActivityRows.updatedAt, expiredBefore),
           ),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new AgentActivityRowPruneTerminalPersistenceError({
-                updatedBefore: input.updatedBefore,
-                cause,
-              }),
+          // `updatedAt` is the state's own time, so a just-published row can already look old.
+          // Keep it until every proof in its window has expired, or one could be replayed.
+          or(
+            isNull(relayAgentActivityRows.proofWindowStart),
+            lt(relayAgentActivityRows.proofWindowStart, proofsExpiredBefore),
           ),
-        );
-    }),
+        ),
+      );
+    }).pipe(
+      Effect.mapError((cause) => new AgentActivityRowPrunePersistenceError({ cause })),
+      Effect.withSpan("relay.agent_activity_rows.prune"),
+    ),
 
     listForUser: Effect.fn("relay.agent_activity_rows.list_for_user")(function* (input) {
       return yield* db

@@ -51,6 +51,11 @@ describe("assistant citation references", () => {
     expect(serializeAssistantCitation(legacyCitation)).toBe(`[Assistant quote](${legacyHref})`);
   });
 
+  it.each([".", ".."])("round-trips the dot-segment thread ID %s", (id) => {
+    const dotted = { ...citation, threadId: ThreadId.make(id) };
+    expect(parseAssistantCitationHref(formatAssistantCitationHref(dotted))).toStrictEqual(dotted);
+  });
+
   it("round-trips complete quote data without a server origin", () => {
     const href = formatAssistantCitationHref(citation);
     expect(parseAssistantCitationHref(href)).toEqual(citation);

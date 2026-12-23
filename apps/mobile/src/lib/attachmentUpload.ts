@@ -22,7 +22,11 @@ import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
-import { environmentSession, readEnvironmentScope } from "../state/session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  readEnvironmentScopeDenied,
+} from "../state/session";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
 import {
@@ -238,7 +242,9 @@ async function uploadFileBytes(
       });
     }
     if (signal.aborted) return;
-    requireUploadAccess(environmentId);
+    if (readEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope)) {
+      throw translatableError(msg("This connection cannot upload attachments."));
+    }
     // Native uploads to an origin that stopped accepting connections can hang without rejecting.
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
     const armStallCheck = () => {

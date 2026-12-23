@@ -741,6 +741,7 @@ export function BrowserExtensionsSetting() {
           <div className="min-w-52 flex-1">
             <Input
               nativeInput
+              dir="ltr"
               size="sm"
               aria-label={gt`Chrome Web Store URL or ID`}
               placeholder={gt`Chrome Web Store URL or extension ID`}
@@ -802,6 +803,7 @@ export function BrowserExtensionsSetting() {
             <div className="min-w-52 flex-1">
               <Input
                 nativeInput
+                dir="ltr"
                 size="sm"
                 aria-label={gt`Server unpacked extension path`}
                 placeholder={gt`Unpacked extension directory on server`}

@@ -196,7 +196,7 @@ export const resolveTailscaleLocalTarget = (
       return new DevServerNotProxiableError({ devUrl: state.devUrl });
     }
     const localPort = devUrl.port.length > 0 ? Number.parseInt(devUrl.port, 10) : 80;
-    return isLoopbackHost(devUrl.hostname)
+    return devUrl.hostname !== "[::1]" && isLoopbackHost(devUrl.hostname)
       ? { localPort }
       : { localPort, localHost: devUrl.hostname };
   }
@@ -472,7 +472,7 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
         }),
       );
     notes.push(
-      `Tailscale Serve now maps ${baseUrl} to this server and persists across restarts. Remove it with \`tailscale serve --https=${String(input.servePort)} off\`.`,
+      `Tailscale Serve now maps ${baseUrl} to this server and persists across restarts. Remove it with \`tailscale serve --https=${String(input.servePort)} --set-path=/ off\`.`,
     );
 
     const probed = yield* awaitEnvironmentDescriptor(baseUrl);

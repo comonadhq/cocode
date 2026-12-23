@@ -473,8 +473,10 @@ it.effect.each(
       }
       assert.equal(started.length, 2);
       assert.equal(started[1]?.message.messageId, messageId);
-      if (mailbox) assert.include(started[1]?.message.text ?? "", String(taskId));
-      else assert.equal(started[1]?.message.text, "fix the popover");
+      assert.equal(
+        started[1]?.message.text,
+        mailbox ? 'Delegated task "Background test" [completed] (…lbox):\ndone' : "fix the popover",
+      );
       assert.deepEqual(started[1]?.message.attachments, [
         {
           type: "image",

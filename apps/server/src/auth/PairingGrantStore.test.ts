@@ -116,6 +116,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
       }).pipe(Effect.provide(layerPairingGrantStore())),
   );
 
+  it.effect.each(["-", " "])("accepts a peer link code grouped with %j", (separator) =>
+    Effect.gen(function* () {
+      const store = yield* PairingGrantStore.PairingGrantStore;
+      const issued = yield* store.issueOneTimeToken({ peerLinkAccess: "auto" });
+      const grouped = (issued.credential.match(/.{1,4}/g) ?? []).join(separator).toLowerCase();
+      expect((yield* store.consume(grouped, { peerLinkAccess: "auto" })).method).toBe(
+        "one-time-token",
+      );
+      expect(
+        (yield* Effect.flip(store.consume(issued.credential, { peerLinkAccess: "auto" })))._tag,
+      ).toBe("UnknownBootstrapCredentialError");
+    }).pipe(Effect.provide(layerPairingGrantStore())),
+  );
+
   it.effect("atomically consumes a one-time token when multiple requests race", () =>
     Effect.gen(function* () {
       const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;

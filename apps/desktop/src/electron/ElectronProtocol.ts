@@ -160,8 +160,7 @@ const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
   if (assetPath !== root && !assetPath.startsWith(root + path.sep)) {
     return new Response(null, { status: 404 });
   }
-  const mayFallbackToIndex =
-    path.extname(assetPath) === "" || request.headers.get("accept")?.includes("text/html") === true;
+  const mayFallbackToIndex = path.extname(assetPath) === "" || isDocumentRequest(request);
   let filePath = assetPath;
   if (mayFallbackToIndex) {
     const stat = yield* fileSystem.stat(assetPath).pipe(Effect.orElseSucceed(() => null));

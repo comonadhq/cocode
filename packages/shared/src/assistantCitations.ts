@@ -61,7 +61,7 @@ export function parseAssistantCitationHref(href: string): AssistantCitation | nu
   }
   try {
     const url = new URL(href);
-    const parts = url.pathname.slice(1).split("/");
+    const parts = href.slice(CITATION_HREF_PREFIX.length).replace(/\?.*$/s, "").split("/");
     if (
       url.protocol !== CITATION_PROTOCOL ||
       url.hostname !== "v1" ||

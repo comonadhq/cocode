@@ -788,6 +788,68 @@ it.effect(
     ),
 );
 
+it.effect.each([
+  {
+    name: "a /compact message",
+    args: ["/compact"],
+    launch: { title: "/compact", generateTitle: true },
+  },
+  {
+    name: "a /compact message with --title",
+    args: ["/compact", "--title", "/compact"],
+    launch: { title: "/compact" },
+  },
+  { name: "an ordinary message", args: ["Fix the build"], launch: { title: "Fix the build" } },
+])("start asks for a generated title only when no one chose one: $name", ({ args, launch }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-thread-title-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const project = {
+      id: ProjectId.make("project-1"),
+      title: "Project",
+      workspaceRoot: path.join(baseDir, "workspace"),
+    };
+    const launches: Array<Readonly<Record<string, unknown>>> = [];
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "start",
+      project.id,
+      ...args,
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      provideToolSession((tool, input) => {
+        if (tool === "cocode_project_list") {
+          return Effect.succeed({ structuredContent: { projects: [project], nextCursor: null } });
+        }
+        launches.push(input);
+        return Effect.succeed({
+          structuredContent: { threadId, projectId: project.id, runId: null },
+        });
+      }),
+    );
+    assert.deepStrictEqual(launches, [{ projectId: project.id, message: args[0], ...launch }]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { COCODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 /** Answers each tool call with the next scripted response for that tool. */
 const scriptedTools = (script: Record<string, Array<unknown>>) => {
   const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];

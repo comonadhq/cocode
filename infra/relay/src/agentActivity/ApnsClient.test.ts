@@ -5,6 +5,7 @@ import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { RelayAgentActivityAggregateState } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -74,6 +75,33 @@ describe("ApnsClient", () => {
             sound: "default",
           },
         },
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps a waiting card current, and lets a working one go stale without its host", () =>
+    Effect.gen(function* () {
+      const apns = yield* ApnsClient.ApnsClient;
+      const staleDate = (
+        phases: ReadonlyArray<RelayAgentActivityAggregateState["activities"][number]["phase"]>,
+      ) =>
+        apns.makeLiveActivityRequest({
+          event: "update",
+          token: "token",
+          state: {
+            ...state,
+            activities: phases.map((phase) => ({ ...requirePresent(state.activities[0]), phase })),
+          },
+          nowEpochSeconds: 0,
+          nowIso: DateTime.formatIso(now),
+        }).payload;
+
+      expect(staleDate(["waiting_for_input"])).toMatchObject({
+        aps: { "stale-date": 24 * 60 * 60 },
+      });
+      expect(staleDate(["running"])).toMatchObject({ aps: { "stale-date": 10 * 60 } });
+      expect(staleDate(["waiting_for_approval", "running"])).toMatchObject({
+        aps: { "stale-date": 10 * 60 },
       });
     }).pipe(Effect.provide(layerTest)),
   );

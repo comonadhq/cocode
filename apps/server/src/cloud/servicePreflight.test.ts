@@ -21,6 +21,7 @@ import {
 } from "../persistence/Migrations.ts";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { BOOT_SERVICE_LAUNCHD_LABEL } from "./bootService.ts";
 import { runServicePreflight, runStagedServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
@@ -107,6 +108,26 @@ it.each([
 
   expect(result.status).toBe(status);
   if (result.status === "blocked") expect(result.reason).toContain("`cocode update --yes`");
+});
+
+it.each([
+  ["0.1.17", "blocked"],
+  ["0.1.29", "blocked"],
+  ["0.1.30", "ready"],
+  ["0.1.33", "ready"],
+  [null, "blocked"],
+] as const)("a remote update under the %s launcher is %s", (runningLauncherVersion, status) => {
+  const result = runServicePreflight({
+    databasePath: "/missing/state.sqlite",
+    launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+    trial: { ...noMemory, platform: "darwin", runningLauncherVersion },
+    version: "9.8.7",
+  });
+
+  expect(result.status).toBe(status);
+  if (result.status === "blocked") {
+    expect(result.reason).toContain(`launchctl bootout gui/$(id -u)/${BOOT_SERVICE_LAUNCHD_LABEL}`);
+  }
 });
 
 const makeDatabase = Effect.fn("makeDatabase")(function* () {

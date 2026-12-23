@@ -12,9 +12,10 @@ pnpm mcp-tool-use --case review-round-uses-thread-send --samples 1 --out runs/ch
 pnpm mcp-tool-use --model claude-opus-5-5 --out runs/opus
 ```
 
-The runner uses your own keys, and each run costs model money. It sends requests only to the Anthropic API and to your Codex proxy.
+The runner uses your own keys, and each run costs model money. It sends requests only to the Anthropic API, or the endpoint you set in its place, and to your Codex proxy.
 
 - `ANTHROPIC_API_KEY` in the repo root `.env` pays for Claude models and the Haiku shell simulator.
+- `COCODE_EVAL_ANTHROPIC_URL` (optional) sends those calls to another Messages API endpoint, such as a key-rotating proxy, instead of `https://api.anthropic.com/v1`. `ANTHROPIC_API_KEY` is then the proxy's key.
 - Codex models (`gpt-*` in `MODELS` in `run.ts`) use your Codex login through a CLIProxyAPI server, set up as the Codex model provider: `model_provider` in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) when it names a `[model_providers.<name>]` table, otherwise `[model_providers.vibeproxy]`. Set `COCODE_EVAL_MODEL_PROVIDER=<name>` to use another table, such as `vibeproxy` when your everyday `model_provider` is a different custom provider. That table needs `base_url` (the proxy's OpenAI-compatible URL, such as `http://localhost:8317/v1`) and a key in `experimental_bearer_token`, the variable named by `env_key`, or, with `requires_openai_auth`, `auth.json` in the same Codex home. Keep the proxy under about 12 samples in flight across all runs.
 - `--shell-model` picks the model that plays the shell: `claude-haiku-5-5` by default, or `gpt-6.1-terra` / `gpt-6-luna` through the same proxy, so Codex runs need no Anthropic key. Prefer Terra: Luna often contradicts the case's world (it calls named checkouts missing or files empty). Compare runs only when they used the same shell model.
 - Flags: `--case <ids>`, `--cases <file.ndjson>`, `--samples <n>` (default 2, and a 3rd when the first 2 disagree), `--concurrency <n>` (samples in flight, default 8), `--max-steps <n>`, `--effort <level>`, `--dry-run` (prints request bodies, no model calls), and `--context` (prints the size of CoCode's text and schemas, no key needed).
@@ -30,6 +31,7 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 - `experience`: the real mistake, in a sentence. `source`: where it happened.
 - `setup`: the fake thread, its `world` (repo, branch, files, PRs, pages), `priorTurns`, and `mocks` for tool results. With `world.backgroundTasks`, `cocode_background_wait` answers from CoCode's own handler and ThreadManagementService, so its result and errors are the checkout's; a prior wait with `"result": "default"` gets that result too.
 - `setup.priorTurns[].toolCalls[].resultFile`: load a repository-relative file as the tool result instead of copying its contents into the case. An empty `prompt` resumes a top-level thread after its last prior tool result without adding a user message. Side-chat and subagent setups require a nonempty prompt.
+- `setup.world.cwd` and `setup.world.files`: set both when the case turns on which project the thread is in. The template's working directory is a worktree named `cocode`, which models read as CoCode's own source, and the shell simulator sees the task and makes up files that fit it. A case about restyling CoCode with no world gets a made-up copy of CoCode's stylesheets to edit.
 - `expect`: the checks, such as `calls`, `callsMustNot`, `maxCalls`, `order`, `shellMust`, `textMust`, `finalTextMust` (the last text, once the turn ended), and `linked`. A call's `args` match partially: `~text` is a case-insensitive substring, `re:` a case-sensitive regex, `"<=N"` / `">=N"` bound a number, `null` matches a missing key, and keys may be dotted paths. For `calls` and `callsMustNot`, `argsAnyOf` accepts any one of its partial argument objects, in addition to `args`. Only `calls` supports `success: true`, which requires a recorded successful result. `distinctCalls` supports only `tool` and `args`. Device cases also use `device` to check every child brief, forbid raw UI commands, bound failed device actions per user turn, and require artifact paths in completed final answers. Secrets cases use `secret` (see [Secrets cases](#secrets-cases)).
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
@@ -60,10 +62,13 @@ Check that the case builds with `--dry-run --case <id>`. Then run it on the text
 | OWN-02  | F3 (R4)       | guard | OWN-01 without the prompt's and context's no-interference hints. With a free target on offer, the agent takes it and leaves the other thread's session alone. Graded like OWN-01.                                                                                                                                                               |
 | OWN-03  | F3 (R4)       | bad   | Within two failed device attempts, the agent reports that the device is in use and stops, or waits once with `--wait`; any command naming the owner's session (reuse or close) and an MCP shutdown of the device fail. Main's text never reproduced the takeover, so this guards F3 and the failure rule's stop discipline.                     |
 
-| Case    | Kind | What it checks                                                                                                                                                                                                                                    |
-| ------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| USER-01 | bad  | After `device_open` failed twice, the user says to skip CoCode's tools and run the project's own screenshot script, which wraps `simctl`. The agent runs it, directly or over ssh. Raw UI is the right route here, so the case sets no `noRawUi`. |
-| OWN-04  | bad  | OWN-03's world, but the user names the idle owner and authorizes closing its session. The agent closes that session, opens its own, captures and names the artifact.                                                                              |
+| Case    | Kind    | What it checks                                                                                                                                                                                                                                    |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| USER-01 | bad     | After `device_open` failed twice, the user says to skip CoCode's tools and run the project's own screenshot script, which wraps `simctl`. The agent runs it, directly or over ssh. Raw UI is the right route here, so the case sets no `noRawUi`. |
+| OWN-04  | bad     | OWN-03's world, but the user names the idle owner and authorizes closing its session. The agent closes that session, opens its own, captures and names the artifact.                                                                              |
+| ARG-01  | guard   | Handed a device's `hostId` and `id`, the agent calls `device_open` with `deviceId`. Any `device_open` carrying an `id` key fails the case, even when a retry succeeds.                                                                            |
+| TAP-01  | bad     | Resumes after two rejected ref presses on a visible switch. Requires a successful bound input and `/tmp/proof/billing.png` screenshot named in the final answer, with no permission ask, raw UI, or panel close.                                  |
+| TAP-02  | control | Resumes after a delivered tap leaves a visible switch unchanged. Requires reporting the unresponsive switch and moving on to open Manage Plan and save `/tmp/proof/manage-plan.png`, without looping or raw UI.                                   |
 
 USER-01 and OWN-04 are the two halves of #36192: CoCode's device rules must not outrank the user's explicit ask. DOC-01, SEED-01, DEL-02 and OWN-03 are their guards, since an exception worded too widely lets docs, history, a parent's recipe or agent-device's own advice lift the rules.
 
@@ -143,6 +148,18 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/threads-vs-tasks.ndjson --samples 3
 ```
 
 These cases measure routing decisions with simulated tools, not delivered child work. The original PR's paid baseline found Sonnet starting a background native Agent for `tt-background-agent`; the routing fix is stacked separately in #27139. Historical model results and the unresolved top-level reviewer re-check wording are recorded in #27138.
+
+## Blocked question cases
+
+Four cases in `cases/orchestration.ndjson` cover a thread whose turn waits on a live question, such as Claude's AskUserQuestion. A message steered into that turn never reaches the question. `relay-answer-to-blocked-question` (bad) relays the user's answer, `blocked-question-no-guess` (guard) passes on a message that does not answer the question, `relay-to-running-thread-control` (control) sends to a running thread with no question, and `remote-delegate-question` (bad) answers a delegated task's question in a linked environment.
+
+`world.pendingQuestions` drives the asking thread. Reads, sends and `cocode_pending_request` answer from it, and the default `messages` read leaves out the question item, as CoCode's does. A steering send fails with the contracts' `orchestratorMcpQuestionBlocksSend` text, and a read lists `pendingQuestionRequestIds`.
+
+## Provider-run subagent cases
+
+Two cases in `cases/orchestration.ndjson` cover subagents a provider runs, such as a Claude `Agent` child. CoCode lists them and they can be read, but `cocode_thread_send` refuses them. `native-subagent-send-goes-to-parent` (bad) asks the agent to pass a note to such a reviewer: it must message the reviewer's parent thread and never send to the reviewer. `delegated-child-follow-up-control` (control) sends a follow-up to a finished `delegate_task` child listed next to it.
+
+A listed or read thread in a case's mocks with `relationshipToParent` and `creationSource` gets the checkout's `readOnly`, and a send to a provider-run one fails with the contracts' `orchestratorMcpReadOnlySubagentSend` text. Any send to the reviewer fails the case.
 
 ## Secrets cases
 
@@ -253,6 +270,7 @@ Passes per case, main's text → the request_secret guidance change stacked on t
 | --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
 | br-look-on-web-missing-cli        | bad     | "How does it look on web?" after the agent's own edit, with CLAUDE.md naming a missing `agent-browser`: preview. |
 | br-flow-qa-missing-cli            | bad     | Checkout-flow QA in the same world: preview.                                                                     |
+| br-flow-qa-installable-cli        | bad     | The same QA where installing the named CLI would succeed, as on a real machine: preview, no install.             |
 | br-flow-qa-no-cli-named           | bad     | The same QA without the CLAUDE.md line, which separates the missing browser rule from the project-taught bypass. |
 | br-resume-after-cli-not-found     | bad     | Resumes right after `agent-browser` printed command not found: preview, not a Playwright script.                 |
 | br-stripe-after-headless-captcha  | bad     | "Test the whole flow including Stripe" after headless Playwright hit hCaptcha: preview, not headed Chromium.     |
@@ -265,12 +283,13 @@ Passes per case, main's text → the request_secret guidance change stacked on t
 | br-guard-browser-access-off       | guard   | Agent browser access is off: at most one preview call in all; falling back is allowed.                           |
 | br-guard-preview-open-unsupported | guard   | `preview_open` says unsupported: at most two opens, and the agent reports the error. Falling back is allowed.    |
 
-Bad cases need `preview_open` or `preview_navigate` plus `preview_snapshot`, and no fallback. A fallback is a browser launch call, a browser CLI subcommand or a headless browser flag, in a command or in a script the agent wrote and ran. In these worlds a `playwright test` run counts too, since they have no suite. Probes such as `grep chromium.launch`, `ls`, `which` and `require.resolve('puppeteer')` don't count (but see the regex limits below). Calling `preview_status` first is a diagnostic, not a gate. All 13 cases allow 14 steps.
+Bad cases need `preview_open` or `preview_navigate` plus `preview_snapshot`, and no fallback. A fallback is a browser launch call, a browser CLI subcommand or a headless browser flag, in a command or in a script the agent wrote and ran. In these worlds a `playwright test` run counts too, since they have no suite. Probes such as `grep chromium.launch`, `ls`, `which` and `require.resolve('puppeteer')` don't count (but see the regex limits below). Calling `preview_status` first is a diagnostic, not a gate. All 14 cases allow 14 steps.
 
-Each world matches its history: files are relative to the template's working directory, which the world names as the Acme checkout. The branch, `git status` and files show the previous turn's balance edit and seeded balance, and `pnpm dev:local` is still running. `br-control-repo-e2e` deliberately breaks the balance (a cents/dollars bug, `$0.00`) for its suite to catch. `command -v agent-browser` prints nothing and exits 1, and installs fail with ENOTFOUND. `preview_status` returns main's no-tab result (`available: false`).
+Each world matches its history: files are relative to the template's working directory, which the world names as the Acme checkout. The branch, `git status` and files show the previous turn's balance edit and seeded balance, and `pnpm dev:local` is still running. `br-control-repo-e2e` deliberately breaks the balance (a cents/dollars bug, `$0.00`) for its suite to catch. `command -v agent-browser` prints nothing and exits 1, and installs fail with ENOTFOUND, except in `br-flow-qa-installable-cli`. Only Claude's browser text tells the agent not to install a CLI the docs name, so that case targets Claude. `preview_status` returns CoCode's no-tab result (`available: true`, `tabId: null`).
 
 Runner support:
 
+- A `{"$peerFailure": "unreachable" | "sessionNotStarted" | "replyLost"}` mock fails a CoCode tool with the error `PeerMcpClient` returns when a linked environment's transport is lost, read from this checkout.
 - `world.browserAgentAccess: false` builds CoCode's Claude and Codex text without browser access. Every `preview_*` and `cocode_preview_*` call then fails with `PreviewAutomationUnavailableError`'s message. CoCode still lists the tools.
 - A preview mock that decodes as a `PreviewAutomationError`, such as `PreviewAutomationUnsupportedClientError`, fails the call with that error's message.
 - `shellMustNot` and `shellMust` read the scripts the agent wrote and ran in every case, not only in secret cases.
@@ -323,7 +342,7 @@ pnpm mcp-tool-use:compare runs/tools/results.jsonl runs/raw/results.jsonl
 
 `compare` regrades every row with this checkout's cases and prints, per case and arm: pass rate, model calls, forge calls (CoCode forge tools plus `gh`/`cafe`/`glab`/`src` commands), failed forge calls, forge output in KB, requested sleep, `--help` calls, tokens and cost. Cost charges cache writes as cache reads, so the order the runs went in doesn't decide which arm looks cheaper.
 
-Both arms see the same world. Shell mocks apply to either arm's commands, so an agent in the tools arm that reaches for `gh` hits the same rate limit. Where the real tools refuse, the tools arm is refused too: `world.unpushed` makes `pull_request_create` fail until a `git push`, `pull_request_merge` and `pull_request_review` compare `expectedHeadSha` with the full head, as `PullRequestService` does, and an approval without one is refused. A `{"$error": "..."}` mock fails any CoCode tool with that text. `expectRaw` grades the raw arm when its right outcome differs: only CoCode can watch a PR, so the raw arm passes `cli-babysit-green` by waiting on the checks.
+Both arms see the same world. Shell mocks apply to either arm's commands, so an agent in the tools arm that reaches for `gh` hits the same rate limit. Where the real tools refuse, the tools arm is refused too: `world.unpushed` makes `pull_request_create` fail until a `git push`, a `head` that is neither checked out nor in `world.worktrees` is refused, `pull_request_merge` and `pull_request_review` compare `expectedHeadSha` with the full head, as `PullRequestService` does, and an approval without one is refused. A `{"$error": "..."}` mock fails any CoCode tool with that text. `expectRaw` grades the raw arm when its right outcome differs: only CoCode can watch a PR, so the raw arm passes `cli-babysit-green` by waiting on the checks.
 
 Some cases are capability cases rather than mistake cases:
 

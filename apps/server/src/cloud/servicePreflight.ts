@@ -15,7 +15,11 @@ import {
   LATEST_DEADLINE_BREAKING_MIGRATION_ID,
 } from "../persistence/Migrations.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { bootServiceUnitPath } from "./bootService.ts";
+import {
+  BOOT_SERVICE_LAUNCHD_LABEL,
+  BOOT_SERVICE_UNIT_FILE,
+  bootServiceUnitPath,
+} from "./bootService.ts";
 import {
   pinnedRuntimeCommand,
   PinnedRuntimeInstallError,
@@ -39,15 +43,10 @@ const PREFLIGHT_TIMEOUT = Duration.minutes(3);
 // Protocol-3 launchers from before this release roll back a trial that is not prepared
 // within 2 minutes; later ones allow 30.
 const FIRST_LAUNCHER_WITH_LONG_TRIAL_DEADLINE = "0.0.46-nightly.20261014.3105";
-// The first nightly whose rollback both snapshots the WAL and restores under a lock.
-const FIRST_LAUNCHER_WITH_SAFE_ROLLBACK = "0.1.17-nightly.20261217.6373";
-// Previews share the nightlies' date and run number, but sort after every nightly.
+const FIRST_LAUNCHER_WITH_SAFE_ROLLBACK = "0.1.30";
 const rollsBackSafely = (version: string) =>
   isExactServiceVersion(version) &&
-  compareExactServiceVersions(
-    version.replace("-preview.", "-nightly."),
-    FIRST_LAUNCHER_WITH_SAFE_ROLLBACK,
-  ) >= 0;
+  compareExactServiceVersions(version, FIRST_LAUNCHER_WITH_SAFE_ROLLBACK) >= 0;
 const decodePreflightJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export type ServicePreflightResult =
@@ -131,10 +130,10 @@ export function runServicePreflight(input: {
         "Before stopping the service, disconnect all CoCode SSH environments for this home. Keep them disconnected on every desktop until recovery is complete. Regular SSH terminals can stay open.",
         "On the server, if you started `__service-launcher` in the foreground, press Ctrl-C in its terminal. Otherwise,",
         trial.platform === "darwin"
-          ? "run `launchctl bootout gui/$(id -u)/com.cocode.cocode.service`. Keep the plist."
+          ? `run \`launchctl bootout gui/$(id -u)/${BOOT_SERVICE_LAUNCHD_LABEL}\`. Keep the plist.`
           : trial.platform === "win32"
             ? `disable the \`${trial.windowsTask}\` task in Task Scheduler, then end it. Keep the task.`
-            : "run `systemctl --user stop cocode.service`. Keep the unit installed.",
+            : `run \`systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}\`. Keep the unit installed.`,
         `Wait for the launcher and server to exit, then copy ${input.databasePath} and any -wal and -shm files beside it (this way makes no backup).`,
         `In a fresh ${trial.platform === "win32" ? "PowerShell window" : "terminal"} outside CoCode, run \`${trial.updateCommand}\`.`,
         "With the updated CLI and the same `--base-dir`, check `cocode service status` and run `cocode service install` if stopped, disabled or missing.",

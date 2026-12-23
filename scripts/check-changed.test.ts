@@ -372,15 +372,26 @@ it("invalidates cached checks for same-size tracked binary edits", () => {
 it("checks changed source paths through the native launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
+  const story = "packages/example/stories/Flow.story.ts";
+  project.write(story, "export const story = 1;\n");
   project.write(".repos/reference/index.ts", "export const reference = 1;\n");
   project.write(".repos/reference/index.test.ts", "throw new Error('read-only reference');\n");
   const result = project.run();
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
   expect(calls.find(({ args }) => args[0] === "exec")).toEqual({
-    args: ["exec", "effect-tsgo", "vp", "lint", "--no-error-on-unmatched-pattern", project.source],
+    args: [
+      "exec",
+      "effect-tsgo",
+      "vp",
+      "lint",
+      "--no-error-on-unmatched-pattern",
+      project.source,
+      story,
+    ],
     cwd: project.root,
   });
+  expect(calls.some(({ args }) => args[0] === "test" && args.includes(story))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);

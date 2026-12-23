@@ -20,7 +20,6 @@ import * as NodeURL from "node:url";
 import type * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { checkMigrations, checkDatabaseFile, isDatabaseBusy } from "./Migrations.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -434,12 +433,7 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.provide(
           ProjectionMaintenance.layer.pipe(
-            Layer.provide(
-              Layer.merge(
-                EventStore.layer,
-                ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-              ),
-            ),
+            Layer.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))),
             Layer.provideMerge(NodeSqliteClient.layer({ filename })),
           ),
         ),

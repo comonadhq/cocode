@@ -546,6 +546,15 @@ function fakeClaudeCli(script: string): string {
   return cli;
 }
 
+// macOS hides a system binary's environment from `ps -E`, and with it the marker of its CLI.
+function writeFifoHolder(dir: string) {
+  const script = NodePath.join(dir, "hold.cjs");
+  NodeFS.writeFileSync(
+    script,
+    'require("node:fs").openSync(process.argv[2], "w");\nsetInterval(() => {}, 60_000);\n',
+  );
+}
+
 const openFakeCli = (cli: string) =>
   Effect.gen(function* () {
     const runner = yield* ClaudeAgentSdkQueryRunner;
@@ -568,6 +577,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     Effect.gen(function* () {
       const cli = fakeClaudeCli("cat >/dev/null");
       const dir = NodePath.dirname(cli);
+      writeFifoHolder(dir);
       const fifo = NodePath.join(dir, "alive");
       NodeChildProcess.execFileSync("mkfifo", [fifo]);
       const alive = NodeFS.createReadStream(fifo);
@@ -651,7 +661,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const args = [
         "-c",
         `read -r line
-        perl -e 'setpgrp(0,0); exec @ARGV' sh -c 'sleep 600 > alive & echo $! > pid'
+        perl -e 'setpgrp(0,0); exec @ARGV' sh -c '"$1" hold.cjs alive & echo $! > pid' sh "${process.execPath}"
         echo '{"id":1,"result":{"capabilities":{}}}'
         cat >/dev/null`,
       ];
@@ -818,11 +828,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '"$2" "$1/hold.cjs" "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir" "${process.execPath}"`,
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
+      writeFifoHolder(dir);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {

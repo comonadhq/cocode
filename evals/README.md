@@ -10,6 +10,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [thread-search](thread-search/)           | Whether searching for a word lists the thread the user means in view. Needs no model.                    |
 | [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                                  |
 | [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.                   |
+| [prompt-suggestions](prompt-suggestions/) | Whether Tab predicts a human follow-up and stays quiet during routine PR updates.                        |
 | [voice-cleanup](voice-cleanup/)           | Whether optional dictation cleanup edits only the spoken text and preserves its meaning.                 |
 | [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `cocode-workflows` skill alone.                  |
 

@@ -14,9 +14,11 @@ type DraftFault = "decode" | "read" | "write" | null;
 const native = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   server: new Map<string, Uint8Array | null>(),
-  deleted: [] as string[],
+  deleted: new Array<string>(),
   fault: null as DraftFault,
   canOperate: true,
+  operateDenied: false,
+  stage: null as (() => Promise<void>) | null,
   nextId: 0,
   nextUuid: 0,
   remove: Symbol("remove"),
@@ -73,6 +75,7 @@ vi.mock("expo-file-system", () => {
         this.uri,
         Buffer.from(value, options?.encoding === "base64" ? "base64" : "utf8"),
       );
+      return this.uri.includes("/cocode-upload-") ? native.stage?.() : undefined;
     }
     moveSync(destination: File) {
       native.files.set(destination.uri, native.files.get(this.uri)!);
@@ -128,6 +131,7 @@ vi.mock("./session", async () => {
   const Option = await import("effect/Option");
   return {
     readEnvironmentScope: () => native.canOperate,
+    readEnvironmentScopeDenied: () => native.operateDenied,
     useEnvironmentsWithScope: () => new Set(["environment-1"]),
     environmentSession: {
       preparedConnectionValueAtom: Atom.family(() =>
@@ -287,6 +291,8 @@ beforeEach(async () => {
   native.deleted.length = 0;
   native.fault = null;
   native.canOperate = true;
+  native.operateDenied = false;
+  native.stage = null;
   appAtomRegistry.set(connectedAtom, true);
   native.nextId = 0;
   native.nextUuid = 0;
@@ -411,6 +417,50 @@ it.each(["http", "permission"] as const)(
     expect([...native.server.values()]).toEqual([]);
   },
 );
+
+function holdStaging() {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  native.stage = () => {
+    started.resolve();
+    return release.promise;
+  };
+  return { started: started.promise, release: release.resolve };
+}
+
+it("starts a photo over on the next connection when the link drops while it is staged", async () => {
+  native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));
+  const staging = holdStaging();
+  const queue = worker();
+  await staging.started;
+  native.canOperate = false;
+  appAtomRegistry.set(connectedAtom, false);
+  staging.release();
+  await queue.settled();
+  expect(native.transfer).toHaveBeenCalledOnce();
+  expect(uploadState()?.status).not.toBe("failed");
+
+  native.canOperate = true;
+  appAtomRegistry.set(connectedAtom, true);
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+});
+
+it("sends no bytes when the host takes access away while a photo is staged", async () => {
+  const staging = holdStaging();
+  const queue = worker();
+  await staging.started;
+  native.canOperate = false;
+  native.operateDenied = true;
+  staging.release();
+  await queue.settled();
+  expect(native.transfer).not.toHaveBeenCalled();
+  expect(uploadState()).toMatchObject({
+    status: "failed",
+    reason: "This connection cannot upload attachments.",
+  });
+});
 
 it("preserves local bytes and retries in the original environment after a foreground interruption [control:b01-upload-foreground-retry]", async () => {
   native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));

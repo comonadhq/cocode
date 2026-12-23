@@ -45,7 +45,8 @@ interface TunnelCall {
     | "putConfiguration"
     | "getConfiguration"
     | "getToken"
-    | "delete";
+    | "delete"
+    | "disconnect";
   readonly input: unknown;
 }
 
@@ -120,6 +121,10 @@ function makeTunnelClient(calls: TunnelCall[] = []) {
       Effect.sync(() => {
         calls.push({ operation: "delete", input: tunnelId });
       }),
+    disconnect: (tunnelId) =>
+      Effect.sync(() => {
+        calls.push({ operation: "disconnect", input: tunnelId });
+      }),
   });
 }
 
@@ -176,6 +181,10 @@ function makePersistentTunnelClient(
       Effect.sync(() => {
         calls.push({ operation: "delete", input: tunnelId });
         tunnel = null;
+      }),
+    disconnect: (tunnelId) =>
+      Effect.sync(() => {
+        calls.push({ operation: "disconnect", input: tunnelId });
       }),
   });
 }
@@ -688,45 +697,48 @@ describe("ManagedEndpointProvider", () => {
   it.effect.each([
     { name: "no cached token", sealFor: null },
     { name: "a token sealed for another tunnel", sealFor: "other-tunnel-id" },
-  ])("fetches and caches the token of a ready tunnel with $name", ({ sealFor }) => {
-    const tunnelCalls: TunnelCall[] = [];
-    const layer = layerProviderWithDatabase(makePersistentTunnelClient(tunnelCalls));
+  ])(
+    "[control:r9-relay-tunnel-token] fetches and caches the token of a ready tunnel with $name",
+    ({ sealFor }) => {
+      const tunnelCalls: TunnelCall[] = [];
+      const layer = layerProviderWithDatabase(makePersistentTunnelClient(tunnelCalls));
 
-    return Effect.gen(function* () {
-      const db = yield* RelayDb.RelayDb;
-      const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
-      const tokens = yield* ManagedEndpointConnectorTokens.ManagedEndpointConnectorTokens;
-      const storedToken = db
-        .select({ connectorToken: relayManagedEndpointAllocations.connectorToken })
-        .from(relayManagedEndpointAllocations);
-      const request = {
-        userId: "user_ABC",
-        environmentId: "env_ABC",
-        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
-        reuseReadyTunnel: true,
-      } as const;
-      const provisioned = yield* provider.provision(request);
-      expect(provisioned.runtime.connectorToken).toBe("connector-token");
-      const unusable =
-        sealFor === null ? null : Option.getOrThrow(yield* tokens.seal(sealFor, "other-token"));
-      yield* db.update(relayManagedEndpointAllocations).set({ connectorToken: unusable });
+      return Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+        const tokens = yield* ManagedEndpointConnectorTokens.ManagedEndpointConnectorTokens;
+        const storedToken = db
+          .select({ connectorToken: relayManagedEndpointAllocations.connectorToken })
+          .from(relayManagedEndpointAllocations);
+        const request = {
+          userId: "user_ABC",
+          environmentId: "env_ABC",
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          reuseReadyTunnel: true,
+        } as const;
+        const provisioned = yield* provider.provision(request);
+        expect(provisioned.runtime.connectorToken).toBe("connector-token");
+        const unusable =
+          sealFor === null ? null : Option.getOrThrow(yield* tokens.seal(sealFor, "other-token"));
+        yield* db.update(relayManagedEndpointAllocations).set({ connectorToken: unusable });
 
-      tunnelCalls.length = 0;
-      expect(yield* provider.provision(request)).toEqual(provisioned);
-      expect(tunnelCalls.map((call) => call.operation)).toEqual(["get", "getToken"]);
-      const [cached] = yield* storedToken;
-      expect(yield* tokens.open("tunnel-id", cached?.connectorToken ?? null)).toEqual(
-        Option.some("connector-token"),
-      );
+        tunnelCalls.length = 0;
+        expect(yield* provider.provision(request)).toEqual(provisioned);
+        expect(tunnelCalls.map((call) => call.operation)).toEqual(["get", "getToken"]);
+        const [cached] = yield* storedToken;
+        expect(yield* tokens.open("tunnel-id", cached?.connectorToken ?? null)).toEqual(
+          Option.some("connector-token"),
+        );
 
-      tunnelCalls.length = 0;
-      expect(yield* provider.provision(request)).toEqual(provisioned);
-      expect(tunnelCalls.map((call) => call.operation)).toEqual(["get"]);
+        tunnelCalls.length = 0;
+        expect(yield* provider.provision(request)).toEqual(provisioned);
+        expect(tunnelCalls.map((call) => call.operation)).toEqual(["get"]);
 
-      yield* provider.release({ userId: "user_ABC", environmentId: "env_ABC" });
-      expect(yield* storedToken).toEqual([{ connectorToken: null }]);
-    }).pipe(Effect.provide(layer));
-  });
+        yield* provider.release({ userId: "user_ABC", environmentId: "env_ABC" });
+        expect(yield* storedToken).toEqual([{ connectorToken: null }]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("fully provisions a recovery when the ready tunnel cannot be reused", () => {
     const tunnelCalls: TunnelCall[] = [];
@@ -1071,6 +1083,100 @@ describe("ManagedEndpointProvider", () => {
       expect(yield* provider.release({ ...key, markReleased: true })).toBe(false);
       expect((yield* allocations.get(key))?.tunnelReleasedAt).toBeNull();
       expect((yield* persistent.get("tunnel-id")).id).toBe("tunnel-id");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([{ deletesAfterDisconnect: true }, { deletesAfterDisconnect: false }])(
+    "drops a live host's connectors only when deprovisioning is forced: %o",
+    ({ deletesAfterDisconnect }) => {
+      const tunnelCalls: TunnelCall[] = [];
+      const persistent = makePersistentTunnelClient(tunnelCalls);
+      let deletable = false;
+      const tunnelClient = ManagedEndpointProvider.ManagedEndpointTunnelClient.of({
+        ...persistent,
+        delete: (tunnelId) =>
+          Effect.suspend(() =>
+            deletable
+              ? persistent.delete(tunnelId)
+              : Effect.fail(
+                  new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+                    operation: "delete",
+                    tunnelId,
+                    cause: {
+                      _tag: "BadRequest",
+                      code: 1022,
+                      message: "This tunnel has active connections.",
+                    },
+                  }),
+                ),
+          ),
+        disconnect: (tunnelId) =>
+          Effect.tap(persistent.disconnect(tunnelId), () =>
+            Effect.sync(() => {
+              deletable = deletesAfterDisconnect;
+            }),
+          ),
+      });
+      const allocations = makeAllocations();
+      const layer = layerProvider(tunnelClient, makeDnsClient(), allocations);
+      const connectorCalls = () =>
+        tunnelCalls
+          .map((call) => call.operation)
+          .filter((operation) => operation === "disconnect" || operation === "delete");
+
+      return Effect.gen(function* () {
+        const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+        const key = { userId: "user_ABC", environmentId: "env_ABC" } as const;
+        yield* provider.provision({
+          ...key,
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+        });
+
+        expect((yield* Effect.flip(provider.deprovision(key))).stage).toBe("delete-tunnel");
+        expect(connectorCalls()).toEqual([]);
+
+        const forced = provider.deprovision({ ...key, forceDisconnect: true });
+        if (deletesAfterDisconnect) {
+          expect(yield* forced).toBe(true);
+          expect(connectorCalls()).toEqual(["disconnect", "delete"]);
+          expect(yield* allocations.get(key)).toBeNull();
+        } else {
+          expect((yield* Effect.flip(forced)).stage).toBe("delete-tunnel");
+          expect(connectorCalls()).toEqual(["disconnect"]);
+          expect(yield* allocations.get(key)).toMatchObject({
+            tunnelId: "tunnel-id",
+            tunnelReleasedAt: null,
+            connectorToken: null,
+          });
+        }
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("marks a tunnel released when a retry finds it already deleted", () => {
+    const persistent = makePersistentTunnelClient();
+    const allocations = makeAllocations();
+    const layer = layerProvider(persistent, makeDnsClient(), allocations);
+
+    return Effect.gen(function* () {
+      const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+      const key = { userId: "user_ABC", environmentId: "env_ABC" } as const;
+      yield* provider.provision({
+        ...key,
+        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+      });
+      yield* persistent.delete("tunnel-id");
+
+      expect(
+        yield* provider.release({
+          ...key,
+          expectedTunnelId: "tunnel-id",
+          expectedStatus: "down",
+          expectedInactiveBefore: "2026-06-01T00:05:00.000Z",
+          markReleased: true,
+        }),
+      ).toBe(true);
+      expect((yield* allocations.get(key))?.tunnelReleasedAt).not.toBeNull();
     }).pipe(Effect.provide(layer));
   });
 

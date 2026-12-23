@@ -14,7 +14,6 @@ import {
   withEnvironmentRowSecret,
 } from "@cocode/client-runtime/provider-environment-variables";
 import {
-  isProviderSwitchFixed,
   managedInstanceLocks,
   managedProviderEnableDenial,
   readCodexSetupMode,
@@ -1109,10 +1108,7 @@ export function ProviderInstanceCard({
             <Switch
               checked={switchedOn}
               mixed={projectOverride?.mixed === true}
-              disabled={
-                isProviderSwitchFixed(instance.driver) ||
-                (projectOverride ? projectOverride.disabled : readOnly)
-              }
+              disabled={projectOverride ? projectOverride.disabled : readOnly}
               onCheckedChange={(checked) =>
                 updateEnabled(checked && managedDriverReason === undefined)
               }

@@ -7118,7 +7118,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     ON run.run_id = extra_run.value
                   CROSS JOIN orchestration_v2_projection_messages AS message
                     ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
-                  WHERE run.thread_id = ${threadId}
+                  WHERE +run.thread_id = ${threadId}
                     AND message.thread_id = ${threadId}
                 `);
           }

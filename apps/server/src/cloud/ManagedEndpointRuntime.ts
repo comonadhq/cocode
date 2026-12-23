@@ -554,7 +554,7 @@ export const make = Effect.gen(function* () {
       // Back off outside the semaphore so config changes remain responsive; recheck config afterwards.
       const restartDelayMillis = yield* Ref.modify(restartDelayRef, (current) => {
         if (registered && uptimeMillis >= RELAY_RESTART_STABLE_UPTIME_MS) {
-          return [0, 0];
+          return [0, RELAY_RESTART_BACKOFF_BASE_MS];
         }
         return [
           current,

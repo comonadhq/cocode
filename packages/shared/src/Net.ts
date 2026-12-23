@@ -183,8 +183,11 @@ export const make = () => {
     port: number,
     host: string | undefined,
   ): Effect.fn.Return<boolean> {
-    if (host === undefined || listensOnLoopback(host)) {
+    if (host === undefined || host === "" || isWildcardHost(host)) {
       return yield* isPortAvailableOnLoopback(port);
+    }
+    if (listensOnLoopback(host) && !(yield* isPortAvailableOnLoopback(port))) {
+      return false;
     }
     if (yield* hasListenerOnHost(port, host)) {
       return false;
@@ -261,7 +264,7 @@ export const make = () => {
         return preferred;
       }
       if (wildcardHost === undefined) {
-        return yield* reserveLoopbackPort(listensOnLoopback(host) ? undefined : host);
+        return yield* reserveLoopbackPort(host);
       }
 
       // A wildcard bind can succeed while another address family owns the localhost port.

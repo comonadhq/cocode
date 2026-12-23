@@ -68,6 +68,8 @@ A home of `~/.cocode`, from either source, still selects `~/.cocode/dev`, becaus
 the live install.
 The first start in a worktree seeds its empty database from a read-only copy of
 `~/.cocode/userdata`; `--no-seed` or `COCODE_DEV_SEED=0` skips that.
+It also builds `native/resource-monitor` with Cargo when no build exists. Without Rust, the server
+starts without process telemetry.
 Seeding targets only a worktree's own `.cocode`, so a plain clone or a `--home-dir` outside the
 worktree starts empty. To give a clone its own seeded state, run
 `vp run migrate-dev-db --base-dir <clone>/.cocode` and then `vp run dev --home-dir <clone>/.cocode`.

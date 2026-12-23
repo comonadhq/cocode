@@ -252,6 +252,16 @@ describe("resolveNewThreadEnvMode", () => {
     ).toBe("local");
   });
 
+  it("treats a backslash in a POSIX projects root as part of a folder name", () => {
+    const posixRoot = { ...newProject, newProjectsRoot: "/data/a\\b/projects" };
+    expect(
+      resolveNewThreadEnvMode({ ...posixRoot, workspaceRoot: "/data/a\\b/projects/child" }),
+    ).toBe("local");
+    expect(
+      resolveNewThreadEnvMode({ ...posixRoot, workspaceRoot: "/data/a\\b/projects/a/nested" }),
+    ).toBe("worktree");
+  });
+
   it("keeps the configured default once the project has a thread or is not a new project", () => {
     expect(resolveNewThreadEnvMode({ ...newProject, projectHasThreads: true })).toBe("worktree");
     expect(resolveNewThreadEnvMode({ ...newProject, workspaceRoot: "/data/projects" })).toBe(

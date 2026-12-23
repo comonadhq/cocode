@@ -71,6 +71,12 @@ describe("resolveCoCodeMcpSummaryAction", () => {
       "schedule-update",
     );
     expect(resolveCoCodeMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
+    expect(resolveCoCodeMcpSummaryAction("pull_request_list", { query: " " })).toBe(
+      "list-repo-prs",
+    );
+    for (const input of [{ query: "fix login" }, { args: { query: "fix login" } }]) {
+      expect(resolveCoCodeMcpSummaryAction("pull_request_list", input)).toBe("search-repo-prs");
+    }
     expect(resolveCoCodeMcpSummaryAction("cocode_shared_context_retrieve", {})).toBe(
       "shared-context-retrieve",
     );

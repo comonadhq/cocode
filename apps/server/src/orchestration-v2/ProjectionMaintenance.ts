@@ -12,8 +12,8 @@ import type * as SqlError from "effect/sql/SqlError";
 import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
+  readLatestAgentSequence,
 } from "../persistence/OrchestrationEventStore.ts";
-import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { expiredOutputMark, makeStepRetention, shownThreads } from "./StepRetention.ts";
 
@@ -201,12 +201,11 @@ export const planPrunePass = (bounds: PrunePassBounds, now: DateTime.Utc): Prune
 export const layer: Layer.Layer<
   ProjectionMaintenanceV2,
   never,
-  EventStore.EventStoreV2 | ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
+  ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
 > = Layer.effect(
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const eventStore = yield* EventStore.EventStoreV2;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
 
     const verify = Effect.gen(function* () {
@@ -236,7 +235,7 @@ export const layer: Layer.Layer<
         WHERE projection_name = 'thread-projections'
         LIMIT 1
       `;
-      const expectedSequence = yield* eventStore.latestSequence();
+      const expectedSequence = yield* readLatestAgentSequence(sql);
       const schemaVersion = metadata[0]?.schema_version ?? 0;
       const projectionSequence = metadata[0]?.last_sequence ?? 0;
       return {

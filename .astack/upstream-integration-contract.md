@@ -1946,7 +1946,7 @@ Only a new operation can extend it. Keep existing installations readable.
 
 [criterion:SYNC-FIX-53292] Remove an empty launch lock after the owner write fails.
 
-[criterion:SYNC-FIX-53320] Report an abandoned SSH recovery lock without deleting it.
+[criterion:SYNC-FIX-53320] Start the SSH host beside an abandoned recovery lock without deleting the lock.
 
 [criterion:SYNC-FIX-53460] Explain rejected references to screen reader users.
 

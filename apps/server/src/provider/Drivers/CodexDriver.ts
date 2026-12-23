@@ -421,6 +421,12 @@ export const CodexDriver: ProviderDriver<
       effectiveConfig,
       processEnv,
       snapshot.getSnapshot.pipe(Effect.map((value) => value.models)),
+      undefined,
+      snapshot.getSnapshot.pipe(
+        Effect.map(({ installedVersion, version }) =>
+          installedVersion === undefined ? version : installedVersion,
+        ),
+      ),
     );
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

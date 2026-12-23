@@ -2581,28 +2581,18 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
           function* (threadId: string) {
-            const context = (yield* Ref.get(additionalContextByThread)).get(threadId);
-            if (!context) return;
+            const context = (yield* Ref.get(additionalContextByThread)).get(threadId) ?? {};
+            const runtimeContext = Object.entries(context).filter(
+              ([key, entry]) => key.startsWith("cocode_") && entry.kind === "application",
+            );
+            if (runtimeContext.length === 0) return;
             yield* client.request("thread/inject_items", {
               threadId,
-              items: Object.entries(context).map(([key, entry]) =>
-                entry.kind === "untrusted"
-                  ? {
-                      type: "message",
-                      role: "user",
-                      content: [
-                        {
-                          type: "input_text",
-                          text: `<external_${key}>${entry.value}</external_${key}>`,
-                        },
-                      ],
-                    }
-                  : {
-                      type: "message",
-                      role: "developer",
-                      content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
-                    },
-              ),
+              items: runtimeContext.map(([key, entry]) => ({
+                type: "message",
+                role: "developer",
+                content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+              })),
             });
           },
           Effect.timeout("10 seconds"),
@@ -9412,12 +9402,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             });
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
-              const runtimeContext = Object.fromEntries(
-                Object.entries(turnStartParams.additionalContext ?? {}).filter(
-                  ([key, entry]) => key.startsWith("cocode_") && entry.kind === "application",
-                ),
-              );
-              if (Object.keys(runtimeContext).length > 0) next.set(threadId, runtimeContext);
+              if (turnStartParams.additionalContext)
+                next.set(threadId, turnStartParams.additionalContext);
               else next.delete(threadId);
               return next;
             });
@@ -10401,7 +10387,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   activeTurn.input.modelSelection.model,
               );
               // turn/steer takes no additionalContext, so notes the thread has not been sent go
-              // as quoted user input, the way restoreAdditionalContext resends them.
+              // as quoted user input.
               const sentContext = (yield* Ref.get(additionalContextByThread)).get(threadId);
               const unsentNotes = (turnInput.appContext ?? []).filter(
                 (entry) => sentContext?.[entry.key]?.value !== entry.text,

@@ -466,6 +466,52 @@ describe("HookForwarder", () => {
       const server = spans.find((span) => span.kind === "server");
       expect(server?.attributes.get("url.path")).toBe(`/v1/hooks/${endpointKey}/hook-1/redacted`);
 
+      const recordRequest = Effect.fnUntraced(function* (path: string) {
+        spans.length = 0;
+        yield* traceRelayHttpRequestWith(
+          harness.handler,
+          Layer.succeed(Tracer.Tracer, tracer),
+        ).pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request(`https://relay.test${path}`, { method: "POST", body: "{}" }),
+            ),
+          ),
+        );
+        yield* Effect.yieldNow;
+        expect(
+          spans
+            .flatMap((span) => [span.name, ...Array.from(span.attributes.values(), String)])
+            .join("\n"),
+          path,
+        ).not.toContain("super-secret-token");
+        return {
+          routedToHook: spans.some((span) => span.attributes.has("relay.hook.outcome")),
+          urlPath: spans.find((span) => span.kind === "server")?.attributes.get("url.path"),
+        };
+      });
+      for (const path of [
+        `/V1/Hooks/${endpointKey}/hook-1/super-secret-token`,
+        `//v1/hooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1//hooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1/%68ooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1/hooks//${endpointKey}/hook-1/super-secret-token`,
+        `/v1/hooks/${endpointKey}/hook-1/super-secret-token;x=1`,
+      ]) {
+        const recorded = yield* recordRequest(path);
+        expect(recorded.routedToHook, path).toBe(true);
+        expect(recorded.urlPath, path).toMatch(/\/hook-1\/redacted$/);
+      }
+      for (const path of [
+        `/v1/hooks/${endpointKey}//super-secret-token`,
+        `/v1/hooks/${endpointKey}/hook-1/super-secret-token/extra`,
+      ]) {
+        const recorded = yield* recordRequest(path);
+        expect(recorded.routedToHook, path).toBe(false);
+        expect(recorded.urlPath, path).toMatch(new RegExp(`^/v1/hooks/${endpointKey}/redacted`));
+      }
+
       spans.length = 0;
       const failing = yield* makeHarness({
         execute: (request) =>

@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestConsole from "effect/testing/TestConsole";
+import * as CliError from "effect/cli/CliError";
 
 import { runCliWith } from "../binCli.ts";
 import { descriptorOf, servePeer } from "../peer/PeerLinks.testkit.ts";
@@ -139,6 +140,28 @@ it.effect("links a file of environments, reports each line, and fails when one d
       expect(redacted).toContain("http://192.168.1.20:3773: unreachable: ");
       expect(redacted).toContain("line 3: unreachable: ");
       expect(redacted).not.toMatch(/alice|hunter2|s3cret/);
+    }),
+  ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
+);
+
+it.effect("refuses a blank environment id before unlink opens any state", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-environment-unlink-" });
+
+      const error = yield* runCli(["environment", "unlink", "--base-dir", baseDir, " "]).pipe(
+        Effect.flip,
+      );
+      expect(CliError.isCliError(error)).toBe(true);
+      expect(error).toMatchObject({
+        _tag: "ShowHelp",
+        errors: [{ _tag: "InvalidValue", option: "environment-id", value: " " }],
+      });
+      expect(yield* fs.readDirectory(baseDir)).toEqual([]);
+
+      yield* runCli(["environment", "unlink", "--base-dir", baseDir, " env-123 "]);
+      expect(yield* TestConsole.logLines).toContain("No linked environment  env-123 .\n");
     }),
   ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
 );

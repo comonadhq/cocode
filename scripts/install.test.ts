@@ -160,6 +160,25 @@ const installOver = Effect.fn("test.installOver")(function* (input: {
   return { exitCode, output: `${stdout}${stderr}`, target };
 }, Effect.scoped);
 
+it.live("prints a command that survives quotes and spaces when another cocode runs first", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const otherDir = path.join(root, "other-bin");
+    yield* fs.makeDirectory(otherDir);
+    yield* fs.writeFileString(path.join(otherDir, "cocode"), "#!/bin/sh\n", { mode: 0o755 });
+    const shadowed = yield* installOver({
+      root,
+      home: path.join(root, "home"),
+      binDir: path.join(root, "it's bin"),
+      env: { PATH: `${otherDir}:/usr/bin:/bin` },
+    });
+    assert.equal(shadowed.exitCode, 0, shadowed.output);
+    assert.include(shadowed.output, `so run '${root}/it'\\''s bin/cocode' to use this one`);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "replaces only this home's own links and prints a PATH command",
   () =>

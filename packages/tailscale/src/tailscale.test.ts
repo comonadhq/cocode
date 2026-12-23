@@ -664,6 +664,60 @@ describe("tailscale", () => {
         }),
     );
 
+    it.effect("counts a route that already reaches this server as published", () => {
+      const layer = Layer.mergeAll(
+        layerMockSpawner(() => ({
+          stdout: serveStatusFor([
+            { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:3773" },
+          ]),
+        })),
+        Layer.mock(NetService.NetService)({}),
+        Layer.mock(TailscaleServeOwnership)({
+          publish: () => Effect.fail(new TailscaleStatusParseError({ cause: "access denied" })),
+        }),
+      );
+      return Effect.gen(function* () {
+        assert.isTrue(
+          yield* manageTailscaleServe({
+            localHost: "127.0.0.1",
+            localPort: 3773,
+            servePort: 8443,
+          }),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    });
+
+    it.effect("finishes macOS shutdown while Tailscale does not answer", () =>
+      Effect.gen(function* () {
+        const releasing = yield* Deferred.make<void>();
+        const layer = Layer.mergeAll(
+          layerMockSpawner(() => ({ stdout: "{}" })),
+          Layer.succeed(HostProcess.Platform, "darwin"),
+          Layer.mock(NetService.NetService)({}),
+          Layer.mock(TailscaleServeOwnership)({
+            publish: (route) =>
+              Effect.succeed({
+                ...route,
+                kind: "owned" as const,
+                ownerId: "new",
+                magicDnsName: "box.tail.ts.net",
+                mount: "/",
+              }),
+            release: () =>
+              Deferred.succeed(releasing, undefined).pipe(Effect.andThen(Effect.never)),
+          }),
+        );
+        const closing = yield* manageTailscaleServe({
+          localHost: "127.0.0.1",
+          localPort: 3773,
+          servePort: 8443,
+        }).pipe(Effect.scoped, Effect.provide(layer), Effect.forkChild);
+        yield* Deferred.await(releasing);
+        yield* TestClock.adjust("750 millis");
+        assert.isTrue(yield* Fiber.join(closing));
+      }),
+    );
+
     it("matches live Serve routes by exact hostname, mount, port, and target", () => {
       const raw = serveStatusFor([
         { host: "box.tail.ts.net", servePort: 443, mount: "/", proxy: "http://127.0.0.1:3773" },

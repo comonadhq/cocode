@@ -684,6 +684,75 @@ it.effect("a launch with a model its provider does not advertise creates no thre
   ),
 );
 
+it.effect("a launch may name a model that a picked option reveals", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const agent = ProviderInstanceId.make("acp-agent");
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        providers: [
+          {
+            instanceId: agent,
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [
+              {
+                slug: "free-model",
+                name: "Free",
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "provider",
+                      label: "Provider",
+                      type: "select",
+                      currentValue: "free",
+                      options: [
+                        { id: "free", label: "Free" },
+                        { id: "paid", label: "Paid" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ],
+      });
+      const launchWith = (provider: string) =>
+        call("cocode_thread_launch", {
+          title: "Fix",
+          projectId,
+          modelSelection: {
+            instanceId: agent,
+            model: "paid-model",
+            options: [{ id: "provider", value: provider }],
+          },
+        }).pipe(Effect.map((result) => result.at(-1)?.result));
+
+      expect(yield* launchWith("free")).toMatchObject({ code: "model_unavailable" });
+      expect(launched).toEqual([]);
+      yield* launchWith("paid");
+      expect(launched.map((launch) => launch.modelSelection)).toEqual([
+        {
+          instanceId: agent,
+          model: "paid-model",
+          options: [{ id: "provider", value: "paid" }],
+        },
+      ]);
+    }),
+  ),
+);
+
 it.effect("only a full-access client may pick the agent's own mode at launch", () =>
   Effect.scoped(
     Effect.gen(function* () {

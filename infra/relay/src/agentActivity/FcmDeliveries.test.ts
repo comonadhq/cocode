@@ -122,7 +122,9 @@ function harness() {
     Layer.succeed(LiveActivities.LiveActivities, {
       register: () => Effect.void,
       listTargets: () => Effect.sync(() => [current.target]),
+      listDeliveryTargetsForEnvironment: () => Effect.succeed([]),
       listIdleArmedTargets: () => Effect.succeed([]),
+      clearExpiredAggregates: Effect.void,
       markDelivery: (input) =>
         Effect.sync(() => {
           marked.push(input);
@@ -133,7 +135,7 @@ function harness() {
     }),
     Layer.succeed(AgentActivityRows.AgentActivityRows, {
       write: () => Effect.succeed(true),
-      pruneTerminal: () => Effect.void,
+      prune: Effect.void,
       listForUser: () =>
         Effect.sync(() =>
           current.linked
@@ -175,6 +177,7 @@ function harness() {
       updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
       setHoldWebhooksWhileOffline: () => Effect.void,
       revokeForUser: () => Effect.succeed(false),
+      pruneRevoked: Effect.succeed(0),
       getWithAllocationForUser: () => Effect.succeed(null),
       getForUser: (input) =>
         Effect.sync(() =>

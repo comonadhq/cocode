@@ -176,7 +176,7 @@ function layerFor(input: {
       Layer.mergeAll(
         Layer.succeed(AgentActivityRows.AgentActivityRows, {
           write: () => Effect.succeed(true),
-          pruneTerminal: () => Effect.void,
+          prune: Effect.void,
           listForUser: () =>
             input.activityStates !== undefined
               ? Effect.succeed([...input.activityStates])
@@ -226,7 +226,9 @@ function layerFor(input: {
         Layer.succeed(LiveActivities.LiveActivities, {
           register: () => Effect.void,
           listTargets: () => Effect.succeed(input.currentTargets ?? [target]),
+          listDeliveryTargetsForEnvironment: () => Effect.succeed([]),
           listIdleArmedTargets: () => Effect.succeed([]),
+          clearExpiredAggregates: Effect.void,
           markDelivery: (delivery) =>
             Effect.sync(() => {
               input.markedDeliveries?.push(delivery);

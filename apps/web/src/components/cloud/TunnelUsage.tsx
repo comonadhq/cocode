@@ -2,7 +2,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Meter } from "../ui/meter";
 import { Skeleton } from "../ui/skeleton";
 
@@ -22,20 +22,29 @@ export function TunnelUsageMeterSkeleton() {
 export function TunnelUsageMeter({
   used,
   limit,
+  onManageTunnels = null,
 }: {
   readonly used: number;
   readonly limit: number;
+  readonly onManageTunnels?: (() => void) | null;
 }) {
   const gt = useGT();
   return (
-    <Meter
-      label={gt`CoCode Connect tunnels in use`}
-      value={used}
-      max={limit}
-      text={gt`${{ used }} of ${{ limit }} tunnels in use`}
-      tone={used >= limit ? "warning" : "neutral"}
-      segmented
-    />
+    <div className="flex max-w-sm items-baseline gap-3 text-xs">
+      <Meter
+        label={gt`CoCode Connect tunnels in use`}
+        value={used}
+        max={limit}
+        text={gt`${{ used }} of ${{ limit }} tunnels in use`}
+        tone={used >= limit ? "warning" : "neutral"}
+        segmented
+      />
+      {onManageTunnels && used >= limit ? (
+        <InlineButton onClick={onManageTunnels}>
+          <T>Manage tunnels</T>
+        </InlineButton>
+      ) : null}
+    </div>
   );
 }
 

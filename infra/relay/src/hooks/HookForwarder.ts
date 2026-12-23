@@ -22,7 +22,6 @@ import * as HeldHooks from "./HeldHooks.ts";
 import * as HookInbox from "./HookInbox.ts";
 import { sendUpstream, TUNNEL_OFFLINE_STATUS } from "./upstream.ts";
 
-const RELAY_HOOK_PATH_PREFIX = "/v1/hooks/";
 export const RELAY_HOOK_MAX_BODY_BYTES = 1_048_576;
 export const RELAY_HOOK_RATE_LIMIT = { limit: 60, periodSeconds: 60 } as const;
 /** URL budgets alone are bypassable by minting URLs; cap each endpoint too. */
@@ -56,15 +55,31 @@ const DROPPED_REQUEST_HEADERS = new Set([
 ]);
 const DROPPED_REQUEST_HEADER_PREFIXES = ["proxy-", "cf-", "x-forwarded-", "x-b3-"];
 
-export const isRelayHookPath = (url: string): boolean => url.startsWith(RELAY_HOOK_PATH_PREFIX);
+const decodeRoutedPath = Option.liftThrowable((path: string) =>
+  decodeURI(path.replaceAll("%25", "%2525")),
+);
+
+// The HTTP router ends a path at `?`, `#` or `;`, decodes escapes, skips empty segments and
+// ignores case, so a token in any spelling it accepts must be redacted.
+const relayRoutedSegments = (url: string): Array<string> => {
+  const path = url.replace(/^https?:\/\/.*?\//, "/").split(/[?#;]/, 1)[0] ?? "";
+  return Option.getOrElse(decodeRoutedPath(path), () => path)
+    .split("/")
+    .filter((segment) => segment !== "");
+};
+
+export const isRelayHookPath = (url: string): boolean => {
+  const [version, hooks] = relayRoutedSegments(url);
+  return version?.toLowerCase() === "v1" && hooks?.toLowerCase() === "hooks";
+};
 
 export const redactRelayHookUrl = (url: string): string => {
-  const path = url.split("?", 1)[0] ?? url;
-  const segments = path.split("/");
-  if (segments.length >= 6) {
-    segments[5] = "redacted";
-  }
-  return segments.join("/");
+  const segments = relayRoutedSegments(url);
+  const hasHookRouteShape = segments.length === 5;
+  const redacted = segments.map((segment, index) =>
+    index < 3 || (index === 3 && hasHookRouteShape) ? segment : "redacted",
+  );
+  return `/${redacted.join("/")}`;
 };
 
 /** Budget decoded tokens so equivalent spellings share limits and wrong tokens cannot exhaust a real sender's budget. */

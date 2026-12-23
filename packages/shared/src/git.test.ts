@@ -349,6 +349,22 @@ describe("applyGitStatusStreamEvent", () => {
       pr: null,
     });
   });
+
+  it("keeps the ref revision when only the local status changes", () => {
+    const local = {
+      isRepo: true,
+      hasPrimaryRemote: true,
+      isDefaultRef: false,
+      refName: "feature/demo",
+      hasWorkingTreeChanges: false,
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+    };
+    const remote = { hasUpstream: true, aheadCount: 0, behindCount: 0, pr: null, refsRevision: 3 };
+    const current = applyGitStatusStreamEvent(null, { _tag: "snapshot", local, remote });
+    expect(applyGitStatusStreamEvent(current, { _tag: "localUpdated", local }).refsRevision).toBe(
+      3,
+    );
+  });
 });
 
 describe("sanitizeFeatureBranchName", () => {

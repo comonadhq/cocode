@@ -2389,6 +2389,85 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+it.effect("copies a checkpoint only while a capture would record the same files", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "cocode-checkpoint-unchanged-",
+    });
+    const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    const file = (name: string) => path.join(cwd, name);
+    const write = (name: string, content: string) =>
+      fileSystem.writeFileString(file(name), content);
+    const ref = (ordinal: number) => CheckpointRef.make(`${checkpointRef}/${ordinal}`);
+    const commitOf = (ordinal: number) =>
+      git(["rev-parse", ref(ordinal)]).pipe(Effect.map((result) => result.stdout));
+    const excludePaths = ["nested"];
+    const copy = (from: number, options: { readonly excludePaths?: ReadonlyArray<string> }) =>
+      driver.checkpoints.copyCheckpointRefIfUnchanged({
+        cwd,
+        fromCheckpointRef: ref(from),
+        toCheckpointRef: ref(from + 1),
+        ...options,
+      });
+    yield* write(".git/info/exclude", "*.log\n");
+    yield* write("tracked.log", "tracked\n");
+    yield* git(["add", "--force", "tracked.log"]);
+    yield* git(["commit", "-m", "track a log"]);
+    yield* write("untracked.txt", "new\n");
+    yield* fileSystem.makeDirectory(file("nested"));
+    yield* write("nested/file.txt", "nested\n");
+
+    let ordinal = 1;
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef: ref(ordinal), excludePaths });
+    const refusesAfter = Effect.fnUntraced(function* <E>(
+      label: string,
+      change: Effect.Effect<unknown, E>,
+    ) {
+      assert.isTrue(yield* copy(ordinal, { excludePaths }), `before ${label}`);
+      assert.strictEqual(yield* commitOf(ordinal + 1), yield* commitOf(ordinal));
+      yield* change;
+      assert.isFalse(yield* copy(ordinal + 1, { excludePaths }), label);
+      assert.isFalse(
+        yield* driver.checkpoints.hasCheckpointRef({ cwd, checkpointRef: ref(ordinal + 2) }),
+      );
+      const range = yield* driver.checkpoints.captureCheckpoint({
+        cwd,
+        checkpointRef: ref(ordinal + 2),
+        previousCheckpointRef: ref(ordinal + 1),
+        excludePaths,
+      });
+      assert.isFalse(range?.unchanged, label);
+      ordinal += 2;
+    });
+
+    yield* refusesAfter("an edit", write("file.txt", "unstageD\n"));
+    yield* refusesAfter("a new file", write("added.txt", "added\n"));
+    yield* refusesAfter("a deleted file", fileSystem.remove(file("tracked.log")));
+    yield* refusesAfter("an ignored file HEAD tracks coming back", write("tracked.log", "back\n"));
+    yield* refusesAfter(
+      "a captured file becoming ignored",
+      write(".git/info/exclude", "*.log\nuntracked.txt\n"),
+    );
+    yield* git(["config", "core.autocrlf", "input"]);
+    assert.isFalse(yield* copy(ordinal, { excludePaths }));
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef: ref(ordinal), excludePaths });
+
+    yield* write("nested/file.txt", "edited\n");
+    assert.isTrue(yield* copy(ordinal, { excludePaths }));
+    assert.isFalse(yield* copy(ordinal, {}));
+    yield* git(["add", "--all", "--", ".", ":(exclude)nested"]);
+    yield* git(["commit", "-m", "commit the work"]);
+    assert.isFalse(yield* copy(ordinal, { excludePaths }));
+    assert.isFalse(yield* copy(ordinal + 10, { excludePaths }));
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef: ref(ordinal), excludePaths });
+    yield* fileSystem.remove(file(".git/cocode-checkpoint-indexes"), { recursive: true });
+    assert.isFalse(yield* copy(ordinal, { excludePaths }));
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 it.effect("copies a checkpoint under another name without making a commit", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;

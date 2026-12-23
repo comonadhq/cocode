@@ -380,6 +380,7 @@ function harness(input?: {
               remaining.splice(index, 1);
             }
           }),
+    disconnect: () => Effect.die("the reaper never disconnects a tunnel"),
   });
   const allocationService = makeInMemoryAllocations(recorded);
   const config = RelayConfiguration.RelayConfiguration.of({
@@ -704,6 +705,33 @@ describe("ManagedEndpointReaper", () => {
         failed: 0,
       });
       expect(state.deleted).toContain("tunnel-119");
+    }).pipe(Effect.provide(state.layer));
+  });
+
+  it.effect("reads every later page over consecutive sweeps of a large backlog", () => {
+    const state = harness({
+      cleanupMode: "dry-run",
+      tunnels: Array.from({ length: 850 }, (_, index) =>
+        tunnel({
+          id: `tunnel-${index}`,
+          suffix: index.toString(16).padStart(16, "0"),
+          status: "down",
+          timestamp: "2026-08-25T09:00:00.000Z",
+        }),
+      ),
+      allocations: [],
+    });
+
+    return Effect.gen(function* () {
+      const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
+      for (const sweep of [0, 1]) {
+        yield* TestClock.setTime(NOW_MILLIS + sweep * 5 * 60 * 1_000);
+        yield* reaper.sweep;
+      }
+      const pages = state.listRequests
+        .filter((request) => request.status === "down")
+        .map((request) => request.page);
+      expect(new Set(pages)).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]));
     }).pipe(Effect.provide(state.layer));
   });
 

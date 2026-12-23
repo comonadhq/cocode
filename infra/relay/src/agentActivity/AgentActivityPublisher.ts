@@ -28,9 +28,25 @@ export type AgentActivityPublishError =
   | AgentActivityRows.AgentActivityRowUpsertPersistenceError
   | AgentActivityPublishReplayed
   | AgentActivityRows.AgentActivityRowListPersistenceError
-  | EnvironmentLinks.EnvironmentLinkUserListPersistenceError
+  | LiveActivities.LiveActivityEnvironmentTargetListPersistenceError
   | LiveActivities.LiveActivityTargetListPersistenceError
   | ApnsDeliveries.ApnsDeliveryError;
+
+export const AGENT_ACTIVITY_PUBLISH_RATE_LIMIT = { limit: 120, periodSeconds: 60 } as const;
+
+export class AgentActivityPublishRateLimiter extends Context.Service<
+  AgentActivityPublishRateLimiter,
+  { readonly allow: (environmentId: string) => Effect.Effect<boolean> }
+>()("cocode-relay/agentActivity/AgentActivityPublisher/AgentActivityPublishRateLimiter") {}
+
+export class AgentActivityPublishRateLimited extends Schema.TaggedError<AgentActivityPublishRateLimited>()(
+  "AgentActivityPublishRateLimited",
+  {},
+) {
+  override get message(): string {
+    return "Too many agent activity publishes for this environment";
+  }
+}
 
 /** The proof was already applied to the thread. */
 export class AgentActivityPublishReplayed extends Schema.TaggedError<AgentActivityPublishReplayed>()(
@@ -65,17 +81,17 @@ export class AgentActivityPublisher extends Context.Service<
 
 const make = Effect.gen(function* () {
   const rows = yield* AgentActivityRows.AgentActivityRows;
-  const links = yield* EnvironmentLinks.EnvironmentLinks;
   const liveActivities = yield* LiveActivities.LiveActivities;
   const apnsDeliveries = yield* ApnsDeliveries.ApnsDeliveries;
   const fcmDeliveries = yield* FcmDeliveries.FcmDeliveries;
 
   const publishForDeliveryUser = Effect.fnUntraced(function* (input: {
     readonly deliveryUser: EnvironmentLinks.AgentAwarenessDeliveryUserRecord;
+    readonly targets: ReadonlyArray<LiveActivities.TargetRow>;
     readonly state: RelayAgentActivityState | null;
     readonly nowMs: number;
   }) {
-    const targets = yield* liveActivities.listTargets({ userId: input.deliveryUser.userId });
+    const { targets } = input;
     const liveActivityAggregate =
       input.deliveryUser.liveActivitiesEnabled &&
       targets.some((target) => target.platform !== "android" && target.activity_push_token)
@@ -205,16 +221,17 @@ const make = Effect.gen(function* () {
         });
       }
 
-      const deliveryUsers = yield* links.listDeliveryUsersForEnvironment({
+      const deliveryTargets = yield* liveActivities.listDeliveryTargetsForEnvironment({
         environmentId: input.environmentId,
         environmentPublicKey: input.environmentPublicKey,
       });
       const now = yield* DateTime.now;
       const deliveriesByUser = yield* Effect.forEach(
-        deliveryUsers,
-        (deliveryUser) =>
+        deliveryTargets,
+        ({ deliveryUser, targets }) =>
           publishForDeliveryUser({
             deliveryUser,
+            targets,
             state: input.state,
             nowMs: now.epochMilliseconds,
           }),

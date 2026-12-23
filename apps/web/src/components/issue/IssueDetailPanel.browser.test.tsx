@@ -164,6 +164,7 @@ vi.mock(import("~/state/issues"), async (original) => {
           : Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail))) as never,
       candidates: (() => candidatesAtom) as never,
       comment: { ...actual.issueEnvironment.comment, permissionAtom: () => allowed },
+      update: { ...actual.issueEnvironment.update, permissionAtom: () => allowed },
       memoryDrafts: {
         label: "mock:issues:memory-drafts",
         permissionAtom: () => allowed,
@@ -368,6 +369,108 @@ describe("IssueDetailPanel", () => {
     await expect
       .element(screen.getByRole("heading", { level: 2, name: title }))
       .toHaveAttribute("dir", "rtl");
+  });
+
+  it("returns focus to Edit title after submitting the title", async () => {
+    setComments([]);
+    using update = vi.spyOn(issueEnvironment.update, "run").mockReturnValue(Effect.void);
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    const editTitle = screen.getByRole("button", { name: "Edit title" });
+    const input = screen.getByRole("textbox", { name: "Issue title" });
+    for (const title of [null, "", "Renamed issue"]) {
+      editTitle.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await expect.element(input).toHaveFocus();
+      if (title !== null) await userEvent.fill(input, title);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(input).not.toBeInTheDocument();
+      await expect.element(editTitle).toHaveFocus();
+    }
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0]?.[1]).toMatchObject({ input: { title: "Renamed issue" } });
+  });
+
+  it("leaves focus alone when it moved elsewhere while the title saved", async () => {
+    setComments([]);
+    const saved = Promise.withResolvers<void>();
+    using update = vi
+      .spyOn(issueEnvironment.update, "run")
+      .mockReturnValue(Effect.promise(() => saved.promise));
+    await using screen = await render(
+      <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />,
+    );
+    const input = screen.getByRole("textbox", { name: "Issue title" });
+    const editDescription = screen.getByRole("button", { name: "Edit description" });
+    screen
+      .getByRole("button", { name: "Edit title" })
+      .element()
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await userEvent.fill(input, "Renamed issue");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    const elsewhere = editDescription.element();
+    if (elsewhere instanceof HTMLElement) await act(() => elsewhere.focus());
+
+    await act(async () => saved.resolve());
+    await expect.element(input).not.toBeInTheDocument();
+    await expect.element(editDescription).toHaveFocus();
+  });
+
+  it("keeps an unsent draft and its audience across issues until it posts", async () => {
+    const openServiceDeskIssue = (key: string) => {
+      setDetail({
+        ...defaultDetail,
+        tracker: IssueTrackerKind.make("jira"),
+        host: "example.atlassian.net",
+        scope: "SUP",
+        key,
+        displayKey: key,
+        url: `https://example.atlassian.net/browse/${key}`,
+        capabilities: { ...defaultDetail.capabilities, comment: true },
+        viewerPermissions: { ...defaultDetail.viewerPermissions, comment: true },
+        commentAudiences: true,
+      });
+      return (
+        <IssueDetailPanel
+          key={key}
+          environmentId={EnvironmentId.make("draft-env")}
+          reference={{ ...reference, tracker: IssueTrackerKind.make("jira"), scope: "SUP", key }}
+        />
+      );
+    };
+    using post = vi
+      .spyOn(issueEnvironment.comment, "run")
+      .mockReturnValueOnce(Effect.die(new Error("Try again")))
+      .mockReturnValue(Effect.void);
+    const body = "The billing portal is available again.";
+    await using screen = await render(openServiceDeskIssue("SUP-12"));
+    const field = screen.getByRole("textbox", { name: "Add a comment" });
+    const send = screen.getByRole("button", { name: "Comment", exact: true });
+    const internal = screen.getByRole("button", { name: "Internal note" });
+    const reply = screen.getByRole("button", { name: "Reply to customer" });
+    await userEvent.fill(field, body);
+    await internal.click();
+    await page.getByRole("menuitemradio", { name: "Reply to customer" }).click();
+
+    await screen.rerender(openServiceDeskIssue("SUP-13"));
+    await expect.element(field).toHaveValue("");
+    await expect.element(internal).toBeInTheDocument();
+
+    await screen.rerender(openServiceDeskIssue("SUP-12"));
+    await expect.element(field).toHaveValue(body);
+    await expect.element(reply).toBeInTheDocument();
+    await send.click();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+    await expect.element(send).toBeEnabled();
+    await expect.element(field).toHaveValue(body);
+
+    await send.click();
+    await expect.element(field).toHaveValue("");
+    await expect.element(field).toHaveFocus();
+    await expect.element(internal).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1]?.[1]).toMatchObject({ input: { body, audience: "public" } });
   });
 
   it("Escape cancels the title edit without closing the right panel sheet", async () => {

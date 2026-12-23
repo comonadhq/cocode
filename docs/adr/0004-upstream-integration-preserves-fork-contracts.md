@@ -1365,6 +1365,7 @@ The ACP control fails a request with the exit status before onTermination.
 A fork's issue bindings put the repository that its `origin` remote names first, when origin is on the primary's server. The primary repository follows.
 A tracker bound in Settings still leads. The first binding is the default for `create_issue` and for key-only issue tools.
 Another binding needs an explicit scope. An unknown scope fails and names the project's scopes.
+A key with a team prefix, such as ENG-7, goes to a bound standalone tracker or fails. It never goes to a Git host. A number key still uses the first binding.
 
 Upstream keeps the primary binding first, so a later sync must not bring that order back.
 The project identity keeps its primary remote. Project keys, pull request discovery and shared-context keys do not move.
@@ -1401,6 +1402,43 @@ In that control, an unknown scope fails with both scopes named.
 A client-runtime row pins the origin-first order. TLC passes the model, and the primary-first mutation violates `IssueDefaultOwnRepository`.
 
 The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
+
+### D36. The December 2026 round keeps fork code that upstream retired
+
+Upstream removed code that its own providers no longer use. CoCode's Grok provider still uses the ACP process groups, the replay-idle load and the `_meta` options.
+So these parts stay in `packages/provider-acp`, and a later sync must not take their removal while CoCode ships that provider.
+
+Upstream caches the address digests of an account to save calls to its sign-in vendor. CoCode reads one local SQL function for them.
+A cache would keep access for a removed account, so the `relay_host_request_addresses` table stays out.
+
+The rename rules exempt one Cursor SDK patch by its file name. A new SDK version needs the new name in `scripts/cocode-rename.rules.json`, or the rename corrupts the minified patch.
+Upstream patches do not disable the analytics of the SDK, so each new version also needs that change.
+
+The server stores at most 128 Ki characters of one tool text and marks the cut in that text. Capture reads the stored form. The Claude, Codex and ACP adapters capture the full output before that point.
+
+Upstream operations 170 to 181 are CoCode migrations 175 to 186. The control of installed migrations compares their bodies without import lines, because upstream removed the contracts barrel.
+
+#### Formal claim
+
+[UpstreamSyncR9.tla](../../.astack/models/UpstreamSyncR9.tla) appends the operations in two actions. `AppendReadIndexes` adds 175 to 184. `AppendSearchRefresh` adds the new search triggers at 185 and the refresh at 186.
+`InstalledIdentitiesStable` holds in each state. `TriggersPrecedeRefresh` states that the refresh runs only after the triggers exist, because the refresh writes through them.
+`ExcludedArtifactsStayOut` comes from the shared selection model. Its [config](../../.astack/models/UpstreamSyncR9.cfg) names these invariants.
+
+#### Category composition
+
+`findTrackingViolations` maps repository files to vendor findings. It is a pure function, and it composes with no other arrow of this record.
+Equality compares the lists of findings and the migration registry by value.
+
+#### Implementation correspondence
+
+`migrationManifest` in [Migrations.ts](../../apps/server/src/persistence/Migrations.ts) corresponds to `AppendReadIndexes` and `AppendSearchRefresh`.
+`selectParts` in the [sync skill](../../.agents/skills/sync-upstream/scripts/selection.mjs) corresponds to the actions of the selection model.
+
+#### Verification
+
+The migration control hashes each installed body. The value comes from the files of f3c01d3202, before this round.
+On a copy of a live database, the twelve operations ran, and a second start had nothing to do.
+The [contract](../../.astack/upstream-sync-r9-contract.md) states the criteria, and the [controls](../../.astack/upstream-sync-r9-controls.json) link each one to its tests.
 
 ## Alternatives considered
 

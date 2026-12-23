@@ -826,17 +826,23 @@ export function resolveAssistantMessageCopyState({
   };
 }
 
+const isSideNote = (projectedItem: OrchestrationV2ProjectedTurnItem | undefined) =>
+  projectedItem?.item.type === "assistant_message" && projectedItem.item.delivery === "async";
+
 function rowMayTrailFinalAnswer(row: MessagesTimelineRow, runId: RunId): boolean {
   switch (row.kind) {
     case "work":
       return row.groupedEntries.every((entry) => entry.runId === runId);
     case "work-toggle":
       return row.runId === runId;
+    case "message":
     case "assistant-meta":
       return row.message.runId === runId;
     case "event":
-      return row.resourceSummary === true && row.projectedItem.item.runId === runId;
-    case "message":
+      return (
+        row.projectedItem.item.runId === runId &&
+        (row.resourceSummary === true || row.projectedItem.item.type === "secret_request")
+      );
     case "viewed-images":
     case "proposed-plan":
     case "html-render":
@@ -859,7 +865,9 @@ export function deriveQuestionRoundMessageId(
   waitsOnUser: boolean,
 ): MessageId | null {
   if (!waitsOnUser) return null;
-  const answerIndex = rows.findLastIndex((row) => row.kind === "message");
+  const answerIndex = rows.findLastIndex(
+    (row) => row.kind === "message" && !isSideNote(row.projectedItem),
+  );
   const answer = rows[answerIndex];
   if (
     answer?.kind !== "message" ||
@@ -888,11 +896,7 @@ function deriveTerminalAssistantMessageIds(timelineEntries: ReadonlyArray<Timeli
       nullTurnResponseIndex += 1;
       continue;
     }
-    if (
-      message.role !== "assistant" ||
-      (timelineEntry.projectedItem?.item.type === "assistant_message" &&
-        timelineEntry.projectedItem.item.delivery === "async")
-    ) {
+    if (message.role !== "assistant" || isSideNote(timelineEntry.projectedItem)) {
       continue;
     }
 

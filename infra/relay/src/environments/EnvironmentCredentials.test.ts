@@ -1,11 +1,16 @@
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
+import { eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as RelayDb from "../db.ts";
-import { relayEnvironmentCredentials } from "../persistence/schema.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../persistence/schema.ts";
 import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 
 describe("EnvironmentCredentials", () => {
@@ -140,4 +145,80 @@ describe("EnvironmentCredentials", () => {
       );
     },
   );
+
+  describe("with a database", () => {
+    const layer = EnvironmentCredentials.layer.pipe(
+      Layer.provide(NodeCryptoLayer.layer),
+      Layer.provideMerge(PgliteRelayDb.layerMigrated),
+    );
+
+    it.effect("looks up a rejected credential again only after ten minutes", () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+        const now = "2026-12-01T00:00:00.000Z";
+        yield* db.insert(relayEnvironmentLinks).values({
+          userId: "user-1",
+          environmentId: "env-1",
+          environmentPublicKey: "key-1",
+          endpointHttpBaseUrl: "https://environment.test",
+          endpointWsBaseUrl: "wss://environment.test",
+          endpointProviderKind: "manual",
+          createdAt: now,
+          updatedAt: now,
+        });
+        const token = yield* credentials.create({
+          environmentId: "env-1",
+          environmentPublicKey: "key-1",
+        });
+        const setRevokedAt = (revokedAt: string | null) =>
+          db
+            .update(relayEnvironmentCredentials)
+            .set({ revokedAt })
+            .where(eq(relayEnvironmentCredentials.environmentId, "env-1"));
+        const accepted = credentials.authenticate(token).pipe(Effect.map(Option.isSome));
+
+        expect(yield* accepted).toBe(true);
+        yield* setRevokedAt(now);
+        expect(yield* accepted).toBe(false);
+        yield* setRevokedAt(null);
+        expect(yield* accepted).toBe(false);
+        yield* TestClock.adjust("10 minutes");
+        expect(yield* accepted).toBe(true);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("prunes credentials revoked over 30 days ago", () =>
+      Effect.gen(function* () {
+        const now = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
+        yield* TestClock.setTime(now.epochMilliseconds);
+        const daysAgo = (days: number) => DateTime.formatIso(DateTime.subtract(now, { days }));
+        const db = yield* RelayDb.RelayDb;
+        const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+        const credential = (credentialId: string, revokedAt: string | null) => ({
+          credentialId,
+          environmentId: "env-1",
+          environmentPublicKey: "key-1",
+          credentialHash: `hash-${credentialId}`,
+          revokedAt,
+          createdAt: daysAgo(90),
+          updatedAt: revokedAt ?? daysAgo(90),
+        });
+        yield* db
+          .insert(relayEnvironmentCredentials)
+          .values([
+            credential("old-revoked", daysAgo(31)),
+            credential("recently-revoked", daysAgo(29)),
+            credential("active", null),
+          ]);
+
+        expect(yield* credentials.pruneRevoked).toBe(1);
+        expect(
+          (yield* db.select().from(relayEnvironmentCredentials))
+            .map((row) => row.credentialId)
+            .toSorted(),
+        ).toEqual(["active", "recently-revoked"]);
+      }).pipe(Effect.provide(layer)),
+    );
+  });
 });

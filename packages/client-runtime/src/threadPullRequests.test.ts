@@ -4,7 +4,10 @@ import type {
   ThreadPullRequestSnapshot,
 } from "@cocode/contracts/threadPullRequest";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
+import {
+  threadSearchPullRequests,
+  visibleThreadPullRequests,
+} from "@cocode/shared/threadPullRequests";
 
 import {
   applyThreadPullRequestLinkUpdate,
@@ -268,6 +271,49 @@ describe("threadSearchPullRequests", () => {
         references: ["pingdotgg/cocode#42", "https://github.com/pingdotgg/cocode/pull/42"],
       },
     ]);
+  });
+
+  it.each(["#issuecomment-42", "/files#r123"])(
+    "keeps the title and the branch URL of a PR linked through %s",
+    (suffix) => {
+      const url = `${branchPullRequest.url}${suffix}`;
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { url, snapshot: snapshot({ title: "Fix auth" }) })],
+        }),
+      ).toEqual([
+        {
+          number: 42,
+          title: "Fix auth",
+          references: ["pingdotgg/cocode#42", url, branchPullRequest.url],
+        },
+      ]);
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { source: "stack-dismissed", url })],
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(["manual", "stack-dismissed"] as const)(
+    "keeps a branch PR beside a %s link with its number on another host",
+    (source) => {
+      const url = "https://gitlab.com/pingdotgg/cocode/-/merge_requests/42";
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { host: "gitlab.com", source, url })],
+        }).flatMap((entry) => entry.references),
+      ).toContain(branchPullRequest.url);
+    },
+  );
+
+  it("keeps the caller's array when no link is dismissed", () => {
+    const links = [link(1), link(2)];
+    expect(visibleThreadPullRequests(links)).toBe(links);
   });
 
   it("keeps a branch PR the links do not include", () => {

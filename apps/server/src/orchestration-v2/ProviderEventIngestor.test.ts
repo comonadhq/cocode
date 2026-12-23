@@ -245,7 +245,14 @@ describe("ProviderEventIngestor progress writes", () => {
         const replayed = yield* eventStore
           .read({ threadId, afterSequence: stored[0]!.sequence - 1 })
           .pipe(Stream.runCollect);
-        assert.deepEqual(replayed, stored);
+        assert.deepEqual(
+          stored.map(({ event }) => event.sourceOrigin),
+          ["provider", "provider", "provider", "provider"],
+        );
+        const storedWithoutTransientOrigin = stored.map(
+          ({ event: { sourceOrigin: _, ...event }, ...row }) => ({ ...row, event }),
+        );
+        assert.deepEqual(replayed, storedWithoutTransientOrigin);
       }).pipe(Effect.provide(layer)),
   );
 });

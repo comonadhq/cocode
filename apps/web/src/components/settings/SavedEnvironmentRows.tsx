@@ -639,7 +639,13 @@ function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: numbe
     !(usedAtRefusal !== null && usage.used !== null && usage.used < usedAtRefusal);
   const meter =
     usage.used !== null ? (
-      <TunnelUsageMeter used={usage.used} limit={usage.limit} />
+      <TunnelUsageMeter
+        used={usage.used}
+        limit={usage.limit}
+        onManageTunnels={
+          openAccountPage && !showLimitAlert ? () => openAccountPage("cocode-connect") : null
+        }
+      />
     ) : usage.loading ? (
       <TunnelUsageMeterSkeleton />
     ) : null;

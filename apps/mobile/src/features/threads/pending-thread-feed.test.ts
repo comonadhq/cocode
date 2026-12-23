@@ -231,6 +231,16 @@ describe("question round gate", () => {
     markdown: "# Plan",
     streaming: false,
   });
+  const sideNote = (runId: RunId) =>
+    itemFeed({
+      ...itemBase("note"),
+      runId,
+      type: "assistant_message",
+      delivery: "async",
+      messageId: MessageId.make("note"),
+      text: "The build finished.",
+      streaming: false,
+    });
   const liveCall = itemFeed({
     ...itemBase("call"),
     type: "command_execution",
@@ -295,6 +305,13 @@ describe("question round gate", () => {
       null,
     ],
     ["nothing once a plan of its run follows it", [...asked, ...plan], true, null],
+    ["the answer past a side note of its own run", [...asked, ...sideNote(firstRun)], true, "ask"],
+    [
+      "nothing once a side note of a later run follows it",
+      [...asked, ...sideNote(RunId.make("run-2"))],
+      true,
+      null,
+    ],
     [
       "nothing once an HTML render of its run follows it",
       [...asked, renderOf(firstRun)],

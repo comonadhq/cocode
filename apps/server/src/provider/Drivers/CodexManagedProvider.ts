@@ -368,6 +368,11 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     undefined,
     models,
     resolveRuntime,
+    snapshot.getSnapshot.pipe(
+      Effect.map(({ installedVersion, version }) =>
+        installedVersion === undefined ? version : installedVersion,
+      ),
+    ),
   );
   const protect = <A>(operation: string, effect: Effect.Effect<A, TextGenerationError>) =>
     runtime.auth.controller.withAccess!(effect).pipe(

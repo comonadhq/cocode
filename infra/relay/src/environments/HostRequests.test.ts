@@ -585,7 +585,7 @@ describe("HostRequests", () => {
   );
 
   it.effect(
-    "allows five requests a day per recipient and network, and a cancel or reject refunds none",
+    "[control:r9-relay-join-budget] allows five requests a day per recipient and network, and a cancel or reject refunds none",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(START);

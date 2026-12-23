@@ -68,6 +68,27 @@ const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
   );
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+const CODEX_THREAD_SOURCE = {
+  generateThreadTitle: "thread_title",
+  generateCommitMessage: "commit_message",
+  generatePrContent: "pr_content",
+  generateBranchName: "branch_name",
+  generateReviewGuide: "review_guide",
+  generateTranscriptionPostProcessing: "transcription_post_processing",
+  generateSharedContextProposals: "shared_context_proposals",
+} as const satisfies Record<TextGenerationOperations.Operation, string>;
+
+const isCliVersionAtLeast = (version: string | null | undefined, minimum: string) =>
+  version != null && parseSemver(version) !== null && compareSemverVersions(version, minimum) >= 0;
+
+const codexThreadSourceArgs = (
+  cliVersion: string | null,
+  operation: TextGenerationOperations.Operation,
+) =>
+  isCliVersionAtLeast(cliVersion, "0.150.0")
+    ? ["--thread-source", CODEX_THREAD_SOURCE[operation]]
+    : [];
+
 export interface CodexTextGenerationModel {
   readonly model: string;
   readonly match: "listed" | "custom" | "family" | "fallback" | "unchecked";
@@ -103,6 +124,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     import("@cocode/contracts/providerSetup").ProviderSetupError,
     Scope.Scope
   >,
+  getCliVersion: Effect.Effect<string | null> = Effect.succeed(null),
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -199,13 +221,26 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
-  const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(
-    function* (input: {
-      readonly binary: string;
-      readonly cwd: string;
-      readonly env: NodeJS.ProcessEnv;
-      readonly launchArgs: ReadonlyArray<string>;
-    }) {
+  const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
+    readonly operation: TextGenerationOperations.Operation;
+    readonly binary: string;
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly launchArgs: ReadonlyArray<string>;
+  }) {
+    const failed = (reason: "spawn" | "timeout" | "exit" | "decode", cause?: unknown) =>
+      Effect.logWarning("codex mcp list failed; text generation stops", { reason }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new TextGenerationError({
+              operation: input.operation,
+              detail: "Codex could not list its MCP servers to turn them off for this request.",
+              ...(cause === undefined ? {} : { cause }),
+            }),
+          ),
+        ),
+      );
+    const listed = yield* Effect.gen(function* () {
       const spawnCommand = yield* resolveSpawnCommand(
         input.binary,
         [...input.launchArgs, ...CODEX_NO_PLUGIN_ARGS, "mcp", "list", "--json"],
@@ -227,35 +262,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ],
         { concurrency: "unbounded" },
       );
-      if (exitCode !== 0) {
-        yield* Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-          reason: "exit",
-          exitCode,
-        });
-        return [];
-      }
-      const servers = yield* decodeCodexMcpServers(stdout).pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "decode",
-          }),
-        ),
-      );
-      return servers.filter((server) => server.enabled).map((server) => server.name);
-    },
-    Effect.scoped,
-    Effect.timeoutOption(CODEX_MCP_LIST_TIMEOUT_MS),
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "timeout",
-          }).pipe(Effect.as<ReadonlyArray<string>>([])),
-        onSome: (names) => Effect.succeed(names),
-      }),
-    ),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
-  );
+      return { stdout, exitCode };
+    }).pipe(
+      Effect.scoped,
+      Effect.timeoutOption(CODEX_MCP_LIST_TIMEOUT_MS),
+      Effect.catch((cause) => failed("spawn", cause)),
+    );
+    if (Option.isNone(listed)) return yield* failed("timeout");
+    if (listed.value.exitCode !== 0) return yield* failed("exit");
+    const servers = yield* decodeCodexMcpServers(listed.value.stdout).pipe(
+      Effect.catch((cause) => failed("decode", cause)),
+    );
+    return servers.filter((server) => server.enabled).map((server) => server.name);
+  });
 
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
@@ -319,6 +338,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : {}),
       };
       const enabledMcpServers = yield* listEnabledMcpServers({
+        operation,
         binary,
         cwd,
         env,
@@ -332,11 +352,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, commandSpawner),
           )
         : null;
-      const disableDaybreak =
-        !strictConfig ||
-        (strictConfigVersion != null &&
-          parseSemver(strictConfigVersion) !== null &&
-          compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
+      const disableDaybreak = !strictConfig || isCliVersionAtLeast(strictConfigVersion, "0.161.0");
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
@@ -352,6 +368,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
           "--ephemeral",
+          ...codexThreadSourceArgs(yield* getCliVersion, operation),
           "--skip-git-repo-check",
           "-s",
           "read-only",

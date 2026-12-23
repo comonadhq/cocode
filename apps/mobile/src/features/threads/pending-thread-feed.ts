@@ -133,6 +133,7 @@ export function appendPendingTurnRows(
 function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
+      return row.message.runId === null || row.message.runId === runId;
     case "thinking":
     case "pending-fold":
     case "html-render":
@@ -168,7 +169,11 @@ export function deriveQuestionRoundMessageId(
   waitsOnUser: boolean,
 ): MessageId | null {
   if (!waitsOnUser) return null;
-  const answerIndex = presentedFeed.findLastIndex((entry) => entry.type === "message");
+  const answers = terminalAnswerIds(presentedFeed.filter((entry) => entry.type === "message"));
+  const answerIndex = presentedFeed.findLastIndex(
+    (entry) =>
+      entry.type === "message" && (entry.message.role === "user" || answers.has(entry.message.id)),
+  );
   const answer = presentedFeed[answerIndex];
   if (
     answer?.type !== "message" ||

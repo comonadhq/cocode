@@ -244,7 +244,19 @@ it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:ceiling-mcp");
+      yield* createThread(threadId);
       const fullAccessCaller = { runtimeMode: "full-access", interactionMode: "default" } as const;
+      const raise = yield* orchestrator
+        .dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make("raise:ceiling-mcp"),
+          threadId,
+          runtimeMode: "full-access",
+        })
+        .pipe(Effect.provideService(DispatchModeLimit, fullAccessCaller), Effect.flip);
+      assert.equal(raise._tag, "OrchestratorRuntimeModeAboveCeilingError");
+
       const raisedThreadId = ThreadId.make("thread:ceiling-mcp-raised");
       yield* raiseBehindPolicy(raisedThreadId);
       const rename = yield* orchestrator

@@ -118,7 +118,7 @@ interface DevServeCleanupResult {
 }
 
 const localServeTarget = (input: DevShareInput) =>
-  input.localTarget ?? { port: input.webPort, host: "localhost" };
+  input.localTarget ?? { port: input.webPort, host: "127.0.0.1" };
 
 const clearDevServeRoot = (
   webPort: number,
@@ -221,7 +221,6 @@ export const shareDevServer = Effect.fn("devShare.shareDevServer")(function* (
     }
   }
 
-  // Vite's localhost can bind only ::1; a 127.0.0.1 proxy target would return 502.
   yield* ensureTailscaleServe({
     localPort: target.port,
     servePort: input.webPort,

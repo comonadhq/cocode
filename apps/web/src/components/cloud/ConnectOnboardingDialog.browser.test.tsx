@@ -320,10 +320,13 @@ function setup(input: {
       }),
     ),
   );
-  stack.use(vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void));
+  const refreshDiscovery = stack.use(
+    vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void),
+  );
 
   return {
     events,
+    refreshDiscovery,
     async renderAfterSignIn() {
       const screen = await render(
         <RegistryContext.Provider value={registry}>
@@ -388,5 +391,23 @@ describe("ConnectOnboardingDialog", () => {
     await expect
       .element(page.getByRole("switch", { name: "Require approval for new devices" }))
       .not.toBeInTheDocument();
+  });
+
+  it("[control:sync-fix-51819] looks for a device published while the list is empty, and reports none only after the first list", async () => {
+    using fixture = setup({ advertisesApproval: false, saveOutcomes: [] });
+    const listed = Promise.withResolvers<void>();
+    fixture.refreshDiscovery.mockReturnValueOnce(Effect.promise(() => listed.promise));
+    await using _screen = await fixture.renderAfterSignIn();
+    await userEvent.click(page.getByRole("button", { name: "Not now" }));
+
+    const none = page.getByText(/No other environments are published to your account yet/);
+    await expect.element(page.getByRole("button", { name: "Done" })).toBeVisible();
+    await vi.waitFor(() => expect(fixture.refreshDiscovery).toHaveBeenCalledOnce());
+    await expect.element(none).not.toBeInTheDocument();
+    await act(async () => listed.resolve());
+    await expect.element(none).toBeVisible();
+
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(fixture.refreshDiscovery).toHaveBeenCalledTimes(2));
   });
 });

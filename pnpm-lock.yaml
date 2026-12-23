@@ -194,9 +194,6 @@ catalogs:
     '@pierre/highlights':
       specifier: 0.5.0
       version: 0.5.0
-    '@pierre/trees':
-      specifier: 1.0.0
-      version: 1.0.0
     '@types/culori':
       specifier: ^4.0.1
       version: 4.0.1
@@ -289,6 +286,8 @@ overrides:
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85>@cloudflare/unenv-preset': 2.16.2
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85>unenv': 2.0.0-rc.24
   react-native-image-viewing: 0.2.2
+  '@react-native/normalize-colors': 0.88.1
+  '@pierre/trees': 1.0.0
   '@exodus/bytes': 1.15.1
   mdast-util-math: 3.0.0
   micromark-extension-llm-math: 3.1.0
@@ -817,7 +816,7 @@ importers:
         specifier: 12.0.0
         version: 12.0.0(@voidzero-dev/vite-plus-core@8.4.0(@types/node@24.12.4)(@volar/typescript@2.4.28(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3)(unrun@0.2.39)(yaml@2.9.0))(supports-color@8.1.1)(typescript@6.0.3)
       '@pierre/trees':
-        specifier: 'catalog:'
+        specifier: 1.0.0
         version: 1.0.0(patch_hash=fccf9082148350770770aeeff5bea37630c15a2509a71fa1067b1255c53a2eb8)(@pierre/theme@2.0.0)(@shikijs/themes@4.2.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(shiki@4.2.0)
       '@types/mdast':
         specifier: ^4.0.4
@@ -1154,7 +1153,7 @@ importers:
         specifier: 1.7.0-beta.4
         version: 1.7.0-beta.4(patch_hash=dce6312bb5f59c8fab7ab754b65e206873158a9ff7c61066e853d0654c3ee080)(@shikijs/themes@4.2.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@pierre/trees':
-        specifier: 'catalog:'
+        specifier: 1.0.0
         version: 1.0.0(patch_hash=fccf9082148350770770aeeff5bea37630c15a2509a71fa1067b1255c53a2eb8)(@pierre/theme@2.0.0)(@shikijs/themes@4.2.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(shiki@4.2.0)
       '@pierre/words':
         specifier: file:deps/pierre-words-0.2.2-t3.9-95a24f16.tgz
@@ -2744,8 +2743,8 @@ importers:
         specifier: 2.7.0
         version: 2.7.0
       agent-device:
-        specifier: 0.21.41
-        version: 0.21.41
+        specifier: 0.22.0
+        version: 0.22.0
       e2e:
         specifier: 0.24.0
         version: 0.24.0
@@ -8655,8 +8654,8 @@ packages:
       ai:
         optional: true
 
-  agent-device@0.21.41:
-    resolution: {integrity: sha512-VQMYEXzcNBwCPLrWHDM0ic1pWD+GroWukj0jHCzS9zob9eeHSVYJTVSgydLaDn2c2aMH3NuCHr1vLvZ2Bgl7Uw==}
+  agent-device@0.22.0:
+    resolution: {integrity: sha512-NFcWfsypSHlH1uZ7AejwtC5RLzmYTHyvPoqNezdgr5ONB/tie5ZeFni8Di5ZXkKSMf0EegM8BnjkcUercghngg==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -19269,7 +19268,7 @@ snapshots:
 
   agent-device@0.21.36: {}
 
-  agent-device@0.21.41: {}
+  agent-device@0.22.0: {}
 
   agent-install@0.0.5:
     dependencies:

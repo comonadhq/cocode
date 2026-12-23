@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-sync-r9-contract.md"],
+  "tests": [
+    ".astack/integration-migrations.test.ts",
+    ".astack/integration-selection.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/sharedContext/SharedContext.test.ts",
+    "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts",
+    "infra/relay/src/environments/HostRequests.test.ts",
+    "infra/relay/src/environments/ManagedEndpointProvider.test.ts",
+    "packages/client-runtime/stories/CommandPermissions.story.ts",
+    "packages/provider-cursor/src/server/adapter.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "R9-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-shipped",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int-selection-branding",
+        "int7-selection-excluded",
+        "int-cursor-sdk-tracking"
+      ]
+    },
+    {
+      "criterion": "R9-MIGRATIONS",
+      "controls": [
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids",
+        "v17-sync-migration-ids",
+        "r9-sync-migration-ids",
+        "post-140-sqlite-upgrade",
+        "int-queued-index-repair",
+        "s3-prune-migration-bounds"
+      ]
+    },
+    {
+      "criterion": "R9-RELAY",
+      "controls": [
+        "relay-live",
+        "r9-relay-publish-once",
+        "post-140-host-request-single-claim",
+        "relay-verified-host",
+        "relay-directory-owner",
+        "r9-relay-join-budget",
+        "r9-relay-tunnel-token"
+      ]
+    },
+    {
+      "criterion": "R9-FORK-CONTRACTS",
+      "controls": [
+        "sc-brief-service-delivery",
+        "sc-refresh-service-receipt",
+        "project-memory-switch",
+        "project-memory-receipt",
+        "project-memory-reset",
+        "sc-revalidate-deferred",
+        "sc-offline-stale-cache",
+        "sc-switch-delivery-gates",
+        "sc-controls-queue-retention-state",
+        "sc-scanreplay-service-selection",
+        "sc-useronly-agent-proposes",
+        "project-memory-owner-release",
+        "project-memory-caller",
+        "sc-audience-callers",
+        "sc-exposed-retrieval",
+        "sc-workscope-service-selection",
+        "sco-s1-fresh-view-race",
+        "sco-s2-capture-sync-server",
+        "sco-s2-localdelete-server",
+        "sco-s3-hydrate-answer",
+        "sco-s3-hydrate-authority-service",
+        "sco-s3-topic-authority-service",
+        "sco-s3-delivery-reset-race",
+        "b01-preview-open-guard",
+        "b02-issue-draft-boundary-perm",
+        "sync-fix-51141-mcp-permissions",
+        "sync-fix-31540-cursor",
+        "quality-cursor-history",
+        "int-cursor-checkpoint",
+        "sync-wait-cursor",
+        "int-cursor-settings"
+      ]
+    }
+  ]
+}

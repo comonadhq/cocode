@@ -10,7 +10,7 @@ Upstream added a managed policy in d897d3f3f0 and later commits. A root-owned JS
 D1 to D7 record the server side of the CoCode port. D8 to D10 record the desktop, web and iOS clients.
 
 The policy document has `schemaVersion`, `organization`, `supportUrl`, `settings` and `limits`.
-The limits are `maxRuntimeMode`, `clients`, `connect`, `webhookTasks`, `browserCookieImport`, `previewTunnel`, `providers` and `updates.mode`.
+The limits are `maxRuntimeMode`, `clients`, `connect`, `webhookTasks`, `browserCookieImport`, `previewTunnel`, `mcpGateway`, `providers` and `updates.mode`.
 The server reads the policy once at startup. Clients get a summary that holds the locked paths and the limits, and no setting values.
 
 [ManagedPolicy.tla](../../.astack/models/ManagedPolicy.tla) models two threads, one Connect device key and one locked setting.
@@ -39,6 +39,12 @@ CoCode ships no Windows build, so the port has no Windows path, registry reader 
 A file and a profile together stop the server with exit code 77. The server does not merge them.
 A source that the server cannot read or decode also stops it with exit code 77.
 `COCODE_DEV_MANAGED_POLICY_PATH` works only on the dev channel. A release build ignores it, so a user cannot point the server at another file.
+
+The one source can hold a `remote` pointer in place of settings and limits. The pointer names an `https` URL and the public keys that can sign the policy.
+The server downloads the signed policy at startup and saves the last copy that verified. It uses the saved copy when the download fails or does not verify.
+Without a usable copy the server stops with exit code 77. With `required: false` in the pointer it starts without restrictions and logs a warning.
+The saved copy is in the home folder of the user. So `required: false` is a convenience for the administrator and not a security control.
+A remote policy cannot point at another remote policy.
 
 [criterion:POLICY-SOURCES] The reader finds the policy at the CoCode file paths and in the `uk.co.comonad.cocode` profile, also in its MCX form.
 
@@ -73,11 +79,11 @@ The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/mod
 
 The schema decodes with excess properties refused. An unknown key can be a restriction that this build cannot enforce.
 CoCode drops `limits.telemetry`, because CoCode has no product analytics. It drops `updates.feedUrl` and `updates.allowNightly`, because CoCode ships stable releases from the signed-in feed.
-It drops the Kiro driver, because CoCode has no Kiro provider. A policy that sets any of these stops the server with exit code 77.
+A policy that sets any of these stops the server with exit code 77.
 
 [criterion:POLICY-FORK-KEYS] The server refuses a policy with `limits.telemetry`, `updates.feedUrl` or `updates.allowNightly`, and the reason names the key.
 
-[criterion:POLICY-UNKNOWN-DRIVER] The server refuses a policy that names `kiro`, or another driver this build does not know.
+[criterion:POLICY-UNKNOWN-DRIVER] The server refuses a policy that names a driver this build does not know.
 
 #### Formal claim
 
@@ -95,7 +101,7 @@ A document with an extra key is outside the schema, so `decide` maps it to the e
 
 #### Verification
 
-The reader test sends each removed key and reads the schema path in the reason. The service test sends `kiro` in `allowedDrivers`.
+The reader test sends each removed key and reads the schema path in the reason. The service test sends an unknown driver in `allowedDrivers`.
 [managedPolicyFile.test.ts](../../packages/shared/src/managedPolicyFile.test.ts) · [ManagedPolicy.test.ts](../../apps/server/src/policy/ManagedPolicy.test.ts)
 
 ### D3. Locks and defaults lie over settings reads, and the server never writes a policy value
@@ -260,6 +266,7 @@ The tests save, enable and trigger a webhook task, open a tunnel and request an 
 `cocode policy check <file>` validates a draft and exits with code 77 on a policy that the server cannot enforce.
 `cocode policy show` prints the installed policy, its locks and its limits. It also tells if the running server loaded that policy.
 The server writes a fingerprint of the policy that it loaded to its runtime state for this.
+`cocode policy sign <file> --key <key> --url <url>` prints the signed form that a remote pointer reads. `cocode policy check` also tests the remote policy that a pointer names.
 CoCode does not ship the upstream profile generator. Administrators write the profile in their MDM tool.
 
 [criterion:POLICY-CLI] `cocode policy check` refuses a bad file with exit code 77, and `cocode policy show` prints the locks and limits.

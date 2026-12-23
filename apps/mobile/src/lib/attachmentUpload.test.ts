@@ -78,6 +78,7 @@ vi.mock("../state/attachments", async () => {
 
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => mocks.canOperate,
+  readEnvironmentScopeDenied: () => !mocks.canOperate,
   environmentSession: {
     preparedConnectionValueAtom: () => mocks.preparedConnection,
   },

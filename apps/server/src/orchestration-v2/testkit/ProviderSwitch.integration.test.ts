@@ -345,6 +345,7 @@ function makeTestAdapter(input: {
                     input.refusalCause ?? new ClaudeBackgroundWorkBlocksQueryReplacementError(),
                 });
               yield* Effect.yieldNow;
+              yield* turnInput.onPromptOffer ?? Effect.void;
               yield* Ref.update(input.capturedTurns, (turns) => [
                 ...turns,
                 {
@@ -3278,9 +3279,12 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  it.live("interrupts the handoff tool call that releases its own session", () =>
+  it.live.each([
+    { toolName: "mcp__cocode__cocode_worktree_handoff", status: "completed" },
+    { toolName: "mcp__tracker__search", status: "interrupted" },
+  ] as const)("a session release leaves its open $toolName call $status", ({ toolName, status }) =>
     Effect.gen(function* () {
-      const key = "handoff-cuts-off-tool-call";
+      const key = `release-open-tool-call-${status}`;
       const worktreePath = yield* checkpointWorkspace(key);
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
@@ -3297,7 +3301,7 @@ describe("orchestration v2 provider switching", () => {
           holdFirstTurn: started,
           heldRunningToolCall: {
             id: toolCallId,
-            toolName: "mcp__cocode__cocode_worktree_handoff",
+            toolName,
           },
           backgroundTasksEndWithProcess: true,
         }),
@@ -3373,7 +3377,7 @@ describe("orchestration v2 provider switching", () => {
         const projection = yield* orchestrator.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
         const toolCall = projection.turnItems.find((item) => item.id === toolCallId);
-        assert.equal(toolCall?.status, "interrupted");
+        assert.equal(toolCall?.status, status);
         assert.isNotNull(toolCall?.completedAt);
         assert.deepEqual(
           derivePendingBackgroundWork({
@@ -5451,7 +5455,9 @@ describe("orchestration v2 provider switching", () => {
           turnFor("user-first")!.nativeThreadId,
         );
         // The task belongs to the user's session; the scheduled side session never saw it.
-        const wake = turns.find((turn) => turn.text.startsWith(`Delegated task ${taskId}`));
+        const wake = turns.find((turn) =>
+          turn.text.startsWith('Delegated task "Background work" [completed]'),
+        );
         assert.equal(wake?.nativeThreadId, turnFor("user-first")!.nativeThreadId);
       }).pipe(
         Effect.provide(

@@ -215,7 +215,7 @@ it.effect.each([
   }),
 );
 
-it.effect("answers a port nothing listens on with 403, marked as about the port", () =>
+it.effect("answers a port nothing listens on with 404, marked as about the port", () =>
   Effect.gen(function* () {
     const closed = yield* Effect.promise(
       () =>
@@ -233,7 +233,7 @@ it.effect("answers a port nothing listens on with 403, marked as about the port"
       `${tunnel.origin}/api/preview/tunnel?port=${closed}&wsTicket=${ticket}`,
     );
     const response = yield* refusal(client);
-    expect(response).toEqual({ status: 403, portRefused: true });
+    expect(response).toEqual({ status: 404, portRefused: true });
   }),
 );
 

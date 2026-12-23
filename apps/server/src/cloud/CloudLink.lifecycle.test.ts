@@ -758,25 +758,6 @@ describe("releaseManagedTunnelOnShutdown", () => {
     }).pipe(run);
   });
 
-  // regression: #9386 remove tunnels after hosts go offline
-  it.effect(
-    "starts the stored connector without a marker when confirmation is not required",
-    () => {
-      const { applyConfigCalls, requests, run } = makeReleaseHarness([tunnelSecret]);
-
-      return Effect.gen(function* () {
-        const link = yield* CloudLink.CloudLink;
-        expect(
-          yield* link.startManagedTunnelIfOriginConfirmed("http://127.0.0.1:3773", {
-            requireConfirmedOrigin: false,
-          }),
-        ).toBe(true);
-        expect(applyConfigCalls).toEqual([tunnelConfig]);
-        expect(requests).toEqual([]);
-      }).pipe(run);
-    },
-  );
-
   it.effect("requests startup recovery for a legacy config without a recorded tunnel ID", () => {
     const { applyConfigCalls, requests, run } = makeReleaseHarness([
       [

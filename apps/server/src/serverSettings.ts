@@ -51,6 +51,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
+import { redactConfiguredUrl } from "@cocode/shared/httpObservability";
 import { resolveSymlinkTarget } from "@cocode/shared/symlink";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@cocode/shared/Struct";
@@ -179,6 +180,7 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
     usageLimitSources: client.httpUsageLimitSources
@@ -190,6 +192,26 @@ export function redactServerSettingsForClient(
         ),
   });
 }
+
+const mapObservabilityUrls = (
+  observability: ServerSettings["observability"],
+  map: (url: string, key: keyof ServerSettings["observability"]) => string,
+): ServerSettings["observability"] => ({
+  otlpTracesUrl: map(observability.otlpTracesUrl, "otlpTracesUrl"),
+  otlpMetricsUrl: map(observability.otlpMetricsUrl, "otlpMetricsUrl"),
+  otlpLogsUrl: map(observability.otlpLogsUrl, "otlpLogsUrl"),
+});
+
+const withEchoedObservabilityUrls = (
+  current: ServerSettings,
+  next: ServerSettings,
+): ServerSettings => ({
+  ...next,
+  observability: mapObservabilityUrls(next.observability, (url, key) => {
+    const saved = current.observability[key];
+    return url !== saved && url === redactConfiguredUrl(saved) ? saved : url;
+  }),
+});
 
 /** A client shown a reference as a saved secret sends that marker back; it keeps the reference. */
 function withEchoedSecretReferences(current: ServerSettings, next: ServerSettings): ServerSettings {
@@ -708,9 +730,19 @@ function migrateLegacyProviderSettings(
     if (Array.isArray(blob)) continue;
     const driver = kind;
     const instanceId = defaultInstanceIdForDriver(driver);
-    if (Object.hasOwn(providerInstances, instanceId)) continue;
-
     const { enabled: rawEnabled, ...config } = blob as Record<string, unknown>;
+    const existing = providerInstances[instanceId];
+    if (existing !== undefined) {
+      if (
+        existing.config === undefined &&
+        existing.driver === driver &&
+        Object.keys(config).length > 0
+      ) {
+        providerInstances[instanceId] = { ...existing, config };
+      }
+      continue;
+    }
+
     const explicitEnabled = typeof rawEnabled === "boolean" ? rawEnabled : undefined;
     const enabled =
       explicitEnabled ??
@@ -1579,7 +1611,10 @@ const make = Effect.gen(function* () {
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withEchoedSecretReferences(
           current,
-          withoutRedirectedSecrets(current, yield* update(current)),
+          withoutRedirectedSecrets(
+            current,
+            withEchoedObservabilityUrls(current, yield* update(current)),
+          ),
         );
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), {
           ...patch,

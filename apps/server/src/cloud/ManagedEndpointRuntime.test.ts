@@ -481,6 +481,27 @@ describe("CloudManagedEndpointRuntime", () => {
     }),
   );
 
+  it.effect("backs off after a stable relay client is replaced by one that never registers", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeTransportSpawner();
+      const runtime = yield* buildCloudManagedEndpointRuntime(fixture.spawner);
+      yield* runtime.applyConfig(tunnelConfig);
+      expect(yield* Queue.take(fixture.started)).toBe(0);
+      yield* fixture.observe(runtime, 0);
+      yield* TestClock.adjust(Duration.seconds(31));
+      yield* Deferred.succeed(requirePresent(fixture.exits[0]), ChildProcessSpawner.ExitCode(143));
+      expect(yield* Queue.take(fixture.started)).toBe(1);
+
+      yield* TestClock.adjust(Duration.seconds(31));
+      yield* Deferred.succeed(requirePresent(fixture.exits[1]), ChildProcessSpawner.ExitCode(1));
+      yield* TestClock.adjust(Duration.millis(500));
+      expect(fixture.spawned).toHaveLength(2);
+
+      yield* TestClock.adjust(Duration.millis(600));
+      expect(fixture.spawned).toHaveLength(3);
+    }),
+  );
+
   it.effect("restarts a relay client that ignores SIGTERM within a bounded time", () => {
     // cloudflared on a half-open HTTP/2 socket keeps running after SIGTERM; only SIGKILL stops it.
     const exits: Array<Deferred.Deferred<ChildProcessSpawner.ExitCode>> = [];

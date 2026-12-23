@@ -2,7 +2,11 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { ThreadToolOverrides, McpServerProjectOverrides } from "@cocode/contracts/agentTools";
+import {
+  McpServerName,
+  type McpServerProjectOverrides,
+  type ThreadToolOverrides,
+} from "@cocode/contracts/agentTools";
 import {
   EnvironmentId,
   EventId,
@@ -36,6 +40,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -50,6 +55,10 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
+import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -729,6 +738,7 @@ function layerTest(input: {
     readonly resume: Deferred.Deferred<void>;
   };
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
+  readonly mcpGatewayLayer?: Layer.Layer<McpGateway.McpGateway>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
@@ -867,6 +877,7 @@ function layerTest(input: {
           ThreadCommandExecutor.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
+          ...(input.mcpGatewayLayer === undefined ? [] : [input.mcpGatewayLayer]),
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
           ...(input.toolCallSweepGate === undefined
             ? []
@@ -3428,6 +3439,75 @@ it.effect(
         );
       }).pipe(Effect.provide(layerTest({ state })), Effect.scoped);
     }),
+);
+
+it.effect("ProviderSessionManagerV2 routes MCP servers with the settings they expand from", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const name = McpServerName.make("notes");
+    const transportWith = (authorization: string) => ({
+      type: "http" as const,
+      url: "https://notes.example/mcp",
+      headers: [{ name: "Authorization", value: authorization, sensitive: true }],
+    });
+    const mcpServersWith = (authorization: string) => ({
+      [name]: { enabled: true, transport: transportWith(authorization) },
+    });
+    const serverSettingsLayer = ServerSettings.layerTest({
+      mcpServers: mcpServersWith("Bearer ${NOTES_TOKEN:-old}"),
+    });
+    const mcpGatewayLayer = McpGateway.layer.pipe(
+      Layer.provide(McpClientOAuth.layer),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-gateway-templates-" })),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
+      Layer.orDie,
+    );
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const gateway = yield* McpGateway.McpGateway;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const threadId = ThreadId.make("mcp-gateway-templates");
+      const created = yield* makeThreadCreatedEvent({
+        idAllocator,
+        threadId,
+        now: yield* DateTime.now,
+      });
+      yield* eventSink.write({ events: [created] });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const target = gateway.signInTarget(threadId, modelSelection.instanceId, name);
+      assert.deepEqual(yield* target, {
+        name,
+        transport: transportWith("Bearer secret"),
+        configuredTransport: transportWith("Bearer ${NOTES_TOKEN:-old}"),
+      });
+
+      yield* settings.updateSettings({ mcpServers: mcpServersWith("Bearer ${NOTES_TOKEN:-new}") });
+      const session = yield* mcpSessions.read(threadId);
+      yield* session?.refreshGatewayTools?.(created.payload) ?? Effect.void;
+      assert.deepEqual(yield* target, {
+        name,
+        transport: transportWith("Bearer secret"),
+        configuredTransport: transportWith("Bearer ${NOTES_TOKEN:-new}"),
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerTest({ state, serverSettingsLayer, mcpGatewayLayer }),
+          serverSettingsLayer,
+          mcpGatewayLayer,
+        ),
+      ),
+      Effect.provideService(HostProcess.Environment, { NOTES_TOKEN: "secret" }),
+    );
+  }),
 );
 
 it.effect("registers an MCP caller against its live runtime and rejects it after release", () =>

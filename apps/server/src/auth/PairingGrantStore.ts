@@ -610,13 +610,14 @@ const make = Effect.gen(function* () {
           }),
         } satisfies BootstrapGrant;
       }
+      const compactCredential = credential.replace(/[\s-]/g, "");
+      const pairingToken = PAIRING_TOKEN_PATTERN.test(compactCredential)
+        ? compactCredential.toUpperCase()
+        : undefined;
       const seededResult: ConsumeResult = yield* Ref.modify(
         seededGrantsRef,
         (current): readonly [ConsumeResult, Map<string, StoredBootstrapGrant>] => {
-          const key =
-            current.has(credential) || !PAIRING_TOKEN_PATTERN.test(credential)
-              ? credential
-              : credential.toUpperCase();
+          const key = current.has(credential) ? credential : (pairingToken ?? credential);
           const grant = current.get(key);
           if (!grant) {
             return [
@@ -721,10 +722,8 @@ const make = Effect.gen(function* () {
         return yield* seededResult.error;
       }
 
-      const compactCredential = credential.replace(/[\s-]/g, "");
-      const pairingCredential = PAIRING_TOKEN_PATTERN.test(compactCredential)
-        ? compactCredential.toUpperCase()
-        : (parseMcpApprovalCode(credential)?.code ?? credential);
+      const pairingCredential =
+        pairingToken ?? parseMcpApprovalCode(credential)?.code ?? credential;
 
       // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
       const consumed = yield* pairingLinks

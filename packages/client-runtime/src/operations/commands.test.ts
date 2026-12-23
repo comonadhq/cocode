@@ -908,12 +908,25 @@ describe("V2 environment commands", () => {
         },
       };
       const commands: OrchestrationV2Command[] = [];
-      const supervisor = yield* makeSupervisor({ commands, projects: [], projection });
+      const projectionRequests: OrchestrationV2GetThreadProjectionInput[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        projection,
+        projectionRequests,
+      });
 
       yield* interruptThreadTurn({ threadId: v2ThreadId }).pipe(
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       );
 
+      expect(projectionRequests).toEqual([
+        {
+          threadId: v2ThreadId,
+          acceptPrunedOffWindowMessages: true,
+          fields: ["runs", "providerThreads", "turnItems"],
+        },
+      ]);
       expect(commands).toEqual([
         {
           type: "thread.pull-request.watch",

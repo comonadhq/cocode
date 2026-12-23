@@ -225,6 +225,16 @@ describe("Codex App Server stderr excerpt", () => {
       stderr: `Error: ${"x".repeat(1_000)}`,
       excerpt: `Error: ${"x".repeat(504)}…`,
     },
+    {
+      name: "oversized line clipped inside an emoji",
+      stderr: `Error: ${"a".repeat(503)}😀 tail more words here\n`,
+      excerpt: `Error: ${"a".repeat(503)}…`,
+    },
+    {
+      name: "oversized context clipped inside an emoji",
+      stderr: `Error: ${"😀".repeat(300)}\nexit code 1\n`,
+      excerpt: `…${"😀".repeat(248)} | exit code 1`,
+    },
   ])("$name", ({ stderr, excerpt }) => {
     assert.equal(stderrExcerpt(stderr), excerpt);
     assert.isAtMost(excerpt.length, 512);
@@ -248,5 +258,12 @@ describe("Codex App Server stderr excerpt", () => {
     assert.equal(tail.length, 8_192);
     assert.isTrue(tail.endsWith("Error: last"));
     assert.equal(stderrExcerpt(tail), "Error: last");
+  });
+
+  it("drops a whole emoji when the tail drops older output", () => {
+    const tail = appendStderrTail("", `Error: 😀${"a".repeat(8_190)}\n`);
+
+    assert.isTrue(tail.isWellFormed());
+    assert.equal(stderrExcerpt(tail), `${"a".repeat(511)}…`);
   });
 });

@@ -2703,6 +2703,44 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a steer carries only the app context its turn has not sent", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const { thread, controller } = yield* openCodexHarness({
+        scenario: "steer-app-context",
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Deferred.await(release).pipe(
+              Effect.andThen(controller.completeTurn({ threadId, turnId, status: "completed" })),
+            ),
+        },
+      });
+      const sent = { key: "mcp_app_todos", text: "Filtered to overdue" };
+      const added = { key: "mcp_app_notes", text: "Opened the draft" };
+      const turn = yield* thread.startTurn("Work.", { appContext: [sent] });
+      yield* turn.awaitStarted();
+      yield* turn.steer("Hurry up.", { appContext: [sent, added] });
+      yield* Deferred.succeed(release, undefined);
+      yield* turn.awaitTerminal();
+
+      assert.deepEqual(
+        controller
+          .requests()
+          .filter((request) => request.method === "turn/steer")
+          .map(({ params }) => (Predicate.hasProperty(params, "input") ? params.input : undefined)),
+        [
+          [
+            {
+              type: "text",
+              text: "<external_mcp_app_notes>Opened the draft</external_mcp_app_notes>",
+            },
+            { type: "text", text: "Hurry up." },
+          ],
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("compacts Codex with the native RPC and completes the compaction turn", () =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openCodexHarness({

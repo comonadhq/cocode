@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   timingSafeEqualBase64Url,
-  directUploadCapability,
   deriveAuthClientMetadata,
   isDirectRouteRequest,
   isTailscalePeerRequest,
@@ -14,29 +13,6 @@ it("[control:sync-fix-53062-compare] checks both inputs for unpadded base64url",
   expect(timingSafeEqualBase64Url("YQ", "YQ")).toBe(true);
   expect(timingSafeEqualBase64Url("YQ==", "YQ")).toBe(false);
   expect(timingSafeEqualBase64Url("YQ", "YQ==")).toBe(false);
-});
-
-describe("direct upload capability", () => {
-  const direct = { maxUploadBytes: 2 * 1024 ** 3 };
-  const tailnet = { ...direct, tailscalePeer: true };
-  it.each([
-    ["::ffff:127.0.0.1", {}, direct],
-    ["::1", {}, direct],
-    ["100.101.102.103", {}, tailnet],
-    ["fd7a:115c:a1e0::1", {}, tailnet],
-    ["127.0.0.1", { "x-forwarded-for": "100.101.102.103" }, direct],
-    ["127.0.0.1", { "cf-ray": "8f1-SJC" }, undefined],
-    ["127.0.0.1", { "x-forwarded-for": "203.0.113.7" }, undefined],
-    ["127.0.0.1", { "x-forwarded-for": "invalid" }, undefined],
-    ["127.0.0.1", { forwarded: "for=203.0.113.7" }, undefined],
-    ["100.101.102.103", { "x-forwarded-for": "203.0.113.7" }, undefined],
-    ["192.168.1.20", { "x-forwarded-for": "100.101.102.103" }, undefined],
-    ["203.0.113.7", {}, undefined],
-  ] as const)("checks socket %s with headers %j", (remoteAddress, headers, expected) => {
-    expect(
-      directUploadCapability({ headers: Headers.fromInput(headers), source: { remoteAddress } }),
-    ).toEqual(expected);
-  });
 });
 
 describe("deriveAuthClientMetadata", () => {
@@ -145,6 +121,8 @@ describe("deriveAuthClientMetadata", () => {
 describe("isDirectRouteRequest", () => {
   it.each([
     { route: "this machine", peer: "127.0.0.1", headers: {}, direct: true },
+    { route: "this machine over IPv6", peer: "::1", headers: {}, direct: true },
+    { route: "this machine as mapped IPv4", peer: "::ffff:127.0.0.1", headers: {}, direct: true },
     {
       route: "a tailnet peer",
       peer: "100.101.102.103",
@@ -192,6 +170,12 @@ describe("isDirectRouteRequest", () => {
       direct: false,
     },
     {
+      route: "a proxy that forwards an unreadable address",
+      peer: "127.0.0.1",
+      headers: { "x-forwarded-for": "invalid" },
+      direct: false,
+    },
+    {
       route: "a local proxy that only sets Forwarded",
       peer: "127.0.0.1",
       headers: { forwarded: "for=203.0.113.7" },
@@ -202,6 +186,12 @@ describe("isDirectRouteRequest", () => {
       route: "a reverse proxy on the LAN",
       peer: "192.168.1.20",
       headers: { "x-forwarded-for": "203.0.113.7" },
+      direct: false,
+    },
+    {
+      route: "a LAN machine that claims a tailnet client",
+      peer: "192.168.1.20",
+      headers: { "x-forwarded-for": "100.101.102.103" },
       direct: false,
     },
     { route: "a public peer", peer: "203.0.113.7", headers: {}, direct: false },

@@ -43,7 +43,7 @@ COCODE_HOST=127.0.0.1
 ## Platform support
 
 - **Linux**: Requires systemd user services with lingering enabled so CoCode starts at boot and survives logout.
-- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `cocode` path in `~/Library/LaunchAgents/com.cocode.cocode.service.plist`.
+- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `cocode` path in `~/Library/LaunchAgents/uk.co.comonad.cocode.service.plist`.
 
 > Note: Signing out of CoCode Connect does not stop or uninstall the background service.
 

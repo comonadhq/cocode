@@ -479,49 +479,52 @@ describe("publish proof replay", () => {
     threadId,
   });
 
-  it.effect("applies each proof once and delivers nothing for a replay", () => {
-    const harness = makePublisherHarness();
-    return Effect.gen(function* () {
-      const db = yield* RelayDb.RelayDb;
-      const now = "1970-01-01T00:00:00.000Z";
-      yield* db.insert(relayEnvironmentLinks).values({
-        userId: "dev:julius",
-        environmentId: state.environmentId,
-        environmentPublicKey: "environment-public-key",
-        endpointHttpBaseUrl: "https://env.example.test/",
-        endpointWsBaseUrl: "wss://env.example.test/ws",
-        endpointProviderKind: "manual",
-        notificationsEnabled: true,
-        liveActivitiesEnabled: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      yield* db.insert(relayMobileDevices).values({
-        userId: "dev:julius",
-        deviceId: "device-1",
-        platform: "ios",
-        iosMajorVersion: 18,
-        appVersion: "1.0.0",
-        pushToken: "apns-device-token",
-        pushToStartToken: null,
-        preferencesJson: enabledPreferences,
-        createdAt: now,
-        updatedAt: now,
-      });
+  it.effect(
+    "[control:r9-relay-publish-once] applies each proof once and delivers nothing for a replay",
+    () => {
+      const harness = makePublisherHarness();
+      return Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const now = "1970-01-01T00:00:00.000Z";
+        yield* db.insert(relayEnvironmentLinks).values({
+          userId: "dev:julius",
+          environmentId: state.environmentId,
+          environmentPublicKey: "environment-public-key",
+          endpointHttpBaseUrl: "https://env.example.test/",
+          endpointWsBaseUrl: "wss://env.example.test/ws",
+          endpointProviderKind: "manual",
+          notificationsEnabled: true,
+          liveActivitiesEnabled: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* db.insert(relayMobileDevices).values({
+          userId: "dev:julius",
+          deviceId: "device-1",
+          platform: "ios",
+          iosMajorVersion: 18,
+          appVersion: "1.0.0",
+          pushToken: "apns-device-token",
+          pushToStartToken: null,
+          preferencesJson: enabledPreferences,
+          createdAt: now,
+          updatedAt: now,
+        });
 
-      yield* publishTo("thread", "publish-1", { phase: "waiting_for_input" });
-      yield* publishTo("thread", "publish-2", { phase: "waiting_for_approval" });
-      expect(harness.queuedApnsJobs).toHaveLength(2);
+        yield* publishTo("thread", "publish-1", { phase: "waiting_for_input" });
+        yield* publishTo("thread", "publish-2", { phase: "waiting_for_approval" });
+        expect(harness.queuedApnsJobs).toHaveLength(2);
 
-      for (const proofJti of ["publish-1", "publish-2"]) {
-        expect(
-          yield* Effect.flip(publishTo("thread", proofJti, { phase: "waiting_for_input" })),
-        ).toMatchObject(replayed("thread"));
-      }
-      expect(harness.queuedApnsJobs).toHaveLength(2);
-      expect(yield* storedThreads).toEqual(["thread:waiting_for_approval"]);
-    }).pipe(Effect.provide(harness.layer));
-  });
+        for (const proofJti of ["publish-1", "publish-2"]) {
+          expect(
+            yield* Effect.flip(publishTo("thread", proofJti, { phase: "waiting_for_input" })),
+          ).toMatchObject(replayed("thread"));
+        }
+        expect(harness.queuedApnsJobs).toHaveLength(2);
+        expect(yield* storedThreads).toEqual(["thread:waiting_for_approval"]);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 
   it.effect("scopes a proof to its thread and environment key", () =>
     Effect.gen(function* () {
@@ -564,7 +567,7 @@ describe("publish proof replay", () => {
     }).pipe(Effect.provide(makePublisherHarness().layer)),
   );
 
-  it.effect("prunes finished and deleted threads only after their proof window has expired", () =>
+  it.effect("prunes finished, deleted and expired threads after their proof window", () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
       const rows = yield* AgentActivityRows.AgentActivityRows;
@@ -572,7 +575,11 @@ describe("publish proof replay", () => {
       const old = "2020-01-01T00:00:00.000Z";
       yield* publishTo("completed", "publish-1", { phase: "completed", updatedAt: old });
       yield* publishTo("deleted", "publish-2", null);
-      yield* publishTo("running", "publish-3", { phase: "running", updatedAt: old });
+      yield* publishTo("expired", "publish-3", { phase: "running", updatedAt: old });
+      yield* publishTo("running", "publish-4", {
+        phase: "running",
+        updatedAt: DateTime.formatIso(yield* DateTime.now),
+      });
       yield* db.insert(relayAgentActivityRows).values({
         environmentId: state.environmentId,
         environmentPublicKey: "environment-public-key",
@@ -586,27 +593,18 @@ describe("publish proof replay", () => {
         createdAt: old,
         updatedAt: old,
       });
-      const prune = Effect.flatMap(DateTime.now, (now) =>
-        rows.pruneTerminal({
-          updatedBefore: DateTime.formatIso(DateTime.add(now, { seconds: 1 })),
-        }),
-      );
+      const all = ["completed:completed", "deleted:deleted", "expired:running", "running:running"];
 
-      yield* prune;
-      expect(yield* storedThreads).toEqual([
-        "completed:completed",
-        "deleted:deleted",
-        "running:running",
-      ]);
+      yield* rows.prune;
+      expect(yield* storedThreads).toEqual(all);
       yield* TestClock.adjust("20 minutes");
-      yield* prune;
-      expect(yield* storedThreads).toEqual([
-        "completed:completed",
-        "deleted:deleted",
-        "running:running",
-      ]);
+      yield* rows.prune;
+      expect(yield* storedThreads).toEqual(all);
       yield* TestClock.adjust("1 second");
-      yield* prune;
+      yield* rows.prune;
+      expect(yield* storedThreads).toEqual(["deleted:deleted", "running:running"]);
+      yield* TestClock.adjust("10 minutes");
+      yield* rows.prune;
       expect(yield* storedThreads).toEqual(["running:running"]);
     }).pipe(Effect.provide(makePublisherHarness().layer)),
   );

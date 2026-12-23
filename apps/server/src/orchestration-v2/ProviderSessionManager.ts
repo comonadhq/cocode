@@ -840,7 +840,11 @@ export const layerWithOptions = (
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
       const routeThroughGateway = Effect.fn("ProviderSessionManagerV2.routeThroughGateway")(
-        function* (credential: McpProviderSessionConfig, tools: McpProviderSessionTools) {
+        function* (
+          credential: McpProviderSessionConfig,
+          configuredTools: McpProviderSessionTools,
+          tools: McpProviderSessionTools,
+        ) {
           if (Option.isNone(mcpGateway)) return tools;
           return yield* mcpGateway.value.route({
             enabled: mcpGatewayEnabled,
@@ -850,6 +854,7 @@ export const layerWithOptions = (
             endpoint: credential.endpoint,
             authorizationHeader: credential.authorizationHeader,
             tools,
+            configuredTools,
           });
         },
       );
@@ -874,7 +879,7 @@ export const layerWithOptions = (
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
               ...gatewayHooks(threadId, configured.fingerprint),
-              tools: yield* routeThroughGateway(session, tools),
+              tools: yield* routeThroughGateway(session, configured, tools),
             };
             yield* mcpSessions.set(updated);
             return updated;
@@ -960,7 +965,7 @@ export const layerWithOptions = (
                     ...existing,
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
-                    tools: yield* routeThroughGateway(existing, tools),
+                    tools: yield* routeThroughGateway(existing, configured, tools),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -995,7 +1000,7 @@ export const layerWithOptions = (
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
-              tools: yield* routeThroughGateway(credential.config, tools),
+              tools: yield* routeThroughGateway(credential.config, configured, tools),
               hasPendingWake: Effect.gen(function* () {
                 const { subagents } = yield* projectionStore.getThreadRecords(
                   threadId,

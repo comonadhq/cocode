@@ -133,7 +133,10 @@ const makeRequest = (options?: { readonly managedTunnelsEnabled?: boolean }) =>
 function makeCloudflareBoundary(options?: {
   readonly initialTunnels?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly shouldFailDelete?: (tunnelId: string) => boolean;
+  readonly connectedTunnelId?: string;
 }) {
+  let connectedTunnelId = options?.connectedTunnelId;
+  const disconnectedTunnels: Array<string> = [];
   const tunnels = new Map<string, { readonly id: string; readonly name: string }>(
     (options?.initialTunnels ?? []).map((entry) => [entry.id, entry]),
   );
@@ -192,10 +195,28 @@ function makeCloudflareBoundary(options?: {
             }),
           );
         }
+        if (tunnelId === connectedTunnelId) {
+          return Effect.fail(
+            new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+              operation: "delete",
+              tunnelId,
+              cause: {
+                _tag: "BadRequest",
+                code: 1022,
+                message: "This tunnel has active connections.",
+              },
+            }),
+          );
+        }
         tunnels.delete(tunnelId);
         configurations.delete(tunnelId);
         deletedTunnels.push(tunnelId);
         return Effect.void;
+      }),
+    disconnect: (tunnelId) =>
+      Effect.sync(() => {
+        disconnectedTunnels.push(tunnelId);
+        if (tunnelId === connectedTunnelId) connectedTunnelId = undefined;
       }),
   });
 
@@ -229,13 +250,10 @@ function makeCloudflareBoundary(options?: {
       }),
   });
 
-  return { deleteAttempts, deletedTunnels, tunnelClient, dnsClient };
+  return { deleteAttempts, deletedTunnels, disconnectedTunnels, tunnelClient, dnsClient };
 }
 
-function layerTest(options?: {
-  readonly initialTunnels?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  readonly shouldFailDelete?: (tunnelId: string) => boolean;
-}) {
+function layerTest(options?: Parameters<typeof makeCloudflareBoundary>[0]) {
   const cloudflare = makeCloudflareBoundary(options);
   const managedProviderLayer = ManagedEndpointProvider.layer.pipe(
     Layer.provide(
@@ -538,6 +556,31 @@ describe("EnvironmentLinker", () => {
       }).pipe(Effect.provide(testEnv.layer));
     },
   );
+
+  it.effect("relinks a revoked host while its old connector is still up", () => {
+    const testEnv = layerTest({
+      initialTunnels: [{ id: "left-behind-tunnel", name: "left-behind" }],
+      connectedTunnelId: "left-behind-tunnel",
+    });
+    return Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.insert(relayManagedEndpointAllocations).values({
+        userId: "user_123",
+        environmentId: "env-link-test",
+        hostname: "managed.example.test",
+        tunnelId: "left-behind-tunnel",
+        tunnelName: "left-behind",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const linker = yield* EnvironmentLinker.EnvironmentLinker;
+      const { request } = yield* makeRequest();
+      yield* linker.link({ userId: "user_123", request });
+      expect(testEnv.disconnectedTunnels).toEqual(["left-behind-tunnel"]);
+      expect(testEnv.deletedTunnels).toEqual(["left-behind-tunnel"]);
+      expect(yield* db.select().from(relayEnvironmentLinks)).toHaveLength(1);
+    }).pipe(Effect.provide(testEnv.layer));
+  });
 
   it.effect("rejects replayed JWT ids", () =>
     Effect.gen(function* () {

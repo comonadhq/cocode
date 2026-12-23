@@ -12323,7 +12323,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 if (!stillCurrent() || (yield* Deferred.isDone(context.promptWireSettled))) {
                   return "skipped" as const;
                 }
-                if (backgroundActivity !== undefined) return "skipped" as const;
                 if (yield* promptInactivityPaused(context, ignoreDetachableCommand)) {
                   return "skipped" as const;
                 }
@@ -12338,6 +12337,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   yield* finalizeTurn(context, "completed");
                   return "detached" as const;
                 }
+                if (backgroundActivity !== undefined) return "skipped" as const;
                 context.unsettledReplyVerifyFiber = undefined;
                 openAgentRequests.clear();
                 yield* quarantineNativeTransportAtGeneration(runtimeGeneration);
@@ -13321,11 +13321,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const promptParts = isContinuationTurn
               ? null
               : yield* resolvePromptParts(turnInput, requestedSessionId);
-            if (
-              !isContinuationTurn &&
-              (yield* Ref.get(resumedSessionAwaitingFirstPrompt)) === requestedSessionId
-            ) {
+            if (!isContinuationTurn) {
+              const freshlyResumed = yield* Ref.modify(
+                resumedSessionAwaitingFirstPrompt,
+                (sessionId) =>
+                  sessionId === requestedSessionId ? [true, null] : [false, sessionId],
+              );
               if (
+                freshlyResumed &&
                 flavor.cancelResumedSessionBeforeRestartContinuation === true &&
                 turnInput.restartContinuationOfRunId !== undefined
               ) {
@@ -13346,7 +13349,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   );
                 }
               }
-              yield* Ref.set(resumedSessionAwaitingFirstPrompt, null);
               // Before the turn is installed, so a failure leaves no active turn behind.
               yield* turnInput.onPromptOffer ?? Effect.void;
             }

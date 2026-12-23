@@ -110,6 +110,13 @@ export function useThreadDetailsExpanded(
   );
 }
 
+export function readThreadDetailsExpanded(
+  ref: ScopedThreadRef,
+  section: ThreadDetailsExpandableSection,
+): boolean {
+  return readKey(storageKey(ref, section));
+}
+
 export function setThreadDetailsExpanded(
   ref: ScopedThreadRef,
   section: ThreadDetailsExpandableSection,

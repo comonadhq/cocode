@@ -93,7 +93,7 @@ describe("unshareDevServer", () => {
         Effect.provide(
           spawnerLayer({
             off: { exitCode: 1, stderr: NO_HANDLER_STDERR },
-            serveStatus: serveStatusWithRoot("http://localhost:5788"),
+            serveStatus: serveStatusWithRoot("http://127.0.0.1:5788"),
           }),
         ),
       );
@@ -107,7 +107,7 @@ describe("unshareDevServer", () => {
         Effect.provide(
           spawnerLayer({
             off: { exitCode: 1, stderr: "permission denied" },
-            serveStatus: serveStatusWithRoot("http://localhost:5788"),
+            serveStatus: serveStatusWithRoot("http://127.0.0.1:5788"),
           }),
         ),
       );
@@ -119,7 +119,7 @@ describe("unshareDevServer", () => {
 
   it.effect("[control:quality-serve-owner] keeps a reassigned root", () =>
     Effect.gen(function* () {
-      for (const proxy of ["http://127.0.0.1:9555", "http://localhost:5788/another-app"]) {
+      for (const proxy of ["http://127.0.0.1:9555", "http://127.0.0.1:5788/another-app"]) {
         const calls: Array<ReadonlyArray<string>> = [];
         yield* unshareDevServer({ webPort: 5788 }).pipe(
           Effect.provide(spawnerLayer({ serveStatus: serveStatusWithRoot(proxy), calls })),
@@ -131,9 +131,7 @@ describe("unshareDevServer", () => {
 });
 
 describe("shareDevServer", () => {
-  // Vite binds `localhost`, which modern Node resolves to `::1` first, so a
-  // 127.0.0.1 target would proxy to a loopback nothing listens on.
-  it.effect("proxies to the localhost name Vite binds, not 127.0.0.1", () =>
+  it.effect("proxies to the numeric loopback Vite binds, not the localhost name", () =>
     Effect.gen(function* () {
       const calls: Array<ReadonlyArray<string>> = [];
       yield* shareDevServer({ webPort: 5788 }).pipe(
@@ -141,7 +139,7 @@ describe("shareDevServer", () => {
       );
 
       const serveCall = calls.find((args) => args.includes("--bg"));
-      assert.deepEqual(serveCall, ["serve", "--bg", "--https=5788", "http://localhost:5788"]);
+      assert.deepEqual(serveCall, ["serve", "--bg", "--https=5788", "http://127.0.0.1:5788"]);
     }),
   );
 
@@ -168,6 +166,7 @@ describe("shareDevServer", () => {
     Effect.gen(function* () {
       for (const target of [
         { proxy: "http://127.0.0.1:9555", listener: 9555 },
+        { proxy: "http://127.0.0.1:5788", listener: 5788 },
         { proxy: "http://localhost:5788", listener: 5788 },
         { proxy: "http://other.example:5788", listener: undefined },
       ]) {
@@ -203,7 +202,7 @@ describe("shareDevServer", () => {
         calls.filter((command) => command.includes("off") || command.includes("--bg")),
         [
           ["serve", "--https=5788", "--set-path=/", "off"],
-          ["serve", "--bg", "--https=5788", "http://localhost:5788"],
+          ["serve", "--bg", "--https=5788", "http://127.0.0.1:5788"],
         ],
       );
     }),

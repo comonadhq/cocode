@@ -30,6 +30,7 @@ import * as ApnsDeliveries from "../agentActivity/ApnsDeliveries.ts";
 import * as ApnsDeliveryQueue from "../agentActivity/ApnsDeliveryQueue.ts";
 import * as ApnsProviderTokens from "../agentActivity/ApnsProviderTokens.ts";
 import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
+import * as Devices from "../agentActivity/Devices.ts";
 import * as FcmAssertionSigner from "../agentActivity/FcmAssertionSigner.ts";
 import * as FcmClient from "../agentActivity/FcmClient.ts";
 import * as FcmDeliveries from "../agentActivity/FcmDeliveries.ts";
@@ -49,7 +50,7 @@ import * as ManagedEndpointReaper from "../environments/ManagedEndpointReaper.ts
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
-import { relayCliLoginCodes } from "../persistence/schema.ts";
+import { relayCliLoginCodes, relayEnvironmentCredentials } from "../persistence/schema.ts";
 import * as WebCrypto from "../WebCrypto.ts";
 import * as CliLogin from "./CliLogin.ts";
 import * as CloudMintSigner from "./CloudMintSigner.ts";
@@ -178,6 +179,7 @@ function makeInMemoryCloudflareClients() {
           tunnels.delete(tunnelId);
           configurations.delete(tunnelId);
         }),
+      disconnect: () => Effect.die("unexpected tunnel disconnect"),
     }),
     ManagedEndpointProvider.layerDnsClient({
       listRecords: (hostname) =>
@@ -240,6 +242,7 @@ function makeCronSiblings(options?: { readonly failDpop?: boolean }) {
     dpopLayer,
     AgentActivityRows.layer,
     DeliveryAttempts.layer,
+    Devices.layer,
     EnvironmentLinks.layer,
     EnvironmentCredentials.layer,
     LiveActivities.layer,
@@ -450,6 +453,29 @@ describe("CLI device sign-in routes", () => {
         yield* runRelayMaintenanceCron().pipe(Effect.provide(makeCronSiblings()));
         expect(yield* db.select().from(relayCliLoginCodes)).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect("prunes other expired state when one cron prune fails", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_700_000_000_000);
+      const db = yield* RelayDb.RelayDb;
+      yield* db.insert(relayEnvironmentCredentials).values({
+        credentialId: "old-revoked",
+        environmentId: "env-1",
+        environmentPublicKey: "key-1",
+        credentialHash: "hash",
+        revokedAt: "2023-01-01T00:00:00.000Z",
+        createdAt: "2023-01-01T00:00:00.000Z",
+        updatedAt: "2023-01-01T00:00:00.000Z",
+      });
+      yield* db.$client`CREATE FUNCTION reject_dpop_delete() RETURNS trigger LANGUAGE plpgsql AS
+        'BEGIN RAISE EXCEPTION ''delete failure''; END'`;
+      yield* db.$client`CREATE TRIGGER reject_dpop_delete BEFORE DELETE ON relay_dpop_proofs
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_dpop_delete()`;
+
+      yield* runRelayMaintenanceCron().pipe(Effect.provide(makeCronSiblings()));
+      expect(yield* db.select().from(relayEnvironmentCredentials)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(PgliteRelayDb.layerMigrated)),
   );
 
   it.effect(

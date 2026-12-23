@@ -4258,6 +4258,7 @@ describe("AcpAdapter", () => {
         runtime: (index) => ({
           onPrompt: Effect.fn("rollback.onPrompt")(function* (_p, _o, ctrl) {
             if (index === 0) yield* Deferred.await(promptGate);
+            yield* ctrl.emitAvailableCommands([]);
             yield* ctrl.emitText("done");
             return END_TURN;
           }),

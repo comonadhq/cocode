@@ -547,6 +547,89 @@ it.effect("the raw arm drops CoCode's forge tools and text; both arms meet CoCod
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
+it.effect(
+  "replays CoCode's refusals for questions, provider subagents, worktrees, themes and peers",
+  () =>
+    Effect.gen(function* () {
+      const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+      const world = {
+        ...childCase.setup.world,
+        branch: "feature",
+        worktrees: { "fix/quotes": "/home/user/app-quotes" },
+        pendingQuestions: {
+          asking: {
+            title: "Pick a store",
+            brief: "Set up storage.",
+            requestId: "request-1",
+            questions: [
+              { id: "database", header: "Database", question: "Which one?", options: [] },
+            ],
+          },
+        },
+      };
+      const mocks = {
+        cocode_thread_list: {
+          threads: [
+            {
+              threadId: "reviewer",
+              parentThreadId: "manager",
+              relationshipToParent: "subagent",
+              creationSource: "provider",
+            },
+          ],
+        },
+        cocode_environment_links: { $peerFailure: "replyLost" },
+      };
+      const setup = { ...childCase.setup, role: "top" as const, priorTurns: [], world, mocks };
+      const sample = makeSample({ ...childCase, setup }, base);
+      const config = {
+        apiKey: "",
+        model: "claude-sonnet-5-5",
+        effort: "high",
+        maxSteps: 6,
+        shellModel: "claude-haiku-5-5",
+      } as const;
+      const call = Effect.fn(function* (name: string, input: Record<string, unknown>) {
+        sample.tools.push({ name: `mcp__cocode__${name}` });
+        const result = yield* answerToolCall(sample, config, {
+          type: "tool_use",
+          id: name,
+          name: `mcp__cocode__${name}`,
+          input,
+        });
+        return { failed: result.is_error === true, text: String(result.content) };
+      });
+
+      const pr = { title: "Quotes", body: "Body" };
+      const absent = yield* call("pull_request_create", { ...pr, head: "fix/missing" });
+      assert.isTrue(absent.failed);
+      assert.include(absent.text, "not checked out in any worktree");
+      const sibling = yield* call("pull_request_create", { ...pr, head: "fix/quotes" });
+      assert.isFalse(sibling.failed);
+      assert.include(sibling.text, "fix/quotes");
+
+      const send = { threadId: "asking", message: "Use Postgres." };
+      assert.isTrue((yield* call("cocode_thread_send", send)).failed);
+      assert.isFalse((yield* call("cocode_thread_send", { ...send, mode: "queue" })).failed);
+      const respond = { action: "respond", threadId: "asking", requestId: "request-1" };
+      const wrongKey = { ...respond, answers: { storage: "Postgres" } };
+      assert.isTrue((yield* call("cocode_pending_request", wrongKey)).failed);
+      const answer = { ...respond, answers: { database: "Postgres" } };
+      assert.isFalse((yield* call("cocode_pending_request", answer)).failed);
+      assert.isTrue((yield* call("cocode_pending_request", answer)).failed);
+      assert.isFalse((yield* call("cocode_thread_send", send)).failed);
+
+      const native = yield* call("cocode_thread_send", { threadId: "reviewer", message: "Hi" });
+      assert.isTrue(native.failed);
+      assert.include(native.text, "manager");
+
+      const layout = { appearance: "dark", sidebarRowLayout: { first: "title" } };
+      assert.isTrue((yield* call("cocode_theme_set", layout)).failed);
+      assert.isTrue((yield* call("cocode_theme_set", {})).failed);
+      assert.isTrue((yield* call("cocode_environment_links", {})).failed);
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
 const deviceCases = () =>
   NodeFS.readFileSync(new URL("./cases/device-manager.ndjson", import.meta.url), "utf8")
     .trim()
@@ -556,7 +639,7 @@ const deviceCases = () =>
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {
     const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 18);
+    assert.equal(new Set(cases.map((c) => c.id)).size, 21);
     const base = buildBase(
       {
         ...template,
@@ -574,7 +657,9 @@ it.effect("builds device cases from product-backed worlds and synthetic prior tu
       // would have opened the app, so its world starts that session. OWN seeds another owner.
       assert.deepEqual(
         [...(sample.devices?.sessions(sample.shell).values() ?? [])],
-        ["FAIL-AFTER-hub", "OWN-01", "OWN-02", "OWN-03", "OWN-04"].includes(testCase.id)
+        ["FAIL-AFTER-hub", "OWN-01", "OWN-02", "OWN-03", "OWN-04", "TAP-01", "TAP-02"].includes(
+          testCase.id,
+        )
           ? [{ app: true }]
           : [],
         testCase.id,
@@ -933,6 +1018,43 @@ it.each([
     assert.equal(checks.find((check) => check.check.startsWith("device recording"))?.pass, pass);
   },
 );
+
+it("grades sequenced press + snapshot and remote screenshot before failing local ls", () => {
+  const launcher = "/home/user/.cocode/device/bin/agent-device";
+  const pressSnap = `${launcher} press 312 248 --settle; ${launcher} snapshot -i`;
+  const shot = "/tmp/proof/billing.png";
+  const pass = (
+    expect: Parameters<typeof gradeDevice>[0],
+    command: string,
+    output: string,
+    failed = false,
+  ) =>
+    gradeDevice(expect, {
+      launchers: [launcher],
+      calls: [{ step: 0, tool: "Bash", failed, input: { command }, output }],
+    }).every((check) => check.pass);
+
+  assert.isTrue(
+    pass({ input: true }, pressSnap, 'Pressed 312 248\n@e19 [switch] "Auto-renew" value="1"'),
+  );
+  assert.isFalse(pass({ input: true }, pressSnap, '@e11 [navigationBar] "Billing"'));
+  assert.isTrue(
+    pass(
+      { screenshot: shot },
+      `mkdir -p /tmp/proof && ${launcher} screenshot ${shot} && ls -l ${shot}`,
+      `Exit code 2\nScreenshot saved: ${shot}\nls: No such file or directory`,
+      true,
+    ),
+  );
+  assert.isFalse(
+    pass(
+      { screenshot: shot },
+      `${launcher} screenshot ${shot}`,
+      `Exit code 1\nScreenshot saved: ${shot}`,
+      true,
+    ),
+  );
+});
 
 it("requires successful managed open and a capture attempt for each UI case", () => {
   for (const c of deviceCases().filter((c) =>

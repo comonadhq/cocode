@@ -425,6 +425,24 @@ function toPersistenceSqlOrDecodeError(sqlOperation: string, decodeOperation: st
       : toPersistenceSqlError(sqlOperation)(cause);
 }
 
+export const readLatestAgentSequence = (sql: SqlClient.SqlClient, threadId?: ThreadId) =>
+  sql<{ readonly sequence: number | null }>`
+    SELECT MAX(sequence) AS sequence
+    FROM orchestration_events
+    ${
+      threadId === undefined
+        ? // The planner can otherwise pick the covering stream index and scan every agent event.
+          sql`INDEXED BY idx_orchestration_events_application_sequence`
+        : sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
+    }
+    WHERE application_event_version = 2
+      AND aggregate_kind = 'thread'
+      ${threadId === undefined ? sql`` : sql`AND stream_id = ${threadId}`}
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((rows) => rows[0]?.sequence ?? 0),
+  );
+
 const makeEventStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const committedEvents = yield* PubSub.unbounded<ApplicationStoredEvent>();
@@ -876,21 +894,7 @@ const makeEventStore = Effect.gen(function* () {
   const latestAgentSequence: OrchestrationEventStore["Service"]["latestAgentSequence"] = (
     threadId,
   ) =>
-    sql<{ readonly sequence: number | null }>`
-      SELECT MAX(sequence) AS sequence
-      FROM orchestration_events
-      ${
-        threadId === undefined
-          ? // The planner can otherwise pick the covering stream index and scan every agent event.
-            sql`INDEXED BY idx_orchestration_events_application_sequence`
-          : sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
-      }
-      WHERE application_event_version = 2
-        AND aggregate_kind = 'thread'
-        ${threadId === undefined ? sql`` : sql`AND stream_id = ${threadId}`}
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.map((rows) => rows[0]?.sequence ?? 0),
+    readLatestAgentSequence(sql, threadId).pipe(
       Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.latestAgentSequence:query")),
     );
 

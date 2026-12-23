@@ -579,14 +579,13 @@ const layerBase: Layer.Layer<
           const current = requests.get(key);
           if (
             current?.kind === "user_input" &&
-            current.status === "resolved" &&
             current.answers !== undefined &&
-            runtimeRequestDelivery(current) === "provider_callback"
+            runtimeRequestDelivery(current) !== "mcp_tool_call"
           ) {
             if (
               event.type === "runtime-request.updated" &&
               event.payload.kind === "user_input" &&
-              event.payload.status === "resolved" &&
+              event.payload.status !== "pending" &&
               event.payload.nodeId === current.nodeId &&
               event.payload.answers === undefined
             ) {
@@ -599,7 +598,6 @@ const layerBase: Layer.Layer<
             if (
               event.type === "turn-item.updated" &&
               event.payload.type === "user_input_request" &&
-              event.payload.status === "completed" &&
               event.payload.questionAnswer === undefined
             ) {
               const stored = yield* projectionStore.getTurnItem({

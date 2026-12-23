@@ -104,6 +104,19 @@ it.effect(
     }),
 );
 
+it.effect("refuses to run without authentication under a policy that sets no limits", () =>
+  Effect.gen(function* () {
+    const refused = yield* ManagedLimits.checkServerReachability(
+      { document: { schemaVersion: 1, organization: "Example Corp" } },
+      { authPolicy: "unsafe-no-auth", host: undefined, tailscaleServeEnabled: false },
+    ).pipe(Effect.flip);
+    assert.equal(
+      refused.message,
+      "Example Corp's policy does not allow running without authentication.",
+    );
+  }),
+);
+
 it.effect(
   "[control:s2-serve-startup-order] sweeps verified Serve routes after ownership acquisition and before reachability refusal with zero spawns when empty",
   () =>

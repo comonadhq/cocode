@@ -4336,7 +4336,7 @@ describe("deriveQuestionRoundMessageId", () => {
     role: "user" | "assistant",
     runId: RunId,
     streaming = false,
-  ): TimelineEntry => ({
+  ): Extract<TimelineEntry, { kind: "message" }> => ({
     kind: "message",
     id,
     createdAt: at,
@@ -4377,6 +4377,56 @@ describe("deriveQuestionRoundMessageId", () => {
       updatedAt: at,
     },
   };
+  const threadId = ThreadId.make("thread-1");
+  const itemBase = (id: string, runId: RunId) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    title: null,
+    startedAt: DateTime.makeUnsafe(at),
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe(at),
+  });
+  const projected = (
+    item: OrchestrationV2ProjectedTurnItem["item"],
+  ): OrchestrationV2ProjectedTurnItem => ({
+    position: 0,
+    visibility: "local",
+    sourceThreadId: threadId,
+    sourceItemId: item.id,
+    item,
+  });
+  const privateRequest: TimelineEntry = {
+    kind: "event",
+    id: "private-request",
+    createdAt: at,
+    projectedItem: projected({
+      ...itemBase("private-request", run1),
+      status: "waiting",
+      type: "secret_request",
+      label: "DEPLOY_TOKEN",
+      reason: "Needed to deploy",
+      secretStatus: "pending",
+    }),
+  };
+  const sideNote = (runId: RunId): TimelineEntry => ({
+    ...message("note", "assistant", runId),
+    projectedItem: projected({
+      ...itemBase("note", runId),
+      status: "completed",
+      type: "assistant_message",
+      delivery: "async",
+      messageId: MessageId.make("note"),
+      text: "The build finished.",
+      streaming: false,
+    }),
+  });
   const prompt = message("prompt", "user", run1);
   const answer = message("answer", "assistant", run1);
   const settled = (runId: RunId, status: "completed" | "failed" = "completed") => ({
@@ -4435,6 +4485,24 @@ describe("deriveQuestionRoundMessageId", () => {
       entries: [prompt, answer, work("tool-1", run1, "tool"), work("tool-2", run1, "tool")],
       latestRun: settled(run1),
       expected: "answer",
+    },
+    {
+      name: "picks an answer that a pending private request of its run follows",
+      entries: [prompt, privateRequest, answer],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "picks the answer past a side note of its own run",
+      entries: [prompt, answer, sideNote(run1)],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "skips an answer that a side note of a later run follows",
+      entries: [prompt, answer, sideNote(run2)],
+      latestRun: settled(run2),
+      expected: null,
     },
     {
       name: "skips an answer that a plan of its run follows",

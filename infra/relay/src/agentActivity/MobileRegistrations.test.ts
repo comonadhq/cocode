@@ -56,6 +56,7 @@ function makeDevices(
     register: () => Effect.void,
     unregister: () => Effect.void,
     listForUser: () => Effect.succeed([]),
+    pruneTokenless: Effect.succeed(0),
     ...overrides,
   };
 }
@@ -66,7 +67,9 @@ function makeLiveActivities(
   return {
     register: () => Effect.void,
     listTargets: () => Effect.succeed([]),
+    listDeliveryTargetsForEnvironment: () => Effect.succeed([]),
     listIdleArmedTargets: () => Effect.succeed([]),
+    clearExpiredAggregates: Effect.void,
     markDelivery: () => Effect.void,
 
     invalidateDeliveryToken: () => Effect.void,
@@ -79,7 +82,7 @@ function makeAgentActivityRows(
 ): AgentActivityRows.AgentActivityRows["Service"] {
   return {
     write: () => Effect.succeed(true),
-    pruneTerminal: () => Effect.void,
+    prune: Effect.void,
     listForUser: () => {
       const activeState: RelayAgentActivityState = {
         environmentId: "env-1" as RelayAgentActivityState["environmentId"],
@@ -119,6 +122,7 @@ function makeEnvironmentLinks(
     updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
     setHoldWebhooksWhileOffline: () => Effect.void,
     revokeForUser: () => Effect.succeed(false),
+    pruneRevoked: Effect.succeed(0),
     ...overrides,
   };
 }

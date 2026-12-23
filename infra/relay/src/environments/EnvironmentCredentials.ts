@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -7,7 +8,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { and, eq, exists, isNull, ne, notExists } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, lt, ne, notExists } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { AccountId } from "@cocode/contracts/sharedContext";
@@ -58,6 +59,44 @@ export class EnvironmentCredentialRevokePersistenceError extends Schema.TaggedEr
   }
 }
 
+export class EnvironmentCredentialPrunePersistenceError extends Schema.TaggedError<EnvironmentCredentialPrunePersistenceError>()(
+  "EnvironmentCredentialPrunePersistenceError",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Failed to prune revoked environment credentials";
+  }
+}
+
+const REVOKED_ENVIRONMENT_CREDENTIAL_RETENTION_DAYS = 30;
+const ENVIRONMENT_CREDENTIAL_PRUNE_BATCH_SIZE = 1_000;
+
+const REJECTED_CREDENTIAL_TTL_MS = 10 * 60_000;
+const REJECTED_CREDENTIAL_LIMIT = 10_000;
+
+function makeRejectedCredentials() {
+  const expiresAtByHash = new Map<string, number>();
+  return {
+    has: (credentialHash: string, nowMs: number): boolean => {
+      const expiresAt = expiresAtByHash.get(credentialHash);
+      if (expiresAt === undefined) return false;
+      if (expiresAt > nowMs) return true;
+      expiresAtByHash.delete(credentialHash);
+      return false;
+    },
+    add: (credentialHash: string, nowMs: number): void => {
+      expiresAtByHash.delete(credentialHash);
+      if (expiresAtByHash.size >= REJECTED_CREDENTIAL_LIMIT) {
+        const oldest = expiresAtByHash.keys().next();
+        if (!oldest.done) expiresAtByHash.delete(oldest.value);
+      }
+      expiresAtByHash.set(credentialHash, nowMs + REJECTED_CREDENTIAL_TTL_MS);
+    },
+  };
+}
+
 export interface EnvironmentCredentialPrincipal {
   readonly credentialId: string;
   readonly environmentId: string;
@@ -97,6 +136,7 @@ export class EnvironmentCredentials extends Context.Service<
       readonly environmentId: string;
       readonly environmentPublicKey: string;
     }) => Effect.Effect<boolean, EnvironmentCredentialRevokePersistenceError>;
+    readonly pruneRevoked: Effect.Effect<number, EnvironmentCredentialPrunePersistenceError>;
   }
 >()("cocode-relay/environments/EnvironmentCredentials") {}
 
@@ -104,6 +144,7 @@ const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
+  const rejectedCredentials = makeRejectedCredentials();
   const hashToken = (token: string) =>
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
@@ -207,6 +248,11 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (rejectedCredentials.has(credentialHash, nowMs)) {
+        yield* Effect.annotateCurrentSpan({ "relay.auth.rejected_credential_cached": true });
+        return Option.none();
+      }
       const rows = yield* db
         .select({
           credentialId: relayEnvironmentCredentials.credentialId,
@@ -249,16 +295,16 @@ const make = Effect.gen(function* () {
           ),
         );
       const row = rows[0];
-      if (row) {
-        yield* Effect.annotateCurrentSpan({ "relay.environment_id": row.environmentId });
+      if (!row) {
+        rejectedCredentials.add(credentialHash, nowMs);
+        return Option.none();
       }
-      return row
-        ? Option.some({
-            credentialId: row.credentialId,
-            environmentId: row.environmentId,
-            environmentPublicKey: row.environmentPublicKey,
-          })
-        : Option.none();
+      yield* Effect.annotateCurrentSpan({ "relay.environment_id": row.environmentId });
+      return Option.some({
+        credentialId: row.credentialId,
+        environmentId: row.environmentId,
+        environmentPublicKey: row.environmentPublicKey,
+      });
     }),
 
     authenticateBound: Effect.fn("relay.environment_credentials.authenticate_bound")(
@@ -380,6 +426,35 @@ const make = Effect.gen(function* () {
         );
       return rows.length > 0;
     }),
+
+    pruneRevoked: Effect.gen(function* () {
+      const before = DateTime.formatIso(
+        DateTime.subtract(yield* DateTime.now, {
+          days: REVOKED_ENVIRONMENT_CREDENTIAL_RETENTION_DAYS,
+        }),
+      );
+      yield* Effect.annotateCurrentSpan({ "relay.environment_credentials_prune.before": before });
+      const deleted = yield* db
+        .delete(relayEnvironmentCredentials)
+        .where(
+          inArray(
+            relayEnvironmentCredentials.credentialId,
+            new QueryBuilder()
+              .select({ credentialId: relayEnvironmentCredentials.credentialId })
+              .from(relayEnvironmentCredentials)
+              .where(lt(relayEnvironmentCredentials.revokedAt, before))
+              .limit(ENVIRONMENT_CREDENTIAL_PRUNE_BATCH_SIZE),
+          ),
+        )
+        .returning({ credentialId: relayEnvironmentCredentials.credentialId });
+      yield* Effect.annotateCurrentSpan({
+        "relay.environment_credentials_prune.deleted": deleted.length,
+      });
+      return deleted.length;
+    }).pipe(
+      Effect.mapError((cause) => new EnvironmentCredentialPrunePersistenceError({ cause })),
+      Effect.withSpan("relay.environment_credentials.prune_revoked"),
+    ),
   });
 });
 

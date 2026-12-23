@@ -47,9 +47,57 @@ vi.mock("./query", () => ({
 }));
 
 import { appAtomRegistry } from "./atom-registry";
-import { useThreadPreviewRefreshCount } from "./preview";
+import { useThreadPreviewRefreshCount, useThreadServerBrowserTabs } from "./preview";
 
 const environmentId = EnvironmentId.make("env-1");
+
+it("keeps live browser tabs for five minutes after the thread closes, then asks for them again", async () => {
+  vi.useFakeTimers();
+  using _timers = { [Symbol.dispose]: () => void vi.useRealTimers() };
+  const threadId = ThreadId.make("thread-reopened");
+  const tab = (tabId: string) => ({ tabId, runtime: "server" });
+  const listed = (revision: number, tabId: string) =>
+    AsyncResult.success({ serverEpoch: "epoch-1", revision, sessions: [tab(tabId)] });
+  let requests = 0;
+  const listAtom = Atom.writable<
+    AsyncResult.AsyncResult<unknown, unknown>,
+    AsyncResult.AsyncResult<unknown, unknown>
+  >(
+    () => {
+      requests += 1;
+      return AsyncResult.initial(true);
+    },
+    (context, result) => context.setSelf(result),
+  );
+  mocks.listAtoms.set(threadId, listAtom);
+  const openTabs = () =>
+    useThreadServerBrowserTabs({ environmentId, threadId, enabled: true }).tabs.map(
+      ({ tabId }) => tabId,
+    );
+
+  expect(openTabs()).toEqual([]);
+  appAtomRegistry.set(listAtom, listed(1, "first"));
+  expect(openTabs()).toEqual(["first"]);
+
+  await vi.advanceTimersByTimeAsync(4 * 60_000);
+  appAtomRegistry.set(
+    mocks.getEventsAtom(),
+    AsyncResult.success({
+      type: "opened",
+      threadId,
+      tabId: "second",
+      snapshot: tab("second"),
+      serverEpoch: "epoch-1",
+      revision: 2,
+    }),
+  );
+  expect(openTabs()).toEqual(["first", "second"]);
+  expect(requests).toBe(1);
+
+  await vi.advanceTimersByTimeAsync(6 * 60_000);
+  expect(openTabs()).toEqual([]);
+  expect(requests).toBe(2);
+});
 
 describe("thread preview refresh count", () => {
   it("[control:sync-fix-48443] keeps the initial list in flight and revalidates settled cache entries", async () => {

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-// Rebuilds 138's active shell index and 160's project settled index with $.lineage.workflowStep,
+// Rebuilds 142's active shell index and 164's project settled index with $.lineage.workflowStep,
 // so thread lists tell a workflow's steps from listed threads without parsing payloads.
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

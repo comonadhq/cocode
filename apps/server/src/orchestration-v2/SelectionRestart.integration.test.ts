@@ -631,7 +631,7 @@ it.live.each(["pooled", "exclusive"] as const)(
       if (mode === "exclusive") {
         assert.equal(
           projection.turnItems.find((item) => item.id === handoffToolId)?.status,
-          "interrupted",
+          "completed",
         );
       }
       assert.deepEqual(

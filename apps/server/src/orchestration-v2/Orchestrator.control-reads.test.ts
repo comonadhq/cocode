@@ -3680,9 +3680,12 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect(
-  "[control:sync-answer-53737] keeps a live question's answer after the provider reports it resolved",
-  () =>
+it.effect.each([
+  { requestStatus: "resolved", itemStatus: "completed" },
+  { requestStatus: "cancelled", itemStatus: "interrupted" },
+] as const)(
+  "[control:sync-answer-53737] keeps a live question's answer after the provider reports it $requestStatus",
+  ({ requestStatus, itemStatus }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -3823,7 +3826,7 @@ it.effect(
             threadId,
             nodeId,
             occurredAt: now,
-            payload: { ...pendingRequest, status: "resolved", resolvedAt: now },
+            payload: { ...pendingRequest, status: requestStatus, resolvedAt: now },
           },
           {
             id: EventId.make("live-answer-kept:provider-item-completed"),
@@ -3831,7 +3834,7 @@ it.effect(
             threadId,
             nodeId,
             occurredAt: now,
-            payload: { ...pendingItem, status: "completed", completedAt: now, updatedAt: now },
+            payload: { ...pendingItem, status: itemStatus, completedAt: now, updatedAt: now },
           },
         ],
       });

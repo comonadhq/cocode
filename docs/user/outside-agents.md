@@ -7,7 +7,7 @@ Connect external agents (Claude Code or Codex in your terminal, ChatGPT, Claude,
 Set agents up in **Settings → Outside agents** (or open the command palette with `Cmd/Ctrl+K` and run **Use CoCode in another app (MCP)**) and pick the environment with the machine picker. The page shows the environment's MCP URL, CoCode Connect tunnel status, setup for common agents (Claude Code, Codex, ChatGPT, Claude, Poke, Grok Bot, Muse, Instinct, Cursor, VS Code, OpenClaw, Hermes Agent, and others), and the agents that can reach your environments.
 
 - Cloud assistants (like ChatGPT or Claude) require **CoCode Connect** enabled on the environment.
-- To also reach other machines through the same connection, enable **Settings → Labs → Linked environments** and [link them](./remote-access.md#link-another-environment).
+- To also reach other machines through the same connection, [link them](./remote-access.md#link-another-environment).
 - To copy the raw MCP endpoint (`https://<environment-address>/mcp`), use **Settings → Outside agents**, **MCP URL** in **Settings → Sharing & access**, or **Copy MCP URL** in **Settings → Environments** for a saved remote environment.
 - OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth; an access token works over plain `http://` on a trusted network, though anyone on that network can read the token).
 

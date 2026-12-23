@@ -120,6 +120,29 @@ describe("report math", () => {
 
   it("summarizes every case, renders, memory and idle CPU", () => {
     const table = summaryTable(file("abc", [[100, 200]]));
+    const loaded = summaryTable(
+      decode({
+        meta: { commit: "abc" },
+        runs: [
+          {
+            loads: [100, 300].map((readyMs) => ({
+              page: "thread",
+              cache: "cold",
+              readyMs,
+              blockedMs: 10,
+              requests: 20,
+              scripts: 5,
+              scriptKiB: 900,
+            })),
+            switches: [],
+            memory: [],
+            idle: [],
+          },
+        ],
+      }),
+    );
+    expect(loaded).toContain("load.thread.cold.readyMs: 200");
+    expect(loaded).toContain("load.thread.cold.scriptKiB: 900");
     expect(table).toContain("| diff | revisit | 2 | 150 | 200 |");
     expect(table).toContain("| loaded | 60 | 2000 | 1000 |");
     expect(table).toContain("| on the working thread | 10 | 5 | 1 | 0 |");

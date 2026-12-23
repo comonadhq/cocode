@@ -6,6 +6,7 @@ import {
 } from "@cocode/contracts/environment";
 import { findVoiceDecoder } from "@cocode/shared/m4a";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { MAX_SOCKET_ACK_WINDOW } from "@cocode/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -341,6 +342,7 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       htmlPreviewTheme: true,
       cloudMintKeyManifests: true,
+      wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   } satisfies Omit<ExecutionEnvironmentDescriptor, "label" | "platform">;
 

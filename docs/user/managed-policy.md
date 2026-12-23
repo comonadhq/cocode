@@ -39,7 +39,7 @@ Use **one** source per machine (having both a configuration profile and a policy
 | **macOS** | Device configuration profile `uk.co.comonad.cocode` | `/Library/Application Support/CoCode/policy.json` |
 | **Linux** | —                                                   | `/etc/cocode/policy.json`                         |
 
-- **macOS profile**: Add a custom settings payload for preference domain `uk.co.comonad.cocode` with the policy's top-level keys (`plutil -convert xml1 -o uk.co.comonad.cocode.plist policy.json` or `cocode policy templates <dir> --policy policy.json`). Deploy as a single device profile, since CoCode ignores user profiles (profiles cannot hold `null`; use a policy file if a setting must be `null`).
+- **macOS profile**: Add a custom settings payload for preference domain `uk.co.comonad.cocode` with the policy's top-level keys (`plutil -convert xml1 -o uk.co.comonad.cocode.plist policy.json`). Deploy as a single device profile, since CoCode ignores user profiles (profiles cannot hold `null`; use a policy file if a setting must be `null`).
 
 ## Host the policy remotely
 
@@ -72,7 +72,7 @@ To change the signing key, deploy both public keys in `publicKeys`, publish a po
 
 Run `cocode policy show` as the user running CoCode to inspect the installed policy, fingerprint, and whether the running server has loaded it. After any policy change or removal, restart the desktop app or run `cocode service restart`. Removing a policy restores the user's own saved settings.
 
-> Note: CoCode **refuses to start** (exit code 77) if a policy is unreadable, invalid, conflicts with another policy source, uses unknown keys from a newer version, or uses unsupported keys (`limits.telemetry`, `limits.updates.feedUrl`, `limits.updates.allowNightly`, or the `kiro` provider). Always validate with `cocode policy check` and upgrade CoCode before deploying newer keys.
+> Note: CoCode **refuses to start** (exit code 77) if a policy is unreadable, invalid, conflicts with another policy source, uses unknown keys from a newer version, or uses unsupported keys (`limits.telemetry`, `limits.updates.feedUrl`, or `limits.updates.allowNightly`). Always validate with `cocode policy check` and upgrade CoCode before deploying newer keys.
 
 ## Settings
 

@@ -45,7 +45,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
-import { restartContinuationRun } from "./RestartContinuation.ts";
+import { restartContinuationRun, restartStopRequested } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const layerTest = Layer.mergeAll(
@@ -1318,6 +1318,192 @@ it.effect("wakes a settled run whose native subagent ran on its own provider thr
       },
     ]);
   }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect("startup closes a background questionnaire's request, node and card once", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const eventStore = yield* EventStore.EventStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = yield* createThread("background-questionnaire");
+    const nodeId = NodeId.make("node:background-questionnaire");
+    const requestId = RuntimeRequestId.make("request:background-questionnaire");
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:node"),
+      type: "node.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: nodeId,
+        threadId,
+        runId: null,
+        parentNodeId: null,
+        rootNodeId: nodeId,
+        kind: "user_input_request",
+        status: "waiting",
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: requestId,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:request"),
+      type: "runtime-request.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: requestId,
+        origin: "mcp_tool_call",
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("session:background-questionnaire"),
+        },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:card"),
+      type: "turn-item.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:background-questionnaire"),
+        type: "user_input_request",
+        threadId,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "waiting",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        requestId,
+        questions: [],
+      },
+    });
+
+    yield* recovery.recover;
+
+    const events = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+    assert.deepEqual(
+      Array.from(events, ({ event }) => event.type),
+      ["runtime-request.updated", "node.updated", "turn-item.updated"],
+    );
+    const { runtimeRequests, nodes, turnItems } = yield* projections.getThreadRecords(threadId, [
+      "runtimeRequests",
+      "nodes",
+      "turnItems",
+    ]);
+    assert.deepEqual(
+      [...runtimeRequests, ...nodes, ...turnItems].map((record) => record.status),
+      ["expired", "cancelled", "cancelled"],
+    );
+  }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each([
+  { owner: "its own run", status: "completed", stopped: true },
+  { owner: "its own run", status: "cancelled", stopped: false },
+  { owner: "the parent run", status: "completed", stopped: true },
+  { owner: "the parent run", status: "cancelled", stopped: false },
+] as const)(
+  "a $status stop request on $owner keeps a restarted turn stopped: $stopped",
+  ({ owner, status, stopped }) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const parent = yield* createThread("stop-parent");
+      const parentRunId = yield* createRun(parent, "running");
+      const taskId = NodeId.make("node:stop-task");
+      const child = yield* createThread("stop-child", {
+        lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
+        forkedFrom: { type: "node", nodeId: taskId },
+      });
+      const childRunId = yield* createRun(child, "cancelled");
+      yield* projections.apply({
+        id: EventId.make("event:stop-task"),
+        type: "subagent.updated",
+        threadId: parent,
+        occurredAt: now,
+        payload: {
+          id: taskId,
+          threadId: parent,
+          runId: parentRunId,
+          parentNodeId: NodeId.make("node:stop-parent"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver,
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId: child,
+          nativeTaskRef: null,
+          prompt: "Check the build.",
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+      const [threadId, runId] =
+        owner === "its own run" ? [child, childRunId] : [parent, parentRunId];
+      yield* projections.apply({
+        id: EventId.make("event:stop-request"),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("item:stop-request"),
+          type: "run_interrupt_request",
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status,
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          message: "Stop",
+        },
+      });
+
+      assert.equal(
+        yield* restartStopRequested(
+          projections.getThreadRecords,
+          yield* projections.getThread(child),
+          { id: childRunId },
+        ),
+        stopped,
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("startup ends the provider turn of a native child root it cancels", () =>

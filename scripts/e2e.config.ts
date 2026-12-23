@@ -142,6 +142,7 @@ export default {
       engine: web({ viewport: { width: 1280, height: 800 } }),
       app: {
         url: `http://${LOOPBACK}:0`,
+        permissions: { "clipboard-write": "grant" },
         readyUrl: `http://${LOOPBACK}:{port}/.well-known/cocode/environment`,
         command: {
           executable: resolved.node,

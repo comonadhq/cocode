@@ -1,4 +1,5 @@
 import { AgentScope } from "@cocode/shared/AgentScope";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -1203,6 +1204,7 @@ it.effect("thread.stop keeps a restart continuation of the stopped run from star
 
 it.effect.each([
   { ending: "cancelled", question: "resolved" },
+  { ending: "restart-cancelled", question: "pending" },
   { ending: "interrupted", question: "resolved" },
   { ending: "completed", question: "pending" },
   { ending: "failed", question: "pending" },
@@ -1255,6 +1257,20 @@ it.effect.each([
           commandId: CommandId.make("stop-question-child"),
           threadId: childThreadId,
         });
+      } else if (ending === "cancelled") {
+        yield* orchestrator.cancelDelegatedTask({
+          parentThreadId,
+          taskId: requirePresent(
+            (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0],
+          ).id,
+          command: {
+            type: "thread.stop",
+            commandId: CommandId.make("cancel-question-task"),
+            threadId: childThreadId,
+            stopDelegatedTasks: false,
+          },
+          stopDescendants: () => Effect.void,
+        });
       } else {
         yield* projections.apply({
           id: EventId.make(`event:stop-question:${ending}`),
@@ -1262,7 +1278,12 @@ it.effect.each([
           threadId: childThreadId,
           runId: childRun.id,
           occurredAt: now,
-          payload: { ...childRun, status: ending, startedAt: now, completedAt: now },
+          payload: {
+            ...childRun,
+            status: ending === "restart-cancelled" ? "cancelled" : ending,
+            startedAt: now,
+            completedAt: now,
+          },
         });
       }
       yield* orchestrator.recoverDelegatedTask(childThreadId, { sourceRunId: childRun.id });

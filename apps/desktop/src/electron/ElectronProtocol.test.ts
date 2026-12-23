@@ -90,6 +90,10 @@ describe("ElectronProtocol", () => {
       assert.include(script.headers.get("content-type") ?? "", "javascript");
 
       assert.equal((yield* request("/missing.js")).status, 404);
+      const embedded = yield* request("/missing.html", {
+        headers: { accept: "text/html", "sec-fetch-dest": "iframe" },
+      });
+      assert.equal(embedded.status, 404);
       assert.equal((yield* request("/%2e%2e%2fsecret.txt")).status, 404);
       assert.equal((yield* request("/%invalid")).status, 400);
       assert.equal((yield* request("/", { method: "POST" })).status, 405);

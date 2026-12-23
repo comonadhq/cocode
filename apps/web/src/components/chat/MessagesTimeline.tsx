@@ -82,6 +82,7 @@ import {
 } from "@legendapp/list/react";
 import { type PendingApproval, type TimelineEntry } from "../../session-logic";
 import type { CodexArtifactTemplate } from "@cocode/shared/codexArtifactTemplates";
+import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
@@ -827,7 +828,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       row.message.role === "assistant" &&
       !row.message.streaming &&
       row.message.text.trim()
-      ? row.message.text
+      ? withQuestionRoundLineBreaks(row.message.text)
       : null;
   };
   const readFromHere =
