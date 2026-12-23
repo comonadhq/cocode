@@ -41,6 +41,8 @@ targetRules = ["generic-api-key"]
 paths = [
   '''(^|/)apps/server/testkit/fixtures/claude_auto_mode/claude_transcript\.ndjson$''',
   '''(^|/)apps/server/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/testkit/fixtures/claude_background_mcp_task/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/testkit/fixtures/claude_send_user_message/claude_transcript\.ndjson$''',
 ]
 regexTarget = "match"
 regexes = ['''^api_message_id":"msg_[A-Za-z0-9]+"$''']
@@ -82,10 +84,26 @@ regexes = [
   '''^whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw$''',
   '''^sk-private-123$''',
   '''^(0123456789abcdef|fedcba9876543210)$''',
-  '''^(3e45cfde9158185930d4cc7020a4e390895574fd54bd8f9631d23a336bbf94f0|d0e590e93fc9bd9353f2b993c0c287391cae505da2a78cb698b75418d2f5367e|85649de18e63305548b6407e185f708483727ee6189cc4bc9512ddb17e23e776)$''',
+  '''^(25fc7227fe1c3f8765a8f8bf5dd32d3ea866e9c72464fef182493ef72f85d8a3|3e45cfde9158185930d4cc7020a4e390895574fd54bd8f9631d23a336bbf94f0|d0e590e93fc9bd9353f2b993c0c287391cae505da2a78cb698b75418d2f5367e|85649de18e63305548b6407e185f708483727ee6189cc4bc9512ddb17e23e776)$''',
   '''^sk-test-SECRET123$''',
   '''^aW1hZ2UtYnl0ZXMtbXVzdC1uZXZlci1yZWFjaC1jbGllbnRz$''',
 ]
+
+[[allowlists]]
+description = "Public key thumbprint in relay state tests"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)packages/client-runtime/src/relay/managedRelayState\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0$''']
+
+[[allowlists]]
+description = "Minified property name in the Cursor SDK patch"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)patches/@cursor__sdk@1\.7\.0\.patch$''']
+regexTarget = "secret"
+regexes = ['''^lMn\.MemoPrefix=void$''']
 
 [[allowlists]]
 description = "Synthetic tracking key fixture in tracking-check unit tests"

@@ -48,6 +48,10 @@
       "obligation": "R9-SELECTION"
     },
     {
+      "path": ".gitleaks.toml",
+      "obligation": "R9-SELECTION"
+    },
+    {
       "path": "README.md",
       "obligation": "R9-SELECTION"
     },
