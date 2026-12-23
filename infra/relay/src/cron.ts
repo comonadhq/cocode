@@ -5,7 +5,6 @@ import * as Unify from "effect/Unify";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
 import * as AgentActivityRows from "./agentActivity/AgentActivityRows.ts";
 import * as DeliveryAttempts from "./agentActivity/DeliveryAttempts.ts";
-import * as Devices from "./agentActivity/Devices.ts";
 import * as LiveActivities from "./agentActivity/LiveActivities.ts";
 import * as CliLogin from "./auth/CliLogin.ts";
 import * as DpopProofs from "./auth/DpopProofs.ts";
@@ -25,7 +24,6 @@ export const runRelayMaintenanceCron = Effect.fn("relay.cron.prune_expired_state
           DeliveryAttempts.DeliveryAttempts.use((attempts) => attempts.pruneExpired),
           McpClientSnapshots.McpClientSnapshots.use((snapshots) => snapshots.prune),
           LiveActivities.LiveActivities.use((activities) => activities.clearExpiredAggregates),
-          Devices.Devices.use((devices) => devices.pruneTokenless),
           EnvironmentLinks.EnvironmentLinks.use((links) => links.pruneRevoked),
           EnvironmentCredentials.EnvironmentCredentials.use(
             (credentials) => credentials.pruneRevoked,

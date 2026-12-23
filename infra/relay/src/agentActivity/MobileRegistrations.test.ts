@@ -56,7 +56,6 @@ function makeDevices(
     register: () => Effect.void,
     unregister: () => Effect.void,
     listForUser: () => Effect.succeed([]),
-    pruneTokenless: Effect.succeed(0),
     ...overrides,
   };
 }
