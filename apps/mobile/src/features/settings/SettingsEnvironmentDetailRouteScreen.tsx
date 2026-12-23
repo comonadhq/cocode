@@ -312,6 +312,14 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
+            <SettingsSection>
+              <ListRow
+                icon="person.2"
+                label={gt`Sharing & access`}
+                description={gt`Pairing links and the clients that can connect.`}
+                onPress={() => navigation.navigate("SettingsAccess", { environmentId })}
+              />
+            </SettingsSection>
             <SharedContextEnvironmentSection
               environmentId={environmentId}
               environmentLabel={environment.environmentLabel}

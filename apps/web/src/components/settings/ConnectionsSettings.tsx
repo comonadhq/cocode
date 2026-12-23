@@ -1,3 +1,17 @@
+import {
+  type AccessClientSession,
+  canRevokeOtherClients,
+  connectDeviceName,
+  delegatableScopes,
+  endpointDefaultPreferenceKey,
+  environmentAccessLists,
+  isConnectClientSession,
+  isTailscaleHttpsEndpoint,
+  revokedOtherClientsMessage,
+  revokesConnectDevices,
+  selectPairingEndpoint,
+  summarizeAuthorizedClients,
+} from "@cocode/client-runtime/environment-access";
 import { errorDisplayMessage, thrownErrorMessage } from "@cocode/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
@@ -6,16 +20,13 @@ import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
-  CLOUD_CONNECT_SUBJECT,
-  type AuthClientSession,
-  type AuthPairingLink,
   type AuthPairingCredentialResult,
 } from "@cocode/contracts/auth";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
@@ -37,7 +48,7 @@ import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
-  connectDeviceName,
+  isServerNetworkAccessible,
   isWslSettingsRowVisible,
   isTailscaleDetectionSkipped,
   resolveLocalVersionStatusLabel,
@@ -92,7 +103,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { type ServerClientSessionRecord } from "~/environments/primary";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { useUiStateStore } from "~/uiStateStore";
 import {
@@ -114,7 +124,11 @@ import {
   desktopNetworkAccessStateAtom,
   refreshDesktopNetworkAccessState,
 } from "~/state/desktopNetworkAccess";
-import { desktopWslAccessStateAtom, refreshDesktopWslState } from "~/state/desktopWslState";
+import {
+  desktopWslAccessStateAtom,
+  refreshDesktopWslState,
+  setDesktopWslState,
+} from "~/state/desktopWslState";
 import { useDesktopUpdateState } from "~/state/desktopUpdate";
 import {
   type EnvironmentPresentation,
@@ -134,17 +148,6 @@ import {
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
-import {
-  sortDesktopPairingLinks,
-  summarizeAuthorizedClients,
-  sortDesktopClientSessions,
-  toDesktopPairingLinkRecord,
-  toDesktopClientSessionRecord,
-  selectPairingEndpoint,
-  isServerNetworkAccessible,
-  isTailscaleHttpsEndpoint,
-  endpointDefaultPreferenceKey,
-} from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
   AuthorizedClientsHeaderAction,
@@ -300,9 +303,6 @@ function ConnectionsSettingsContent({
   const isPrimaryAccess =
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
   const accessSessionState = useEnvironmentSessionState(accessEnvironmentId);
-  const currentSessionScopes = accessSessionState.data?.authenticated
-    ? (accessSessionState.data.permissions ?? accessSessionState.data.scopes ?? null)
-    : null;
   const currentAuthPolicy = desktopBridge ? null : (accessSessionState.data?.auth.policy ?? null);
   const savedEnvironments = environments.filter(
     (environment) => environment.entry.target._tag !== "PrimaryConnectionTarget",
@@ -463,6 +463,7 @@ function ConnectionsSettingsContent({
       : null,
     m,
   );
+  const deviceKey = useAtomValue(authEnvironment.deviceKeyAtom);
   const revokePairingLink = useAtomCommand(authEnvironment.revokePairingLink, {
     reportFailure: false,
   });
@@ -490,24 +491,14 @@ function ConnectionsSettingsContent({
     desktopAccessManagementMutationError ?? authAccessChanges.error;
   const isLoadingDesktopAccessManagement =
     authAccessChanges.isPending && authAccessChanges.data === null;
-  const desktopPairingLinks = (() => {
-    const event = authAccessChanges.data;
-    if (event?.type !== "snapshot") return [];
-    return sortDesktopPairingLinks(
-      event.payload.pairingLinks.map((pairingLink: AuthPairingLink) =>
-        toDesktopPairingLinkRecord(pairingLink),
-      ),
-    );
-  })();
-  const desktopClientSessions = (() => {
-    const event = authAccessChanges.data;
-    if (event?.type !== "snapshot") return [];
-    return sortDesktopClientSessions(
-      event.payload.clientSessions.map((clientSession: AuthClientSession) =>
-        toDesktopClientSessionRecord(clientSession),
-      ),
-    );
-  })();
+  const accessLists =
+    authAccessChanges.data?.type === "snapshot"
+      ? environmentAccessLists(authAccessChanges.data.payload)
+      : null;
+  const visibleDesktopPairingLinks = accessLists?.pairingLinks ?? [];
+  const connectDeviceRequests = accessLists?.connectDeviceRequests ?? [];
+  const desktopClientSessions = accessLists?.clientSessions ?? [];
+  const connectDevices = accessLists?.connectDevices ?? null;
   const isLocalBackendNetworkAccessible = desktopBridge
     ? desktopServerExposureState?.mode === "network-accessible"
     : isServerNetworkAccessible({
@@ -675,9 +666,7 @@ function ConnectionsSettingsContent({
     setRevokingDesktopPairingLinkId(null);
   };
 
-  const handleRevokeDesktopClientSession = async (
-    sessionId: ServerClientSessionRecord["sessionId"],
-  ) => {
+  const handleRevokeDesktopClientSession = async (sessionId: AccessClientSession["sessionId"]) => {
     if (
       accessEnvironmentId === null ||
       !readEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope)
@@ -716,15 +705,7 @@ function ConnectionsSettingsContent({
     if (result._tag === "Success") {
       toastManager.add({
         type: "success",
-        title:
-          result.value === 1
-            ? gt`Revoked 1 other client`
-            : gt`${plural(
-                { count: result.value },
-                {
-                  other: part`Revoked ${{ count: result.value }} clients`,
-                },
-              )}`,
+        title: revokedOtherClientsMessage(result.value, m),
         description: gt`Other paired clients will need a new pairing link before reconnecting.`,
       });
     } else if (!isAtomCommandInterrupted(result)) {
@@ -807,18 +788,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (confirmed === true) await removeSavedBackend(environment);
   };
 
-  // CoCode Connect devices waiting for approval have their own list.
-  const visibleDesktopPairingLinks = desktopPairingLinks.filter(
-    (pairingLink) => pairingLink.connectDeviceRequest === undefined,
-  );
-  const connectDeviceRequests = desktopPairingLinks.filter(
-    (pairingLink) => pairingLink.connectDeviceRequest !== undefined,
-  );
-  // Older servers omit the list; they cannot hold devices for approval.
-  const connectDevices =
-    authAccessChanges.data?.type === "snapshot"
-      ? (authAccessChanges.data.payload.connectDevices ?? null)
-      : null;
   const connectDeviceApproval = connectDeviceApprovalSetting(accessEnvironment?.serverConfig);
   const accessPolicy = accessEnvironment?.serverConfig?.managedPolicy;
   const connectDenial = managedCapabilityDenial(accessPolicy, "connect", m);
@@ -849,9 +818,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         { onSaved: () => resolve(true), onFailed: () => resolve(false) },
       ),
     );
-  const requestRevokeClientSession = (sessionId: ServerClientSessionRecord["sessionId"]) => {
+  const requestRevokeClientSession = (sessionId: AccessClientSession["sessionId"]) => {
     const session = desktopClientSessions.find((candidate) => candidate.sessionId === sessionId);
-    if (session?.subject === CLOUD_CONNECT_SUBJECT) {
+    if (session !== undefined && isConnectClientSession(session)) {
       requestConnectRevoke(gt`Revoke ${{ name: connectDeviceName(session, m) }}?`, () =>
         handleRevokeDesktopClientSession(sessionId),
       );
@@ -860,12 +829,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     }
   };
   const requestRevokeOtherClients = () => {
-    const revokesConnectDevices =
-      (connectDevices?.some((device) => !device.current) ?? false) ||
-      desktopClientSessions.some(
-        (session) => !session.current && session.subject === CLOUD_CONNECT_SUBJECT,
-      );
-    if (revokesConnectDevices) {
+    if (revokesConnectDevices(accessLists)) {
       requestConnectRevoke(gt`Revoke all other clients?`, handleRevokeOtherDesktopClients);
     } else {
       void handleRevokeOtherDesktopClients();
@@ -931,11 +895,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       return;
     setIsUpdatingWslBackend(true);
     setDesktopWslMutationError(null);
-    const settled = await settlePromise(async () => {
-      await apply();
-      refreshDesktopWslState();
-    });
-    if (settled._tag === "Failure") {
+    const settled = await settlePromise(apply);
+    if (settled._tag === "Success") {
+      setDesktopWslState(settled.value);
+    } else {
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
@@ -1021,7 +984,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (change.kind === "disable") {
       void applyWslSettingChange(async () => {
         const next = await desktopBridge.setWslBackendEnabled(false);
-        if (change.wasWslOnly) {
+        if (next.wslOnly) {
           return await desktopBridge.setWslOnly(false);
         }
         return next;
@@ -1206,6 +1169,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     clientSessions: typeof desktopClientSessions,
   ) => (
     <PairingClientsList
+      environmentId={accessEnvironmentId}
       servedByEnvironment={isPrimaryAccess}
       endpointUrl={desktopServerExposureState?.endpointUrl}
       endpoints={visibleDesktopAdvertisedEndpoints}
@@ -1515,15 +1479,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 canWriteAccess ? (
                   <AuthorizedClientsHeaderAction
                     environmentId={accessEnvironmentId}
-                    delegatableScopes={currentSessionScopes ?? []}
+                    delegatableScopes={delegatableScopes(accessSessionState.data)}
                     onPairingLinkCreated={handlePairingLinkCreated}
-                    clientSessions={
-                      canReadAccess &&
-                      authAccessChanges.error === null &&
-                      authAccessChanges.data?.type === "snapshot"
-                        ? desktopClientSessions
-                        : null
-                    }
+                    canRevokeOthers={canRevokeOtherClients(
+                      canReadAccess && authAccessChanges.error === null ? accessLists : null,
+                      deviceKey,
+                    )}
                     isRevokingOtherClients={isRevokingOtherDesktopClients}
                     onRevokeOtherClients={requestRevokeOtherClients}
                   />

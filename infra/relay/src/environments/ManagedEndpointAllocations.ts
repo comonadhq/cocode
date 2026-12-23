@@ -191,7 +191,7 @@ export class ManagedEndpointAllocations extends Context.Service<
   }
 >()("cocode-relay/environments/ManagedEndpointAllocations") {}
 
-const allocationSelection = {
+export const allocationSelection = {
   userId: relayManagedEndpointAllocations.userId,
   environmentId: relayManagedEndpointAllocations.environmentId,
   hostname: relayManagedEndpointAllocations.hostname,

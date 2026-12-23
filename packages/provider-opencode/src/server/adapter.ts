@@ -4072,6 +4072,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           },
           abortController: AbortController,
           messageText: string,
+          onPromptOffer: NonNullable<
+            ProviderAdapter.ProviderAdapterTurnInput["onPromptOffer"]
+          > = Effect.void,
         ) {
           const sendIfLive =
             <A>(send: (signal: AbortSignal) => Promise<A>) =>
@@ -4103,6 +4106,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 Effect.orElseSucceed(() => []),
               )).find((entry) => entry.name === match[1])
             : undefined;
+          yield* onPromptOffer;
           if (!command) {
             return yield* sdkCall(
               "session.promptAsync",
@@ -5158,6 +5162,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 },
                 admissionAbortController!,
                 turnInput.message.text,
+                turnInput.onPromptOffer,
               ).pipe(
                 Effect.tapError((cause) =>
                   admissionAbortController!.signal.aborted

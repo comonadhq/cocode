@@ -18,6 +18,7 @@ import { ComposerContextId, type ResponseContextRecord } from "@cocode/contracts
 import type { OrchestrationV2Subagent } from "@cocode/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
@@ -47,6 +48,7 @@ import { SecretRequestCard, fillPendingSecretRequest } from "./SecretRequestCard
 import { TimelineMinimap } from "./TimelineMinimap";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { PortalContainerContext } from "../ui/portal-container";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -1184,6 +1186,59 @@ describe("MessagesTimeline messages", () => {
       expect(onIsAtEndChange).toHaveBeenLastCalledWith(false);
     });
     expect(screen.text()).toContain("Latest answer.");
+  });
+
+  it.each([
+    { role: "assistant" as const, action: "Reply to this response" },
+    { role: "user" as const, action: "Copy message" },
+  ])("keeps $role message actions visible while the pointer is on their tooltip", async (row) => {
+    setup();
+    const at = DateTime.makeUnsafe(CREATED_AT);
+    const timelineEntries =
+      row.role === "user"
+        ? [message("A finished message.")]
+        : deriveTimelineEntriesFromVisibleTurnItems({
+            visibleTurnItems: [
+              v2Item("assistant_message", {
+                id: "tooltip-reply",
+                messageId: MessageId.make("tooltip-reply"),
+                text: "A finished message.",
+                streaming: false,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+              }),
+            ],
+            optimisticMessages: [],
+          });
+    await using screen = await renderElement(
+      <SharedTooltipProvider>
+        <MessagesTimeline
+          {...baseProps()}
+          timelineEntries={timelineEntries}
+          onReplyToResponse={() => true}
+        />
+      </SharedTooltipProvider>,
+    );
+    await userEvent.hover(page.getByText("A finished message.", { exact: true }));
+    const button = await vi.waitFor(() => screen.button(row.action));
+    const actions = requirePresent(button.closest<HTMLElement>(".transition-opacity"));
+    await expect.element(actions).toHaveStyle({ opacity: "1" });
+
+    await userEvent.hover(button);
+    const popup = await vi.waitFor(() => {
+      const id = button.getAttribute("aria-describedby");
+      const element = requirePresent(id ? document.getElementById(id) : null);
+      expect(element.getAnimations({ subtree: true })).toHaveLength(0);
+      return element;
+    });
+    await userEvent.hover(popup);
+    await vi.waitFor(() => {
+      expect(popup.matches(":hover")).toBe(true);
+      expect(actions.getAnimations()).toHaveLength(0);
+    });
+    expect(button.getAttribute("aria-describedby")).toBe(popup.id);
+    expect(getComputedStyle(actions).opacity).toBe("1");
   });
 
   it("renders unsafe user HTML as inert source text", async () => {

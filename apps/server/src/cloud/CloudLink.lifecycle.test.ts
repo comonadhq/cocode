@@ -990,6 +990,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
       {
         managedTunnelConfigured: false,
         connector: null,
+        connectorStalled: false,
         endpoint: null,
         edgeReachable: null,
         exitNode: null,

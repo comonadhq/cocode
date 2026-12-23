@@ -206,6 +206,20 @@ const writeCompressedTranscript = Effect.fn("AgentSessionScanner.test.writeCompr
 const claudeSessionLine = (cwd: string) =>
   `${JSON.stringify({ type: "user", cwd, sessionId: "s1" })}\n${JSON.stringify({ type: "assistant" })}\n`;
 
+const claudeTranscript = (cwd: string, sessionId: string) =>
+  `${JSON.stringify({
+    type: "user",
+    cwd,
+    sessionId,
+    timestamp: "2026-08-23T12:00:00.000Z",
+    message: { role: "user", content: "Fix the project" },
+  })}\n${JSON.stringify({
+    type: "assistant",
+    sessionId,
+    timestamp: "2026-08-23T12:01:00.000Z",
+    message: { role: "assistant", content: [{ type: "text", text: "Done" }] },
+  })}\n`;
+
 const codexRolloutLine = (cwd: string) =>
   `${JSON.stringify({ timestamp: "2026-01-01T00:00:00.000Z", type: "session_meta", payload: { id: "r1", cwd } })}\n`;
 
@@ -646,7 +660,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("excludes the home directory, temporary root, and CoCode data directory", () =>
+    it.effect("excludes home, tmp, and CoCode data dir until home is added as a project", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const claudeHomePath = yield* makeTempDir("cocode-claude-home-");
@@ -662,7 +676,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         ].entries()) {
           yield* writeTranscript({
             filePath: path.join(claudeHomePath, "projects", `-slug-${index}`, "session.jsonl"),
-            contents: claudeSessionLine(cwd),
+            contents: claudeTranscript(cwd, `00000000-0000-4000-8000-00000000000${index}`),
             mtimeMs: Date.parse("2026-01-01T00:00:00.000Z") + index,
           });
         }
@@ -670,6 +684,28 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
         expect(result.candidates.map((candidate) => candidate.path)).toEqual([workspace]);
+
+        yield* TestClock.setTime(Date.parse("2026-01-02T00:00:00.000Z"));
+        const explicitHome = {
+          claudeHomePath,
+          codexHomePath,
+          configBaseDir,
+          importedWorkspaceRoots: [NodeOS.homedir()],
+        };
+        const explicitResult = yield* runScan(explicitHome);
+        expect(
+          explicitResult.candidates.map((candidate) => [candidate.path, candidate.alreadyImported]),
+        ).toEqual([
+          [workspace, false],
+          [NodeOS.homedir(), true],
+        ]);
+        const threads = yield* runRecentThreads({
+          ...explicitHome,
+          workspaceRoot: NodeOS.homedir(),
+        });
+        expect(threads.map((thread) => thread.providerSessionId)).toEqual([
+          "00000000-0000-4000-8000-000000000000",
+        ]);
       }),
     );
 
@@ -1232,20 +1268,6 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const piAgentDir = yield* makeTempDir("cocode-pi-agent-");
         const workspace = yield* makeTempDir("cocode-workspace-");
         const otherWorkspace = yield* makeTempDir("cocode-workspace-other-");
-
-        const claudeTranscript = (cwd: string, sessionId: string) =>
-          `${JSON.stringify({
-            type: "user",
-            cwd,
-            sessionId,
-            timestamp: "2026-08-23T12:00:00.000Z",
-            message: { role: "user", content: "Fix the project" },
-          })}\n${JSON.stringify({
-            type: "assistant",
-            sessionId,
-            timestamp: "2026-08-23T12:01:00.000Z",
-            message: { role: "assistant", content: [{ type: "text", text: "Done" }] },
-          })}\n`;
 
         yield* writeTranscript({
           filePath: path.join(claudeHomePath, "projects", "-selected", "claude-recent.jsonl"),

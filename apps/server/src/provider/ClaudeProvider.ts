@@ -210,7 +210,16 @@ function claudeAuthMetadata(input: {
 function apiProviderAuthMetadata(
   apiProvider: string | undefined,
 ): { readonly type: string; readonly label: string } | undefined {
-  return apiProvider === "bedrock" ? { type: "bedrock", label: "Amazon Bedrock" } : undefined;
+  switch (apiProvider) {
+    case undefined:
+    case "firstParty":
+    case "gateway":
+      return undefined;
+    case "bedrock":
+      return { type: "bedrock", label: "Amazon Bedrock" };
+    default:
+      return { type: "cloudProvider", label: "Cloud provider" };
+  }
 }
 
 /** Probe completion only proves Claude started. Only tokenSource: "none" disproves auth. */

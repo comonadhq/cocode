@@ -100,6 +100,7 @@ const makeLayerGuest = () => {
           hostname: "env.cocode.test",
           origin: null,
           protocol: "http2",
+          connectedOrConfiguredAt: Effect.succeed(0),
         }),
       }),
     ),

@@ -101,6 +101,7 @@ const makeEndpointRuntimeLayer = (
               hostname: connectorHostname,
               protocol: "http2",
               origin: null,
+              connectedOrConfiguredAt: Effect.succeed(0),
             },
       ),
       readinessChanged: Stream.never,

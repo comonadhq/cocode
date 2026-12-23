@@ -321,7 +321,10 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       installed: true,
       version: CURSOR_SDK_VERSION,
       status: hasNoModels ? "warning" : "ready",
-      auth: cursorSdkAuth(snapshot.user, authenticationType),
+      auth: {
+        ...cursorSdkAuth(snapshot.user, authenticationType),
+        ...(snapshot.endpoint === undefined ? {} : { endpoint: snapshot.endpoint }),
+      },
       ...(hasNoModels
         ? { message: "Cursor SDK model discovery returned no built-in models." }
         : {}),

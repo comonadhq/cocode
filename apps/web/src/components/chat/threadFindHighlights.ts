@@ -305,6 +305,17 @@ export function useThreadFindHighlights(input: {
         dirty = false;
       });
     };
+    // The painted zone reaches a screen past the viewport, so it need not follow every frame.
+    let scrollTimer: number | null = null;
+    const onScroll = (event: Event) => {
+      if (scrollTimer !== null) return;
+      // Code blocks and command output scroll inside their row, which stays where it is.
+      if (isElement(event.target) && event.target.closest("[data-timeline-row-id]")) return;
+      scrollTimer = view.setTimeout(() => {
+        scrollTimer = null;
+        schedule();
+      }, 100);
+    };
     const observer = new MutationObserver((mutations) => {
       // Ignore timer and status mutations outside searchable text and folds.
       const relevant = mutations.filter(affectsSearchableText);
@@ -338,14 +349,16 @@ export function useThreadFindHighlights(input: {
         "data-thread-find-math",
       ],
     });
-    container.addEventListener("scroll", schedule, { passive: true });
+    // The list inside the container scrolls, and scroll events do not bubble.
+    container.addEventListener("scroll", onScroll, { capture: true, passive: true });
     const stopResize = observeResize(container, schedule);
     // Revealing the first match can synchronously mount or recycle list rows.
     repaint();
     return () => {
       observer.disconnect();
       stopResize();
-      container.removeEventListener("scroll", schedule);
+      container.removeEventListener("scroll", onScroll, { capture: true });
+      if (scrollTimer !== null) view.clearTimeout(scrollTimer);
       if (frame !== null) cancelAnimationFrame(frame);
       cache.clear();
       paint.clear();
@@ -381,6 +394,9 @@ interface TextRun {
   readonly ordered: boolean;
   readonly hidden: boolean;
 }
+
+const isElement = (target: EventTarget | null): target is Element =>
+  target !== null && "nodeType" in target && target.nodeType === 1;
 
 const INLINE_DISPLAYS = new Set(["inline", "contents"]);
 const textRunsByMatches = new WeakMap<readonly ThreadFindRange[], readonly TextRun[]>();
