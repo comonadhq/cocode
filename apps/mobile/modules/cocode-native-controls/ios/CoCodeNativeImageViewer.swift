@@ -57,11 +57,14 @@ final class CoCodeNativeImageViewer: NSObject {
     super.init()
   }
 
-  func present(urls: [URL?], titles: [String], selectedIndex: Int, from presenter: UIViewController) {
+  func present(
+    urls: [URL?], titles: [String], subtitles: [String], selectedIndex: Int, from presenter: UIViewController
+  ) {
     self.urls = urls
     self.titles = titles
     files = Array(repeating: nil, count: urls.count)
-    let viewer = CoCodeImageViewerController(titles: titles, selectedIndex: selectedIndex, actions: actions)
+    let viewer = CoCodeImageViewerController(
+      titles: titles, subtitles: subtitles, selectedIndex: selectedIndex, actions: actions)
     viewer.sourceView = { [weak self] index in self?.sourceView(index) }
     viewer.fileForPage = { [weak self] index in self?.file(at: index) }
     viewer.onRetry = { [weak self] index in self?.retry(index) }
@@ -576,6 +579,7 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   var onDismissed: () -> Void = {}
 
   private let titles: [String]
+  private let subtitles: [String]
   private let actions: CoCodeImageViewerActionLabels?
   private(set) var order: CoCodeImageGalleryOrder
   private var currentIndex: Int { order.current }
@@ -583,7 +587,7 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   private let pager = UIScrollView()
   private var pages: [CoCodeImageViewerPage] = []
   private let titleLabel = UILabel()
-  private let counterLabel = UILabel()
+  private let subtitleLabel = UILabel()
   private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
   private var chromeHidden = false
   private var chromeHiddenBeforeDrag = false
@@ -613,8 +617,9 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   private static let saveSymbol = "square.and.arrow.down"
   private static let pageGap: CGFloat = 20
 
-  init(titles: [String], selectedIndex: Int, actions: CoCodeImageViewerActionLabels?) {
+  init(titles: [String], subtitles: [String], selectedIndex: Int, actions: CoCodeImageViewerActionLabels?) {
     self.titles = titles
+    self.subtitles = subtitles
     self.actions = actions
     order = CoCodeImageGalleryOrder(count: titles.count, selectedIndex: selectedIndex)
     super.init(nibName: nil, bundle: nil)
@@ -668,16 +673,16 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     navigationItem.leftBarButtonItem = UIBarButtonItem(
       systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.close() })
     if #unavailable(iOS 26.0) {
-      // Before iOS 26 a navigation item has no subtitle, so the count sits under the title by hand.
+      // Before iOS 26 a navigation item has no subtitle, so the line under the title is made by hand.
       titleLabel.font = .preferredFont(forTextStyle: .headline)
-      counterLabel.font = .preferredFont(forTextStyle: .caption1)
-      counterLabel.textColor = .secondaryLabel
-      for label in [titleLabel, counterLabel] {
+      subtitleLabel.font = .preferredFont(forTextStyle: .caption1)
+      subtitleLabel.textColor = .secondaryLabel
+      for label in [titleLabel, subtitleLabel] {
         label.textAlignment = .center
         label.adjustsFontForContentSizeCategory = true
         label.lineBreakMode = .byTruncatingMiddle
       }
-      let titles = UIStackView(arrangedSubviews: [titleLabel, counterLabel])
+      let titles = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
       titles.axis = .vertical
       titles.alignment = .center
       navigationItem.titleView = titles
@@ -723,16 +728,20 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     navigationController?.setToolbarHidden(!visible, animated: true)
   }
 
+  private var counter: String? {
+    let count = order.indices.count
+    return count > 1 ? "\(order.position + 1) of \(count)" : nil
+  }
+
   private func updateTitle() {
     updateActions()
     let title = titles[safe: currentIndex]
-    let count = order.indices.count
-    let counter = count > 1 ? "\(order.position + 1) of \(count)" : nil
+    let subtitle = subtitles[safe: currentIndex] ?? counter
     navigationItem.title = title
-    if #available(iOS 26.0, *) { navigationItem.subtitle = counter }
+    if #available(iOS 26.0, *) { navigationItem.subtitle = subtitle }
     titleLabel.text = title
-    counterLabel.text = counter
-    counterLabel.isHidden = counter == nil
+    subtitleLabel.text = subtitle
+    subtitleLabel.isHidden = subtitle == nil
   }
 
   override func viewDidLayoutSubviews() {
@@ -1100,7 +1109,7 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     case .right: scroll(to: order.position - 1)
     default: return false
     }
-    UIAccessibility.post(notification: .pageScrolled, argument: counterLabel.text)
+    UIAccessibility.post(notification: .pageScrolled, argument: counter)
     return true
   }
 }

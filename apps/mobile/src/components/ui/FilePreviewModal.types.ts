@@ -8,6 +8,8 @@ interface FilePreviewMetadata {
   readonly kind: "image" | "pdf" | "document";
   readonly mimeType?: string;
   readonly name?: string;
+  readonly viewerTitle?: string;
+  readonly viewerSubtitle?: string;
   readonly sourceIdentifier?: string;
   readonly srcFragment?: string;
   readonly actionsSource?: MediaActionsSource;

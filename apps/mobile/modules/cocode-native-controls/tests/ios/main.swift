@@ -61,11 +61,12 @@ final class ViewerProbe {
   private let urls: [URL?]
   private let labels: CoCodeImageViewerActionLabels?
 
-  init(urls: [URL?], at selected: Int, actions: CoCodeImageViewerActionLabels? = nil) {
+  init(urls: [URL?], at selected: Int, actions: CoCodeImageViewerActionLabels? = nil, subtitles: [String] = []) {
     self.urls = urls
     labels = actions
     viewer.present(
-      urls: urls, titles: urls.indices.map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
+      urls: urls, titles: urls.indices.map { "Picture \($0)" }, subtitles: subtitles, selectedIndex: selected,
+      from: UIViewController())
   }
 
   convenience init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil, links: String = "") {
@@ -118,7 +119,7 @@ extension CoCodeNativeImageViewer {
 
 extension CoCodeImageViewerController {
   var isClosing: Bool { closing }
-  var heading: [String?] { [titleLabel.text, counterLabel.text] }
+  var heading: [String?] { [titleLabel.text, subtitleLabel.text] }
   var toolbarTitles: [String] { (toolbarItems ?? []).filter { !$0.isHidden }.compactMap(\.title) }
   var menuTitles: [String] { (navigationItem.rightBarButtonItem?.menu?.children ?? []).map(\.title) }
 
@@ -259,6 +260,15 @@ func keepsItsPlaceAfterDelete() async {
   last.viewer.remove(index: 0)
   check(last.viewer.screen.isClosing, true, "the viewer closes when the last picture goes")
   for viewer in [probe, earlier, atEnd, far, last] { await viewer.close() }
+}
+
+@MainActor
+func showsTheGivenSubtitleOfEachPicture() async {
+  let probe = ViewerProbe(urls: [nil, nil], at: 0, subtitles: ["web-check, 14:02", "ios-walk, 14:05"])
+  check(probe.viewer.screen.heading, ["Picture 0", "web-check, 14:02"], "the subtitle stands in place of the count")
+  probe.viewer.remove(index: 0)
+  check(probe.viewer.screen.heading, ["Picture 1", "ios-walk, 14:05"], "a delete shows the subtitle of the next one")
+  await probe.close()
 }
 
 @MainActor
@@ -510,6 +520,7 @@ func runTests() async {
   await leavesNoPartOfACancelledDownload()
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()
+  await showsTheGivenSubtitleOfEachPicture()
   await offersOnlyTheGivenActions()
   await drawsOnlyOnAPictureThatQuickLookCanMark()
   await deliversADrawingBeforeTheViewerFinishes()

@@ -59,14 +59,17 @@ const picture = (name: string) => ({
 });
 const pictures = [picture("a.png"), picture("b.png"), picture("c.png")] as const;
 
-async function openGallery(imageActions?: ImagePreviewActions) {
+async function openGallery(
+  imageActions?: ImagePreviewActions,
+  gallery: readonly FilePreviewItem[] = pictures,
+) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const { FilePreviewModal, supportsImagePreviewActions } = await import("./FilePreviewModal");
   const root = createRoot(document.createElement("div"));
   await act(async () =>
     root.render(
       <FilePreviewModal
-        source={{ ...pictures[1], gallery: pictures }}
+        source={{ ...(gallery[1] ?? pictures[1]), gallery }}
         onRequestClose={() => {}}
         {...(imageActions ? { imageActions } : {})}
       />,
@@ -100,6 +103,22 @@ it("offers only the actions that the caller handles", async () => {
 
   expect(preview.supportsImagePreviewActions).toBe(true);
   expect(viewer.calls.opened[0]?.[5]).toEqual({ addToChat: "Add to chat", markUp: "Draw" });
+});
+
+it("shows the title and the line under it that each picture brings", async () => {
+  const viewer = await installNativeViewer({ supportsActions: true });
+  const gallery = pictures.map((item, index) => ({
+    ...item,
+    viewerTitle: `/page-${index}`,
+    viewerSubtitle: `web-check, 14:0${index}`,
+  }));
+  await using _preview = await openGallery({ onAddToChat: () => {} }, gallery);
+
+  const [, titles, , , , , subtitles] = viewer.calls.opened[0] ?? [];
+  expect([titles, subtitles]).toEqual([
+    ["/page-0", "/page-1", "/page-2"],
+    ["web-check, 14:00", "web-check, 14:01", "web-check, 14:02"],
+  ]);
 });
 
 it.each([undefined, {}])("opens the viewer of today for a caller with %j", async (actions) => {

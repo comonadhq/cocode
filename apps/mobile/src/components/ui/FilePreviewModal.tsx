@@ -27,6 +27,8 @@ interface NativeImageActionLabels {
   readonly openThread?: string;
 }
 
+type ViewerOptions = readonly [actions?: NativeImageActionLabels, subtitles?: readonly string[]];
+
 type NativeImageAction = { readonly identifier: string; readonly index: number } & (
   | { readonly type: "add-to-chat" | "delete" | "open-thread" | "reload" }
   | ({ readonly type: "marked-up" } & Omit<MarkedUpImage, "dispose">)
@@ -45,7 +47,7 @@ const NativeControls = requireNativeModule<{
     selectedIndex: number,
     sourceIdentifiers: readonly string[],
     identifier: string,
-    ...actions: readonly [NativeImageActionLabels?]
+    ...options: ViewerOptions
   ): Promise<void>;
   removeFile?(identifier: string, index: number): Promise<void>;
   addListener(
@@ -74,14 +76,16 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   const onRequestClose = useEffectEvent(props.onRequestClose);
   const pendingDeletes = useRef(new Set<number>());
   const { onAddToChat, onDelete, onMarkedUp, onOpenThread } = props.imageActions ?? {};
-  const readActionLabels = useEffectEvent((): readonly [NativeImageActionLabels?] => {
+  const readViewerOptions = useEffectEvent((images: readonly FilePreviewImage[]): ViewerOptions => {
     const labels = {
       ...(onAddToChat ? { addToChat: gt`Add to chat` } : {}),
       ...(onDelete ? { delete: gt`Delete` } : {}),
       ...(onMarkedUp ? { markUp: gt`Draw` } : {}),
       ...(onOpenThread ? { openThread: gt`Open thread` } : {}),
     };
-    return supportsImagePreviewActions && Object.keys(labels).length > 0 ? [labels] : [];
+    if (!supportsImagePreviewActions || Object.keys(labels).length === 0) return [];
+    const subtitles = images.flatMap((image) => image.viewerSubtitle ?? []);
+    return subtitles.length === images.length ? [labels, subtitles] : [labels];
   });
   const onImageAction = useEffectEvent((action: NativeImageAction) => {
     if (action.identifier !== identifier || presented.kind !== "image") return;
@@ -145,12 +149,14 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         images.map((image) => image.uri ?? null),
         images.map(
           (image) =>
-            image.name ?? readMessages()(msg({ context: "noun, preview window title" })`Preview`),
+            image.viewerTitle ??
+            image.name ??
+            readMessages()(msg({ context: "noun, preview window title" })`Preview`),
         ),
         selectedIndex,
         images.map((image) => image.sourceIdentifier ?? ""),
         identifier,
-        ...readActionLabels(),
+        ...readViewerOptions(images),
       );
     } else {
       const { uri, name, sourceIdentifier } = presented;
