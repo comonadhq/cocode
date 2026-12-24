@@ -14,10 +14,9 @@ const decodePackCall = Schema.decodeUnknownSync(
 );
 
 it.live.each([
-  { name: "implicit native ARM64", target: undefined, modes: ["bundle", "bootstrap"] },
-  { name: "explicit ARM64", target: "linux-arm64", modes: ["bundle", "bootstrap"] },
-  { name: "explicit x64", target: "linux-x64", modes: ["bundle", "1"] },
-])("selects the Linux executable pipeline for $name", ({ target, modes }) =>
+  { name: "implicit native ARM64", target: undefined },
+  { name: "explicit ARM64", target: "linux-arm64" },
+])("builds the Linux executable with Node's own builder for $name", ({ target }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -78,7 +77,7 @@ it.live.each([
       .map((line) => decodePackCall(line));
     assert.deepStrictEqual(
       calls.map((call) => call.mode),
-      modes,
+      ["bundle", "1"],
     );
     assert.deepStrictEqual(
       calls.map((call) => call.target),
