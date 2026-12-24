@@ -457,6 +457,43 @@ describe("thread attachments", () => {
     }),
   );
 
+  it.effect("a slow read of a list ends before the timer starts the next one", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const empty = { entries: [], nextCursor: null, total: 0, threads: [], remoteTasks: [] };
+      const slowRead = yield* Deferred.make<void>();
+      let reads = 0;
+      const h = yield* makeHarness({
+        listAttachments: () =>
+          Effect.suspend(() => {
+            reads += 1;
+            return reads === 2 ? Effect.as(Deferred.await(slowRead), empty) : Effect.succeed(empty);
+          }),
+      });
+      const shells = Atom.make(
+        SNAPSHOT.threads.map((shell) => ({ ...shell, activeRunId: RunId.make("run") })),
+      );
+      const pages = createThreadAttachmentAtoms(h.runtime, () => shells).pages({
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID, scope: "tree" },
+      });
+      h.registry.mount(pages);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      yield* answered;
+      vi.advanceTimersByTime(30_000);
+      expect(reads).toBe(2);
+
+      yield* Deferred.succeed(slowRead, undefined);
+      yield* answered;
+      vi.advanceTimersByTime(10_000);
+      yield* answered;
+      expect(reads).toBe(3);
+    }),
+  );
+
   it.effect("a list asks once for its next page, and never after the last one", () =>
     Effect.gen(function* () {
       const asked: ThreadAttachmentsListInput[] = [];

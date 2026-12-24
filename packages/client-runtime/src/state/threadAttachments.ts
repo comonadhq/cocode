@@ -145,12 +145,14 @@ export function threadTreeActivity(
   };
 }
 
-const everyTenSecondsWhile = (running: Atom.Atom<boolean>) =>
+const everyTenSecondsWhile = (running: Atom.Atom<boolean>, isReading: () => boolean) =>
   Atom.make((get): number => {
     const ticks = () => Option.getOrElse(get.self<number>(), () => 0);
     if (get(running)) {
       // oxlint-disable-next-line effecttsgo/global-timers -- An atom has no Effect runtime for a schedule.
-      const timer = setInterval(() => get.setSelf(ticks() + 1), RUNNING_AGENT_REFRESH_MS);
+      const timer = setInterval(() => {
+        if (!isReading()) get.setSelf(ticks() + 1);
+      }, RUNNING_AGENT_REFRESH_MS);
       get.addFinalizer(() => clearInterval(timer));
     }
     return ticks();
@@ -175,6 +177,9 @@ export function createThreadAttachmentAtoms<R, E>(
   const listedThreads = Atom.family((_target: string) =>
     Atom.make<ReadonlyArray<ThreadId>>([]).pipe(Atom.setIdleTTL(CLOSED_LIST_TTL_MS)),
   );
+  const openReads = new Map<string, number>();
+  const countOpenRead = (key: string, step: 1 | -1) =>
+    Effect.sync(() => openReads.set(key, (openReads.get(key) ?? 0) + step));
   const listPages = Effect.fn("ThreadAttachments.list")(function* (
     input: ThreadAttachmentsFilter,
     _emit: (pages: ThreadAttachmentPages) => Effect.Effect<void>,
@@ -186,12 +191,18 @@ export function createThreadAttachmentAtoms<R, E>(
   > {
     const { target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const registry = yield* AtomRegistry.AtomRegistry;
-    return yield* readThreadAttachmentPages({
-      readPage: (cursor) =>
-        request(LIST_METHOD, cursor === undefined ? input : { ...input, cursor }),
-      pageCount: registry.get(pageCount(keyOf({ environmentId: target.environmentId, input }))),
-      previous,
-    });
+    const key = keyOf({ environmentId: target.environmentId, input });
+    return yield* Effect.acquireUseRelease(
+      countOpenRead(key, 1),
+      () =>
+        readThreadAttachmentPages({
+          readPage: (cursor) =>
+            request(LIST_METHOD, cursor === undefined ? input : { ...input, cursor }),
+          pageCount: registry.get(pageCount(key)),
+          previous,
+        }),
+      () => countOpenRead(key, -1),
+    );
   });
   const pages = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:thread-attachments",
@@ -205,7 +216,7 @@ export function createThreadAttachmentAtoms<R, E>(
         threadTreeActivity(get(shells), target.input.threadId, get(listed)),
       );
       const running = Atom.make((get) => get(activity).running);
-      const ticks = everyTenSecondsWhile(running);
+      const ticks = everyTenSecondsWhile(running, () => (openReads.get(keyOf(target)) ?? 0) > 0);
       return Atom.make((get) =>
         JSON.stringify([
           get(count),
