@@ -343,19 +343,24 @@ const base64FileSignatures = {
   zip: "UEsDB",
   gzip: "H4sI",
 } as const;
-const base64Start = `(?:${[
-  String.raw`(?<![A-Za-z0-9+/\\])`,
-  String.raw`(?<=\\[nrt])`,
-  String.raw`(?<=\\u[0-9a-fA-F]{4})`,
-  String.raw`(?<=(?:^|[\n"]|\\n)\+)`,
-].join("|")})`;
+const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))`;
 const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
+const noHexHash = "(?![A-Za-z0-9+/]*[0-9a-f]{32})";
 const hasBase64 = (minimumLength: number) =>
   String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})`;
+
+const longestPrintedLine = 200;
+const fewestUnsignedLines = 8;
+const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
+const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
+const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
+const nextPrintedLine = `${lineBreak}${linePrefix}([A-Za-z0-9+/]{1,${longestPrintedLine}})(={0,2})${lineEnd}`;
+
 const encodedFileStart = [
   `(?<=;base64,)${hasBase64(60)}`,
-  `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})${hasBase64(60)}`,
+  String.raw`${base64Start}(?=\+{0,2}(?:${Object.values(base64FileSignatures).join("|")}))${hasBase64(60)}`,
   `${base64Start}${mixedBase64}${hasBase64(512)}`,
+  `(?<unsignedLine>${base64Start}${mixedBase64}${noHexHash}(?=[A-Za-z0-9+/]{60,${longestPrintedLine}}${lineBreak}))`,
 ].join("|");
 
 const endOfBase64 = (text: string, start: number): number => {
@@ -367,28 +372,22 @@ const endOfBase64 = (text: string, start: number): number => {
   return padding.lastIndex;
 };
 
-const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
-const linePrefix = String.raw`(?:\\+t|[ \t-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
-const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
-const nextBase64Line = (diffSign: string) =>
-  new RegExp(`${lineBreak}${linePrefix}${diffSign}([A-Za-z0-9+/]+)(={0,2})${lineEnd}`, "y");
-
-const endOfEncodedFile = (text: string, start: number): number => {
-  let through = endOfBase64(text, start);
-  const width = through - start;
-  if (text[through - 1] === "=") return through;
-  const nextLine = nextBase64Line(text[start - 1] === "+" ? String.raw`\+` : "");
-  nextLine.lastIndex = through;
+const readEncodedFile = (text: string, start: number) => {
+  let end = endOfBase64(text, start);
+  let lines = 1;
+  const width = end - start;
+  if (width > longestPrintedLine || text[end - 1] === "=") return { end, lines };
+  const nextLine = new RegExp(nextPrintedLine, "y");
+  nextLine.lastIndex = end;
   for (let line = nextLine.exec(text); line !== null; line = nextLine.exec(text)) {
     const [, body = "", padding = ""] = line;
-    const isFullLine = body.length === width;
-    const isPaddedLastLine =
-      padding !== "" && body.length < width && (body.length + padding.length) % 4 === 0;
-    if (!isFullLine && !isPaddedLastLine) return through;
-    through = nextLine.lastIndex;
-    if (padding !== "") return through;
+    const isLastLine = padding !== "" && body.length <= width;
+    if (body.length !== width && !isLastLine) break;
+    end = nextLine.lastIndex;
+    lines += 1;
+    if (isLastLine) break;
   }
-  return through;
+  return { end, lines };
 };
 
 const withoutEncodedFiles = (text: string): string => {
@@ -396,9 +395,14 @@ const withoutEncodedFiles = (text: string): string => {
   let kept = "";
   let through = 0;
   for (let match = fileStart.exec(text); match !== null; match = fileStart.exec(text)) {
+    const { end, lines } = readEncodedFile(text, match.index);
+    if (match.groups?.["unsignedLine"] !== undefined && lines < fewestUnsignedLines) {
+      fileStart.lastIndex = match.index + 1;
+      continue;
+    }
     kept += `${text.slice(through, match.index)}[encoded-file-removed]`;
-    through = endOfEncodedFile(text, match.index);
-    fileStart.lastIndex = through;
+    through = end;
+    fileStart.lastIndex = end;
   }
   return kept + text.slice(through);
 };

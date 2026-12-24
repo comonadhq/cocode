@@ -265,7 +265,9 @@
     }
   ],
   "limits": [
-    "A base64 run with no signature and fewer than 512 characters stays. A short last line with no padding stays.",
+    "A base64 run with no signature stays below 512 characters, or below 8 printed lines. A short last line with no padding stays.",
+    "Base64url, quoted-printable text, colored diffs and line breaks written as XML entities are not recognized.",
+    "A credential name that touches the end of a picture with only a slash or a plus sign goes with the picture, and its value stays visible. No known tool prints this.",
     "The local import preview keeps the original file, because a grant binds to its fingerprint. It never uploads.",
     "An import that starts inside a wrapped file or a private key is masked without its first lines. This is older than the change.",
     "Pieces that the archive already holds are out of scope. The owner removes them with the delete flow.",

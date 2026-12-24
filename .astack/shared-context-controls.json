@@ -1251,6 +1251,9 @@
         "sc-capture-media-data-url",
         "sc-capture-media-wrapped",
         "sc-capture-media-next-line",
+        "sc-capture-media-cut-lines",
+        "sc-capture-media-hash-paths",
+        "sc-capture-media-json-key",
         "sc-capture-media-limits",
         "sc-capture-no-pictures",
         "sc-scanreplay-service-selection"
