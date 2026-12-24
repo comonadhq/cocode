@@ -1,19 +1,25 @@
-import type { AddedToDraft } from "@cocode/client-runtime/state/threadAttachments";
+import {
+  type AddedToDraft,
+  deletedAttachmentsAtom,
+} from "@cocode/client-runtime/state/threadAttachments";
 import { EnvironmentId, MessageId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import type {
   ThreadAttachmentEntry,
   ThreadAttachmentsListResult,
 } from "@cocode/contracts/threadAttachments";
+import { RegistryContext } from "@effect/atom-react";
 import { createNavigationContainerRef } from "@react-navigation/native";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { requireNativeModule } from "expo";
 import { act, type ReactNode, use } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import * as AppBar from "../../components/ui/AppBar";
+import * as Dialog from "../../components/ui/Dialog";
 import * as SheetHeader from "../../components/ui/SheetHeader";
 import type { OpenedAttachmentFile } from "../../lib/composerImages";
 import * as Assets from "../../state/assets";
@@ -233,6 +239,7 @@ async function openSheet(
   const calls: unknown[][] = [];
   let hasRead = false;
   await using setup = new AsyncDisposableStack();
+  const registry = setup.adopt(AtomRegistry.make(), (made) => made.dispose());
   const pages = Atom.make(AsyncResult.success([listOf(entries)] as const));
   setup.use(vi.spyOn(threadAttachments, "pages")).mockImplementation((target) => {
     if (!hasRead) calls.push(["read", target]);
@@ -263,18 +270,21 @@ async function openSheet(
           route={{ params: { environmentId, threadId } }}
         />
       );
-      return () =>
-        place === "inspector column" ? (
-          <InspectorColumn onOpen={(target) => void calls.push(["open beside", target])}>
-            {sheet}
-          </InspectorColumn>
-        ) : (
-          sheet
-        );
+      return () => (
+        <RegistryContext value={registry}>
+          {place === "inspector column" ? (
+            <InspectorColumn onOpen={(target) => void calls.push(["open beside", target])}>
+              {sheet}
+            </InspectorColumn>
+          ) : (
+            sheet
+          )}
+        </RegistryContext>
+      );
     }),
   );
   const open = setup.move();
-  return { ...sheet, calls, [Symbol.asyncDispose]: () => open.disposeAsync() };
+  return { ...sheet, calls, registry, [Symbol.asyncDispose]: () => open.disposeAsync() };
 }
 
 const tile = (name: string, maker = "You") => `${name}, ${maker}, 2:02 PM`;
@@ -487,6 +497,33 @@ it("sends a marked copy under the name of its picture and removes the copy after
   await act(async () => copies.resolve({ added: [entry], didNotFit: [], failed: [] }));
   await vi.waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
   expect(pane.calls).toEqual([["sent"]]);
+});
+
+it("keeps the picture open when its thread is deleted", async () => {
+  using alert = vi.spyOn(Dialog, "alert").mockReturnValue();
+  const list = listOf([screenshot("/sign-in")]);
+  await using pane = await openPane({
+    list: {
+      ...list,
+      threads: list.threads.map((thread) =>
+        thread.threadId === webCheck ? { ...thread, deleted: true } : thread,
+      ),
+    },
+  });
+  await pane.press(tile("/sign-in", "web-check"));
+  await pane.act(0, "open-thread");
+
+  expect(alert.mock.calls).toEqual([["This thread is no longer available"]]);
+  expect(pane.calls).toEqual([]);
+});
+
+it("hides a deleted file before the next answer", async () => {
+  const deleted = deletedAttachmentsAtom(EnvironmentId.make("environment"));
+  await using sheet = await openSheet("sheet", [file("notes.txt"), file("plan.md")]);
+  expect(sheet.buttons()).toEqual([tile("notes.txt"), tile("plan.md")]);
+  await act(async () => sheet.registry.set(deleted, [`${threadId}/attachment:notes.txt`]));
+
+  expect(sheet.buttons()).toEqual([tile("plan.md")]);
 });
 
 it("shows the name, the maker and the time of each picture in the viewer", async () => {

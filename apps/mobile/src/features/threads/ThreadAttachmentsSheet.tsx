@@ -1,6 +1,9 @@
-import { RegistryContext, useAtomSubscribe } from "@effect/atom-react";
+import { RegistryContext, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import { subagentThreadTarget } from "@cocode/client-runtime/state/thread-subagents";
-import { loadedThreadAttachments } from "@cocode/client-runtime/state/threadAttachments";
+import {
+  deletedAttachmentsAtom,
+  loadedThreadAttachments,
+} from "@cocode/client-runtime/state/threadAttachments";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -51,7 +54,8 @@ export function ThreadAttachmentsSheet(
   };
   const query = useEnvironmentQuery(access.isSupported ? threadAttachments.pages(request) : null);
   useAtomSubscribe(foregroundReturnsAtom, query.refresh);
-  const list = query.data === null ? null : loadedThreadAttachments(query.data);
+  const deleted = useAtomValue(deletedAttachmentsAtom(environmentId));
+  const list = query.data === null ? null : loadedThreadAttachments(query.data, deleted);
   const tasks = (list?.remoteTasks ?? []).map((task) => ({
     childThreadId: null,
     remoteChild: {
