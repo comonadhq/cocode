@@ -76,6 +76,14 @@
       "obligation": "RELEASE-LINUX-ARM64"
     },
     {
+      "path": "scripts/lib/server-compile-cache.test.ts",
+      "obligation": "RELEASE-SERVER-CACHE"
+    },
+    {
+      "path": "scripts/lib/server-compile-cache.ts",
+      "obligation": "RELEASE-SERVER-CACHE"
+    },
+    {
       "path": "scripts/package.json",
       "obligation": "RELEASE-LINUX-ARM64"
     }
@@ -110,7 +118,7 @@
     ],
     "controls": {
       "matrix": ".astack/linux-arm64-release-controls.json",
-      "criteria": ["RELEASE-LINUX-ARM64", "ROUTING-SCENARIOS"]
+      "criteria": ["RELEASE-LINUX-ARM64", "ROUTING-SCENARIOS", "RELEASE-SERVER-CACHE"]
     }
   },
   "category": {
@@ -152,42 +160,42 @@
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The change removes one build step and splits one test. It composes no arrows."
+        "reason": "The change removes one build step, relaxes one check and splits one test. It composes no arrows."
       }
     ],
     "typedWitness": "scripts/lib/linux-arm64-sea.test.ts"
@@ -234,7 +242,8 @@
     ],
     "omitted": [
       "The model does not run a kernel with 64 KiB pages. The page check reads the program headers.",
-      "The benchmark split has no model. Its test shows the same 15 values."
+      "The benchmark split has no model. Its test shows the same 15 values.",
+      "The server cache has no model. Its test runs the real generator with two server files."
     ]
   },
   "model": {

@@ -4,7 +4,8 @@
   "tests": [
     "apps/server/scripts/cli.test.ts",
     "scripts/lib/linux-arm64-sea.test.ts",
-    "packages/client-runtime/benchmarks/routingAndFailover.test.ts"
+    "packages/client-runtime/benchmarks/routingAndFailover.test.ts",
+    "scripts/lib/server-compile-cache.test.ts"
   ],
   "links": [
     {
@@ -14,6 +15,10 @@
     {
       "criterion": "ROUTING-SCENARIOS",
       "controls": ["routing-scenario"]
+    },
+    {
+      "criterion": "RELEASE-SERVER-CACHE",
+      "controls": ["release-server-cache"]
     }
   ],
   "exemptions": []
