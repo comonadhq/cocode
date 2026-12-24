@@ -25,7 +25,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { isThreadAttachmentId } from "../attachmentStore.ts";
 import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -196,11 +195,9 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     );
   }
 
-  const attachmentIds = idsIn(new Set(records.flatMap(heldKeys)), FILE_KEY).filter((id) =>
-    isThreadAttachmentId(threadId, id),
-  );
+  const attachmentIds = idsIn(new Set(records.flatMap(heldKeys)), FILE_KEY);
   const browserScreenshots = records.flatMap(
-    (record) => savedScreenshotOf(record, requested)?.split(/[\\/]/).at(-1) ?? [],
+    (record) => savedScreenshotOf(record, requested) ?? [],
   );
   if (attachmentIds.length > 0 || browserScreenshots.length > 0) {
     effects.push({

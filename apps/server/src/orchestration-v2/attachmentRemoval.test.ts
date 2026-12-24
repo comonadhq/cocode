@@ -567,10 +567,15 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const threadId = ThreadId.make("own-files");
-        const [own, foreign] = [
-          picture(threadId, 1),
-          picture(ThreadId.make("files-of-another-thread"), 1),
-        ];
+        const otherThreadId = ThreadId.make("files-of-another-thread");
+        const [own, foreign] = [picture(threadId, 1), picture(otherThreadId, 1)];
+        yield* openThread(
+          otherThreadId,
+          ...userTurn({
+            run: makeRun(otherThreadId, RunId.make("files-of-another-thread:run"), start),
+            files: [foreign],
+          }),
+        );
         const run = makeRun(threadId, RunId.make("own-files:run"), start);
         const userDisk = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-user-disk-" });
         const screenshot = "browser-screenshot-orders-1-abcdef12.png";
@@ -674,6 +679,63 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
             }),
           ),
         );
+      }),
+  );
+
+  it.effect.each(["message", "page", "saved-screenshot"] as const)(
+    "a file that a %s of two threads names goes with the second one",
+    (kind) =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const [maker, reader] = ["maker", "reader"].map((name) =>
+          ThreadId.make(`two-threads-${kind}-${name}`),
+        );
+        const file = picture(requirePresent(maker), 1);
+        const name = `browser-screenshot-${kind}-1-abcdef12.png`;
+        const saved = path.join(config.browserArtifactsDir, name);
+        const open = (threadId: ThreadId) => {
+          const itemId = TurnItemId.make(`${threadId}:item`);
+          const tool = (toolName: string, output: unknown) =>
+            openThread(
+              threadId,
+              turnItemUpdatedEvent(
+                `event:${itemId}`,
+                makeDynamicToolItem(threadId, itemId, start, { toolName, output }),
+              ),
+            );
+          switch (kind) {
+            case "message":
+              return openThread(
+                threadId,
+                ...userTurn({
+                  run: makeRun(threadId, RunId.make(`${threadId}:run`), start),
+                  files: [file],
+                }),
+              );
+            case "page":
+              return tool("mcp__cocode__html_render", {
+                htmlRender: { attachmentId: file.id, title: "Report", height: 400 },
+              });
+            case "saved-screenshot":
+              return tool("mcp__cocode__preview_snapshot", { screenshotPath: saved });
+          }
+        };
+        const threads = yield* Effect.forEach([maker, reader].map(requirePresent), (threadId) =>
+          Effect.map(open(threadId), (thread) => ({ threadId, thread })),
+        );
+        const stored =
+          kind === "saved-screenshot" ? saved : path.join(config.attachmentsDir, `${file.id}.png`);
+        yield* fileSystem.makeDirectory(path.dirname(stored), { recursive: true });
+        yield* fileSystem.writeFileString(stored, "bytes");
+
+        const onDisk = yield* Effect.forEach(threads, ({ threadId, thread }) =>
+          thread
+            .remove("one", kind === "saved-screenshot" ? `${kind}:${threadId}:item` : keyOf(file))
+            .pipe(Effect.andThen(thread.cleanUp), Effect.andThen(fileSystem.exists(stored))),
+        );
+        assert.deepEqual(onDisk, [true, false]);
       }),
   );
 

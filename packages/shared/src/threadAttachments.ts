@@ -29,6 +29,7 @@ import {
   omitToolOutputImageData,
   OPENCODE_CODE_MODE_TOOL_NAME,
   previewRecordingIdFromToolItem,
+  savedScreenshotName,
   savedScreenshotPath,
   toolOutputImages,
 } from "./toolOutput.ts";
@@ -212,6 +213,23 @@ export function shownImagesOf(
   }));
 }
 
+function savedScreenshotNameOf(item: ToolRecord): string | undefined {
+  const path = savedScreenshotPath(item);
+  return path === undefined ? undefined : savedScreenshotName(path);
+}
+
+export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
+  const files = attachmentsOf(record).flatMap(({ asset }) =>
+    asset._tag === "attachment" ? [asset.attachmentId] : [],
+  );
+  if ("role" in record) {
+    const shown = Object.keys(record.mediaSizes ?? {});
+    return [...files, ...shown.flatMap((path) => savedScreenshotName(path) ?? [])];
+  }
+  const screenshot = record.type === "dynamic_tool" ? savedScreenshotNameOf(record) : undefined;
+  return screenshot === undefined ? files : [...files, screenshot];
+}
+
 const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
 
 const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKey>) => {
@@ -219,13 +237,13 @@ const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKe
   return images.length > 0 && images.every(({ key }) => keys.has(key));
 };
 
-/** The file of the saved browser screenshot that goes from the disk when these keys go. */
+/** The name of the saved browser screenshot that goes from the disk when these keys go. */
 export function savedScreenshotOf(
   record: AttachmentRecord,
   keys: ReadonlySet<ThreadAttachmentKey>,
 ): string | undefined {
   return !("role" in record) && record.type === "dynamic_tool" && removesLastImage(record, keys)
-    ? savedScreenshotPath(record)
+    ? savedScreenshotNameOf(record)
     : undefined;
 }
 
