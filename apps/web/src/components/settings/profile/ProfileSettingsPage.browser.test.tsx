@@ -10,6 +10,7 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   type AuthChangeEvent,
   AuthRetryableFetchError,
+  GoTrueAdminApi,
   GoTrueClient,
   type Session,
 } from "@supabase/supabase-js";
@@ -328,8 +329,11 @@ it("polls for machines only while the document is visible", async () => {
   expect(profile.statusCheck).toHaveBeenCalledOnce();
 });
 
-it("keeps the last checks of one account while a refresh runs", async () => {
+it("keeps the last checks of one account while a refresh runs, and nothing for the next", async () => {
   using profile = setup({ environments: [environment("Build box"), environment("Zulu")] });
+  using _signOut = vi
+    .spyOn(GoTrueAdminApi.prototype, "signOut")
+    .mockResolvedValue({ data: null, error: null });
   await using screen = await profile.open();
   await profile.showDiscovery(
     discoveryOf(online("Zulu", "Alpha"), online("Build box", "Build box")),
@@ -354,8 +358,14 @@ it("keeps the last checks of one account while a refresh runs", async () => {
   await expect.element(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
   expect(shown()).toEqual(checked);
 
+  await userEvent.click(screen.getByRole("button", { name: "Sign out other devices" }));
+  await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }));
+  const signOutResult = screen.getByText(/^Other sign-ins ended/);
+  await expect.element(signOutResult).toBeVisible();
+
   await act(profile.switchAccount);
 
+  await expect.element(signOutResult).not.toBeInTheDocument();
   await vi.waitFor(() =>
     expect(shown()).toEqual({ names: ["Build box", "Zulu"], facts: 0, checkTimes: 0 }),
   );

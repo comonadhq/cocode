@@ -60,6 +60,7 @@ function ProfileContent() {
     <div className="contents" {...focusFallback}>
       {view.kind === "signed-in" ? (
         <SignedInProfile
+          key={view.identity.userId}
           view={view}
           refreshing={
             sources.environments.waiting || sources.phones.waiting || sources.discovery.refreshing
