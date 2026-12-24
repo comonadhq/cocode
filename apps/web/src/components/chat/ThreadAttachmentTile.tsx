@@ -73,7 +73,7 @@ function useAttachmentPreview(
     unavailable: connected && blocked === null && (failed ? broken.mintedAgain : refused),
     url: failed ? null : url,
     size: minted._tag === "Success" ? minted.imageDimensions : undefined,
-    originalGone: refused || isPreviewWithoutOriginal(minted),
+    originalGone: isPreviewWithoutOriginal(minted),
     onError,
   };
 }

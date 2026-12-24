@@ -5,7 +5,12 @@ import {
   scopedThreadKey,
 } from "@cocode/client-runtime/environment";
 import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
-import type { AssetCreateUrlInput, AssetCreateUrlResult } from "@cocode/contracts/assets";
+import {
+  AssetAttachmentNotFoundError,
+  type AssetCreateUrlInput,
+  type AssetCreateUrlResult,
+  AssetSigningKeyLoadError,
+} from "@cocode/contracts/assets";
 import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import {
   type ThreadAttachmentEntry,
@@ -1597,7 +1602,6 @@ it("a tool call's start and finish reach the timeline without rendering the chat
 
 const PICTURE =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-class PictureGone extends Schema.TaggedError<PictureGone>()("PictureGone", {}) {}
 const AGENT = ThreadId.make("web-check");
 
 const URL_EXPIRES_AT = Date.parse("2099-01-01T00:00:00.000Z");
@@ -1702,12 +1706,17 @@ function serveAttachments(
 }
 
 function servePictures(
-  previews: Readonly<Record<string, Pick<AssetCreateUrlResult, "fileRevision"> | "refused">> = {},
+  previews: Readonly<
+    Record<string, Pick<AssetCreateUrlResult, "fileRevision"> | "not found" | "not readable">
+  > = {},
 ): Disposable {
   return answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) => {
     const broken =
       resource._tag === "thread-attachment-preview" ? previews[resource.key] : undefined;
-    if (broken === "refused") return Effect.fail(new PictureGone());
+    if (broken === "not found") return Effect.fail(new AssetAttachmentNotFoundError({ resource }));
+    if (broken === "not readable") {
+      return Effect.fail(new AssetSigningKeyLoadError({ resource, cause: "broken" }));
+    }
     return Effect.succeed(
       broken === undefined
         ? {
@@ -2048,7 +2057,7 @@ describe("Attachments panel", () => {
     ]);
     using _pictures = answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) =>
       resource._tag === "media-file"
-        ? Effect.fail(new PictureGone())
+        ? Effect.fail(new AssetAttachmentNotFoundError({ resource }))
         : Effect.succeed({
             relativeUrl: resource._tag === "attachment" ? "data:text/plain,hello" : PICTURE,
             expiresAt: URL_EXPIRES_AT,
@@ -2168,7 +2177,8 @@ describe("Attachments panel", () => {
     using server = serveAttachments(thread, []);
     server.fails = true;
     using _pictures = servePictures({
-      "tool-image:0:refused.png": "refused",
+      "tool-image:0:lost.png": "not found",
+      "tool-image:0:locked.png": "not readable",
       "tool-image:0:no-original.png": {},
       "tool-image:0:photo.heic": { fileRevision: "1" },
     });
@@ -2182,14 +2192,16 @@ describe("Attachments panel", () => {
       .element(page.getByText("Files you attach and screenshots your agents take show up here."))
       .toBeVisible();
 
-    server.entries = ["refused.png", "no-original.png", "photo.heic"].map((name) =>
+    server.entries = ["lost.png", "no-original.png", "locked.png", "photo.heic"].map((name) =>
       screenshot(name, thread.id),
     );
     await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
-    for (const lost of ["refused.png", "no-original.png"]) {
+    for (const lost of ["lost.png", "no-original.png"]) {
       await expect.element(tile(lost)).toMatchTextContent("The file is no longer on the disk");
     }
-    await expect.element(tile("photo.heic")).toMatchTextContent("Image unavailable");
+    for (const stored of ["locked.png", "photo.heic"]) {
+      await expect.element(tile(stored)).toMatchTextContent("Image unavailable");
+    }
   });
 
   it("keeps the last list without actions when the connection drops", async () => {

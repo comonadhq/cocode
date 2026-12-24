@@ -1,7 +1,12 @@
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import type { AssetUrlState as SharedAssetUrlState } from "@cocode/client-runtime/state/assets";
 
-export type AssetUrlFailureReason = "disconnected" | "failed" | "missing-file-access";
+type SharedFailure = Extract<SharedAssetUrlState, { readonly _tag: "Failure" }>;
+
+export type AssetUrlFailureReason =
+  | "disconnected"
+  | "failed"
+  | NonNullable<SharedFailure["reason"]>;
 
 export type AssetUrlState =
   | { readonly _tag: "Loading" }

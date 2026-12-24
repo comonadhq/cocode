@@ -3,7 +3,7 @@ import {
   type EnvironmentConnectionPhase,
   PrimaryConnectionTarget,
 } from "@cocode/client-runtime/connection";
-import type { AssetCreateUrlResult } from "@cocode/contracts/assets";
+import { AssetAttachmentNotFoundError, type AssetCreateUrlResult } from "@cocode/contracts/assets";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -89,7 +89,9 @@ const signed = (name: string, fields: Partial<AssetCreateUrlResult> = {}) =>
     expiresAt: 4_070_908_800_000,
     ...fields,
   });
-const refused = AsyncResult.fail<Error, AssetCreateUrlResult>(new Error("gone"));
+const refused = AsyncResult.fail<Error, AssetCreateUrlResult>(
+  new AssetAttachmentNotFoundError({ resource: { _tag: "attachment", attachmentId: "gone" } }),
+);
 
 interface ConnectedEnvironment {
   readonly canOperate?: boolean;

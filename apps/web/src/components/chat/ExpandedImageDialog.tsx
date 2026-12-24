@@ -278,7 +278,9 @@ function usePicture(item: ExpandedImageItem | undefined) {
         fileExists: false,
       };
     }
-    const isGone = original._tag === "Failure" || isPreviewWithoutOriginal(preview);
+    const isGone =
+      (original._tag === "Failure" && original.reason === "not-found") ||
+      isPreviewWithoutOriginal(preview);
     return isGone
       ? { reason: gt`The file is no longer on the disk`, fileExists: false }
       : { reason: gt`This image could not be loaded.`, fileExists: true };

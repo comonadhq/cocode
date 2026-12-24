@@ -505,15 +505,15 @@ function useOriginalOrStoredCopy(
     copy,
     useAssetUrlState(environmentId, copy),
   );
-  const bothFailed = copy !== null && copyUrl._tag === "Failure";
-  const connected = useEnvironmentConnected(bothFailed ? environmentId : null);
+  const bothAreGone = copy !== null && copyUrl._tag === "Failure" && copyUrl.reason === "not-found";
+  const connected = useEnvironmentConnected(bothAreGone ? environmentId : null);
   const accessIsMissing =
     originalUrl._tag === "Failure" && originalUrl.reason === "missing-file-access";
   return {
     resource: copy ?? original,
     assetUrl: copy === null ? originalUrl : copyUrl,
     accessIsMissing,
-    fileIsGone: bothFailed && connected && !accessIsMissing,
+    fileIsGone: bothAreGone && connected && !accessIsMissing,
     onLoadFailed:
       originalUrl._tag === "Success" ? () => setUnreadableUrl(originalUrl.url) : undefined,
   };
