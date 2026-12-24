@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@cocode/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@cocode/contracts/chatAttachment";
 import { expandAssistantCitationsForProvider } from "@cocode/shared/assistantCitations";
 import { mSource, getLocale, msg, plural, part } from "gt-react";
 

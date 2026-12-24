@@ -1,22 +1,21 @@
 import { RegistryContext } from "@effect/atom-react";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import type { AgentSessionProjectCandidate } from "@cocode/contracts/agentSessions";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type AgentSessionProjectCandidate,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type EnvironmentCloudLinkStateResult,
-  type ProviderInstallState,
-  type ServerProvider,
-} from "@cocode/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { EnvironmentCloudLinkStateResult } from "@cocode/contracts/environmentHttp";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderInstallState } from "@cocode/contracts/providerSetup";
+import type { ServerProvider } from "@cocode/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
@@ -633,4 +632,18 @@ it("opens the list of agents to add once the checks find none, even after a wron
     ]),
   );
   expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("passes vertical scrolling over the import list on to the Welcome page", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  const review = [...document.querySelectorAll("button")].find((element) =>
+    element.textContent?.trim().startsWith("Review all"),
+  );
+  if (!review) throw new Error("Missing button: Review all");
+  await act(async () => review.click());
+
+  const list = document.querySelector("fieldset [data-slot=scroll-area-viewport]");
+  if (!(list instanceof HTMLElement)) throw new Error("Missing import list");
+  expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
 });

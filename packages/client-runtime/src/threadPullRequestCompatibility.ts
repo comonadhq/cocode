@@ -1,8 +1,6 @@
-import type {
-  ExecutionEnvironmentCapabilities,
-  ThreadId,
-  ThreadPullRequestKey,
-} from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts/environment";
+import type { ThreadPullRequestKey } from "@cocode/contracts/threadPullRequest";
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { normalizeThreadPullRequestKey } from "./threadPullRequests.ts";
 

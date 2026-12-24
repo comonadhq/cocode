@@ -5,7 +5,8 @@ import * as NodeCrypto from "node:crypto";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings, ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { CodexSettings } from "@cocode/contracts/settings";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -104,6 +105,7 @@ await Effect.runPromise(
           cwd,
           message,
           ...("projectTitle" in fixture ? { projectTitle: fixture.projectTitle } : {}),
+          ...("instructions" in fixture ? { instructions: fixture.instructions } : {}),
           previousTitle: values.initial ? undefined : fixture.previousTitle,
           attachments,
           linkedContext,

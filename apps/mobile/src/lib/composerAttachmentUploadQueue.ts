@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerConfig } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { clampFileAttachmentUploadBytes } from "@cocode/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@cocode/client-runtime/state/attachment-uploads";
 import { mSource, msg } from "gt-react-native";

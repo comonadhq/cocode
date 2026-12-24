@@ -21,7 +21,7 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)** have a limit of 50 MiB each on mobile and over the relay. On web and desktop, you can upload up to 2 GiB per file on this computer or directly over Tailscale. Older servers can set a lower limit.
+- **Other files (including videos)** have a limit of 50 MiB each on mobile and over the relay. On web and desktop, you can upload up to 2 GiB per file on this computer or over a direct LAN or Tailscale connection. Older servers can set a lower limit.
 
 If a large upload stops after a switch to the relay, reconnect directly to restart it. You can still send files that finished uploading to the same environment.
 
@@ -195,6 +195,7 @@ When a preview asks for a file password, enter it and select **Unlock**. CoCode 
 Select an image or video attachment or link to preview it.
 
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
+- **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder or another app. A file on a remote environment is downloaded first.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.

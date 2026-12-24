@@ -5,10 +5,9 @@ import {
   GuestShareId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

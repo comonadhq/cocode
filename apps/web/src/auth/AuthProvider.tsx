@@ -30,6 +30,7 @@ export interface AuthSessionTokens {
 export interface AuthState {
   readonly getToken: (options?: unknown) => Promise<string | null>;
   readonly getSession: () => Promise<AuthSessionTokens | null>;
+  readonly session: Session | null;
   readonly isLoaded: boolean;
   readonly isSignedIn: boolean;
   readonly authConfirmed: boolean;
@@ -41,6 +42,7 @@ export interface AuthState {
 const signedOut: AuthState = {
   getToken: async () => null,
   getSession: async () => null,
+  session: null,
   isLoaded: true,
   isSignedIn: false,
   authConfirmed: true,
@@ -275,6 +277,7 @@ export function AuthProvider({
     ? {
         getToken: async () => (await client.auth.getSession()).data.session?.access_token ?? null,
         getSession: async () => tokensFromSession((await client.auth.getSession()).data.session),
+        session,
         isLoaded: loaded,
         isSignedIn: session !== null,
         authConfirmed,

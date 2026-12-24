@@ -8,9 +8,10 @@ import {
   workflowOpeningParentThreadId,
   type RuntimeSubagent,
 } from "@cocode/client-runtime/state/subagentRuntime";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import type { EnvironmentThread } from "@cocode/client-runtime/state/shell";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

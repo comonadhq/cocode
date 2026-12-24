@@ -1,8 +1,5 @@
-import {
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-  ProviderSetupError,
-} from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { type ProviderAuthMethod, ProviderSetupError } from "@cocode/contracts/providerSetup";
 import type { ProviderAuthController } from "@cocode/provider-core/server/auth";
 import { collectUint8StreamText } from "@cocode/provider-core/server/collectStreamText";
 import * as ProviderAuthFlow from "@cocode/provider-core/server/providerAuthFlow";

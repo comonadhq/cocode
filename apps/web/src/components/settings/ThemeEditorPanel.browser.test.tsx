@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";

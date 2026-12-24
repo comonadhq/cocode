@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@cocode/contracts";
+import type { UsageProviderKind } from "@cocode/contracts/usage";
 import type { TranscriptUsageFormat } from "@cocode/provider-core/server/usage";
 import { piUsageFormat } from "@cocode/provider-pi/server/usage";
 import { grokUsageFormat } from "@cocode/provider-grok/server/usage";

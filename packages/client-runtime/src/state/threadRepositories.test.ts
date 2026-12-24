@@ -5,10 +5,12 @@ import {
   NodeId,
   RunId,
   ThreadId,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-  type VcsStatusResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { VcsStatusResult } from "@cocode/contracts/git";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+} from "@cocode/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

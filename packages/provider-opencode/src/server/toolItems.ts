@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@cocode/contracts";
+import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import { parseGrepOutput } from "@cocode/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
@@ -112,6 +112,14 @@ function patchChanges(metadata: unknown) {
     const movePath = recordString(file, "movePath")?.trim();
     return [movePath ? { operation, path: movePath, oldPath: path } : { operation, path }];
   });
+}
+
+function singlePatchPath(input: Record<string, unknown>) {
+  const patch = recordText(input, "patchText");
+  if (!patch || /^\*\*\* Move to:/m.test(patch)) return undefined;
+  const [first, second] = patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File:(.*)/gm);
+  if (second) return undefined;
+  return first?.[1]?.trim() || undefined;
 }
 
 function openCodeFileOperation(status: string | undefined) {
@@ -366,10 +374,8 @@ export function openCodeToolTurnItem(
         recordString(tool.completedMetadata, "diff", "patch") ??
         filePatches.diffStr ??
         (base.status === "failed" && output?.trim() ? output : undefined);
-      const files =
-        tool.name === "apply_patch" || tool.name === "patch"
-          ? patchChanges(tool.completedMetadata)
-          : [];
+      const isPatch = tool.name === "apply_patch" || tool.name === "patch";
+      const files = isPatch ? patchChanges(tool.completedMetadata) : [];
       // Clients read the diff of a lone add or delete change as raw file contents.
       const lone = files.length === 1 && ["add", "delete"].includes(files[0]?.operation ?? "");
       const changes = lone ? [] : files;
@@ -385,6 +391,9 @@ export function openCodeToolTurnItem(
           recordString(input, "filePath", "path", "file") ??
           files[0]?.path ??
           filePatches.path ??
+          (isPatch && (base.status === "running" || base.status === "failed")
+            ? singlePatchPath(input)
+            : undefined) ??
           tool.name,
         ...(oldStr === undefined ? {} : { oldStr }),
         ...(newStr === undefined ? {} : { newStr }),

@@ -1,4 +1,5 @@
-import { type RuntimeRequestId, type ScopedThreadRef } from "@cocode/contracts";
+import type { RuntimeRequestId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
 import {

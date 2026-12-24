@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadContextRecord } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@cocode/contracts/composerContext";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@cocode/client-runtime/composer-editor/inline-context-references";

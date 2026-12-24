@@ -7,6 +7,7 @@ import type { UsageLimitSourceSnapshot } from "./providerUsageLimits.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { EnvironmentId, ProjectId } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import type { ProviderOptionDescriptor } from "./model.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
   ServerSettingsUpdateResult,
@@ -41,9 +42,9 @@ import {
 import { ServerSettings } from "./settings.ts";
 
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);
-const decodeServerConfigStreamEvent = Schema.decodeUnknownSync(
-  Schema.toCodecJson(ServerConfigStreamEvent),
-);
+const serverConfigStreamEventCodec = Schema.toCodecJson(ServerConfigStreamEvent);
+const decodeServerConfigStreamEvent = Schema.decodeUnknownSync(serverConfigStreamEventCodec);
+const encodeServerConfigStreamEvent = Schema.encodeSync(serverConfigStreamEventCodec);
 const encodeServerSettingsJson = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
 const serverSettingsUpdateResultCodec = Schema.toCodecJson(ServerSettingsUpdateResult);
 const encodeServerSettingsUpdateResult = Schema.encodeSync(serverSettingsUpdateResultCodec);
@@ -103,6 +104,39 @@ describe("server config forward compatibility", () => {
     ]);
 
     expect(parsed).toEqual([decodedBase]);
+  });
+
+  it("round-trips discoveryUpdated events and drops unknown future discovery entries", () => {
+    const decoded = decodeServerConfigStreamEvent({
+      version: 1,
+      type: "discoveryUpdated",
+      payload: {
+        availableEditors: ["zed", "future-editor", "file-manager"],
+        shellRevealInFileManager: true,
+        shellRevealInFileManagerKind: "finder",
+        remoteOpenTargets: [
+          { kind: "mdns", host: "box.local" },
+          { kind: "future-kind", host: "ignored" },
+        ],
+        directEndpoints: [
+          { kind: "tailnet", httpBaseUrl: "https://box.ts.net/" },
+          { kind: "future-kind", httpBaseUrl: "https://ignored/" },
+        ],
+      },
+    });
+
+    expect(decoded).toEqual({
+      version: 1,
+      type: "discoveryUpdated",
+      payload: {
+        availableEditors: ["zed", "file-manager"],
+        shellRevealInFileManager: true,
+        shellRevealInFileManagerKind: "finder",
+        remoteOpenTargets: [{ kind: "mdns", host: "box.local" }],
+        directEndpoints: [{ kind: "tailnet", httpBaseUrl: "https://box.ts.net/" }],
+      },
+    });
+    expect(decodeServerConfigStreamEvent(encodeServerConfigStreamEvent(decoded))).toEqual(decoded);
   });
 });
 
@@ -201,6 +235,156 @@ describe("model capability profiles", () => {
       "effort",
     ]);
     expect(rebuilt[1]).toEqual(next[1]);
+  });
+
+  it("skips unknown future option descriptor kinds in hoisted profiles without rejecting stream events", () => {
+    const sharedClaudeOptions: ReadonlyArray<ProviderOptionDescriptor> = [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select",
+        currentValue: "high",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High", isDefault: true },
+        ],
+      },
+      {
+        id: "fastMode",
+        label: "Fast mode",
+        type: "boolean",
+        currentValue: false,
+      },
+    ];
+    const rawProfiles = {
+      p0: [
+        sharedClaudeOptions[0],
+        {
+          id: "futureRange",
+          label: "Temperature",
+          type: "range",
+          min: 0,
+          max: 2,
+          currentValue: 0.7,
+        },
+      ],
+      p1: [
+        {
+          id: "futureOnly",
+          label: "Unknown control",
+          type: "matrix",
+        },
+      ],
+      p2: [sharedClaudeOptions[1]],
+    };
+    const rawProvider = {
+      ...baseProviderSnapshot,
+      instanceId: "claudeAgent",
+      driver: "claudeAgent",
+      models: [
+        {
+          slug: "claude-a",
+          name: "Claude A",
+          isCustom: false,
+          capabilities: { optionProfileId: "p0" },
+        },
+        {
+          slug: "claude-b",
+          name: "Claude B",
+          isCustom: false,
+          capabilities: { optionProfileId: "p1" },
+        },
+        {
+          slug: "claude-c",
+          name: "Claude C",
+          isCustom: false,
+          capabilities: { optionProfileId: "p2" },
+        },
+      ],
+    };
+
+    const events = [
+      {
+        version: 1,
+        type: "compactSnapshot",
+        config: {
+          environment: {
+            environmentId: "env-1",
+            label: "Env",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "1.0.0",
+            capabilities: { repositoryIdentity: true },
+          },
+          auth: {
+            policy: "loopback-browser",
+            bootstrapMethods: [],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "cocode_session",
+          },
+          cwd: "/tmp",
+          keybindingsConfigPath: "/tmp/keybindings.json",
+          keybindings: [],
+          issues: [],
+          providers: [rawProvider],
+          availableEditors: [],
+          observability: {
+            logsDirectoryPath: "/tmp/logs",
+            localTracingEnabled: false,
+            otlpTracesEnabled: false,
+            otlpMetricsEnabled: false,
+            otlpLogsEnabled: false,
+          },
+          sparseSettings: {},
+          modelCapabilityProfiles: rawProfiles,
+        },
+      },
+      {
+        version: 1,
+        type: "providerStatuses",
+        payload: {
+          providers: [rawProvider],
+          modelCapabilityProfiles: rawProfiles,
+        },
+      },
+      {
+        version: 1,
+        type: "providerStatusDeltas",
+        payload: {
+          providers: [rawProvider],
+          modelCapabilityProfiles: rawProfiles,
+        },
+      },
+    ] as const;
+
+    for (const rawEvent of events) {
+      const decoded = decodeServerConfigStreamEvent(rawEvent);
+      const profiles =
+        decoded.type === "compactSnapshot"
+          ? decoded.config.modelCapabilityProfiles
+          : decoded.type === "providerStatuses" || decoded.type === "providerStatusDeltas"
+            ? decoded.payload.modelCapabilityProfiles
+            : undefined;
+      expect(profiles).toEqual({
+        p0: [sharedClaudeOptions[0]],
+        p1: [],
+        p2: [sharedClaudeOptions[1]],
+      });
+      const providers =
+        decoded.type === "compactSnapshot"
+          ? expandCompactServerConfig(decoded.config).providers
+          : decoded.type === "providerStatuses" || decoded.type === "providerStatusDeltas"
+            ? expandProviderModelCapabilities(decoded.payload.providers, profiles)
+            : [];
+      expect(providers[0]?.models?.[0]?.capabilities).toEqual({
+        optionDescriptors: [sharedClaudeOptions[0]],
+      });
+      expect(providers[0]?.models?.[1]?.capabilities).toEqual({
+        optionDescriptors: [],
+      });
+      expect(providers[0]?.models?.[2]?.capabilities).toEqual({
+        optionDescriptors: [sharedClaudeOptions[1]],
+      });
+    }
   });
 });
 

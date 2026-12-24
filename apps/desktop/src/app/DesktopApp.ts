@@ -188,7 +188,6 @@ const restartOnFeatureFlagChange = Effect.fn("desktop.restartOnFeatureFlagChange
   const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
   let startedWith = (yield* HostProcess.Environment).COCODE_FEATURE_FLAGS;
   yield* shellEnvironment.updates.pipe(
-    Stream.filter((snapshot) => snapshot.discovered),
     Stream.runForEach(
       Effect.fnUntraced(function* (snapshot) {
         const flags = snapshot.environment.COCODE_FEATURE_FLAGS ?? undefined;
@@ -282,13 +281,6 @@ const startLocalBackend = Effect.gen(function* () {
     yield* logBootstrapInfo("bootstrap enabled network access", {
       endpointUrl: serverExposureState.endpointUrl,
     });
-  } else if (
-    settings.serverExposureMode === "network-accessible" &&
-    serverExposureState.mode === "local-only"
-  ) {
-    yield* logBootstrapWarning(
-      "bootstrap fell back to local-only because no advertised network host was available",
-    );
   }
 
   if (yield* Ref.get(state.quitting)) {

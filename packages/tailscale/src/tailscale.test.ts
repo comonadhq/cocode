@@ -18,9 +18,10 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
@@ -661,6 +662,60 @@ describe("tailscale", () => {
           }).pipe(Effect.scoped, Effect.provide(layer));
           assert.equal(releases, scenario === "unsupported" ? 0 : 1);
         }),
+    );
+
+    it.effect("counts a route that already reaches this server as published", () => {
+      const layer = Layer.mergeAll(
+        layerMockSpawner(() => ({
+          stdout: serveStatusFor([
+            { host: "box.tail.ts.net", servePort: 8443, proxy: "http://127.0.0.1:3773" },
+          ]),
+        })),
+        Layer.mock(NetService.NetService)({}),
+        Layer.mock(TailscaleServeOwnership)({
+          publish: () => Effect.fail(new TailscaleStatusParseError({ cause: "access denied" })),
+        }),
+      );
+      return Effect.gen(function* () {
+        assert.isTrue(
+          yield* manageTailscaleServe({
+            localHost: "127.0.0.1",
+            localPort: 3773,
+            servePort: 8443,
+          }),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    });
+
+    it.effect("finishes macOS shutdown while Tailscale does not answer", () =>
+      Effect.gen(function* () {
+        const releasing = yield* Deferred.make<void>();
+        const layer = Layer.mergeAll(
+          layerMockSpawner(() => ({ stdout: "{}" })),
+          Layer.succeed(HostProcess.Platform, "darwin"),
+          Layer.mock(NetService.NetService)({}),
+          Layer.mock(TailscaleServeOwnership)({
+            publish: (route) =>
+              Effect.succeed({
+                ...route,
+                kind: "owned" as const,
+                ownerId: "new",
+                magicDnsName: "box.tail.ts.net",
+                mount: "/",
+              }),
+            release: () =>
+              Deferred.succeed(releasing, undefined).pipe(Effect.andThen(Effect.never)),
+          }),
+        );
+        const closing = yield* manageTailscaleServe({
+          localHost: "127.0.0.1",
+          localPort: 3773,
+          servePort: 8443,
+        }).pipe(Effect.scoped, Effect.provide(layer), Effect.forkChild);
+        yield* Deferred.await(releasing);
+        yield* TestClock.adjust("750 millis");
+        assert.isTrue(yield* Fiber.join(closing));
+      }),
     );
 
     it("matches live Serve routes by exact hostname, mount, port, and target", () => {

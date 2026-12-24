@@ -153,7 +153,7 @@ function scanTree() {
         expanded?: boolean;
       }>;
       if (data.some((entry) => entry?.type?.startsWith("list-"))) {
-        const { resolveThreadListStatus } = require("../threads/threadList") as {
+        const { resolveThreadListStatus } = require("@cocode/client-runtime/state/thread-list") as {
           resolveThreadListStatus: (thread: unknown) => string;
         };
         homeList = data.map((entry) => ({
@@ -239,7 +239,7 @@ function snapshot() {
   const { environmentThreadShells } = require("../../state/threads") as {
     environmentThreadShells: { threadShellsAtom: Atom };
   };
-  const { resolveThreadListStatus } = require("../threads/threadList") as {
+  const { resolveThreadListStatus } = require("@cocode/client-runtime/state/thread-list") as {
     resolveThreadListStatus: (thread: unknown) => string;
   };
   const shells = readAtom<ReadonlyArray<{ id: string; environmentId: string }>>(

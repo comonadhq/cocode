@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type {

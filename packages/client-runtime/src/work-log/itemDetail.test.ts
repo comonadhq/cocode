@@ -3,12 +3,11 @@ import {
   CheckpointId,
   CheckpointScopeId,
   NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2TurnItem,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
 import {

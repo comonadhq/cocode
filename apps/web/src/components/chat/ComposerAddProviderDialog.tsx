@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useEnvironmentLabel } from "../../state/environments";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 

@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type PullRequestSummary } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestSummary } from "@cocode/contracts/pullRequest";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

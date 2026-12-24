@@ -1,4 +1,7 @@
-import type { PullRequestFileViewedState, PullRequestFilesViewedResult } from "@cocode/contracts";
+import type {
+  PullRequestFileViewedState,
+  PullRequestFilesViewedResult,
+} from "@cocode/contracts/pullRequest";
 
 export type FileViewedStates = ReadonlyMap<string, PullRequestFileViewedState>;
 

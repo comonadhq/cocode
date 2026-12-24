@@ -1,10 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ChatAttachmentId,
-  ChatFileAttachment,
-  type OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-} from "@cocode/contracts";
+import { ChatAttachmentId, ChatFileAttachment } from "@cocode/contracts/chatAttachment";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import * as Quiescence from "@cocode/shared/Quiescence";
 import * as Effect from "effect/Effect";

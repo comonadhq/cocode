@@ -1,7 +1,7 @@
 import { useMessages, msg } from "gt-react";
 
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import type { UnifiedSettings } from "@cocode/contracts";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";

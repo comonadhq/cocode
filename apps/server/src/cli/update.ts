@@ -15,8 +15,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as Prompt from "effect/cli/Prompt";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -34,11 +40,16 @@ import {
   writePosixLauncher,
   windowsShimTarget,
 } from "../cloud/pinnedRuntime.ts";
-import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
+import {
+  compareExactServiceVersions,
+  decodeServiceUnit,
+  isExactServiceVersion,
+} from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { hostShellWord } from "./invocation.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 import * as CliService from "./service.ts";
 import {
@@ -580,7 +591,9 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   // A handed-off service install rewrites the unit later, while the old launcher may be stopped.
   if (servicePlan?.handedOff !== true) {
     // A stopped service's unit still names the launcher runtime it will start.
-    const unit = yield* fs.readFileString(status.unitPath).pipe(Effect.option);
+    const unit = yield* fs
+      .readFile(status.unitPath)
+      .pipe(Effect.map(decodeServiceUnit), Effect.option);
     yield* prunePinnedRuntimes({
       baseDir: input.baseDir,
       keep: [currentVersion, targetVersion],
@@ -592,7 +605,10 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   if (Option.isSome(repointed)) {
     yield* Console.log("  Run cocode to get started.\n");
   } else {
-    yield* Console.log(`  Run ${runtime.entryPath}\n`);
+    // cmd.exe and PowerShell have no quoted command form in common.
+    const entry =
+      platform === "win32" ? runtime.entryPath : hostShellWord(platform, runtime.entryPath);
+    yield* Console.log(`  Run ${entry}\n`);
   }
   if (servicePlan?.handedOff === true) {
     yield* Console.log(

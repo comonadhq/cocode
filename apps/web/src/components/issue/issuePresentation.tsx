@@ -1,4 +1,4 @@
-import type { IssueState, IssueTrackerKind } from "@cocode/contracts";
+import type { IssueState, IssueTrackerKind } from "@cocode/contracts/issue";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 

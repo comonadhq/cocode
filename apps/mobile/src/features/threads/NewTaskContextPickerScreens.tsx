@@ -1,5 +1,5 @@
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { errorDisplayMessage } from "@cocode/client-runtime/errors";
+import { errorDisplayMessage, gitCommandErrorDetail } from "@cocode/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -7,11 +7,9 @@ import { SelectionRow } from "../../components/ui/SelectionRow";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
 import type { VcsRef } from "@cocode/client-runtime/state/vcs";
-import {
-  AuthSourceControlWriteScope,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import { AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
 import { LegendList } from "@legendapp/list/react-native";
 import {
   isAtomCommandInterrupted,
@@ -255,15 +253,17 @@ export function NewTaskEnvironmentPickerRouteScreen() {
           {pinnedEnvironments.length > 0 ? (
             <>
               <View className="gap-2">
-                <Text className="px-1 text-xs font-cocode-bold uppercase text-foreground-muted">
-                  <T context="section heading for pinned environments">Pinned</T>
+                <Text className="px-1 text-xs font-cocode-bold text-foreground-muted">
+                  {gt({ context: "section heading for pinned environments" })`Pinned`.toUpperCase()}
                 </Text>
                 {renderRows(pinnedEnvironments)}
               </View>
               {otherEnvironments.length > 0 ? (
                 <View className="gap-2">
-                  <Text className="px-1 text-xs font-cocode-bold uppercase text-foreground-muted">
-                    <T context="section heading for unpinned environments">Other environments</T>
+                  <Text className="px-1 text-xs font-cocode-bold text-foreground-muted">
+                    {gt({
+                      context: "section heading for unpinned environments",
+                    })`Other environments`.toUpperCase()}
                   </Text>
                   {renderRows(otherEnvironments)}
                 </View>
@@ -345,7 +345,9 @@ export function NewTaskBranchPickerRouteScreen() {
         const error = squashAtomCommandFailure(result);
         Dialog.alert(
           gt`Could not switch branch`,
-          errorDisplayMessage(error, m) ?? gt`The branch could not be checked out.`,
+          gitCommandErrorDetail(error) ??
+            errorDisplayMessage(error, m) ??
+            gt`The branch could not be checked out.`,
         );
       }
       return;
@@ -640,7 +642,7 @@ export function BranchPickerScreen(props: {
         onBack={() => navigation.goBack()}
         search={search}
       />
-      <ScreenContent>{branchContent}</ScreenContent>
+      <ScreenContent avoidsKeyboard>{branchContent}</ScreenContent>
     </View>
   );
 }

@@ -1,0 +1,13 @@
+# Upstream sync through 1d8d18a3b5
+
+The selected snapshot imports the audited upstream range from `0c1f6cd8dd` to `1d8d18a3b5` (1,374 commits, 2026-12-20 to 2026-12-23).
+
+Product telemetry, Clerk, the second mobile app, upstream CI and catalogs in other languages stay outside CoCode. The Cursor SDK sends no analytics request. [criterion:R9-SELECTION]
+
+The artifact relation uses `findTrackingViolations` to compare selected repository files with the excluded vendor list. It compares violations by value.
+
+The bodies of installed migrations 1 to 174 stay as they are, and upstream operations 170 to 181 follow at 175 to 186 in upstream order. [criterion:R9-MIGRATIONS]
+
+A host asks to join at most five times a day from one network. The relay applies one activity publish for each proof, and it reads a cached tunnel token only for the tunnel that it was sealed for. [criterion:R9-RELAY]
+
+Shared context delivery, permissions, device approval and managed policy keep their fork behavior on the server and in each client. [criterion:R9-FORK-CONTRACTS]

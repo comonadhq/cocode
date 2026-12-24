@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { describe, expect, it } from "vite-plus/test";
 

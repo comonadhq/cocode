@@ -13,8 +13,10 @@ import {
 } from "@cocode/client-runtime/state/assets";
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import { AssetResource, EnvironmentId } from "@cocode/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AssetResource } from "@cocode/contracts/assets";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { assetEnvironment } from "~/state/assets";
@@ -72,7 +74,7 @@ export function useShownImageAssetUrlState(
   state: AssetUrlState,
 ): AssetUrlState {
   const connectionPhase = useAtomValue(
-    environmentId === null
+    environmentId === null || state._tag !== "Failure"
       ? NO_CONNECTION_PHASE_ATOM
       : environmentPresentations.connectionPhaseAtom(environmentId),
   );

@@ -1,4 +1,5 @@
-import { ProviderSetupError, TextGenerationError } from "@cocode/contracts";
+import { TextGenerationError } from "@cocode/contracts/git";
+import { ProviderSetupError } from "@cocode/contracts/providerSetup";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

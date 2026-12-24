@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+import type { ProviderOptionSelection } from "@cocode/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProviderModel } from "@cocode/contracts/server";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";

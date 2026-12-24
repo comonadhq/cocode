@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   SourceControlAppAccess,
   SourceControlAppAccessInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/sourceControl";
 import { appSignInTargetForRemote } from "@cocode/client-runtime/source-control-clients";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react-native";

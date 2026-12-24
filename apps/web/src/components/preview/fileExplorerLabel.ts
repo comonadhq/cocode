@@ -1,4 +1,5 @@
-import type { ExecutionEnvironmentPlatformOs, FileManagerRevealKind } from "@cocode/contracts";
+import type { FileManagerRevealKind } from "@cocode/contracts/editor";
+import type { ExecutionEnvironmentPlatformOs } from "@cocode/contracts/environment";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

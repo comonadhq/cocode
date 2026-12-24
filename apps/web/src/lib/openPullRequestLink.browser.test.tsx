@@ -1,6 +1,7 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { scopeThreadRef, scopedThreadKey } from "@cocode/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

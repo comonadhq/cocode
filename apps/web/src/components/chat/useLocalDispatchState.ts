@@ -1,9 +1,5 @@
-import {
-  type EnvironmentId,
-  type MessageId,
-  type ProviderInstanceId,
-  type RuntimeRequestId,
-} from "@cocode/contracts";
+import type { EnvironmentId, MessageId, RuntimeRequestId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { useState } from "react";
 import { type ComposerSubmissionIntent } from "../../composer-logic";
 import { type SessionPhase, type Thread } from "../../types";

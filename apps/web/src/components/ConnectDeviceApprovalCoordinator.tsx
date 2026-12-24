@@ -2,7 +2,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
 import { mapAtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import { AuthAccessWriteScope, type EnvironmentId } from "@cocode/contracts";
+import { AuthAccessWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   mergeUnseenConnectDevices,
   unseenConnectDevices,
@@ -11,7 +12,8 @@ import { describeConnectDeviceClient } from "@cocode/client-runtime/connect-devi
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
 import { useMessages, msg, plural, part } from "gt-react";

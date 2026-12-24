@@ -10,7 +10,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { type ScopedThreadRef, type ThreadId } from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import {
   CircleAlertIcon,
   CircleCheckIcon,

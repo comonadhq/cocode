@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 
 export interface SavedRemoteConnection {

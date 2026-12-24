@@ -140,5 +140,77 @@ it.layer(NetService.layer)("NetService", (it) => {
           ),
       );
     }
+
+    it.effect("findAvailablePort skips a port held on the requested loopback alias", () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const preferred = yield* net.reserveLoopbackPort();
+        const listen = NodeNet.Server.prototype.listen;
+        const spy = vi.spyOn(NodeNet.Server.prototype, "listen").mockImplementation(function (
+          this: NodeNet.Server,
+          ...args
+        ) {
+          if (args[0]?.host === "127.0.0.2") {
+            const code = "EADDRINUSE";
+            process.nextTick(() => this.emit("error", Object.assign(new Error(code), { code })));
+            return this;
+          }
+          return listen.apply(this, args);
+        });
+        try {
+          yield* Effect.ignore(net.findAvailablePort(preferred, "127.0.0.2"));
+          assert.deepStrictEqual(spy.mock.calls.at(-1)?.slice(0, 2), [0, "127.0.0.2"]);
+        } finally {
+          spy.mockRestore();
+        }
+      }),
+    );
+
+    it.effect("findAvailablePort reserves the fallback port on the requested loopback host", () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const listen = vi.spyOn(NodeNet.Server.prototype, "listen");
+        try {
+          yield* Effect.ignore(net.findAvailablePort(0, "[::1]"));
+          assert.deepStrictEqual(
+            listen.mock.calls.map((args) => args.slice(0, 2)),
+            [[0, "::1"]],
+          );
+        } finally {
+          listen.mockRestore();
+        }
+      }),
+    );
+
+    it.each([
+      ["[::1]", "::1"],
+      [" [::] ", "::"],
+      ["[fe80::1%eth0]", "fe80::1%eth0"],
+      ["[not-an-ip]", "[not-an-ip]"],
+      ["[127.0.0.1]", "[127.0.0.1]"],
+      ["[fe80::1%]", "[fe80::1%]"],
+      ["example.com.", "example.com."],
+    ])("unwrapBracketedIpv6Host(%j) is %j", (input, expected) => {
+      assert.equal(NetService.unwrapBracketedIpv6Host(input), expected);
+    });
+
+    it.effect("binds a bracketed IPv6 loopback literal instead of resolving it through DNS", () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const listen = vi.spyOn(NodeNet.Server.prototype, "listen");
+        try {
+          yield* net.probeListenOnHost(0, "[::1]");
+          yield* Effect.ignore(net.reserveLoopbackPort("[::1]"));
+          const hosts = listen.mock.calls.map(([options, host]) =>
+            typeof options === "object" && options !== null && "host" in options
+              ? options.host
+              : host,
+          );
+          assert.deepStrictEqual(hosts, ["::1", "::1"]);
+        } finally {
+          listen.mockRestore();
+        }
+      }),
+    );
   });
 });

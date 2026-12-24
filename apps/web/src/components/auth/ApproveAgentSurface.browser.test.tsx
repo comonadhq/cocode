@@ -1,10 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { setManagedRelaySession } from "@cocode/client-runtime/relay";
-import {
-  AuthAccessTokenType,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  type AuthMcpApprovalDetails,
-} from "@cocode/contracts";
+import { AuthAccessTokenType, type AuthMcpApprovalDetails } from "@cocode/contracts/auth";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
 import { RelayAccessTokenType, RelayEnvironmentConnectScope } from "@cocode/contracts/relay";
 import { GoTrueClient, type Session } from "@supabase/supabase-js";
 import { expect, it, vi } from "vite-plus/test";
@@ -62,12 +59,14 @@ function setup({
   signedIn = true,
   relayAccountId = "owner",
   connectOk = true,
+  approvalPending = false,
   onApproval,
   onDecision,
 }: {
   readonly signedIn?: boolean;
   readonly relayAccountId?: string;
   readonly connectOk?: boolean;
+  readonly approvalPending?: boolean;
   readonly onApproval?: ((body: unknown) => Response) | undefined;
   readonly onDecision?: ((body: unknown) => Response) | undefined;
 } = {}) {
@@ -150,6 +149,16 @@ function setup({
       if (url.origin === ENV_ORIGIN) {
         if (url.pathname === "/.well-known/cocode/environment") {
           return Response.json(envDescriptor);
+        }
+        if (url.pathname === "/oauth/token" && approvalPending) {
+          return Response.json(
+            {
+              _tag: "EnvironmentConnectApprovalPendingError",
+              code: "connect_approval_pending",
+              traceId: "trace-1",
+            },
+            { status: 403 },
+          );
         }
         if (url.pathname === "/oauth/token") {
           return Response.json({
@@ -395,4 +404,17 @@ it("locks access to the level named by a level-bound MCP approval code", async (
     access: "approval-required",
     code: "SUPERVISED-ABCDEFGHJKLM",
   });
+});
+
+it("shows the device code and the host command while this browser waits for device approval", async () => {
+  using fixture = setup({ approvalPending: true });
+  await using screen = await render(fixture.ui);
+  await expect.element(screen.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
+  const command = screen.getByText(/^cocode auth connect-device approve \S+$/);
+  await expect.element(command).toBeVisible();
+  const code = command.element().textContent.split(" ").at(-1);
+  await expect
+    .element(screen.getByText(`Approve this device on Work computer. It shows code ${code}.`))
+    .toBeVisible();
+  expect(fixture.approvalCalls).toHaveLength(0);
 });

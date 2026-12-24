@@ -1,10 +1,17 @@
 import * as Console from "effect/Console";
+import { ManagedPolicyRemote } from "@cocode/contracts/managedPolicy";
+import { readManagedPolicyFile, signRemotePolicy } from "@cocode/shared/managedPolicyFile";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
-import { Argument, Command, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
 import { expandHomePath } from "../os-jank.ts";
@@ -107,6 +114,42 @@ const checkCommand = Command.make("check", {
   ),
 );
 
+const signCommand = Command.make("sign", {
+  file: Argument.String("file").pipe(Argument.withDescription("Policy file to sign.")),
+  key: Flag.String("key").pipe(
+    Flag.withDescription("Ed25519 private key, a PKCS#8 PEM file (openssl genpkey)."),
+  ),
+  url: Flag.String("url").pipe(
+    Flag.withSchema(ManagedPolicyRemote.fields.url),
+    Flag.withDescription("The https URL the result will be served from, as in the pointer."),
+  ),
+}).pipe(
+  Command.withDescription("Print a policy signed for a machine that points at a remote policy."),
+  Command.withHandler(
+    Effect.fn("cli.policy.sign")(function* ({ file, key, url }) {
+      const fs = yield* FileSystem.FileSystem;
+      const policyFile = yield* expandHomePath(file);
+      const document = yield* readManagedPolicyFile(policyFile);
+      if (document === undefined || document.remote !== undefined) {
+        return yield* new CliError.UserError({
+          cause: file,
+          userMessage:
+            document === undefined
+              ? `No policy file at ${file}.`
+              : `${file} points at a remote policy. Sign the policy to publish there instead.`,
+        });
+      }
+      yield* ManagedPolicy.fromDocument(policyFile, document);
+      const token = yield* signRemotePolicy({
+        document,
+        url,
+        privateKey: Redacted.make(yield* fs.readFileString(yield* expandHomePath(key))),
+      });
+      yield* Console.log(Redacted.value(token));
+    }),
+  ),
+);
+
 const describeManageableSettings = () =>
   listManageableSettings()
     .map(
@@ -122,5 +165,6 @@ const settingsCommand = Command.make("settings").pipe(
 
 export const policyCommand = Command.make("policy").pipe(
   Command.withDescription("Inspect the administrator's managed policy."),
-  Command.withSubcommands([showCommand, checkCommand, settingsCommand]),
+  Command.withSubcommands([showCommand, checkCommand, settingsCommand, signCommand]),
+  Command.provide(FetchHttpClient.layer),
 );

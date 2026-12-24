@@ -1,11 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  allowsPreviewTunnel,
-  type EnvironmentId,
-  type PreviewRuntime,
-  type PreviewSessionSnapshot,
-} from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { allowsPreviewTunnel } from "@cocode/contracts/managedPolicy";
+import type { PreviewRuntime, PreviewSessionSnapshot } from "@cocode/contracts/preview";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";

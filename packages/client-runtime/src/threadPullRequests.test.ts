@@ -1,10 +1,13 @@
-import {
-  ProjectId,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+} from "@cocode/contracts/threadPullRequest";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
+import {
+  threadSearchPullRequests,
+  visibleThreadPullRequests,
+} from "@cocode/shared/threadPullRequests";
 
 import {
   applyThreadPullRequestLinkUpdate,
@@ -175,6 +178,31 @@ describe("resolveThreadPullRequestChains", () => {
       ["derived", [8]],
     ]);
   });
+
+  it("nests a follow-up under the open PR when a closed PR shares its head branch", () => {
+    const chains = resolveThreadPullRequestChains([
+      link(1, { snapshot: snapshot({ state: "closed", headBranch: "feat", baseBranch: "main" }) }),
+      link(2, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(3, { snapshot: snapshot({ state: "open", headBranch: "feat2", baseBranch: "feat" }) }),
+    ]);
+    expect(chains.map((chain) => [chain.kind, chain.layers.map((layer) => layer.number)])).toEqual([
+      ["derived", [1]],
+      ["derived", [2, 3]],
+    ]);
+  });
+
+  it("keeps a follow-up flat when two open PRs share its base branch", () => {
+    const chains = resolveThreadPullRequestChains([
+      link(1, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(2, { snapshot: snapshot({ state: "open", headBranch: "feat", baseBranch: "main" }) }),
+      link(3, { snapshot: snapshot({ state: "open", headBranch: "feat2", baseBranch: "feat" }) }),
+    ]);
+    expect(chains.map((chain) => chain.layers.map((layer) => layer.number))).toEqual([
+      [1],
+      [2],
+      [3],
+    ]);
+  });
 });
 
 describe("chain selection and badge state", () => {
@@ -243,6 +271,49 @@ describe("threadSearchPullRequests", () => {
         references: ["pingdotgg/cocode#42", "https://github.com/pingdotgg/cocode/pull/42"],
       },
     ]);
+  });
+
+  it.each(["#issuecomment-42", "/files#r123"])(
+    "keeps the title and the branch URL of a PR linked through %s",
+    (suffix) => {
+      const url = `${branchPullRequest.url}${suffix}`;
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { url, snapshot: snapshot({ title: "Fix auth" }) })],
+        }),
+      ).toEqual([
+        {
+          number: 42,
+          title: "Fix auth",
+          references: ["pingdotgg/cocode#42", url, branchPullRequest.url],
+        },
+      ]);
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { source: "stack-dismissed", url })],
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(["manual", "stack-dismissed"] as const)(
+    "keeps a branch PR beside a %s link with its number on another host",
+    (source) => {
+      const url = "https://gitlab.com/pingdotgg/cocode/-/merge_requests/42";
+      expect(
+        threadSearchPullRequests({
+          branchPullRequest,
+          pullRequests: [link(42, { host: "gitlab.com", source, url })],
+        }).flatMap((entry) => entry.references),
+      ).toContain(branchPullRequest.url);
+    },
+  );
+
+  it("keeps the caller's array when no link is dismissed", () => {
+    const links = [link(1), link(2)];
+    expect(visibleThreadPullRequests(links)).toBe(links);
   });
 
   it("keeps a branch PR the links do not include", () => {

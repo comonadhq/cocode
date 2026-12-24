@@ -1,13 +1,12 @@
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { isManagedSettingPath } from "@cocode/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   isNullableProjectSettingsOverride,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

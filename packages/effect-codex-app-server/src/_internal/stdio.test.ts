@@ -2,10 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as CodexError from "../errors.ts";
 import * as CodexProtocol from "../protocol.ts";
@@ -74,6 +75,58 @@ describe("Codex App Server child process termination", () => {
       assert.instanceOf(error, CodexError.CodexAppServerProcessExitedError);
       assert.isUndefined(error.stderr);
       assert.equal(error.message, "Codex App Server process exited with code 1");
+    }),
+  );
+
+  it.effect("preserves signal and stderr when the process exits from a signal", () =>
+    Effect.gen(function* () {
+      const cause = PlatformError.systemError({
+        _tag: "Unknown",
+        module: "ChildProcess",
+        method: "exitCode",
+        cause: new Error("Process interrupted due to receipt of signal: 'SIGKILL'"),
+      });
+      const error = yield* makeTerminationError(
+        {
+          pid: ChildProcessSpawner.ProcessId(56),
+          exitCode: Effect.fail(cause),
+        },
+        Effect.succeed("Error: codex crashed: out of memory\n"),
+      );
+
+      assert.instanceOf(error, CodexError.CodexAppServerProcessExitedError);
+      assert.isUndefined(error.code);
+      assert.equal(error.signal, "SIGKILL");
+      assert.equal(error.pid, ChildProcessSpawner.ProcessId(56));
+      assert.equal(error.stderr, "Error: codex crashed: out of memory");
+      assert.strictEqual(error.cause, cause);
+      assert.equal(
+        error.message,
+        "Codex App Server process exited after signal SIGKILL: Error: codex crashed: out of memory",
+      );
+    }),
+  );
+
+  it.effect("keeps transport error for non-signal exit status failures", () =>
+    Effect.gen(function* () {
+      const cause = PlatformError.systemError({
+        _tag: "Unknown",
+        module: "ChildProcess",
+        method: "exitCode",
+        cause: new Error("waitpid failed"),
+      });
+      const error = yield* makeTerminationError(
+        {
+          pid: ChildProcessSpawner.ProcessId(58),
+          exitCode: Effect.fail(cause),
+        },
+        Effect.succeed("Error: ignored\n"),
+      );
+
+      assert.instanceOf(error, CodexError.CodexAppServerTransportError);
+      assert.equal(error.operation, "read-process-exit-status");
+      assert.equal(error.pid, ChildProcessSpawner.ProcessId(58));
+      assert.strictEqual(error.cause, cause);
     }),
   );
 });
@@ -172,6 +225,16 @@ describe("Codex App Server stderr excerpt", () => {
       stderr: `Error: ${"x".repeat(1_000)}`,
       excerpt: `Error: ${"x".repeat(504)}…`,
     },
+    {
+      name: "oversized line clipped inside an emoji",
+      stderr: `Error: ${"a".repeat(503)}😀 tail more words here\n`,
+      excerpt: `Error: ${"a".repeat(503)}…`,
+    },
+    {
+      name: "oversized context clipped inside an emoji",
+      stderr: `Error: ${"😀".repeat(300)}\nexit code 1\n`,
+      excerpt: `…${"😀".repeat(248)} | exit code 1`,
+    },
   ])("$name", ({ stderr, excerpt }) => {
     assert.equal(stderrExcerpt(stderr), excerpt);
     assert.isAtMost(excerpt.length, 512);
@@ -195,5 +258,12 @@ describe("Codex App Server stderr excerpt", () => {
     assert.equal(tail.length, 8_192);
     assert.isTrue(tail.endsWith("Error: last"));
     assert.equal(stderrExcerpt(tail), "Error: last");
+  });
+
+  it("drops a whole emoji when the tail drops older output", () => {
+    const tail = appendStderrTail("", `Error: 😀${"a".repeat(8_190)}\n`);
+
+    assert.isTrue(tail.isWellFormed());
+    assert.equal(stderrExcerpt(tail), `${"a".repeat(511)}…`);
   });
 });

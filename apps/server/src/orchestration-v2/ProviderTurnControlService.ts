@@ -2,15 +2,15 @@ import { projectComposerContextForProvider } from "@cocode/shared/composerContex
 import { Quiescence } from "@cocode/shared/Quiescence";
 import {
   MessageId,
-  type ModelSelection,
   type NodeId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   ThreadId,
-  withMessageSenderNote,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { withMessageSenderNote } from "@cocode/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

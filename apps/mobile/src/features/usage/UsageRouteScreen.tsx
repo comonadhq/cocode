@@ -1,7 +1,8 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@cocode/contracts/usage";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
 import { toggleUsageProvider } from "@cocode/client-runtime/state/usage";
 import {

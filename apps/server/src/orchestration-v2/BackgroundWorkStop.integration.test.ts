@@ -6,8 +6,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -15,8 +13,9 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

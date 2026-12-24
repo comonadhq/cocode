@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   ContentDigest,
   DirectAccountControlCommand,

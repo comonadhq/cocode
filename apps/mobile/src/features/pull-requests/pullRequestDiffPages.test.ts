@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PullRequestDiffResult } from "@cocode/contracts";
+import type { PullRequestDiffResult } from "@cocode/contracts/pullRequest";
 import type { ReviewParsedDiff } from "../review/reviewModel";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import {

@@ -1,12 +1,9 @@
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
-import {
-  AuthPreviewOperateScope,
-  type DesktopPreviewBridge,
-  type DesktopPreviewOpenLinkEvent,
-  type EnvironmentId,
-  FILL_PREVIEW_VIEWPORT,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthPreviewOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { DesktopPreviewBridge, DesktopPreviewOpenLinkEvent } from "@cocode/contracts/ipc";
+import { FILL_PREVIEW_VIEWPORT } from "@cocode/contracts/preview";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import { type ComponentProps, useState } from "react";

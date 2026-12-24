@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import { useState } from "react";
 import { useGT } from "gt-react-native";
-import type { AssistantCitation } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
 import { parseAssistantCitationHref } from "@cocode/shared/assistantCitations";
 import { AssistantCitationSheet } from "../components/AssistantCitationSheet";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";

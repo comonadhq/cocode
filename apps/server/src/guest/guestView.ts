@@ -1,9 +1,6 @@
-import type {
-  GuestShareView,
-  GuestThreadModel,
-  OrchestrationV2AppThread,
-  ServerProvider,
-} from "@cocode/contracts";
+import type { GuestShareView, GuestThreadModel } from "@cocode/contracts/guestStream";
+import type { OrchestrationV2AppThread } from "@cocode/contracts/orchestrationV2";
+import type { ServerProvider } from "@cocode/contracts/server";
 
 /** The thread's model as the owner's composer labels it, from the configured providers. */
 export function guestThreadModel(

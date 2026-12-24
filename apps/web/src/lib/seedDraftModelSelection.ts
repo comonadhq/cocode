@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@cocode/contracts";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
 

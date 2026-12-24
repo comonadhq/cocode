@@ -8,8 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import type { EnvironmentId } from "@cocode/contracts";
-import type { AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 import { useContext } from "react";
 

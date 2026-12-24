@@ -12,7 +12,8 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@cocode/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { CodexSettings } from "@cocode/contracts/settings";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
@@ -155,6 +156,7 @@ function withFakeCodexEnv<A, E, R>(
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     managedRuntime?: boolean;
+    cliVersion?: string | null;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -185,6 +187,7 @@ function withFakeCodexEnv<A, E, R>(
             revision: "test",
           })
         : undefined,
+      Effect.succeed(input.cliVersion ?? null),
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
@@ -299,22 +302,51 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
-  it.effect("still generates when Codex cannot list its MCP servers", () =>
+  it.effect.each([
+    { operation: "thread title", cliVersion: "0.150.0", source: "thread_title" },
+    { operation: "branch name", cliVersion: "0.166.0", source: "branch_name" },
+    { operation: "thread title", cliVersion: "0.149.0", source: null },
+    { operation: "thread title", cliVersion: null, source: null },
+  ] as const)(
+    "tags a $operation thread with its source on Codex $cliVersion",
+    ({ operation, cliVersion, source }) =>
+      withFakeCodexEnv(
+        {
+          output: JSON.stringify({ title: "Remove default shapes", branch: "remove-shapes" }),
+          cliVersion,
+          ...(source === null
+            ? { forbidArg: "--thread-source" }
+            : { requireArg: `--thread-source ${source}` }),
+        },
+        (textGeneration) => {
+          const input = {
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          };
+          return operation === "branch name"
+            ? Effect.asVoid(textGeneration.generateBranchName(input))
+            : Effect.asVoid(textGeneration.generateThreadTitle(input));
+        },
+      ),
+  );
+
+  it.effect("does not generate when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {
         output: JSON.stringify({ branch: "remove-default-shapes" }),
         mcpServers: 2,
-        requireArg: "--config features.plugins=false --config features.apps=false --ephemeral",
-        forbidArg: "mcp_servers=",
       },
       (textGeneration) =>
         Effect.gen(function* () {
-          const result = yield* textGeneration.generateBranchName({
-            cwd: process.cwd(),
-            message: "Remove default shapes from characters",
-            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          });
-          expect(result.branch).toBe("remove-default-shapes");
+          const error = yield* textGeneration
+            .generateBranchName({
+              cwd: process.cwd(),
+              message: "Remove default shapes from characters",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            })
+            .pipe(Effect.flip);
+          expect(error.detail).toContain("could not list its MCP servers");
         }),
     ),
   );

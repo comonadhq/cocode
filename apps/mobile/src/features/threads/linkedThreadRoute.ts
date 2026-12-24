@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 
 export type LinkedThreadRouteParams = {
   readonly viaEnvironmentId: string;

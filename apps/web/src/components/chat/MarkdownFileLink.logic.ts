@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { splitFilePathPosition } from "@cocode/shared/fileLinks";
 import { type M, msg } from "gt-react";
 

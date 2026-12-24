@@ -21,7 +21,7 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import { parseDiffFileRevisions } from "@cocode/source-control-core/server/diffFileRevisions";

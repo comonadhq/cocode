@@ -1,6 +1,7 @@
 import { rankModelPickerSearch } from "@cocode/client-runtime/model-search";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

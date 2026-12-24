@@ -2,7 +2,7 @@ import {
   createFilesystemEnvironmentAtoms,
   resolveFilesystemReadAccess,
 } from "@cocode/client-runtime/state/filesystem";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useMessages } from "gt-react";

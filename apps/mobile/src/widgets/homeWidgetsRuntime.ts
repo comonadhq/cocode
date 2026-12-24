@@ -1,9 +1,10 @@
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { File, Paths } from "expo-file-system";
 
 import {

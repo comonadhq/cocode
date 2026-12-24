@@ -1,4 +1,9 @@
-import type { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
 import type {
   AccountControlState,
   AccountId,

@@ -2,12 +2,10 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  type ChatAttachment,
-  type ModelSelection,
-  NonNegativeInt,
-  TextGenerationError,
-} from "@cocode/contracts";
+import { NonNegativeInt } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import { TextGenerationError } from "@cocode/contracts/git";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import { CoverageGap, ModelCandidate } from "@cocode/contracts/sharedContext";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { extractJsonObject } from "@cocode/shared/schemaJson";

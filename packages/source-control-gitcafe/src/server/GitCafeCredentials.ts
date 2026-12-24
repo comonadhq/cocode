@@ -1,7 +1,7 @@
 import {
   requireSettingsSecretLiteral,
   type SettingsSecretUnresolvedError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settingsSecretValue";
 import { normalizeHost } from "@cocode/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

@@ -6,20 +6,21 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

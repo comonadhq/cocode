@@ -1,10 +1,7 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ThreadId,
-  type ContextMenuItem,
-} from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ContextMenuItem } from "@cocode/contracts/ipc";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ThreadActionMenuId } from "../components/threadActionMenu.logic";

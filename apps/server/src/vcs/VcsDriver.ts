@@ -1,14 +1,15 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
+import { CheckpointRef } from "@cocode/contracts/baseSchemas";
+import type { VcsInitInput } from "@cocode/contracts/git";
 import type {
   VcsError,
-  VcsInitInput,
   VcsListRemotesResult,
   VcsListWorkspaceFilesResult,
   VcsRepositoryIdentity,
-} from "@cocode/contracts";
-import { CheckpointRef } from "@cocode/contracts";
+} from "@cocode/contracts/vcs";
 import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -135,6 +136,11 @@ export interface VcsCheckpointOps {
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,
   ) => Effect.Effect<boolean, VcsError>;
+  /**
+   * Copies the index of the folder's repository and its populated submodules until the scope closes.
+   * The returned effect puts the copies back; an index it cannot copy or put back is left alone.
+   */
+  readonly saveIndex: (cwd: string) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
   readonly diffCheckpoints: (input: VcsDiffCheckpointsInput) => Effect.Effect<string, VcsError>;
   readonly listAuthoredPaths: (
     input: VcsListAuthoredPathsInput,

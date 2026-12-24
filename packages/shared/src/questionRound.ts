@@ -1,4 +1,4 @@
-import type { OrchestrationV2UserInputQuestion } from "@cocode/contracts";
+import type { OrchestrationV2UserInputQuestion } from "@cocode/contracts/orchestrationV2";
 import type {
   AskQuestionsInput,
   QuestionnaireResult,

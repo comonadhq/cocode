@@ -24,15 +24,15 @@ import { bootstrapRemoteBearerSession } from "@cocode/client-runtime/authorizati
 import { fetchRemoteEnvironmentDescriptor } from "@cocode/client-runtime/environment";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { clearIssueCommentDraftsEnvironment } from "@cocode/client-runtime/state/issues";
+import { AuthStandardClientScopes } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthStandardClientScopes,
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
   type DesktopSshEnvironmentBootstrap,
   type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -42,7 +42,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { APP_VERSION } from "../branding";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";

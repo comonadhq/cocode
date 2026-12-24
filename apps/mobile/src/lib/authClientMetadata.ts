@@ -1,4 +1,4 @@
-import type { AuthClientPresentationMetadata } from "@cocode/contracts";
+import type { AuthClientPresentationMetadata } from "@cocode/contracts/auth";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
 

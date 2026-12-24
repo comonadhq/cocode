@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ThreadPullRequestLink, type EnvironmentId, type PullRequestRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestRef } from "@cocode/contracts/pullRequest";
+import { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import { useMessages } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import {
-  savedPullRequestStack,
-  pullRequestStackView,
-} from "../components/pullRequest/pullRequestStackSnapshot";
+import { savedPullRequestStack } from "@cocode/client-runtime/pull-request-stack";
+import { pullRequestStackView } from "../components/pullRequest/pullRequestStackSnapshot";
 import { pullRequestStackAtom } from "./pullRequests";
 import { useEnvironmentQuery } from "./query";
 import { environmentThreadShells } from "./threads";

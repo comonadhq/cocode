@@ -6,15 +6,11 @@ import {
   selectableProviderOptionChoices,
   isReasoningSelect,
 } from "@cocode/client-runtime/model-traits";
-import {
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProviderModel } from "@cocode/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

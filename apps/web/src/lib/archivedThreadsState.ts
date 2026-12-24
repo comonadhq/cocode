@@ -10,8 +10,9 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@cocode/client-runtime/state/threads";
-import type { EnvironmentId, ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { orchestrationEnvironment } from "../state/orchestration";
 import { serverEnvironment } from "../state/server";

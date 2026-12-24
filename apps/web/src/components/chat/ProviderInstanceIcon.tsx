@@ -8,7 +8,7 @@ import {
   providerInstanceTabMetrics,
 } from "@cocode/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import {
   AnthropicIcon,
   AntigravityIcon,

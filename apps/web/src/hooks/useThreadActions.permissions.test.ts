@@ -1,19 +1,20 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { scopedThreadKey } from "@cocode/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { useRightPanelStore } from "../rightPanelStore";
+import {
+  readThreadDetailsExpanded,
+  removeThreadDetailsExpanded,
+  setThreadDetailsExpanded,
+} from "../threadDetailsExpandedStore";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -33,7 +34,11 @@ const state = vi.hoisted(() => ({
     projectId: ProjectId;
     title: string;
     worktreePath: string | null;
-    lineage: { parentThreadId: ThreadId | null; sideChat?: boolean };
+    lineage: {
+      parentThreadId: ThreadId | null;
+      relationshipToParent?: "fork" | "subagent" | null;
+      sideChat?: boolean;
+    };
     session: { status: "ready" | "stopped" } | null;
     latestTurn: null;
   }[],
@@ -49,7 +54,11 @@ const state = vi.hoisted(() => ({
   worktreeThreadIds: Array.of<ThreadId>(),
   familyThreads: [] as {
     id: ThreadId;
-    lineage: { parentThreadId: ThreadId | null; sideChat?: boolean };
+    lineage: {
+      parentThreadId: ThreadId | null;
+      relationshipToParent?: "fork" | "subagent" | null;
+      sideChat?: boolean;
+    };
   }[],
   requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
   localEffects: [] as string[],
@@ -249,6 +258,7 @@ function seedThreadPanelState(ref: ScopedThreadRef) {
   useRightPanelStore.getState().show(ref);
   useDiffPanelStore.getState().selectGitScope(ref, "branch");
   usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab"));
+  setThreadDetailsExpanded(ref, "pullRequests", true);
 }
 
 function threadPanelStatePresence(ref: ScopedThreadRef) {
@@ -257,14 +267,26 @@ function threadPanelStatePresence(ref: ScopedThreadRef) {
     rightPanel: key in useRightPanelStore.getState().byThreadKey,
     diffPanel: key in useDiffPanelStore.getState().byThreadKey,
     miniPlayer: key in usePreviewMiniPlayerStore.getState().byThreadKey,
+    threadDetailsExpanded: readThreadDetailsExpanded(ref, "pullRequests"),
   };
 }
-const panelStateKept = { rightPanel: true, diffPanel: true, miniPlayer: true };
-const panelStateCleared = { rightPanel: false, diffPanel: false, miniPlayer: false };
+const panelStateKept = {
+  rightPanel: true,
+  diffPanel: true,
+  miniPlayer: true,
+  threadDetailsExpanded: true,
+};
+const panelStateCleared = {
+  rightPanel: false,
+  diffPanel: false,
+  miniPlayer: false,
+  threadDetailsExpanded: false,
+};
 
 const primary = EnvironmentId.make("primary");
 const secondary = EnvironmentId.make("secondary");
 const target = { environmentId: secondary, threadId: ThreadId.make("thread") };
+const sideChatRef = scopeThreadRef(secondary, ThreadId.make("side-chat"));
 type ThreadActions = ReturnType<typeof useThreadActions>;
 const operations = [
   {
@@ -361,6 +383,8 @@ beforeEach(() => {
   useRightPanelStore.setState(useRightPanelStore.getInitialState(), true);
   useDiffPanelStore.setState(useDiffPanelStore.getInitialState(), true);
   usePreviewMiniPlayerStore.setState(usePreviewMiniPlayerStore.getInitialState(), true);
+  removeThreadDetailsExpanded(target);
+  removeThreadDetailsExpanded(sideChatRef);
 });
 
 describe("thread action permissions", () => {
@@ -431,16 +455,19 @@ describe("thread action permissions", () => {
     ];
     state.threads = [];
     seedThreadPanelState(target);
+    setThreadDetailsExpanded(sideChatRef, "pullRequests", true);
     const actions = useThreadActions();
     await actions.deleteThread(target);
     expect(state.requests).toEqual([]);
     expect(threadPanelStatePresence(target)).toEqual(panelStateKept);
+    expect(readThreadDetailsExpanded(sideChatRef, "pullRequests")).toBe(true);
     state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
     expect((await actions.deleteThread(target))._tag).toBe("Success");
     expect(state.requests).toEqual([
       expect.objectContaining({ action: "delete", environmentId: secondary }),
     ]);
     expect(threadPanelStatePresence(target)).toEqual(panelStateCleared);
+    expect(readThreadDetailsExpanded(sideChatRef, "pullRequests")).toBe(false);
     expect(state.localEffects).toEqual([
       "release-uploads:thread",
       "clear-draft:thread",
@@ -495,16 +522,92 @@ describe("thread action permissions", () => {
     expect(state.localEffects).not.toContain("clear-draft:fork");
   });
 
-  async function expectWorktreeDelete(expected: "kept" | "removed") {
+  function seedWorktreeThread(
+    children: ReadonlyArray<{
+      id: ThreadId;
+      parentThreadId?: ThreadId;
+      relationshipToParent: "fork" | "subagent";
+      sideChat?: boolean;
+    }> = [],
+  ) {
+    state.scopes.set(
+      secondary,
+      new Set([AuthOrchestrationOperateScope, AuthSourceControlWriteScope]),
+    );
+    const parent = { ...requirePresent(state.threads[0]), worktreePath: "/worktrees/thread" };
+    state.threads = [
+      parent,
+      ...children.map(({ id, ...lineage }) => ({
+        ...parent,
+        id,
+        lineage: { parentThreadId: target.threadId, ...lineage },
+      })),
+    ];
+  }
+
+  async function expectWorktreeDelete(
+    expected: "kept" | "removed",
+    source: "live" | "archived" = "archived",
+  ) {
     state.confirm.mockClear();
     state.requests = [];
     expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
     expect(state.confirm).toHaveBeenCalledTimes(expected === "removed" ? 1 : 0);
     expect(state.requests.map((request) => request.action)).toEqual([
+      ...(source === "live" ? ["stopSession"] : []),
       "delete",
       ...(expected === "removed" ? ["removeWorktree", "refreshStatus"] : []),
     ]);
   }
+
+  it("offers to delete the worktree that only its side chats and subagents share", async () => {
+    const subagentId = ThreadId.make("subagent");
+    seedWorktreeThread([
+      { id: sideChatRef.threadId, relationshipToParent: "fork", sideChat: true },
+      { id: subagentId, relationshipToParent: "subagent" },
+      {
+        id: ThreadId.make("nested-subagent"),
+        parentThreadId: subagentId,
+        relationshipToParent: "subagent",
+      },
+      {
+        id: ThreadId.make("nested-side-chat"),
+        parentThreadId: subagentId,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
+    ]);
+    setThreadDetailsExpanded(sideChatRef, "issues", true);
+    await expectWorktreeDelete("removed", "live");
+    expect(readThreadDetailsExpanded(sideChatRef, "issues")).toBe(false);
+  });
+
+  it("offers to delete the worktree when idle subagents are omitted from the shell, and keeps it if family lookup fails", async () => {
+    state.serverConfig.shellThreadFamilies = true;
+    seedWorktreeThread();
+    const subagentId = ThreadId.make("idle-subagent");
+    const nestedId = ThreadId.make("idle-nested-subagent");
+    state.worktreeThreadIds = [target.threadId, subagentId, nestedId];
+    state.familyThreads = [
+      {
+        id: subagentId,
+        lineage: { parentThreadId: target.threadId, relationshipToParent: "subagent" },
+      },
+      {
+        id: nestedId,
+        lineage: { parentThreadId: subagentId, relationshipToParent: "subagent" },
+      },
+    ];
+    await expectWorktreeDelete("removed", "live");
+
+    state.familyLookupFails = true;
+    await expectWorktreeDelete("kept", "live");
+  });
+
+  it("keeps the worktree when a regular fork child shares it", async () => {
+    seedWorktreeThread([{ id: ThreadId.make("fork"), relationshipToParent: "fork" }]);
+    await expectWorktreeDelete("kept", "live");
+  });
 
   it("[control:sync-fix-52078-archive] offers to delete an exclusive worktree when deleting an archived thread", async () => {
     state.threads = [];

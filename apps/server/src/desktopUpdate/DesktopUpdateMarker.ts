@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@cocode/contracts";
+import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@cocode/contracts/desktopBootstrap";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

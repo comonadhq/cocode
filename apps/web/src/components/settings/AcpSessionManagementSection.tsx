@@ -1,19 +1,18 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import {
   AcpRegistryOperationError,
+  type AcpRegistryConfigurableProvider,
+  type AcpRegistrySession,
+} from "@cocode/contracts/acpRegistry";
+import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { useEnvironmentScope, readEnvironmentScope } from "~/state/session";
-import type {
-  AcpRegistryConfigurableProvider,
-  AcpRegistrySession,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@cocode/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -515,7 +514,7 @@ function InstanceSessionManagement(
                     className="flex min-w-0 items-center justify-between gap-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs text-foreground">
+                      <p dir="auto" className="truncate text-xs text-foreground">
                         {session.title ?? session.sessionId}
                       </p>
                       <code className="block truncate text-3xs text-muted-foreground">

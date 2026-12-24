@@ -3,7 +3,7 @@ import {
   type MilestoneFilter,
   type MilestoneId,
   milestoneMatches,
-} from "@cocode/contracts";
+} from "@cocode/contracts/milestones";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -9,6 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
 import * as KeyedLock from "./KeyedLock.ts";
+import * as Quiescence from "./Quiescence.ts";
 
 describe("KeyedLock", () => {
   it.effect("runs one holder of a key at a time, waiters in the order they queued", () =>
@@ -112,6 +113,25 @@ describe("KeyedLock", () => {
       assert.isTrue(yield* Ref.get(finalized));
     }),
   );
+
+  it.effect("runner work keeps the system busy until it ends or its wait is interrupted", () => {
+    const quiescence = Quiescence.makeController();
+    return Effect.gen(function* () {
+      const runner = yield* KeyedLock.makeRunner<string>(1);
+      const release = yield* Deferred.make<void>();
+      yield* runner.run("a", Deferred.await(release));
+      const waiting = yield* runner
+        .run("b", Effect.void)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      assert.deepStrictEqual(quiescence.snapshot(), { busy: 1, waiting: 0, queued: 1 });
+
+      yield* Fiber.interrupt(waiting);
+      assert.deepStrictEqual(quiescence.snapshot(), { busy: 1, waiting: 0, queued: 0 });
+      yield* Deferred.succeed(release, undefined);
+      yield* quiescence.awaitIdle;
+      assert.deepStrictEqual(quiescence.snapshot(), { busy: 0, waiting: 0, queued: 0 });
+    }).pipe(Effect.scoped, Effect.provideService(Quiescence.Quiescence, quiescence.tracker));
+  });
 
   it.effect(
     "[control:int-keyed-runner] admits other keys, limits outstanding work, and keeps key order after a defect",

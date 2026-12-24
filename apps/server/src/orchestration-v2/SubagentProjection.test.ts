@@ -1,20 +1,22 @@
 import { assert, it } from "@effect/vitest";
 import {
-  type ModelSelection,
   NodeId,
   RunId,
   RunAttemptId,
   MessageId,
   EventId,
-  IssueTrackerKind,
   TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2AppThread,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { IssueTrackerKind } from "@cocode/contracts/issue";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2AppThread,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
 import {

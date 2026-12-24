@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestConversationThread,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { canResolvePullRequestThread } from "@cocode/client-runtime/pull-request-editing";
 import { useMessages, msg, useGT } from "gt-react";
 import { useState } from "react";

@@ -2,7 +2,7 @@ import type {
   PullRequestDiffSide,
   PullRequestReviewPosition,
   PullRequestReviewThread,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { mSource, msg, plural, part } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

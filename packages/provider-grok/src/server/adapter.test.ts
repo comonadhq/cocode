@@ -2,15 +2,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";

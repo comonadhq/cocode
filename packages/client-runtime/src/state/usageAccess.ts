@@ -1,11 +1,10 @@
 import {
   AuthDiagnosticsReadScope,
   sessionGrantsScope,
-  type ServerConfig,
   type SessionGrantInput,
-  type UsageAccessRequest,
-  type UsageSummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ServerConfig } from "@cocode/contracts/server";
+import type { UsageAccessRequest, UsageSummary } from "@cocode/contracts/usage";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { mSource, msg } from "gt-i18n";

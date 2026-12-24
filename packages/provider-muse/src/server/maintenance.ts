@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { compareSemverVersions } from "@cocode/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

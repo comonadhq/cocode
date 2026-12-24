@@ -1,6 +1,6 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ThreadUserInputQuestion } from "@cocode/client-runtime/state/thread-requests";
 import {
   markdownFieldsDirection,

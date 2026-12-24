@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   AccountId,
   BindingId,

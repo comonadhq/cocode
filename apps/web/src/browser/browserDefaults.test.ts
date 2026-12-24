@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
 import {
-  DEFAULT_SERVER_SETTINGS,
   INCOGNITO_BROWSER_PROFILE_ID,
-  ProjectId,
   resolveBrowserProfiles,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserProfile";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 
 import { mergeBrowserProfiles, resolveProjectBrowserProfile } from "./browserDefaults";
 

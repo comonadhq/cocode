@@ -1,14 +1,16 @@
 import {
-  OrchestrationV2DomainEventJson,
   ProjectId,
-  ProviderDriverKind,
   RunId,
   ThreadId,
   TurnItemId,
   NonNegativeInt,
   type EnvironmentId,
+} from "@cocode/contracts/baseSchemas";
+import {
+  OrchestrationV2DomainEventJson,
   type OrchestrationV2DomainEvent,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import {
   AccountId,
   SharedProjectId,

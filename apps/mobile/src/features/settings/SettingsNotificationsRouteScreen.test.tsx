@@ -1,6 +1,6 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-react-native";
 import { act, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";

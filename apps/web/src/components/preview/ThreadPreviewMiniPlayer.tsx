@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { previewPdfAssetUrl } from "@cocode/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";

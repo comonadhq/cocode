@@ -16,7 +16,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as NodeCrypto from "node:crypto";
 import type * as NodeStream from "node:stream";
 
@@ -24,58 +26,58 @@ import * as ServerConfig from "../config.ts";
 
 // Pin from googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json.
 // Never pin below 156.0.8078.70: older SPKI blocklists trust compromised eMudhra intermediates (crrev.com/c/8627687).
-export const VERSION = "158.0.8127.88";
+export const VERSION = "159.0.8154.112";
 const ARCHIVES = {
   linux64: {
-    bytes: 132_091_593,
-    sha256: "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
+    bytes: 131_970_436,
+    sha256: "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802",
   },
   "linux-arm64": {
-    bytes: 129_942_265,
-    sha256: "9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975",
+    bytes: 130_065_932,
+    sha256: "c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00",
   },
   "mac-arm64": {
-    bytes: 105_060_087,
-    sha256: "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
+    bytes: 105_866_992,
+    sha256: "8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54",
   },
   "mac-x64": {
-    bytes: 112_314_759,
-    sha256: "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548",
+    bytes: 112_225_692,
+    sha256: "07deeee4d25bd2e561f7c5c215dd777e0d691f2088956f73d473323a8d3075a8",
   },
   win32: {
-    bytes: 122_509_314,
-    sha256: "936ad5e7f530bdd66b7261d0a2ceed76b057d429cf31b770a95fd903a7969856",
+    bytes: 119_836_995,
+    sha256: "05114b94562f38218fcf7fc85ff58f88228f123c73680366206074f2b13dad92",
   },
   win64: {
-    bytes: 127_879_225,
-    sha256: "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
+    bytes: 130_120_919,
+    sha256: "7ad3b156ffc0c19e6cb6ecb2767c00b4d97496425d1792688e1a98bed58e8ccd",
   },
 } as const;
 
 const FULL_CHROME_ARCHIVES = {
   linux64: {
-    bytes: 208_082_347,
-    sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+    bytes: 209_036_698,
+    sha256: "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb",
   },
   "linux-arm64": {
-    bytes: 205_794_810,
-    sha256: "91669b5de79af808d498037dd974e4b09461776a1b5240b3bb656abd17e5d3ab",
+    bytes: 207_265_436,
+    sha256: "e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d",
   },
   "mac-arm64": {
-    bytes: 200_337_306,
-    sha256: "6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6",
+    bytes: 201_509_367,
+    sha256: "5e17989f49537c43cc79c976d395f59fdae24d3e5c819922fd7ead662d9ad743",
   },
   "mac-x64": {
-    bytes: 213_548_436,
-    sha256: "4529a2bdbea10cf69f79b8b0ff43a5a23e8dc8b033da85cbe873afb81855579a",
+    bytes: 213_195_981,
+    sha256: "01d22a50096e9d46979845ec0b71ae54c2bc13334a474575ef7c7bd3f6c3a2dd",
   },
   win32: {
-    bytes: 196_213_788,
-    sha256: "b994ff42d7b4b6c90bf66e13d7f4653ee4bb88dd5677e08241c2f3f01a61e877",
+    bytes: 188_857_715,
+    sha256: "4b85a4c0fec21bafff337ccc9dc79d8d1a1daedc6a7c761ffb5d8fe5b5f9d0f1",
   },
   win64: {
-    bytes: 214_931_627,
-    sha256: "fda73ca9ffc7f02c5c85165cb472152540a76a7cecd8ec11314ea781e4454109",
+    bytes: 218_390_088,
+    sha256: "15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31",
   },
 } as const;
 

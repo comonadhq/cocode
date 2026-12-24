@@ -1,7 +1,7 @@
 import {
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
-} from "@cocode/contracts";
+} from "@cocode/contracts/guestShare";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
 import { imageMimeType } from "@cocode/shared/image";
 import { markdownDestinationHostPath } from "@cocode/shared/markdownLinks";

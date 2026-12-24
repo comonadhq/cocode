@@ -1,16 +1,15 @@
 import "./composer-markdown-math";
 import type { ClientSettings } from "@cocode/contracts/settings";
-import type {
-  AssistantCitation,
-  EnvironmentId,
-  ResolvedKeybindingsConfig,
-} from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@cocode/contracts/keybindings";
 import { composerRequiresModifier } from "@cocode/client-runtime/composer-shortcut-context";
 import type { ComposerPathSearchTarget } from "@cocode/client-runtime/state/threads";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@cocode/shared/assistantCitations";
+import type { ComposerContextReferenceOccurrence } from "@cocode/shared/composerContextReferences";
 import { detectComposerTrigger, type ComposerTrigger } from "@cocode/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
@@ -28,7 +27,7 @@ export {
   type ComposerTrigger,
   type ComposerTriggerKind,
 } from "@cocode/shared/composerTrigger";
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear" | "fork";
+export type ComposerSlashCommand = "model" | "secret" | "side" | "btw" | "clear" | "fork";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export function isPathSuggestionCurrent(
@@ -47,6 +46,28 @@ export function isPathSuggestionCurrent(
 
 export function formatAssistantCitationForComposer(citation: AssistantCitation, comment = "") {
   return `${serializeAssistantCitation(withAssistantCitationComment(citation, comment))} `;
+}
+
+/**
+ * What else a send-and-next chord means in the same thread. A key bound only to send-and-next
+ * means nothing else and always leaves.
+ */
+export function sendAndNextChordMeanings(
+  input: Parameters<typeof composerSubmissionIntentForKey>[0],
+): { readonly sendsQueuedMessage: boolean; readonly followsUp: boolean } {
+  const sendsQueuedMessage =
+    resolveShortcutCommand(input.event, input.keybindings, {
+      ...(input.platform === undefined ? {} : { platform: input.platform }),
+      // The queued row resolves the chord it shows with this same context. Left out, editableFocus
+      // would be read from the focused composer.
+      context: { terminalFocus: false, editableFocus: false },
+    }) === "thread.steerQueuedMessage";
+  return {
+    sendsQueuedMessage,
+    followsUp:
+      sendsQueuedMessage ||
+      composerSubmissionIntentForKey({ ...input, isRunning: true }) === "alternate",
+  };
 }
 
 export function composerSubmissionIntentForKey(input: {
@@ -193,10 +214,11 @@ export function collapseExpandedComposerCursor(
   text: string,
   cursorInput: number,
   literalText = false,
+  contextReferences?: ReadonlyArray<ComposerContextReferenceOccurrence>,
 ): number {
   if (literalText) return clampCursor(text, cursorInput);
   const expandedCursor = clampCursor(text, cursorInput);
-  const segments = splitPromptIntoComposerSegments(text);
+  const segments = splitPromptIntoComposerSegments(text, contextReferences);
   if (segments.length === 0) {
     return expandedCursor;
   }

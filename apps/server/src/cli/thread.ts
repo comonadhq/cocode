@@ -1,10 +1,20 @@
-import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+import { graphemePrefix } from "@cocode/shared/graphemes";
 
 import {
-  ModelSelection,
+  NonBlankString,
   NonNegativeInt,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@cocode/contracts/baseSchemas";
+import { ModelSelection } from "@cocode/contracts/modelSelection";
+import {
   OrchestrationV2DispatchCommandResult,
   OrchestrationV2UserInputQuestion,
+} from "@cocode/contracts/orchestrationV2";
+import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadListItem,
   OrchestratorMcpThreadListResult,
@@ -12,17 +22,12 @@ import {
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-  ProjectId,
-  ProjectTrackedFolders,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  TrimmedNonEmptyString,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestratorMcp";
+import { ProjectTrackedFolders } from "@cocode/contracts/project";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -37,12 +42,16 @@ import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
@@ -480,9 +489,30 @@ export const resolveProject = Effect.fn("cli.thread.resolveProject")(function* (
       );
   };
 
-  const containingMatch = containingRoots(target, requestedPath)[0];
-  if (resolvedTarget !== undefined && containingMatch !== undefined) return containingMatch.project;
   const projectNotFound = () => new ThreadProjectNotFoundError({ identifier });
+  const selectProject = Effect.fnUntraced(function* (matches: typeof roots) {
+    const [first, second] = matches;
+    if (first === undefined) return yield* projectNotFound();
+    // A Windows registration can keep different casing from the path returned by realPath.
+    const sameRoot = (value: string) => path.relative(first.root, value) === "";
+    if (!second || !sameRoot(second.root) || contains(first.project.workspaceRoot, requestedPath)) {
+      return first.project;
+    }
+    // An unregistered symlink can lead into a folder registered under several names.
+    // Prefer the physical path if registered, never the first alias in list order.
+    const tied = matches.filter(({ root }) => sameRoot(root));
+    const physical = tied.find(({ project }) => sameRoot(project.workspaceRoot));
+    if (physical) return physical.project;
+    const names = tied.map(({ project }) => `${project.title} (${project.id})`);
+    return yield* new ThreadUsageError({
+      detail: `'${identifier}' matches several projects: ${names.join(", ")}. Pass a project id instead.`,
+    });
+  });
+  const containing = containingRoots(target, requestedPath);
+  if (resolvedTarget !== undefined && containing.length > 0) {
+    return yield* selectProject(containing);
+  }
+  const containingMatch = containing[0];
   const statIfExists = (value: string) =>
     fileSystem.stat(value).pipe(
       Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
@@ -505,8 +535,8 @@ export const resolveProject = Effect.fn("cli.thread.resolveProject")(function* (
     gitDirectory = yield* realPath(existing);
     checkoutTarget = path.join(gitDirectory, path.relative(existing, target));
     if (info.type === "File") gitDirectory = path.dirname(gitDirectory);
-    const canonical = containingRoots(checkoutTarget, requestedPath)[0];
-    if (canonical !== undefined) {
+    const canonical = containingRoots(checkoutTarget, requestedPath);
+    if (canonical[0] !== undefined) {
       // A registration whose own root is absent only matches by spelling; keep it unless the
       // canonical match is closer.
       const depth = (root: string, candidate: string) => {
@@ -514,9 +544,9 @@ export const resolveProject = Effect.fn("cli.thread.resolveProject")(function* (
         return relative === "" ? 0 : relative.split(path.sep).length;
       };
       return containingMatch?.absent &&
-        depth(containingMatch.root, target) <= depth(canonical.root, checkoutTarget)
+        depth(containingMatch.root, target) <= depth(canonical[0].root, checkoutTarget)
         ? containingMatch.project
-        : canonical.project;
+        : yield* selectProject(canonical);
     }
   }
   if (containingMatch?.absent) return containingMatch.project;
@@ -918,20 +948,17 @@ export const titleFromMessage = (message: string) => {
       .split(/[\r\n\u2028\u2029]/, 1)[0]
       ?.trim() ?? "";
   if (firstLine.length <= TITLE_MAX_CHARS) return firstLine;
-  const kept: string[] = [];
-  let length = 0;
-  let next = "";
-  for (const { segment } of graphemeSegmenter().segment(firstLine)) {
-    if (length + segment.length > TITLE_MAX_CHARS - 1) {
-      next = segment;
-      break;
-    }
-    kept.push(segment);
-    length += segment.length;
-  }
-  while (kept.length > 0 && /^\p{M}/u.test(next)) next = kept.pop() ?? "";
-  return `${kept.join("").trimEnd()}…`;
+  return `${graphemePrefix(firstLine, TITLE_MAX_CHARS - 1).trimEnd()}…`;
 };
+
+const launchTitle = (title: Option.Option<string>, message: string) =>
+  Option.match(title, {
+    onSome: (chosen) => ({ title: chosen, generateTitle: false }),
+    onNone: () => ({
+      title: titleFromMessage(message),
+      generateTitle: isNativeMaintenanceCommand({ text: message, attachments: [] }),
+    }),
+  });
 
 const launchWorkspaceStrategy = (input: {
   readonly worktree: Option.Option<string>;
@@ -1041,6 +1068,7 @@ const ThreadPendingCount = Schema.Struct({
 const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
+    Flag.withSchema(NonBlankString),
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
     Flag.withDefault("."),
   ),
@@ -1107,6 +1135,7 @@ const modelOptionFlag = Flag.String("option").pipe(
 const threadStartCommand = Command.make("start", {
   ...projectLocationFlags,
   project: Argument.String("project").pipe(
+    Argument.withSchema(NonBlankString),
     Argument.withDescription("Project id or a path inside the project, such as ."),
   ),
   message: messageArgument,
@@ -1147,9 +1176,8 @@ const threadStartCommand = Command.make("start", {
       const output = yield* readOutputSchema(flags.outputSchema);
       const workspaceStrategy = yield* launchWorkspaceStrategy(flags);
       const modelSelection = yield* launchModelSelection(flags);
-      const title = yield* decodeTitle(
-        Option.getOrElse(flags.title, () => titleFromMessage(message)),
-      ).pipe(
+      const launch = launchTitle(flags.title, message);
+      const title = yield* decodeTitle(launch.title).pipe(
         Effect.mapError((cause) => new ThreadUsageError({ detail: "The title is empty.", cause })),
       );
       yield* withThreadTools(
@@ -1161,7 +1189,7 @@ const threadStartCommand = Command.make("start", {
             {
               projectId: project.id,
               title,
-              ...(flags.generateTitle ? { generateTitle: true } : {}),
+              ...(flags.generateTitle || launch.generateTitle ? { generateTitle: true } : {}),
               message,
               ...output,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
@@ -1231,6 +1259,7 @@ const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(func
   tools: ThreadTools,
   threadId: ThreadId,
   message: string,
+  fresh: boolean,
 ) {
   const { requestIds } = yield* tools.call(
     "cocode_pending_request",
@@ -1239,6 +1268,11 @@ const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(func
   );
   const [requestId, ...others] = requestIds;
   if (requestId === undefined) return null;
+  if (fresh) {
+    return yield* new ThreadUsageError({
+      detail: `Thread ${threadId} is waiting on a question, so --fresh can't start a new session. Answer the question first (send without --fresh, or in CoCode).`,
+    });
+  }
   if (others.length > 0) {
     return yield* new ThreadUsageError({
       detail: `Thread ${threadId} is waiting on ${requestIds.length} questions. Answer them in CoCode.`,
@@ -1272,6 +1306,12 @@ const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
   thread: threadArgument,
   message: messageArgument,
+  fresh: Flag.Boolean("fresh").pipe(
+    Flag.withDescription(
+      "Start a new provider session without the thread's earlier context, like /clear in the composer.",
+    ),
+    Flag.withDefault(false),
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1288,7 +1328,7 @@ const threadSendCommand = Command.make("send", {
         flags,
         Effect.fn("cli.thread.send")(function* (tools) {
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
-          const requestId = yield* answerPendingQuestion(tools, threadId, message);
+          const requestId = yield* answerPendingQuestion(tools, threadId, message, flags.fresh);
           if (requestId !== null) {
             if (flags.wait) {
               const { thread } = yield* tools.call(
@@ -1307,7 +1347,13 @@ const threadSendCommand = Command.make("send", {
           }
           const sent = yield* tools.call(
             "cocode_thread_send",
-            { threadId, message, mode: "queue", ...output },
+            {
+              threadId,
+              message,
+              mode: "queue",
+              ...(flags.fresh ? { freshContext: true } : {}),
+              ...output,
+            },
             OrchestratorMcpThreadSendResult,
           );
           if (flags.wait) {

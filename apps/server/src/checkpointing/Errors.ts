@@ -1,4 +1,5 @@
-import { NonNegativeInt, ThreadId, type VcsError } from "@cocode/contracts";
+import { NonNegativeInt, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { VcsError } from "@cocode/contracts/vcs";
 import * as Schema from "effect/Schema";
 
 import type { ProjectionRepositoryError } from "../persistence/Errors.ts";

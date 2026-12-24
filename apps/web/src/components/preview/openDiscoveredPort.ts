@@ -1,4 +1,5 @@
-import type { DiscoveredLocalServer, ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { DiscoveredLocalServer } from "@cocode/contracts/preview";
 import { mapAtomCommandResult, type AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";

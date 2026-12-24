@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   formatAssistantCitationHref,
   parseAssistantCitationHref,
-  renderAssistantCitationsAsText,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "./assistantCitations.ts";
@@ -51,6 +51,11 @@ describe("assistant citation references", () => {
     expect(serializeAssistantCitation(legacyCitation)).toBe(`[Assistant quote](${legacyHref})`);
   });
 
+  it.each([".", ".."])("round-trips the dot-segment thread ID %s", (id) => {
+    const dotted = { ...citation, threadId: ThreadId.make(id) };
+    expect(parseAssistantCitationHref(formatAssistantCitationHref(dotted))).toStrictEqual(dotted);
+  });
+
   it("round-trips complete quote data without a server origin", () => {
     const href = formatAssistantCitationHref(citation);
     expect(parseAssistantCitationHref(href)).toEqual(citation);
@@ -87,7 +92,6 @@ describe("assistant citation references", () => {
       expect(collectAssistantCitations(prompt)).toEqual([]);
       expect(assistantCitationsToPlainText(prompt)).toBe(prompt);
       expect(expandAssistantCitationsForProvider(prompt)).toBe(prompt);
-      expect(renderAssistantCitationsAsText(prompt)).toBe(prompt);
     },
   );
 

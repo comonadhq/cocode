@@ -1,4 +1,6 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ServerProvider } from "@cocode/contracts/server";
 import type { UnifiedSettings } from "@cocode/contracts/settings";
 import { mSource, msg } from "gt-react";
 

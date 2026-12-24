@@ -2,17 +2,19 @@ import {
   AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
-  EnvironmentHttpApi,
-  EnvironmentId,
-  type ExecutionEnvironmentCapabilities,
-  managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
+} from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts/environment";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
+import {
   type PeerLink,
   type PeerLinkCreateInput,
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/peerLink";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

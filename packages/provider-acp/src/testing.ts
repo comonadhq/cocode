@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderReplayEntry } from "@cocode/contracts";
+import type { ProviderReplayEntry } from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -142,10 +143,7 @@ export interface FakeAcpRuntimeController {
     method: string,
     payload: unknown,
   ) => Effect.Effect<void, EffectAcpErrors.AcpError>;
-  readonly emitText: (
-    text: string,
-    itemId?: string,
-  ) => Effect.Effect<void, EffectAcpErrors.AcpError>;
+  readonly emitText: (text: string) => Effect.Effect<void, EffectAcpErrors.AcpError>;
   readonly emitConfigOptions: (
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   ) => Effect.Effect<void>;
@@ -247,7 +245,6 @@ export const makeFakeAcpRuntime = Effect.fn("AcpTesting.makeFakeAcpRuntime")(fun
   const requests: Array<{ readonly method: string; readonly payload: unknown }> = [];
   const notifications: Array<{ readonly method: string; readonly payload: unknown }> = [];
   let cancelCount = 0;
-  let itemCounter = 0;
 
   let sessionUpdateHandler:
     | Parameters<EffectAcpClient.AcpClient["Service"]["handleSessionUpdate"]>[0]
@@ -366,7 +363,6 @@ export const makeFakeAcpRuntime = Effect.fn("AcpTesting.makeFakeAcpRuntime")(fun
         yield* Queue.offer(eventsQueue, {
           _tag: "ConfigOptionsUpdated",
           configOptions: update.configOptions,
-          rawPayload: update,
         });
       } else if (update.sessionUpdate === "current_mode_update") {
         yield* Ref.update(modeStateRef, (current) =>
@@ -383,15 +379,10 @@ export const makeFakeAcpRuntime = Effect.fn("AcpTesting.makeFakeAcpRuntime")(fun
         if (nextConfig.some((opt, idx) => opt !== currentConfig[idx])) {
           yield* SubscriptionRef.set(configOptionsRef, nextConfig);
         }
-        yield* Queue.offer(eventsQueue, {
-          _tag: "ModeChanged",
-          modeId: update.currentModeId,
-        });
       } else if (update.sessionUpdate === "available_commands_update") {
         yield* Queue.offer(eventsQueue, {
           _tag: "AvailableCommandsUpdated",
           availableCommands: update.availableCommands,
-          rawPayload: update,
         });
       }
       if (sessionUpdateHandler !== undefined) {
@@ -411,29 +402,15 @@ export const makeFakeAcpRuntime = Effect.fn("AcpTesting.makeFakeAcpRuntime")(fun
       attachment.onUndecodableNotification
         ? attachment.onUndecodableNotification(method, payload)
         : Effect.void,
-    emitText: Effect.fn("AcpTesting.emitText")(function* (text: string, itemId?: string) {
-      const resolvedId = itemId ?? `fake-acp-item-${++itemCounter}`;
-      yield* controller.emitSessionUpdate({
+    emitText: (text) =>
+      controller.emitSessionUpdate({
         sessionUpdate: "agent_message_chunk",
         content: { type: "text", text },
-      });
-      yield* Queue.offer(eventsQueue, { _tag: "AssistantItemStarted", itemId: resolvedId });
-      yield* Queue.offer(eventsQueue, {
-        _tag: "ContentDelta",
-        itemId: resolvedId,
-        text,
-        rawPayload: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
-      });
-      yield* Queue.offer(eventsQueue, { _tag: "AssistantItemCompleted", itemId: resolvedId });
-    }),
+      }),
     emitConfigOptions: (next) =>
       SubscriptionRef.set(configOptionsRef, next).pipe(
         Effect.andThen(
-          Queue.offer(eventsQueue, {
-            _tag: "ConfigOptionsUpdated",
-            configOptions: next,
-            rawPayload: { sessionUpdate: "config_option_update", configOptions: next },
-          }),
+          Queue.offer(eventsQueue, { _tag: "ConfigOptionsUpdated", configOptions: next }),
         ),
         Effect.asVoid,
       ),

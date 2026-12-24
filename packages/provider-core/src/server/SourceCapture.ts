@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ThreadId, TurnItemId } from "@cocode/contracts";
+import type { ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type {
   EvidenceRef,
   RecordRef,

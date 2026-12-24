@@ -1,4 +1,6 @@
-import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { SecretProviderId } from "@cocode/contracts/secretReference";
+import type { SecretProviderConfig } from "@cocode/contracts/settings";
 import * as Result from "effect/Result";
 import { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";

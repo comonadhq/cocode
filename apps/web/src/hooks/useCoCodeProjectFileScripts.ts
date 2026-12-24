@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   COCODE_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type CoCodeProjectFile,
   type CoCodeProjectFileScript,
-} from "@cocode/contracts";
+} from "@cocode/contracts/cocodeProjectFile";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";

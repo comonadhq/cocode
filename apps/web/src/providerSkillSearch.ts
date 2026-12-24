@@ -1,5 +1,5 @@
 import { formatProviderSkillDisplayName } from "@cocode/shared/inlineSkills";
-import type { ServerProviderSkill } from "@cocode/contracts";
+import type { ServerProviderSkill } from "@cocode/contracts/server";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,

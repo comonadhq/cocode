@@ -1,5 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
-import type { ServerProvider } from "@cocode/contracts";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { CHATGPT_USAGE_URL, usesChatGptSharing } from "@cocode/shared/usageLimits";
 import { T, useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";

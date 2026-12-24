@@ -1,4 +1,4 @@
-import { TextGenerationError } from "@cocode/contracts";
+import { TextGenerationError } from "@cocode/contracts/git";
 import { FxSettings } from "../settings.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import type * as SecureRandom from "effect/crypto/SecureRandom";

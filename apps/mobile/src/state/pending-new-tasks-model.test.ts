@@ -3,9 +3,9 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

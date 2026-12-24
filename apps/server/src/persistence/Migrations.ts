@@ -518,6 +518,34 @@ const migrationEntries = [
   [172, "TurnPlanningIndexes", () => import("./Migrations/172_TurnPlanningIndexes.ts")],
   [173, "LiveWindowReadIndexes", () => import("./Migrations/173_LiveWindowReadIndexes.ts")],
   [174, "SharedContextTopicIndexes", () => import("./Migrations/174_SharedContextTopicIndexes.ts")],
+  [175, "TaskFolderBaseBranch", () => import("./Migrations/175_TaskFolderBaseBranch.ts")],
+  [
+    176,
+    "DeletedThreadWorktreeIndex",
+    () => import("./Migrations/176_DeletedThreadWorktreeIndex.ts"),
+  ],
+  [
+    177,
+    "PullRequestWatchCandidateIndex",
+    () => import("./Migrations/177_PullRequestWatchCandidateIndex.ts"),
+  ],
+  [178, "RemoteResultIndex", () => import("./Migrations/178_RemoteResultIndex.ts")],
+  [179, "DeletedThreadIndex", () => import("./Migrations/179_DeletedThreadIndex.ts")],
+  [180, "RunProviderInstanceIndex", () => import("./Migrations/180_RunProviderInstanceIndex.ts")],
+  [181, "WorkflowStepThreadIndexes", () => import("./Migrations/181_WorkflowStepThreadIndexes.ts")],
+  [
+    182,
+    "ProviderAutoUpdateReleases",
+    () => import("./Migrations/182_ProviderAutoUpdateReleases.ts"),
+  ],
+  [183, "ScheduledTaskCreatedFrom", () => import("./Migrations/183_ScheduledTaskCreatedFrom.ts")],
+  [184, "ContextHandoffWindowIndex", () => import("./Migrations/184_ContextHandoffWindowIndex.ts")],
+  [
+    185,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/185_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [186, "RefreshEscapeSearchText", () => import("./Migrations/186_RefreshEscapeSearchText.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -525,7 +553,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 85, 86, 89, 90, 92, 96, 97, 98, 101, 132, 134, 138, 143, 153, 157,
-  165, 167, 169, 172,
+  165, 167, 169, 172, 186,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on

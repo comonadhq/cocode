@@ -3,7 +3,7 @@ import {
   pullRequestChecksRefreshIntervalMs,
   resolvePullRequestDetailChecks,
 } from "@cocode/client-runtime/pull-request-checks";
-import type { PullRequestDetail } from "@cocode/contracts";
+import type { PullRequestDetail } from "@cocode/contracts/pullRequest";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";

@@ -1,14 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { AuthEnvironmentScope } from "@cocode/contracts/auth";
+import { AuthSessionId, ProjectId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthSessionId,
-  type AuthEnvironmentScope,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  ProjectId,
-  PullRequestDiffResult,
-  SourceControlProviderKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environmentHttp";
+import { PullRequestDiffResult } from "@cocode/contracts/pullRequest";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { fakePullRequestProvider } from "@cocode/source-control-testing/fakeSourceControlDriver";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

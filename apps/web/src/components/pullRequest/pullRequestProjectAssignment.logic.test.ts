@@ -1,8 +1,5 @@
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type PullRequestProviderSummary,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestProviderSummary } from "@cocode/contracts/pullRequest";
 import {
   assignProjectsToEnvironments,
   rememberPullRequestHosts,

@@ -1,4 +1,4 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -6,14 +6,15 @@ import {
   EnvironmentId,
   ProjectId,
   RunId,
-  ProviderDriverKind,
   ThreadId,
-  ProviderInstanceId,
   ProviderSessionId,
+} from "@cocode/contracts/baseSchemas";
+import { ThreadGuestShare } from "@cocode/contracts/guestShare";
+import {
   OrchestrationV2AppThread,
   OrchestrationV2ProviderThread,
-  ThreadGuestShare,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
   AccountId,
   AccountRevision,
@@ -48,7 +49,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import { McpServer, McpSchema } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";

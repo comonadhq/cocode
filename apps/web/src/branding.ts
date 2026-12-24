@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@cocode/contracts";
+import type { DesktopAppBranding } from "@cocode/contracts/ipc";
 import { BRAND_NAME } from "@cocode/shared/brand";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./branding.logic";
 

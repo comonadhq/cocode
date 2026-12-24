@@ -13,17 +13,16 @@ import {
 } from "@cocode/client-runtime/host-pressure-dismissals";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@cocode/client-runtime/state/peerLinks";
 import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
+import type { EnvironmentId, RunId } from "@cocode/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   HOST_PRESSURE_KINDS,
+  hostPressureRanking,
   type HostPressure,
   type HostPressureAgent,
   type HostPressureKind,
-  type RunId,
-  hostPressureRanking,
-} from "@cocode/contracts";
+} from "@cocode/contracts/resourceTelemetry";
 import { formatBytes } from "@cocode/shared/formatBytes";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { createContext, use, useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";

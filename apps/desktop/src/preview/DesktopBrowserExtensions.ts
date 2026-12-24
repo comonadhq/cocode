@@ -5,12 +5,14 @@ import {
   type BrowserExtensionListResult,
   type BrowserExtensionSourceInput,
   type BrowserExtensionUpdateResult,
-  DEFAULT_BROWSER_PROFILE_ID,
-  INCOGNITO_BROWSER_PROFILE_ID,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
-  managedPolicyDeniedMessage,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserExtension";
+import {
+  DEFAULT_BROWSER_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
+} from "@cocode/contracts/browserProfile";
+import { managedPolicyDeniedMessage } from "@cocode/contracts/managedPolicy";
 import { makeBrowserExtensionStore } from "@cocode/shared/browserExtensions/importer";
 import type { Session } from "electron";
 import * as Context from "effect/Context";

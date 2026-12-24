@@ -1,5 +1,6 @@
 import { pastedSecretReference } from "@cocode/client-runtime/secret-request";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import { composerMathRanges } from "@cocode/shared/composerInlineTokens";
 import { describe, expect, it } from "vite-plus/test";

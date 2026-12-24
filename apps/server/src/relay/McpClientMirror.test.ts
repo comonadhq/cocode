@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { type AuthSessionId, EnvironmentId } from "@cocode/contracts";
+import { type AuthSessionId, EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   RelayMcpClientsPublishProofPayload,
   RelayMcpClientsPublishRequest,

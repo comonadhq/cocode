@@ -1,12 +1,7 @@
 import type { NavigationState } from "@react-navigation/native";
 import * as Predicate from "effect/Predicate";
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  type IssueListEntry,
-  type IssueRef,
-} from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueListEntry, type IssueRef } from "@cocode/contracts/issue";
 
 /** Route params that name one issue. Plain strings, so a link can carry them. */
 export type IssueParams = {

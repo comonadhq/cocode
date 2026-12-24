@@ -1,12 +1,10 @@
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
+import { CommandId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
-  CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  MessageId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerPolicy";
 
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 

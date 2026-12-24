@@ -1,6 +1,7 @@
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
+import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 type UploadOptions = {
@@ -13,9 +14,11 @@ type DraftFault = "decode" | "read" | "write" | null;
 const native = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   server: new Map<string, Uint8Array | null>(),
-  deleted: [] as string[],
+  deleted: new Array<string>(),
   fault: null as DraftFault,
   canOperate: true,
+  operateDenied: false,
+  stage: null as (() => Promise<void>) | null,
   nextId: 0,
   nextUuid: 0,
   remove: Symbol("remove"),
@@ -72,6 +75,7 @@ vi.mock("expo-file-system", () => {
         this.uri,
         Buffer.from(value, options?.encoding === "base64" ? "base64" : "utf8"),
       );
+      return this.uri.includes("/cocode-upload-") ? native.stage?.() : undefined;
     }
     moveSync(destination: File) {
       native.files.set(destination.uri, native.files.get(this.uri)!);
@@ -127,6 +131,7 @@ vi.mock("./session", async () => {
   const Option = await import("effect/Option");
   return {
     readEnvironmentScope: () => native.canOperate,
+    readEnvironmentScopeDenied: () => native.operateDenied,
     useEnvironmentsWithScope: () => new Set(["environment-1"]),
     environmentSession: {
       preparedConnectionValueAtom: Atom.family(() =>
@@ -201,7 +206,7 @@ import {
   composerAttachmentUploadKey,
 } from "../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../lib/composerImages";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "./atom-registry";
 import {
   composerAttachmentUploadRequests,
@@ -209,6 +214,7 @@ import {
   createComposerAttachmentUploadWorker,
 } from "./composer-attachment-uploads";
 import {
+  confirmThreadOutboxMessageQueued,
   enqueueThreadOutboxMessage,
   flattenQueuedThreadMessages,
   flushThreadOutbox,
@@ -233,17 +239,22 @@ const image: DraftComposerAttachment = {
 };
 let disposeWorker: (() => void) | undefined;
 
-const requestsAtom = Atom.make((get) =>
-  composerAttachmentUploadRequests({
+const connectedAtom = Atom.make(true).pipe(Atom.keepAlive);
+const requestsAtom = Atom.make((get) => {
+  const connected = new Set(get(connectedAtom) ? [environmentId] : []);
+  const disconnected = new Set(get(connectedAtom) ? [] : [environmentId]);
+  const requests = composerAttachmentUploadRequests({
     drafts: get(drafts.composerDraftUploadSourcesAtom),
     queuedMessagesByThreadKey: get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
     editingQueuedMessageIds: {},
     knownEnvironmentIds: [environmentId],
-    connectedEnvironmentIds: new Set([environmentId]),
-    operableEnvironmentIds: new Set([environmentId]),
+    connectedEnvironmentIds: connected,
+    disconnectedEnvironmentIds: disconnected,
+    operableEnvironmentIds: connected,
     serverConfigs: new Map([[environmentId, config]]),
-  }),
-);
+  });
+  return { requests, disconnected };
+});
 
 function worker() {
   const { queue, dispose } = createComposerAttachmentUploadWorker(requestsAtom);
@@ -280,6 +291,9 @@ beforeEach(async () => {
   native.deleted.length = 0;
   native.fault = null;
   native.canOperate = true;
+  native.operateDenied = false;
+  native.stage = null;
+  appAtomRegistry.set(connectedAtom, true);
   native.nextId = 0;
   native.nextUuid = 0;
   native.files.set(draftsUri, Buffer.from('{"schemaVersion":1,"drafts":{}}'));
@@ -334,7 +348,7 @@ it.effect("uploads again at send time when the server swept a finished upload", 
   }),
 );
 
-it("keeps an upload running when its message is sent mid-upload and records it on the message", async () => {
+it("keeps an upload running when its message is sent and the socket drops mid-upload", async () => {
   const transferStarted = Promise.withResolvers<void>();
   const finishTransfer = Promise.withResolvers<{ status: number }>();
   native.transfer.mockImplementationOnce(async (uri, url) => {
@@ -348,6 +362,7 @@ it("keeps an upload running when its message is sent mid-upload and records it o
   // Send enqueues the message, then clears the draft that owned the upload.
   await enqueueThreadOutboxMessage(queuedMessage());
   drafts.clearComposerDraftContent(draftKey, { deferAttachmentCleanup: true });
+  appAtomRegistry.set(connectedAtom, false);
   finishTransfer.resolve({ status: 204 });
   await queue.settled();
 
@@ -358,6 +373,36 @@ it("keeps an upload running when its message is sent mid-upload and records it o
   );
   expect(queued?.attachments[0]?.uploadedAttachmentId).toBe("pending-1");
 });
+
+it.effect("sends each photo once when a later one finishes before the first", () =>
+  Effect.gen(function* () {
+    const finish = [1, 2].map(() => Promise.withResolvers<{ status: number }>());
+    for (const { promise } of finish) native.transfer.mockReturnValueOnce(promise);
+    appAtomRegistry.set(drafts.composerDraftsAtom, {
+      [draftKey]: { text: "Look at these", attachments: [image, { ...image, id: "image-2" }] },
+    });
+    const queue = worker();
+    const message = queuedMessage();
+    yield* Effect.promise(() => enqueueThreadOutboxMessage(message));
+    drafts.clearComposerDraftContent(draftKey, { deferAttachmentCleanup: true });
+    const send = yield* Effect.forkChild(prepareQueuedMessageAttachments(message), {
+      startImmediately: true,
+    });
+    // The send asks the same first, so it waits for its photos once this answers.
+    yield* Effect.promise(() => confirmThreadOutboxMessageQueued(message));
+    const secondRecorded = Promise.withResolvers<void>();
+    appAtomRegistry.subscribe(threadOutboxManager.queuedMessagesByThreadKeyAtom, (messages) => {
+      const [queued] = flattenQueuedThreadMessages(messages);
+      if (queued?.attachments[1]?.uploadedAttachmentId) secondRecorded.resolve();
+    });
+    finish[1]!.resolve({ status: 204 });
+    yield* Effect.promise(() => secondRecorded.promise);
+    finish[0]!.resolve({ status: 204 });
+    yield* Fiber.join(send);
+    yield* Effect.promise(() => queue.settled());
+    expect(native.transfer).toHaveBeenCalledTimes(2);
+  }),
+);
 
 it.each(["http", "permission"] as const)(
   "keeps a real %s upload failure blocking Send",
@@ -372,6 +417,50 @@ it.each(["http", "permission"] as const)(
     expect([...native.server.values()]).toEqual([]);
   },
 );
+
+function holdStaging() {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  native.stage = () => {
+    started.resolve();
+    return release.promise;
+  };
+  return { started: started.promise, release: release.resolve };
+}
+
+it("starts a photo over on the next connection when the link drops while it is staged", async () => {
+  native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));
+  const staging = holdStaging();
+  const queue = worker();
+  await staging.started;
+  native.canOperate = false;
+  appAtomRegistry.set(connectedAtom, false);
+  staging.release();
+  await queue.settled();
+  expect(native.transfer).toHaveBeenCalledOnce();
+  expect(uploadState()?.status).not.toBe("failed");
+
+  native.canOperate = true;
+  appAtomRegistry.set(connectedAtom, true);
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+});
+
+it("sends no bytes when the host takes access away while a photo is staged", async () => {
+  const staging = holdStaging();
+  const queue = worker();
+  await staging.started;
+  native.canOperate = false;
+  native.operateDenied = true;
+  staging.release();
+  await queue.settled();
+  expect(native.transfer).not.toHaveBeenCalled();
+  expect(uploadState()).toMatchObject({
+    status: "failed",
+    reason: "This connection cannot upload attachments.",
+  });
+});
 
 it("preserves local bytes and retries in the original environment after a foreground interruption [control:b01-upload-foreground-retry]", async () => {
   native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));
@@ -417,6 +506,7 @@ it("uploads draft attachments for threads whose ids contain colons", () => {
     editingQueuedMessageIds: {},
     knownEnvironmentIds: [environmentId],
     connectedEnvironmentIds: new Set([environmentId]),
+    disconnectedEnvironmentIds: new Set(),
     operableEnvironmentIds: new Set([environmentId]),
     serverConfigs: new Map([[environmentId, config]]),
   });

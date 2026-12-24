@@ -1,17 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthProvidersManageScope,
-  AuthDiagnosticsReadScope,
-  type EnvironmentId,
-  type UsageProviderKind,
-  type UsageSummaryInput,
-} from "@cocode/contracts";
+import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { UsageProviderKind, UsageSummaryInput } from "@cocode/contracts/usage";
 import { refreshUsage, usageSummaryInput } from "@cocode/client-runtime/state/usage";
 import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@cocode/client-runtime/state/usage-access";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, mSource, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 

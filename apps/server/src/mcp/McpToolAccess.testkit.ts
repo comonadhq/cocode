@@ -1,13 +1,10 @@
-import {
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  type ProviderInteractionMode,
-  ProviderInstanceId,
-  RunId,
-  type RuntimeMode,
-  type ThreadId,
-} from "@cocode/contracts";
+import { ProjectId, RunId, type ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import type { ChangeRequestProjectIdentity } from "@cocode/source-control-core/shared/definition";
 import {
   makeSourceControlDefinitionRegistry,

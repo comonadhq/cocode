@@ -5,7 +5,7 @@ import {
   type SharedContextAccount,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { type GT, T, useGT } from "gt-react";

@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@cocode/contracts";
+import { TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

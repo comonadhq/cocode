@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 import { BRAND_PROTOCOL, BRAND_PROTOCOL_DEV } from "./brand.ts";
 import { oauthCallbackUrl } from "./oauthCallback.ts";

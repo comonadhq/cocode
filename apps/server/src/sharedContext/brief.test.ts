@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   AccountControlState,
   AccountId,

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@cocode/contracts";
+import { ProviderSessionId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as AcpRegistryRuntimeCoordinator from "@cocode/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@cocode/provider-acp-registry/server/AcpRegistrySupport";
 import { AcpRegistryDriver } from "@cocode/provider-acp-registry/server/driver";

@@ -1,9 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  allowsPreviewTunnel,
-  type DesktopPortForward,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DesktopPortForward } from "@cocode/contracts/ipc";
+import { allowsPreviewTunnel } from "@cocode/contracts/managedPolicy";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -12,7 +10,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, msg } from "gt-react";
 
 import type { ConnectionTarget } from "@cocode/client-runtime/connection";

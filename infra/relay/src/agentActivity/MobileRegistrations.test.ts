@@ -8,7 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as Devices from "./Devices.ts";
 import * as AgentActivityRows from "./AgentActivityRows.ts";
@@ -66,7 +66,9 @@ function makeLiveActivities(
   return {
     register: () => Effect.void,
     listTargets: () => Effect.succeed([]),
+    listDeliveryTargetsForEnvironment: () => Effect.succeed([]),
     listIdleArmedTargets: () => Effect.succeed([]),
+    clearExpiredAggregates: Effect.void,
     markDelivery: () => Effect.void,
 
     invalidateDeliveryToken: () => Effect.void,
@@ -78,9 +80,8 @@ function makeAgentActivityRows(
   overrides: Partial<AgentActivityRows.AgentActivityRows["Service"]> = {},
 ): AgentActivityRows.AgentActivityRows["Service"] {
   return {
-    upsert: () => Effect.void,
-    remove: () => Effect.void,
-    pruneTerminal: () => Effect.void,
+    write: () => Effect.succeed(true),
+    prune: Effect.void,
     listForUser: () => {
       const activeState: RelayAgentActivityState = {
         environmentId: "env-1" as RelayAgentActivityState["environmentId"],
@@ -115,10 +116,12 @@ function makeEnvironmentLinks(
       ]),
     listForUser: () => Effect.succeed([]),
     getForUser: () => Effect.succeed(null),
+    getWithAllocationForUser: () => Effect.succeed(null),
     findActiveManagedForEnvironment: () => Effect.succeed([]),
     updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
     setHoldWebhooksWhileOffline: () => Effect.void,
     revokeForUser: () => Effect.succeed(false),
+    pruneRevoked: Effect.succeed(0),
     ...overrides,
   };
 }
@@ -152,6 +155,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: "cloud-public-key",
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 
 function layerRegistrationReplay(input: {

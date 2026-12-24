@@ -1,4 +1,4 @@
-import type { ClientSettings, VoiceMicrophoneEntry } from "@cocode/contracts";
+import type { ClientSettings, VoiceMicrophoneEntry } from "@cocode/contracts/settings";
 
 import type { BrowserMicrophone } from "./browserMicrophones";
 

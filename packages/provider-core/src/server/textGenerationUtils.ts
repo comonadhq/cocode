@@ -1,5 +1,6 @@
-import { graphemeSegmenter } from "./graphemes.ts";
-import { TextGenerationError } from "@cocode/contracts";
+import { graphemePrefix } from "@cocode/shared/graphemes";
+
+import { TextGenerationError } from "@cocode/contracts/git";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -48,15 +49,6 @@ export function limitSection(value: string, maxChars: number): string {
   return `${truncated}\n\n[truncated]`;
 }
 
-function sliceWholeGraphemes(value: string, maxUnits: number): string {
-  let result = "";
-  for (const { segment } of graphemeSegmenter().segment(value)) {
-    if (result.length + segment.length > maxUnits) break;
-    result += segment;
-  }
-  return result;
-}
-
 export function sanitizeCommitSubject(raw: string): string {
   const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
   const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
@@ -67,7 +59,7 @@ export function sanitizeCommitSubject(raw: string): string {
   if (withoutTrailingPeriod.length <= 72) {
     return withoutTrailingPeriod;
   }
-  return sliceWholeGraphemes(withoutTrailingPeriod, 72).trimEnd() || "Update project files";
+  return graphemePrefix(withoutTrailingPeriod, 72).trimEnd() || "Update project files";
 }
 
 export function sanitizePrTitle(raw: string): string {
@@ -100,7 +92,7 @@ export function sanitizeThreadTitle(raw: string): string {
     return normalized;
   }
 
-  return `${sliceWholeGraphemes(normalized, MAX_THREAD_TITLE_CHARS - 3).trimEnd()}...`;
+  return `${graphemePrefix(normalized, MAX_THREAD_TITLE_CHARS - 3).trimEnd()}...`;
 }
 
 function cliLabel(cliName: string): string {

@@ -1,12 +1,17 @@
-import { ManagedRelay, setManagedRelaySession } from "@cocode/client-runtime/relay";
+import {
+  type CloudAccountSource,
+  createCloudAccountService,
+  ManagedRelay,
+  setManagedRelaySession,
+} from "@cocode/client-runtime/relay";
 import {
   reportAtomCommandResult,
   runAtomCommand,
   settleAsyncResult,
-  settlePromise,
+  squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
@@ -27,85 +32,72 @@ export function activateManagedRelayAuthentication(
   });
 }
 
+type TokenReader = () => Promise<string | null>;
+type AccountListener = Parameters<CloudAccountSource["addListener"]>[0];
+
+function createSupabaseAccountSource() {
+  let readToken: TokenReader = async () => null;
+  const listeners = new Set<AccountListener>();
+  return {
+    readToken: () => readToken(),
+    setTokenReader(reader: TokenReader) {
+      readToken = reader;
+    },
+    emit(user: { readonly id: string } | null, authConfirmed: boolean) {
+      for (const listener of listeners) listener({ user, authConfirmed });
+    },
+    addListener(listener: AccountListener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+async function cleanUpManagedRelayAccount(): Promise<void> {
+  const [removal, tokenReset] = await Promise.all([
+    runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {
+      reportFailure: false,
+      reportDefect: false,
+    }),
+    settleAsyncResult(() =>
+      runtime.runPromiseExit(
+        ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
+      ),
+    ),
+  ]);
+  reportAtomCommandResult(tokenReset, { label: "cloud account cleanup" });
+  if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
+}
+
+const managedRelayAccountService = createCloudAccountService<
+  ReturnType<typeof createSupabaseAccountSource>
+>({
+  deactivate: deactivateManagedRelayAuthentication,
+  detach: deactivateManagedRelayAuthentication,
+  cleanUp: cleanUpManagedRelayAccount,
+  activate: ({ source, accountId }) =>
+    activateManagedRelayAuthentication(accountId, source.readToken),
+});
+
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
-  const { authConfirmed, getToken, isLoaded, isSignedIn, userId } = useAuth({
+  const { authConfirmed, getToken, isLoaded, session } = useAuth({
     treatPendingAsSignedOut: false,
   });
-  const observedAccountRef = useRef<string | null | undefined>(undefined);
-  const accountTransitionRef = useRef<Promise<void> | null>(null);
+  const [source] = useState(createSupabaseAccountSource);
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Keeps the managed relay account service in step with the Supabase account.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Gives the account source the current Supabase token reader.
+  useEffect(() => source.setTokenReader(getToken), [getToken, source]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Attaches the account source to the managed relay account service for the provider's lifetime.
+  useEffect(() => managedRelayAccountService.attach(source), [source]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Pushes the loaded Supabase account to the managed relay account service.
   useEffect(() => {
-    if (!isLoaded) {
-      return;
-    }
-
-    const previousAccount = observedAccountRef.current;
-    const nextAccount = isSignedIn && userId ? userId : null;
-    if (nextAccount === null && previousAccount === undefined && !authConfirmed) {
-      return;
-    }
-    let cancelled = false;
-    observedAccountRef.current = nextAccount;
-
-    const queueAccountCleanup = () => {
-      const previousTransition = accountTransitionRef.current ?? Promise.resolve();
-      accountTransitionRef.current = previousTransition.then(async () => {
-        const results = await Promise.all([
-          runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {
-            reportFailure: false,
-            reportDefect: false,
-          }),
-          settleAsyncResult(() =>
-            runtime.runPromiseExit(
-              ManagedRelay.ManagedRelayClient.pipe(
-                Effect.flatMap((client) => client.resetTokenCache),
-              ),
-            ),
-          ),
-        ]);
-        for (const result of results) {
-          reportAtomCommandResult(result, { label: "cloud account cleanup" });
-        }
-      });
-      return accountTransitionRef.current;
-    };
-
-    if (!isSignedIn || !userId) {
-      deactivateManagedRelayAuthentication();
-      if (previousAccount !== null) {
-        void queueAccountCleanup();
-      }
-    } else {
-      const tokenProvider = () => getToken();
-      const activateSession = () => {
-        if (!cancelled) {
-          activateManagedRelayAuthentication(userId, tokenProvider);
-        }
-      };
-      const activateAfterTransition = (transition: Promise<void>) => {
-        void (async () => {
-          const result = await settlePromise(async () => {
-            await transition;
-            activateSession();
-          });
-          reportAtomCommandResult(result, { label: "cloud account activation" });
-        })();
-      };
-      if (previousAccount !== undefined && previousAccount !== null && previousAccount !== userId) {
-        deactivateManagedRelayAuthentication();
-        activateAfterTransition(queueAccountCleanup());
-      } else {
-        activateAfterTransition(accountTransitionRef.current ?? Promise.resolve());
-      }
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [authConfirmed, getToken, isLoaded, isSignedIn, userId]);
-
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Detaches the managed relay authentication when the provider unmounts.
-  useEffect(() => () => deactivateManagedRelayAuthentication(), []);
+    if (!isLoaded) return;
+    source.emit(session ? { id: session.user.id } : null, authConfirmed);
+  }, [authConfirmed, isLoaded, session, source]);
 
   return children;
 }

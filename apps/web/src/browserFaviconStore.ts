@@ -4,7 +4,8 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@cocode/client-runtime/environment";
-import type { DesktopPreviewFavicon, ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts/environment";
+import type { DesktopPreviewFavicon } from "@cocode/contracts/ipc";
 import * as Option from "effect/Option";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

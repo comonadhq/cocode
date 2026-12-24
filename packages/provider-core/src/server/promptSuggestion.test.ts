@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { MessageId } from "@cocode/contracts";
+import { MessageId } from "@cocode/contracts/baseSchemas";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@cocode/shared/composerContextReferences";
 
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";

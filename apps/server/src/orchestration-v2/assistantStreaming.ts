@@ -1,4 +1,4 @@
-import type { ResponseStreamingMode } from "@cocode/contracts";
+import type { ResponseStreamingMode } from "@cocode/contracts/settings";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.

@@ -1,5 +1,6 @@
 import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
-import { EnvironmentId, type AuthConnectDevice, type AuthPairingLink } from "@cocode/contracts";
+import type { AuthConnectDevice, AuthPairingLink } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

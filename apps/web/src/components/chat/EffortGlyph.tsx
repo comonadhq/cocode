@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@cocode/contracts";
+import type { ProviderOptionDescriptor } from "@cocode/contracts/model";
 import { DEFAULT_VARIANT_CHOICE_ID } from "@cocode/shared/model";
 import { ZapIcon } from "lucide-react";
 

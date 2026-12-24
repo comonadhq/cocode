@@ -1,12 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  RunId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { ProviderThreadId, RunId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts/settings";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,

@@ -1,10 +1,9 @@
 import { assert, it } from "@effect/vitest";
+import { EventId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   ComposerContextId,
-  EventId,
   type OrchestrationMessageContext,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

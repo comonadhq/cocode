@@ -6,12 +6,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import {
-  projectCloneDisplayName,
-  type EnvironmentId,
-  type ProjectCloneSnapshot,
-  type ProjectId,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@cocode/contracts/projectClone";
 import { projectCloneProgressSummary } from "@cocode/client-runtime/contract-labels";
 import { useEffect, useRef } from "react";
 import { getMessages, useLocale, useMessages, msg } from "gt-react";

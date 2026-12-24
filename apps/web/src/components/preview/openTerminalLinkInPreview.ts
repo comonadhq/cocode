@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 

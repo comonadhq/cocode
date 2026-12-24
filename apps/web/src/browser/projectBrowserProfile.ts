@@ -1,18 +1,15 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/environment";
 import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthOrchestrationReadScope,
-  type BrowserProfile,
-  type EnvironmentId,
-  type PreviewListProfilesResult,
-  type PreviewRuntime,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { BrowserProfile } from "@cocode/contracts/browserProfile";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewListProfilesResult, PreviewRuntime } from "@cocode/contracts/preview";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";

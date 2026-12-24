@@ -1,4 +1,4 @@
-import { AuthMcpClient } from "@cocode/contracts";
+import { AuthMcpClient } from "@cocode/contracts/auth";
 import {
   RelayMcpClientEnvironmentSnapshot,
   RelayMcpClientsPublishProofInvalidReason,

@@ -1,10 +1,8 @@
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
-import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type EnvironmentId,
-  type ProviderRuntimeModeLimit,
-  type RuntimeMode,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@cocode/contracts/ipc";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@cocode/contracts/server";
 
 import { desktopLocalBackendId, isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";

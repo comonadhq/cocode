@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,

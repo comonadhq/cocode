@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";

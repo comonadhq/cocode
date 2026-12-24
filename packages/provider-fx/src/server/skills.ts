@@ -5,7 +5,7 @@
  *
  * @module provider-fx/server/skills
  */
-import type { ServerProviderSkill } from "@cocode/contracts";
+import type { ServerProviderSkill } from "@cocode/contracts/server";
 import { resolveEntryType } from "@cocode/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

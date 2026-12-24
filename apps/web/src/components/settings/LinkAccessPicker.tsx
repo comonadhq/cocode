@@ -1,4 +1,4 @@
-import { AuthMcpClientAccess } from "@cocode/contracts";
+import { AuthMcpClientAccess } from "@cocode/contracts/auth";
 import { T, useMessages } from "gt-react";
 import { useId } from "react";
 

@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts/environment";
 import * as Schema from "effect/Schema";
 
 export class InvalidScopedProjectKeyError extends Schema.TaggedError<InvalidScopedProjectKeyError>()(

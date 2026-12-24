@@ -1,11 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentHttpApi,
-  EnvironmentId,
-  type AuthMcpClientAccess,
-  type ExecutionEnvironmentDescriptor,
-} from "@cocode/contracts";
+import type { AuthMcpClientAccess } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@cocode/contracts/environment";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -65,7 +63,7 @@ export const descriptorOf = (
 export const layerEnvironmentAuth = (prefix: string) =>
   McpClients.layer.pipe(
     Layer.provideMerge(EnvironmentAuth.layer),
-    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provideMerge(ManagedPolicy.layerTest()),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provide(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),

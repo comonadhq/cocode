@@ -2,12 +2,12 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
   TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

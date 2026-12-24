@@ -1,8 +1,8 @@
+import type { RepositoryIdentity } from "@cocode/contracts/environment";
 import type {
-  RepositoryIdentity,
   SourceControlProviderAuth,
   SourceControlProviderKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/sourceControl";
 import {
   type HostCredentialSettings,
   hostAccountsFor,

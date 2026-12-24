@@ -83,6 +83,15 @@ Retained events must remain decodable on replay. Changing a schema affects old e
 startup as well as live RPC traffic. Compatibility work must account for stored history, not just
 what the newest client sends.
 
+Projected steps (tool calls, their output, reasoning) are not permanent either. Where the Labs
+setting `deleteOldToolCalls` is on,
+[step retention](../../apps/server/src/orchestration-v2/StepRetention.ts) deletes them in the
+background, without an event: the text a person or a later provider needs is in the messages. A
+feature must not depend on an old step or its output, and a reader must not treat a missing one as
+an error. Output that has to last belongs in a message, an attachment, or a row flagged
+`inline_work_output`. The same pass drops a finished step's execution node, because it repeats the
+step's item, so follow a step to its attempt through the item.
+
 ## Turn completion and checkpoints
 
 A provider turn ending and its follow-up work settling are separate milestones. Orchestration

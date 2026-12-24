@@ -1,8 +1,5 @@
-import {
-  ProviderSetupError,
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-} from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { ProviderSetupError, type ProviderAuthMethod } from "@cocode/contracts/providerSetup";
 import * as ProviderAuthFlow from "@cocode/provider-core/server/providerAuthFlow";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

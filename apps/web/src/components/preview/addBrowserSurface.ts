@@ -1,5 +1,6 @@
 import { mapAtomCommandResult, type AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import type { PreviewSessionSnapshot, ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";

@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@cocode/contracts";
+import type { DesktopUpdateState } from "@cocode/contracts/ipc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

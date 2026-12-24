@@ -1,18 +1,17 @@
+import { type EnvironmentId, TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import {
-  type EnvironmentId,
   isProviderWorkspaceSnapshotPending,
-  ProviderInstanceId,
   type ServerConfig,
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfigStreamEvent,
   type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleReadyPayload,
   type ServerLifecycleWelcomePayload,
   type ServerSelfUpdateOutcome,
   type ServerProviderWorkspaceSnapshot,
-  TrimmedNonEmptyString,
-  WS_METHODS,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@cocode/contracts/settings";
 import { KEYBINDINGS_DEFAULTS_DIGEST } from "@cocode/shared/keybindings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

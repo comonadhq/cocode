@@ -1,12 +1,8 @@
 import { withoutVoiceReferences } from "@cocode/client-runtime/user-message";
-import type {
-  ChatAttachment,
-  MessageId,
-  ModelSelection,
-  OrchestrationMessageContext,
-  RunId,
-  UploadChatAttachment,
-} from "@cocode/contracts";
+import type { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment, UploadChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@cocode/contracts/composerContext";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";

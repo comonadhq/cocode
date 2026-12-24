@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

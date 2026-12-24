@@ -55,6 +55,10 @@ describe("resolveAddressBarInput", () => {
   });
 
   it("[control:sync-fix-53403] opens addresses with explicit ports and spaces", () => {
+    expect(resolveAddressBarInput("//127.0.0.1:44605/health")).toBe(
+      "http://127.0.0.1:44605/health",
+    );
+    expect(resolveAddressBarInput("//example.com/docs")).toBe("https://example.com/docs");
     expect(resolveAddressBarInput("localhost:5173")).toBe("http://localhost:5173/");
     expect(resolveAddressBarInput("127.0.0.1:3000/path")).toBe("http://127.0.0.1:3000/path");
     expect(resolveAddressBarInput("my-box.tailnet.ts.net")).toBe("https://my-box.tailnet.ts.net/");
@@ -86,6 +90,9 @@ describe("resolveAddressBarInput", () => {
       "http://app.localhost/hello%20world",
     );
     expect(resolveAddressBarInput("localhost?q=a b")).toBe("http://localhost/?q=a%20b");
+    expect(resolveAddressBarInput("localhost./health")).toBe("http://localhost./health");
+    expect(resolveAddressBarInput("localhost.?debug=1")).toBe("http://localhost./?debug=1");
+    expect(resolveAddressBarInput("intranet\\report.pdf")).toBe("https://intranet/report.pdf");
     for (const text of [
       "10.0.0.0/8 vs 172.16.0.0/12",
       "16:9/4:3 ratio",
@@ -96,8 +103,46 @@ describe("resolveAddressBarInput", () => {
       );
     }
   });
+
+  it("opens addresses with credentials directly", () => {
+    expect(resolveAddressBarInput("https://alice@example.com")).toBe("https://alice@example.com/");
+    expect(resolveAddressBarInput("//alice@example.com")).toBe("https://alice@example.com/");
+    expect(resolveAddressBarInput("alice@example.com:8080")).toBe(
+      "https://alice@example.com:8080/",
+    );
+    expect(resolveAddressBarInput("alice@example.com/docs")).toBe("https://alice@example.com/docs");
+    expect(resolveAddressBarInput("alice@example.com\\docs")).toBe(
+      "https://alice@example.com/docs",
+    );
+    expect(resolveAddressBarInput("alice@intranet\\report.pdf")).toBe(
+      "https://alice@intranet/report.pdf",
+    );
+    expect(resolveAddressBarInput("alice@localhost")).toBe("http://alice@localhost/");
+    expect(resolveAddressBarInput("alice@app.localhost")).toBe("http://alice@app.localhost/");
+    expect(resolveAddressBarInput("alice@dev_box.localhost")).toBe(
+      "http://alice@dev_box.localhost/",
+    );
+    expect(resolveAddressBarInput("alice@café.localhost")).toBe(
+      "http://alice@xn--caf-dma.localhost/",
+    );
+    expect(resolveAddressBarInput("alice@127.1")).toBe("http://alice@127.0.0.1/");
+    expect(resolveAddressBarInput("alice@192.168.1.5")).toBe("https://alice@192.168.1.5/");
+  });
+
+  it.each(["alice@example.com", "first.last+tag@mail.example.co.uk", "alice@127.1.example.com"])(
+    "searches for a bare email address: %s",
+    (input) => {
+      expect(resolveAddressBarInput(input)).toBe(
+        `https://duckduckgo.com/?q=${encodeURIComponent(input)}`,
+      );
+    },
+  );
+
   it("[control:sync-fix-53223] searches for text that is not an address", () => {
     expect(resolveAddressBarInput("weather")).toBe("https://duckduckgo.com/?q=weather");
+    expect(resolveAddressBarInput("//eslint-disable-next-line")).toBe(
+      "https://duckduckgo.com/?q=%2F%2Feslint-disable-next-line",
+    );
     expect(resolveAddressBarInput("how to center a div")).toBe(
       "https://duckduckgo.com/?q=how%20to%20center%20a%20div",
     );
@@ -165,6 +210,7 @@ describe("normalizePreviewUrl", () => {
     ["app.localhost:5173", "http://app.localhost:5173/"],
     ["https://app.localhost:5173", "https://app.localhost:5173/"],
     ["localhost.example.com:3000", "https://localhost.example.com:3000/"],
+    ["0.0.0.0?debug=1", "http://0.0.0.0/?debug=1"],
   ])("infers the scheme for loopback-looking %s", (input, expected) => {
     expect(normalizePreviewUrl(input)).toBe(expected);
   });

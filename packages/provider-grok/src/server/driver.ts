@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { GrokSettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

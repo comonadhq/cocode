@@ -1,4 +1,5 @@
-import { AuthFilesystemWriteScope, EnvironmentId, ProjectId } from "@cocode/contracts";
+import { AuthFilesystemWriteScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { describe, it } from "@effect/vitest";
 
 import type { EnvironmentProject } from "../src/state/models.ts";

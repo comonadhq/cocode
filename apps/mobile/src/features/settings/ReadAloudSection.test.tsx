@@ -1,11 +1,11 @@
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
-  EnvironmentId,
   READ_ALOUD_LABELS,
   type ReadAloudSettings,
-} from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@cocode/contracts/readAloud";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";

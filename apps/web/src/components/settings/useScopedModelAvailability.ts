@@ -1,9 +1,6 @@
-import {
-  isProviderCheckoutInvestigationCapable,
-  type ProviderInstanceId,
-  textGeneratorForSelection,
-  type UnifiedSettings,
-} from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { isProviderCheckoutInvestigationCapable } from "@cocode/contracts/server";
+import { textGeneratorForSelection, type UnifiedSettings } from "@cocode/contracts/settings";
 import { useGT } from "gt-react";
 
 import { mergeEnvironmentSettings } from "../../hooks/useSettings";

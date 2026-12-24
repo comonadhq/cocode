@@ -1,5 +1,5 @@
 import { Button } from "../../components/ui/Button";
-import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@cocode/contracts";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@cocode/contracts/projectClone";
 import { projectCloneProgressSummary } from "@cocode/client-runtime/contract-labels";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { View } from "react-native";

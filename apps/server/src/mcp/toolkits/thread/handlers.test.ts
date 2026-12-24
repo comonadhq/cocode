@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { MessageId, type OrchestrationV2ThreadProjection, RunId } from "@cocode/contracts";
+import { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
 
 import { cutQueuedText, normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 

@@ -3,6 +3,8 @@ import * as FiberSet from "effect/FiberSet";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { Quiescence } from "./Quiescence.ts";
+
 export interface KeyedLock<Key> {
   readonly withLock: <A, E, R>(key: Key, effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   readonly activeKeys: Effect.Effect<ReadonlyArray<Key>>;
@@ -68,22 +70,31 @@ export const makeRunner = Effect.fn("KeyedLock.makeRunner")(function* <Key>(
   );
   const lock = yield* make<Key>();
   const fibers = yield* FiberSet.make<void>();
+  const quiescence = yield* Quiescence;
   return {
     run: (key, effect) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
-          yield* restore(slots.take(1));
+          const handOff = quiescence.enqueue();
+          yield* restore(slots.take(1)).pipe(Effect.onInterrupt(() => Effect.sync(handOff)));
           let released = false;
           const release = Effect.suspend(() => {
             if (released) return Effect.void;
             released = true;
             return Effect.asVoid(slots.release(1));
           });
-          const worker = Effect.interruptible(lock.withLock(key, effect)).pipe(
-            Effect.ensuring(release),
-          );
+          const worker = quiescence
+            .busy(
+              Effect.sync(handOff).pipe(
+                Effect.andThen(Effect.interruptible(lock.withLock(key, effect))),
+              ),
+            )
+            .pipe(Effect.ensuring(release));
           const fiber = yield* FiberSet.run(fibers, worker, { startImmediately: true });
-          if (fiber.pollUnsafe() !== undefined) yield* release;
+          if (fiber.pollUnsafe() !== undefined) {
+            handOff();
+            yield* release;
+          }
         }),
       ),
   } satisfies KeyedRunner<Key>;

@@ -1,12 +1,8 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-} from "@cocode/contracts";
+import type { EnvironmentId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,

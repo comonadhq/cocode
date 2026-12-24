@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ServerConfig,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ServerInstallation, ServerSelfUpdateCapability } from "@cocode/contracts/environment";
+import type { ServerConfig } from "@cocode/contracts/server";
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";

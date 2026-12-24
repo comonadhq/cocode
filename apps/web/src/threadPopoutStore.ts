@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
-import type { AssistantCitation, ScopedThreadRef } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { isMacPlatform } from "@cocode/shared/keybindings";
 import { create } from "zustand";
 

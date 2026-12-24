@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import type { ProviderUsageScan } from "@cocode/provider-core/server/usage";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";

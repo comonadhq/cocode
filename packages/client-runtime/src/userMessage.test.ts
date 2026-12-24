@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@cocode/contracts";
+import { GuestMessageId } from "@cocode/contracts/baseSchemas";
+import { ComposerContextId } from "@cocode/contracts/composerContext";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
 

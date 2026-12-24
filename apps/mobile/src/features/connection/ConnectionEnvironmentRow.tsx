@@ -1,14 +1,15 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasSavedBearerRoute, hostFreezeNotice } from "@cocode/client-runtime/connection";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import { type EnvironmentId, resolveEnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -311,8 +312,8 @@ export function ConnectionEnvironmentRow(props: {
                     tintColorClassName="accent-primary-foreground"
                     type="monochrome"
                   />
-                  <Text className="text-xs font-cocode-bold tracking-[0.8px] uppercase text-primary-foreground">
-                    <T>Save</T>
+                  <Text className="text-xs font-cocode-bold tracking-[0.8px] text-primary-foreground">
+                    {gt`Save`.toUpperCase()}
                   </Text>
                 </Pressable>
               )}

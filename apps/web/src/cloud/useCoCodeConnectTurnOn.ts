@@ -1,9 +1,6 @@
-import {
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  type EnvironmentId,
-  managedCapabilityDenial,
-} from "@cocode/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 
 import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentCanConfigureRelay, useEnvironmentScope } from "../state/session";

@@ -1,4 +1,4 @@
-import type { WorktreeLayoutCommandKind } from "@cocode/contracts";
+import type { WorktreeLayoutCommandKind } from "@cocode/contracts/workspaceFolders";
 import { msg, T, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 

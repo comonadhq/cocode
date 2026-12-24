@@ -7,14 +7,15 @@ import {
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
-  type ManagedPolicySummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -214,7 +215,7 @@ it.effect.each([
   }),
 );
 
-it.effect("answers a port nothing listens on with 403, marked as about the port", () =>
+it.effect("answers a port nothing listens on with 404, marked as about the port", () =>
   Effect.gen(function* () {
     const closed = yield* Effect.promise(
       () =>
@@ -232,7 +233,7 @@ it.effect("answers a port nothing listens on with 403, marked as about the port"
       `${tunnel.origin}/api/preview/tunnel?port=${closed}&wsTicket=${ticket}`,
     );
     const response = yield* refusal(client);
-    expect(response).toEqual({ status: 403, portRefused: true });
+    expect(response).toEqual({ status: 404, portRefused: true });
   }),
 );
 

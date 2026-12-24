@@ -1,16 +1,15 @@
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { InstalledBrowserExtension } from "@cocode/contracts/browserExtension";
 import {
   DEFAULT_BROWSER_PROFILE_ID,
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderInstanceId,
   resolveBrowserProfiles,
   type BrowserProfile,
-  type InstalledBrowserExtension,
-  type ManagedPolicySummary,
-  type ServerSettingsPatch,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserProfile";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@cocode/contracts/settings";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -144,6 +143,7 @@ vi.mock("../../components/ui/AppText", () => ({
   ),
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,

@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
-import type { ThreadTitleRegenerationOutcome } from "@cocode/contracts";
+import type { ThreadTitleRegenerationOutcome } from "@cocode/contracts/threadTitle";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,

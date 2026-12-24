@@ -1,20 +1,15 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type ThreadTitleRegenerationOutcome,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ThreadTitleRegenerationOutcome } from "@cocode/contracts/threadTitle";
 import { AccountId, type DeletionScope } from "@cocode/contracts/sharedContext";
 import { SharedContextLocalDeletionResult } from "@cocode/contracts/sharedContextRpc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const decodeLocalDeletion = Schema.decodeSync(SharedContextLocalDeletionResult);
@@ -919,6 +914,91 @@ describe("selected threads", () => {
     expect(state.requests.map(({ input }) => input.threadId)).toEqual(["a", "b"]);
     expect([...state.clearedDrafts]).toEqual(["primary:a"]);
     expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+  });
+
+  it("ignores another bulk delete until the open confirmation is answered", async () => {
+    const actions = useThreadListActions();
+    const request = async () => {
+      const ready = Promise.withResolvers<void>();
+      state.confirmation.mockImplementationOnce(ready.resolve);
+      const settled = vi.fn<(keys: ReadonlySet<string>) => void>();
+      actions.confirmDeleteThreads([first], undefined, settled);
+      await ready.promise;
+      return settled;
+    };
+    const opened = await request();
+
+    const repeated = vi.fn<(keys: ReadonlySet<string>) => void>();
+    actions.confirmDeleteThreads([second], undefined, repeated);
+    expect(repeated).toHaveBeenCalledExactlyOnceWith(new Set());
+    expect(state.dialogs).toHaveLength(1);
+    expect(opened).not.toHaveBeenCalled();
+
+    state.dialogs[0]?.onCancel?.();
+    expect(opened).toHaveBeenCalledExactlyOnceWith(new Set());
+    await request();
+    expect(state.dialogs).toHaveLength(2);
+  });
+
+  it("leaves threads that are already unpinned or settled alone", async () => {
+    const actions = useThreadListActions();
+    const pinnedAt = "2026-09-02T00:00:00.000Z";
+    const pinned = { ...second, pinnedAt, pinOrderKey: "b" };
+    state.shells = [first, pinned];
+    expect(await actions.unpinThreads([{ ...first, pinnedAt, pinOrderKey: "a" }, pinned])).toBe(1);
+    await readThreadUndoNotice()?.undo();
+    expect(state.requests.map(({ action, input }) => [action, input])).toEqual([
+      ["unpin", { threadId: "b" }],
+      ["pin", { threadId: "b", orderKey: "b" }],
+    ]);
+
+    state.requests = [];
+    state.shells = [{ ...first, settledOverride: "settled", settledAt: pinnedAt }];
+    expect(await actions.settleThreads([first])).toBe(0);
+    expect(state.requests).toEqual([]);
+    expect(readThreadUndoNotice()).toBeNull();
+  });
+
+  it("does not pin a thread again after a later snooze", async () => {
+    const actions = useThreadListActions();
+    const pinnedAt = "2026-09-02T00:00:00.000Z";
+    await actions.unpinThreads([
+      { ...first, pinnedAt, pinOrderKey: "a" },
+      { ...second, pinnedAt, pinOrderKey: "b" },
+    ]);
+    const unpinned = readThreadUndoNotice();
+    const held = Promise.withResolvers<void>();
+    state.heldActions.set("snooze:a", held.promise);
+    const snoozing = actions.snoozeThreads([first], "2099-01-02T00:00:00.000Z");
+    state.requests = [];
+    await unpinned?.undo();
+    expect(state.requests.map(({ action, input }) => [action, input.threadId])).toEqual([
+      ["pin", "b"],
+    ]);
+    held.resolve();
+    expect(await snoozing).toBe(1);
+  });
+
+  it("marks only finished threads it may change as unread", async () => {
+    const actions = useThreadListActions();
+    const latestRun = {
+      runId: RunId.make("run-done"),
+      status: "completed" as const,
+      requestedAt: "2026-06-01T23:50:00.000Z",
+      startedAt: "2026-06-01T23:50:00.000Z",
+      completedAt: "2026-06-01T23:55:00.000Z",
+      assistantMessageId: null,
+    };
+    const finished = { ...first, latestRun };
+    expect(await actions.markThreadsUnread([finished, second, { ...other, latestRun }])).toBe(1);
+    expect(state.requests.map(({ action, input }) => [action, input.threadId])).toEqual([
+      ["markUnread", "a"],
+    ]);
+    expect(state.alerts.map(({ title }) => title)).toEqual(["Could not mark thread unread"]);
+
+    state.failedAction = "markUnread";
+    expect(await actions.markThreadsUnread([finished])).toBe(0);
+    expect(state.alerts).toHaveLength(2);
   });
 
   it("limits deletion previews to successful threads in the confirming account", async () => {

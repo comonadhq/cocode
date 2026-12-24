@@ -12,7 +12,8 @@ import {
   type PreviewStreamInput,
   type PreviewStreamSelectMenu,
 } from "@cocode/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PreviewStreamHostSetup } from "@cocode/contracts/preview";
 import {
   useEffectEvent,
   useImperativeHandle,

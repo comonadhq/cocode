@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import type { ServerProviderDraft } from "@cocode/provider-core/server/snapshotProbe";

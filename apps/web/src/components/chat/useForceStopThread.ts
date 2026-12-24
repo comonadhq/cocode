@@ -2,7 +2,7 @@ import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useServerConfigs } from "../../state/entities";

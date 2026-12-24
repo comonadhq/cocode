@@ -1,4 +1,5 @@
-import type { EnvironmentId, FilesystemBrowseEntry } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { FilesystemBrowseEntry } from "@cocode/contracts/filesystem";
 import { mSource, msg, type M } from "gt-react-native";
 
 export const FOLDER_BROWSE_DEBOUNCE_MS = 250;

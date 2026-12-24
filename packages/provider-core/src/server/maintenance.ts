@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type * as Effect from "effect/Effect";
 
 export interface ProviderMaintenanceCapabilities {

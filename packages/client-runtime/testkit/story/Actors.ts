@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-  type ServerConfigStreamEvent,
-} from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@cocode/contracts/environment";
+import type { ServerConfigStreamEvent } from "@cocode/contracts/server";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

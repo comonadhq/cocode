@@ -1,9 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@cocode/contracts/environment";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -96,7 +94,6 @@ function RenameEnvironmentForm({
           </Label>
           <Input
             id="environment-label"
-            dir="auto"
             value={name}
             onChange={(event) =>
               setDraft(event.target.value === target.label ? null : event.target.value)

@@ -1,13 +1,17 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { providerSkillHasFile } from "@cocode/client-runtime/providerSkills";
+import {
+  pastedSecretReferenceFiles,
+  secretRequestPrivacyNote,
+} from "@cocode/client-runtime/secret-request";
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ComposerContextId } from "@cocode/contracts/composerContext";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useState } from "react";
-import type { EnvironmentId } from "@cocode/contracts";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@cocode/shared/composerContextReferences";
 import { resolveComposerChipRange } from "@cocode/shared/composerInlineTokens";
@@ -299,6 +303,11 @@ export function ComposerEditor({
           const path = composerMentionPath(selection.source, draft.context);
           if (path && onOpenMention) {
             onOpenMention(path);
+            return;
+          }
+          const [secret] = pastedSecretReferenceFiles(selection.source);
+          if (secret) {
+            Dialog.alert(secret.name, secretRequestPrivacyNote({ delivery: "file" }, m));
             return;
           }
           const model = enrichedModelReference(selection.source, models);

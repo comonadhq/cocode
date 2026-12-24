@@ -1,14 +1,16 @@
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+} from "@cocode/contracts/browserProfile";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  ThreadId,
   type PreviewListProfilesResult,
-} from "@cocode/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@cocode/contracts/preview";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -304,7 +306,7 @@ describe("PreviewView", () => {
     setup();
     const artifact = savedCapture(capture.kind);
     const attachFilesToThread = vi.fn(async (_threadRef: unknown, _files: File[]) => true);
-    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024 }));
+    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024, indirectRoute: null }));
     await using _screen = await renderWithComposer({ attachFilesToThread, attachmentLimitFor });
     await userEvent.click(page.getByRole("button", { name: capture.capture }));
     await expect.element(page.getByText(capture.saved)).toBeVisible();

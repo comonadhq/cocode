@@ -1,4 +1,4 @@
-import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts/environment";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, ToolActivityIcon } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ToolActivityIcon } from "@cocode/contracts/providerRuntime";
 import { useAtomValue } from "@effect/atom-react";
 import { createContext, type ReactNode, use, useMemo } from "react";
 
@@ -18,13 +19,15 @@ export function McpServerIconsProvider({
   readonly environmentId: EnvironmentId;
   readonly children: ReactNode;
 }) {
-  // A Labs feature: without the gateway, no client asks for icons at all.
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const gatewayOn =
-    config?.settings.mcpGatewayEnabled === true &&
-    config.environment.capabilities.mcpGatewayTools === true;
+  // Most environments have no servers, so they never ask.
+  const hasServers = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) =>
+      config?.environment.capabilities.mcpGatewayTools === true &&
+      Object.keys(config.settings.mcpServers).length > 0,
+  );
   const icons = useEnvironmentQuery(
-    gatewayOn ? serverEnvironment.mcpServerIcons({ environmentId, input: {} }) : null,
+    hasServers ? serverEnvironment.mcpServerIcons({ environmentId, input: {} }) : null,
   ).data?.icons;
   const byName = useMemo(
     () =>

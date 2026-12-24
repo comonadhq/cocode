@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { GitResolvePullRequestResult } from "@cocode/contracts";
+import type { GitResolvePullRequestResult } from "@cocode/contracts/git";
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";

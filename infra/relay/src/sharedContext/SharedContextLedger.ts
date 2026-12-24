@@ -14,7 +14,7 @@ import {
   IsoDateTime,
   NonNegativeInt,
   TrimmedNonEmptyString,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
 import type { RelayClientPrincipal } from "@cocode/contracts/relay";
 import {
   AccountId,

@@ -2,7 +2,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { SourceControlProviderError, SourceControlProviderKind } from "@cocode/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@cocode/contracts/sourceControl";
 import { CURSOR_ORIGIN_WEB_BASE_URL } from "../shared/definition.ts";
 import * as SourceControlProvider from "@cocode/source-control-core/server/SourceControlProvider";
 import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";

@@ -1,9 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentId,
-  PreviewTabId,
-  ThreadId,
-} from "@cocode/contracts";
+import { AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { PreviewTabId } from "@cocode/contracts/preview";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";

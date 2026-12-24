@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  HomeWidgetElement,
-  HomeWidgetId,
-  ThreadId,
-  type HomeWidget,
-} from "@cocode/contracts";
+import { EnvironmentId, HomeWidgetId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { HomeWidgetElement, type HomeWidget } from "@cocode/contracts/homeWidget";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 

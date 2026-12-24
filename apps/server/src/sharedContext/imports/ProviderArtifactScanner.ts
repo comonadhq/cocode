@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
-import { PositiveInt, type EnvironmentId } from "@cocode/contracts";
+import { PositiveInt, type EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { ArtifactKey, ContentDigest } from "@cocode/contracts/sharedContext";
 import type {
   AccountId,

@@ -1,15 +1,14 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { EnvironmentTheme, ThemeCssFields } from "@cocode/contracts/server";
 import {
   PublishedThemeWallpaperRevision,
   ThemeWallpaperAsset,
-  type EnvironmentId,
-  type EnvironmentTheme,
-  type ThemeCssFields,
-} from "@cocode/contracts";
+} from "@cocode/contracts/themeWallpaper";
 import { parseThemeCss } from "@cocode/shared/themeCss";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "./i18n/messages";

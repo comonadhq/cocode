@@ -4,10 +4,14 @@ import {
   type ConnectionCatalogEntry,
 } from "@cocode/client-runtime/connection";
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, ServerConfig, type ManagedPolicySummary } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import { ServerConfig } from "@cocode/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

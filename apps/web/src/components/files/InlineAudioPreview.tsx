@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId } from "@cocode/contracts";
+import type { AssetResource } from "@cocode/contracts/assets";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { use, useEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";

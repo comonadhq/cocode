@@ -6,10 +6,11 @@ import {
   AuthMcpAuthorizationRequest,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
-  EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
-  type ManagedPolicySummary,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -38,6 +39,8 @@ import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as AuthHttp from "./http.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 
 class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.auth)
@@ -1307,3 +1310,60 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
+
+it.effect(
+  "gives outside clients thread links that do not need CoCode Connect when a policy turns it off",
+  () => {
+    const layerPolicy = ManagedPolicy.layerTest({
+      schemaVersion: 1,
+      organization: "Example",
+      limits: { connect: false },
+    });
+    const layerPolicyAuth = McpClients.layer.pipe(
+      Layer.provideMerge(EnvironmentAuth.layer),
+      Layer.provide(layerPolicy),
+      Layer.provide(Sqlite.layerMemory),
+      Layer.provideMerge(ServerSecretStore.layer),
+      Layer.provideMerge(ServerEnvironment.layerIdentity),
+      Layer.provide(layerConfig),
+    );
+    return Effect.gen(function* () {
+      const clients = yield* McpClients.McpClients;
+      const authenticator = yield* McpHttpServer.McpClientAuthenticator;
+      const client = yield* clients.issueGrant({
+        label: "Script",
+        access: "full-access",
+        peerLink: false,
+        client: { deviceType: "bot" },
+        redirectHost: "localhost",
+        clientId: "client-1",
+      });
+      const scope = yield* authenticator.authenticate(
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1:39123/mcp", {
+            headers: { authorization: `Bearer ${client.token}` },
+          }),
+        ),
+      );
+      const link = McpInvocationContext.threadLinkFor(
+        requirePresent(scope),
+        ThreadId.make("thread-1"),
+      );
+      expect(link.startsWith("https://code.comonad.co.uk/")).toBe(false);
+    }).pipe(
+      Effect.provide(
+        McpOAuth.layerMcpClientAuthenticator.pipe(
+          Layer.provideMerge(layerPolicyAuth),
+          Layer.provideMerge(layerPolicy),
+          Layer.provideMerge(
+            Layer.succeed(ServerEnvironment.ServerEnvironment, {
+              getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+              getDescriptor: Effect.die("unused"),
+            }),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  },
+);

@@ -1,6 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { ChatAttachment } from "@cocode/contracts";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@cocode/shared/composerInlineTokens";

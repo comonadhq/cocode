@@ -3,7 +3,8 @@ import {
   providerSkillHasFile,
   type ProviderMentionSkill,
 } from "@cocode/client-runtime/providerSkills";
-import type { EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { formatProviderSkillDisplayName } from "@cocode/shared/inlineSkills";
 import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";

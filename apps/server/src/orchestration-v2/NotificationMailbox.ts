@@ -1,11 +1,11 @@
+import type { MessageId } from "@cocode/contracts/baseSchemas";
 import {
   latestProviderTurnForAttempt,
-  type MessageId,
+  withMessageSenderNote,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  withMessageSenderNote,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import type { ProviderAdapterSessionRuntime } from "@cocode/provider-core/server/ProviderAdapter";
 

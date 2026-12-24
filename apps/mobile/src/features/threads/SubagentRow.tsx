@@ -6,15 +6,14 @@ import {
 } from "@cocode/client-runtime/state/provider-instance-display";
 import { resolveSubagentMetadata } from "@cocode/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@cocode/client-runtime/state/thread-execution";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
 import type {
-  EnvironmentId,
-  OrchestrationProjectShell,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  ServerConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";

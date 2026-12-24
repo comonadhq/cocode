@@ -2,8 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { getTerminalLabel } from "@cocode/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";

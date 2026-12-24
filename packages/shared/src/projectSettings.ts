@@ -1,26 +1,30 @@
+import type {
+  DisabledSkills,
+  DisabledSkillsProjectOverride,
+  McpServerConfig,
+  McpServerProjectOverrides,
+  McpServers,
+} from "@cocode/contracts/agentTools";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import {
-  type DisabledSkills,
-  type DisabledSkillsProjectOverride,
-  type McpServerConfig,
-  type McpServerProjectOverrides,
-  type McpServers,
-  type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
-  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectFileBackedSettingKey,
-  type ProjectId,
+  type ResolvedServerSettings,
+  type CoCodeProjectFile,
+} from "@cocode/contracts/cocodeProjectFile";
+import type { ThreadEnvMode } from "@cocode/contracts/environment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import {
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
-  type ResolvedServerSettings,
   type ServerSettings,
-  type CoCodeProjectFile,
-  type ThreadEnvMode,
   type WorktreeCleanupRules,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import { readCustomModelEntries } from "./model.ts";
-import { normalizeProjectPathForComparison } from "./path.ts";
+import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
 
 export type ProjectSettingSource = "environment" | "project" | "cocode.json";
@@ -159,11 +163,14 @@ function resolveProjectOverrides(
       continue;
     }
     if (
-      (key === "textGenerationModelSelection" || key === "defaultModelSelection") &&
+      (key === "textGenerationModelSelection" ||
+        key === "sourceControlWriterModelSelection" ||
+        key === "reviewGuideModelSelection" ||
+        key === "defaultModelSelection") &&
       value !== undefined &&
       value !== null &&
       !(
-        key === "textGenerationModelSelection"
+        key === "textGenerationModelSelection" || key === "sourceControlWriterModelSelection"
           ? resolveTextGenerationSelectionEnabled
           : resolveProjectProviderInstanceEnabled
       )(settings, projectId, (value as ModelSelection).instanceId)
@@ -256,7 +263,7 @@ export function resolveNewThreadEnvMode(input: {
   }
   const root = normalizeProjectPathForComparison(input.newProjectsRoot);
   const folder = normalizeProjectPathForComparison(input.workspaceRoot);
-  const separator = root.includes("\\") ? "\\" : "/";
+  const separator = isWindowsAbsolutePath(root) ? "\\" : "/";
   const prefix = root.endsWith(separator) ? root : `${root}${separator}`;
   const isNewProjectFolder =
     folder.startsWith(prefix) &&

@@ -1,15 +1,13 @@
+import type { ProviderSessionId, ProviderThreadId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
-  ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { modelSelectionsEqual } from "@cocode/shared/model";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 

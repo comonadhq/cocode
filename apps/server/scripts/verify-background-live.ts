@@ -12,18 +12,17 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Socket } from "effect/socket";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import * as Socket from "effect/socket/Socket";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import { CommandId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_HEADER,
-  CommandId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  WsRpcGroup,
-  type OrchestrationV2ThreadProjection,
-} from "@cocode/contracts";
+} from "@cocode/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { WsRpcGroup } from "@cocode/contracts/rpc";
 
 const { values } = NodeUtil.parseArgs({
   options: {

@@ -6,11 +6,9 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@cocode/shared/composerContextReferences";
-import {
-  type ModelSelection,
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@cocode/contracts";
+import { repositoryGroupingKeyOf } from "@cocode/contracts/environment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { trimMessageText } from "@cocode/shared/model";
 import {
   buildNewThreadLink,

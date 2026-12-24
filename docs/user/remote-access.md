@@ -4,7 +4,7 @@ Drive CoCode from your phone, browser (`code.comonad.co.uk`), or another desktop
 
 ## CoCode Connect (recommended)
 
-CoCode Connect links your host to your other devices without router port-forwarding.
+CoCode Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster. This needs no setup. On desktop, a direct connection also allows [larger attachments](./composer.md#attach-files).
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **CoCode Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `cocode up` (or `cocode connect` / `cocode up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `cocode status [--json]`.
@@ -17,6 +17,12 @@ CoCode Connect links your host to your other devices without router port-forward
 3. Compare the code with the one shown on the host. Select **Add machine** when the codes match.
 
 Use `cocode connect request status` to see the request status on the host. Use `cocode connect request cancel` to withdraw it.
+
+The CoCode desktop app also shows a notification when a machine asks to join. Click it to review the request. The machine supplies its own name, so only select **Add machine** if the code matches the one on the host.
+
+Closing the notification, selecting **Not now**, or rejecting a request mutes join notifications for this account on this desktop for 24 hours. Requests made during that time stay silent. To turn off these notifications, go to **Settings → General → Notifications → CoCode Connect join requests**.
+
+Requests last up to 7 days and can expire earlier if the list fills up. If your request disappears before you approve it, run the command again and compare the new code.
 
 ### Require approval for new devices
 
@@ -31,9 +37,12 @@ By default, any device signed into your CoCode Connect account can connect. Turn
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode learns LAN and Tailscale routes from any host that has CoCode Connect or network access on. It reconnects over the route that worked last, then moves to a higher-priority route once that one is connected, so switching never interrupts your session. Reorder or add routes in **Settings → Environments** (**Add route**).
 
 ### Keep a route working during a Connect outage
+
+Routes that CoCode finds for a machine you added through CoCode Connect still sign in through Connect.
+They stop working within an hour if Connect is unreachable. Pair a route directly to make it independent.
 
 While connected through CoCode Connect, open **Settings → Environments → Routes** for the machine.
 Choose **Pair directly** beside a LAN or Tailscale address that CoCode found.
@@ -101,9 +110,8 @@ This installs an AppArmor profile for Chrome's sandbox plus missing libraries an
 
 Link two CoCode machines so agents on one can launch, message, delegate to, and manage threads on the other.
 
-1. Enable **Settings → Labs → Linked environments** on **both** machines (or `"linkedEnvironmentsEnabled": true` in `userdata/settings.json`).
-2. On the source machine, open **Settings → Environments → Linked environments → Link** (or drag from one machine's `+` to another on the Environments map, or run `cocode environment link <address> --pairing-code <code> --access <mode>`). Use **Link several…** or `--from <file>` for batch linking.
-3. Links are one-way (tick **Also link … back** for two-way) and do not chain. Links expire after 30 days of inactivity and can be revoked in **Settings → Outside agents**, **Settings → Sharing & access**, or **Forget**.
+1. On the source machine, open **Settings → Environments → Linked environments → Link** (or drag from one machine's `+` to another on the Environments map, or run `cocode environment link <address> --pairing-code <code> --access <mode>`). Use **Link several…** or `--from <file>` for batch linking.
+2. Links are one-way (tick **Also link … back** for two-way) and do not chain. Links expire after 30 days of inactivity and can be revoked in **Settings → Outside agents**, **Settings → Sharing & access**, or **Forget**.
 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.

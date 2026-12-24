@@ -1,4 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES, type ProviderDriverKind } from "@cocode/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@cocode/contracts/model";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import * as Predicate from "effect/Predicate";
 import * as SqlError from "effect/sql/SqlError";
 

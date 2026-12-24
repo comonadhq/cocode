@@ -1,9 +1,7 @@
-import {
-  AuthFilesystemReadScope,
-  FILESYSTEM_METADATA_PATH_MAX_LENGTH,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthFilesystemReadScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import { FILESYSTEM_METADATA_PATH_MAX_LENGTH } from "@cocode/contracts/filesystem";
 import {
   joinPath,
   parseFileUrlHref,

@@ -8,12 +8,14 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { createDevRunnerEnv, resolveModePortOffsets, runDevRunnerWithInput } from "./dev-runner.ts";
 
@@ -69,6 +71,28 @@ const devServerInput = {
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
+    it.effect.each(["dev", "dev:web", "dev:desktop"] as const)(
+      "pins Vite to the host of the URL it announces in %s mode",
+      (mode) =>
+        Effect.gen(function* () {
+          const env = yield* createDevRunnerEnv({
+            mode,
+            baseEnv: { COCODE_DEV_WEB_HOST: "::1" },
+            serverOffset: 0,
+            webOffset: 0,
+            cocodeHome: undefined,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          });
+          assert.equal(env.COCODE_DEV_WEB_HOST, "127.0.0.1");
+          assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:5733");
+        }),
+    );
+
     it.effect.each(["dev", "dev:web"] as const)(
       "leaves the client backend URLs unset in %s mode",
       (mode) =>
@@ -170,6 +194,67 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("~/.cocode"), undefined);
         assert.equal(yield* homeFor("/home/dev/.cocode/"), undefined);
       }),
+    );
+
+    it.effect.each([
+      { built: "release", cargoFails: false, expectBuild: false },
+      { built: "debug", cargoFails: false, expectBuild: false },
+      { built: undefined, cargoFails: false, expectBuild: true },
+      { built: undefined, cargoFails: true, expectBuild: true },
+    ] as const)(
+      "builds the resource monitor only when it is missing: built=$built cargoFails=$cargoFails",
+      ({ built, cargoFails, expectBuild }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const spawned: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
+            [];
+          const warnings: Array<string> = [];
+          const spawnerLayer = Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              if (command._tag !== "StandardCommand") return Effect.die("Unexpected pipeline");
+              spawned.push({ command: command.command, args: command.args.map(String) });
+              return Effect.succeed(
+                mockProcess(command.command === "cargo" && cargoFails ? 101 : 0),
+              );
+            }),
+          );
+
+          yield* runDevRunnerWithInput(devServerInput).pipe(
+            Effect.provide([
+              emptyConfigLayer,
+              netServiceLayer,
+              spawnerLayer,
+              Logger.layer([
+                Logger.make((options) => {
+                  if (options.logLevel === "Warn") warnings.push(String(options.message));
+                }),
+              ]),
+            ]),
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              exists: (file) =>
+                NodePath.basename(file) === "cocode-resource-monitor"
+                  ? Effect.succeed(
+                      built !== undefined && NodePath.basename(NodePath.dirname(file)) === built,
+                    )
+                  : fs.exists(file),
+            }),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.scoped,
+          );
+
+          const cargo = spawned.filter((spawn) => spawn.command === "cargo");
+          assert.lengthOf(cargo, expectBuild ? 1 : 0);
+          if (expectBuild) {
+            assert.includeMembers([...(cargo[0]?.args ?? [])], ["build", "--locked", "--release"]);
+          }
+          assert.deepEqual(
+            warnings.map((warning) => warning.includes("vp run build:resource-monitor")),
+            cargoFails ? [true] : [],
+          );
+          assert.equal(spawned.at(-1)?.command, "vp");
+        }),
     );
 
     // A shared origin means a remote browser, where unbundled dev's
@@ -286,12 +371,19 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         }),
       );
 
-      // Node resolves localhost to ::1 first, so a 127.0.0.1 target can miss the backend.
-      it.effect("--built --host localhost keeps the backend's localhost name", () =>
+      it.effect("--built --host :: targets the IPv6 loopback a v6-only wildcard answers on", () =>
+        Effect.gen(function* () {
+          const { env, tailscaleCalls } = yield* shareSpawned({ built: true, host: "::" });
+          const serve = tailscaleCalls.find((args) => args.includes("--bg"));
+          assert.equal(serve?.at(-1), `http://[::1]:${env?.COCODE_PORT}`);
+        }),
+      );
+
+      it.effect("--built --host localhost targets the backend's numeric loopback", () =>
         Effect.gen(function* () {
           const { env, tailscaleCalls } = yield* shareSpawned({ built: true, host: "localhost" });
           const serve = tailscaleCalls.find((args) => args.includes("--bg"));
-          assert.equal(serve?.at(-1), `http://localhost:${env?.COCODE_PORT}`);
+          assert.equal(serve?.at(-1), `http://127.0.0.1:${env?.COCODE_PORT}`);
         }),
       );
 
@@ -302,7 +394,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           assert.notInclude(vpArgs, "dev:built");
           assert.equal(env?.COCODE_BUNDLED_DEV, "1");
           const serve = tailscaleCalls.find((args) => args.includes("--bg"));
-          assert.equal(serve?.at(-1), `http://localhost:${env?.PORT}`);
+          assert.equal(serve?.at(-1), `http://127.0.0.1:${env?.PORT}`);
         }),
       );
     });

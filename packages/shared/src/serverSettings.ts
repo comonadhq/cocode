@@ -1,33 +1,38 @@
-import type { ModelPreferences } from "@cocode/contracts/settings";
+import type { McpServerName, McpServerProjectOverride } from "@cocode/contracts/agentTools";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  DEFAULT_TEXT_GENERATION_MODEL,
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+} from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@cocode/contracts/providerInstance";
+import {
+  isProviderAvailable,
+  isProviderCheckoutInvestigationCapable,
+  isProviderTextGenerationCapable,
+  type ServerProvider,
+} from "@cocode/contracts/server";
 import {
   canDisableAgentMcpServer,
   canDismissMcpSignIn,
   codexMcpToolApprovalKey,
-  DEFAULT_MODEL_BY_PROVIDER,
-  DEFAULT_TEXT_GENERATION_MODEL,
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   globalIdleCompaction,
   type IdleCompactionMode,
-  isProviderAvailable,
-  isProviderCheckoutInvestigationCapable,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
-  isProviderTextGenerationCapable,
-  type McpServerName,
-  type McpServerProjectOverride,
-  type ModelSelection,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
   ServerSettings,
   type ServerSettingsPatch,
   withIdleCompaction,
-} from "@cocode/contracts";
+  type ModelPreferences,
+} from "@cocode/contracts/settings";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -413,6 +418,11 @@ export function setProjectMcpServer(
   };
 }
 
+function setMembership(names: readonly string[], name: string, include: boolean) {
+  if (names.includes(name) === include) return names;
+  return include ? [...names, name] : names.filter((entry) => entry !== name);
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -444,6 +454,7 @@ export function applyServerSettingsPatch(
     setAgentMcpServerOff,
     setAgentMcpServerDisabled,
     setMcpSignInNoticeDismissed,
+    setMcpServerEager,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -563,11 +574,7 @@ export function applyServerSettingsPatch(
   let disabledAgentMcpServers = next.disabledAgentMcpServers;
   if (setAgentMcpServerOff !== undefined) {
     const { name, off } = setAgentMcpServerOff;
-    if (disabledAgentMcpServers.includes(name) !== off) {
-      disabledAgentMcpServers = off
-        ? [...disabledAgentMcpServers, name]
-        : disabledAgentMcpServers.filter((entry) => entry !== name);
-    }
+    disabledAgentMcpServers = setMembership(disabledAgentMcpServers, name, off);
   }
   if (setAgentMcpServerDisabled !== undefined) {
     const { server, disabled: off } = setAgentMcpServerDisabled;
@@ -580,6 +587,9 @@ export function applyServerSettingsPatch(
     ...next,
     dismissedMcpSignIns,
     disabledAgentMcpServers,
+    eagerMcpServers: setMcpServerEager
+      ? setMembership(next.eagerMcpServers, setMcpServerEager.name, setMcpServerEager.eager)
+      : next.eagerMcpServers,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

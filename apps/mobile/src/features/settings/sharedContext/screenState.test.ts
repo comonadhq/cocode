@@ -9,7 +9,7 @@ import {
   createManagedRelaySession,
   managedRelaySessionAtom,
 } from "@cocode/client-runtime/relay";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   AccountQueryResult,
   BATCH_CONTROL_ITEM_LIMIT,
@@ -35,7 +35,9 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

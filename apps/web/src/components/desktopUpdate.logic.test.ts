@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { DesktopUpdateState } from "@cocode/contracts";
+import type { DesktopUpdateState } from "@cocode/contracts/ipc";
 
 import {
   getDesktopUpdateActionError,
@@ -94,6 +94,21 @@ describe("desktop update button state", () => {
     const result = await install;
     expect(getDesktopUpdateActionError(result)).toBe("OSStatus error -60006.");
     expect(listeners.size).toBe(0);
+  });
+
+  it("asks the desktop to install only the version the user confirmed", async () => {
+    const requested: Array<string | undefined> = [];
+    await installDesktopUpdate(
+      {
+        onUpdateState: () => () => {},
+        installUpdate: async (expectedVersion) => {
+          requested.push(expectedVersion);
+          return { accepted: false, completed: false, state: baseState };
+        },
+      },
+      "1.1.0",
+    );
+    expect(requested).toEqual(["1.1.0"]);
   });
 
   it("prefers a newly available release over a stale downloaded version", () => {

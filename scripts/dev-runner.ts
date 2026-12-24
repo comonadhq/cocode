@@ -17,8 +17,10 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
-import { ChildProcess } from "effect/process";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
 
 import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-memory-limit.ts";
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
@@ -32,6 +34,7 @@ const BASE_WEB_PORT = 5733;
 const MAX_HASH_OFFSET = 3000;
 const MAX_PORT = 65535;
 const DESKTOP_DEV_LOOPBACK_HOST = "127.0.0.1";
+const DEV_WEB_LOOPBACK_HOST = "127.0.0.1";
 // Browsers block these ports before networking even when curl accepts them.
 // https://fetch.spec.whatwg.org/#port-blocking
 const FETCH_BAD_PORTS = new Set([
@@ -62,11 +65,10 @@ export function isProxiableBindHost(host: string): boolean {
   );
 }
 
-function sharedBackendTargetHost(host: string | undefined): string {
-  const normalized = host?.trim() ?? "";
-  if (normalized === "::1" || normalized === "[::1]") return "[::1]";
-  if (normalized === "localhost") return "localhost";
-  return "127.0.0.1";
+function backendLoopbackHost(host: string | undefined): string {
+  const normalized = host?.trim().replace(/^\[|\]$/gu, "") ?? "";
+  // An OS with bindv6only answers a `::` wildcard only on ::1.
+  return normalized === "::1" || normalized === "::" ? "[::1]" : "127.0.0.1";
 }
 
 export const DEFAULT_COCODE_HOME = Effect.map(Effect.service(Path.Path), (path) =>
@@ -190,7 +192,7 @@ export class DevRunnerHostNotProxiableError extends Schema.TaggedError<DevRunner
   },
 ) {
   override get message(): string {
-    return `--host ${this.host} cannot be combined with ${this.mode}: single-origin browser dev proxies the backend at localhost, and a backend bound only to ${this.host} leaves localhost unanswered, so every proxied request fails. Use a wildcard (0.0.0.0 or ::) to serve that interface and loopback together, or --share for remote access.`;
+    return `--host ${this.host} cannot be combined with ${this.mode}: single-origin browser dev proxies the backend over loopback, and a backend bound only to ${this.host} leaves loopback unanswered, so every proxied request fails. Use a wildcard (0.0.0.0 or ::) to serve that interface and loopback together, or --share for remote access.`;
   }
 }
 
@@ -326,9 +328,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   const output: NodeJS.ProcessEnv = {
     ...baseEnv,
     PORT: String(webPort),
-    VITE_DEV_SERVER_URL:
-      devUrl?.toString() ??
-      `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
+    COCODE_DEV_WEB_HOST: DEV_WEB_LOOPBACK_HOST,
+    VITE_DEV_SERVER_URL: devUrl?.toString() ?? `http://${DEV_WEB_LOOPBACK_HOST}:${webPort}`,
   };
 
   const path = yield* Path.Path;
@@ -363,8 +364,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       // single-origin mode.
       output.COCODE_SINGLE_ORIGIN_DEV = "1";
     } else {
-      output.VITE_HTTP_URL = `http://localhost:${serverPort}`;
-      output.VITE_WS_URL = `ws://localhost:${serverPort}`;
+      output.VITE_HTTP_URL = `http://${backendLoopbackHost(host)}:${serverPort}`;
+      output.VITE_WS_URL = `ws://${backendLoopbackHost(host)}:${serverPort}`;
       delete output.COCODE_SINGLE_ORIGIN_DEV;
     }
   } else {
@@ -639,11 +640,6 @@ const runRepoScript = Effect.fn("dev-runner.runRepoScript")(function* (
   }
 });
 
-/**
- * The first start in a worktree seeds its empty database from the live install
- * and warms the web dependency cache. Each step checks for its own output, so
- * later starts skip it.
- */
 const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (input: {
   readonly mode: DevMode;
   readonly seed: boolean;
@@ -691,6 +687,41 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   }
 
   const repoRoot = path.dirname(import.meta.dirname);
+  if (input.mode !== "dev:web") {
+    const crate = path.join(repoRoot, "native/resource-monitor");
+    const binary =
+      (yield* HostProcess.Platform) === "win32"
+        ? "cocode-resource-monitor.exe"
+        : "cocode-resource-monitor";
+    if (
+      !(yield* exists(path.join(crate, "target/release", binary))) &&
+      !(yield* exists(path.join(crate, "target/debug", binary)))
+    ) {
+      yield* Effect.logInfo("[dev-runner] building the resource monitor (first start only).");
+      const exitCode = yield* ChildProcess.make(
+        "cargo",
+        ["build", "--locked", "--release", "--manifest-path", path.join(crate, "Cargo.toml")],
+        {
+          cwd: repoRoot,
+          stdin: "ignore",
+          stdout: "inherit",
+          stderr: "inherit",
+          env: input.env,
+          extendEnv: false,
+        },
+      ).pipe(
+        Effect.flatMap((child) => child.exitCode),
+        Effect.scoped,
+        Effect.orElseSucceed(() => -1),
+      );
+      if (exitCode !== 0) {
+        yield* Effect.logWarning(
+          "[dev-runner] could not build the resource monitor; starting without process telemetry. Install Rust and run `vp run build:resource-monitor`.",
+        );
+      }
+    }
+  }
+
   if (
     input.mode !== "dev:server" &&
     !(yield* exists(path.join(repoRoot, "apps/web/node_modules/.vite/deps/_metadata.json")))
@@ -829,7 +860,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
           ? {
               localTarget: {
                 port: Number(env.COCODE_PORT),
-                host: sharedBackendTargetHost(input.host),
+                host: backendLoopbackHost(input.host),
               },
             }
           : {}),

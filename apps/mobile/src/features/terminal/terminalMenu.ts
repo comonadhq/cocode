@@ -1,5 +1,6 @@
 import { type KnownTerminalSession } from "@cocode/client-runtime/state/terminal";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@cocode/contracts";
+import type { ProjectScript } from "@cocode/contracts/project";
+import { DEFAULT_TERMINAL_ID } from "@cocode/contracts/terminal";
 import { fileBasename, isWindowsAbsolutePath } from "@cocode/shared/path";
 import { projectScriptMenuLabel } from "@cocode/shared/projectScriptsCopy";
 import { nextTerminalId } from "@cocode/shared/terminalLabels";

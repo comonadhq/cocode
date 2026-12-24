@@ -61,10 +61,22 @@ describe("resolveCoCodeMcpSummaryAction", () => {
     expect(resolveCoCodeMcpSummaryAction("cocode_thread_configure", {})).toBe(
       "thread-configuration",
     );
+    expect(
+      resolveCoCodeMcpSummaryAction("cocode_thread_configure", {
+        toolName: "cocode_thread_configure",
+        args: { modelSelection: { provider: "codex", model: "gpt-5" } },
+      }),
+    ).toBe("thread-configure");
     expect(resolveCoCodeMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );
     expect(resolveCoCodeMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
+    expect(resolveCoCodeMcpSummaryAction("pull_request_list", { query: " " })).toBe(
+      "list-repo-prs",
+    );
+    for (const input of [{ query: "fix login" }, { args: { query: "fix login" } }]) {
+      expect(resolveCoCodeMcpSummaryAction("pull_request_list", input)).toBe("search-repo-prs");
+    }
     expect(resolveCoCodeMcpSummaryAction("cocode_shared_context_retrieve", {})).toBe(
       "shared-context-retrieve",
     );

@@ -1,5 +1,5 @@
 import { rankComposerModelMentions } from "@cocode/client-runtime/composer-model-mentions";
-import type { ProviderInstanceId } from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";

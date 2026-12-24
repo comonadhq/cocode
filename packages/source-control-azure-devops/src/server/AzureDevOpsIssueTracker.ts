@@ -17,7 +17,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

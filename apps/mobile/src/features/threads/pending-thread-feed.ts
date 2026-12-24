@@ -1,13 +1,10 @@
-import {
-  isCompactionCommandMessage,
-  type ChatAttachment,
-  type MessageId,
-  type RunId,
-  type ThreadGuestMessage,
-  type ThreadGuestShare,
-} from "@cocode/contracts";
+import type { MessageId, RunId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ThreadGuestMessage, ThreadGuestShare } from "@cocode/contracts/guestShare";
+import { isCompactionCommandMessage } from "@cocode/contracts/orchestrationV2";
 import {
   LIVE_ACTIVITY_ROW_ID,
+  terminalAnswerIds,
   type ThreadFeedEntry,
 } from "@cocode/client-runtime/work-log/thread-feed";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -136,6 +133,7 @@ export function appendPendingTurnRows(
 function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
+      return row.message.runId === null || row.message.runId === runId;
     case "thinking":
     case "pending-fold":
     case "html-render":
@@ -171,7 +169,11 @@ export function deriveQuestionRoundMessageId(
   waitsOnUser: boolean,
 ): MessageId | null {
   if (!waitsOnUser) return null;
-  const answerIndex = presentedFeed.findLastIndex((entry) => entry.type === "message");
+  const answers = terminalAnswerIds(presentedFeed.filter((entry) => entry.type === "message"));
+  const answerIndex = presentedFeed.findLastIndex(
+    (entry) =>
+      entry.type === "message" && (entry.message.role === "user" || answers.has(entry.message.id)),
+  );
   const answer = presentedFeed[answerIndex];
   if (
     answer?.type !== "message" ||
@@ -205,13 +207,10 @@ export function createThreadFeedGrouping() {
       readonly failedRunIds?: ReadonlySet<RunId>;
     },
   ): ReadonlyArray<GroupedThreadFeedRow> => {
-    // Folding can hide the last answer. Only that answer owns the run's footer.
-    const lastAnswer = new Map<RunId, string>();
-    for (const entry of options.unfoldedFeed ?? feed) {
-      if (entry.type === "message" && entry.message.role === "assistant" && entry.message.runId) {
-        lastAnswer.set(entry.message.runId, entry.message.id);
-      }
-    }
+    // Folding can hide the last answer. Only that answer owns the response's footer.
+    const terminalAnswers = terminalAnswerIds(
+      options.unfoldedFeed ?? feed.filter((entry) => entry.type === "message"),
+    );
     const groupingMessage = (index: number) => {
       const entry = feed[index];
       return entry?.type === "message" &&
@@ -233,9 +232,11 @@ export function createThreadFeedGrouping() {
             );
       const assistant =
         entry.type === "message" && entry.message.role === "assistant" ? entry.message : null;
-      const terminalAssistant =
-        !!assistant?.runId && lastAnswer.get(assistant.runId) === assistant.id;
-      const failedRun = terminalAssistant && options.failedRunIds?.has(assistant.runId) === true;
+      const terminalAssistant = assistant !== null && terminalAnswers.has(assistant.id);
+      const failedRun =
+        terminalAssistant &&
+        assistant.runId !== null &&
+        options.failedRunIds?.has(assistant.runId) === true;
       const previous = rows.get(entry);
       if (
         previous?.terminalAssistant === terminalAssistant &&

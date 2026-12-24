@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   LinkGeneration,
   RECORD_IDS_LIMIT,

@@ -12,9 +12,9 @@ import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthStandardClientScopes,
-  EnvironmentId,
-  ServerConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ServerConfig } from "@cocode/contracts/server";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
 import { GoTrueClient, type Session } from "@supabase/supabase-js";
@@ -25,7 +25,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

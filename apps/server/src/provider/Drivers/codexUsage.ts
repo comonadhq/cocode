@@ -1,6 +1,7 @@
 import { ServerConfig } from "../../config.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
-import type { CodexSettings } from "@cocode/contracts";
+import type { CodexSettings } from "@cocode/contracts/settings";
+import type { UsageTokenTotals } from "@cocode/contracts/usage";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -12,7 +13,6 @@ import {
   type UsageRecord,
   type UsageSpeed,
 } from "@cocode/provider-core/server/usage";
-import type { UsageTokenTotals } from "@cocode/contracts";
 
 import * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { resolveCodexHomeLayout } from "./CodexHomeLayout.ts";

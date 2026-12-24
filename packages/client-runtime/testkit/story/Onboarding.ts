@@ -1,4 +1,5 @@
-import { EnvironmentId, type DesktopSshEnvironmentTarget } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DesktopSshEnvironmentTarget } from "@cocode/contracts/ipc";
 import { expect } from "@effect/vitest";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

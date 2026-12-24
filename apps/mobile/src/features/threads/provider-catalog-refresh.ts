@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import {

@@ -1,6 +1,7 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

@@ -1,11 +1,8 @@
-import {
-  type ManagedPolicySummary,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { groupWelcomeAgents, welcomeOffersPhone } from "./welcomePage.logic";

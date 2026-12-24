@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { DEFAULT_TERMINAL_ID, ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
+import { DEFAULT_TERMINAL_ID } from "@cocode/contracts/terminal";
 import type { PtyExitEvent } from "@cocode/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as Deferred from "effect/Deferred";

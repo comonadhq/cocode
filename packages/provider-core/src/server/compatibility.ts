@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProviderCompatibilityAdvisory } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProviderCompatibilityAdvisory } from "@cocode/contracts/server";
 import * as Effect from "effect/Effect";
 
 /** Rates a detected provider version against the host's compatibility policy. */

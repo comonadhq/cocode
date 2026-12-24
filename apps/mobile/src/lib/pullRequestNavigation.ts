@@ -2,7 +2,8 @@ import { parsePullRequestAnchor } from "@cocode/shared/pullRequestAnchor";
 import { resolveChangeRequestLinkTarget } from "@cocode/client-runtime/change-request-links";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, type IssueRef } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { IssueRef } from "@cocode/contracts/issue";
 
 /** The PullRequest route for a change request link from a project, or null for the browser. */
 export function nativePullRequestDestination(

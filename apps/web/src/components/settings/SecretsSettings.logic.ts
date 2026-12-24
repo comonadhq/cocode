@@ -1,21 +1,24 @@
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@cocode/contracts/device";
 import {
-  CLOUD_SPEECH_LABELS,
-  CloudSpeechProvider,
-  EasDeviceHostConfig,
-  isSecretReference,
-  secretReferencesInSettings,
   type ServerSettings,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
+import {
+  isSecretReference,
+  secretReferencesInSettings,
+} from "@cocode/contracts/settingsSecretValue";
+import { CLOUD_SPEECH_LABELS, CloudSpeechProvider } from "@cocode/contracts/speech";
 import { getProviderClient } from "@cocode/client-runtime/provider-clients";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
-import { deriveProviderSettingsFields, type SettingsFormDefinition } from "./ProviderSettingsForm";
+import {
+  deriveProviderSettingsFields,
+  type SettingsFormDefinition,
+} from "@cocode/client-runtime/provider-settings-form";
 
 type SecretUseSettings = Pick<
   ServerSettings,

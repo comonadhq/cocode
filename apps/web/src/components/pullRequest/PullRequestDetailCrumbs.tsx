@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { type M, useMessages, T, useGT, select } from "gt-react";

@@ -11,7 +11,7 @@ import {
   importControl,
   matchingImportGrant,
 } from "./sharedContextLocal.ts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ControlReceipt, ImportGrant } from "@cocode/contracts/sharedContext";
 
 const preview = Schema.decodeSync(SharedContextPreviewResult)({

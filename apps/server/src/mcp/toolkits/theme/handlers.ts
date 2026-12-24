@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@cocode/contracts";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
   SIDEBAR_ROW_LAYOUT_GUIDE,

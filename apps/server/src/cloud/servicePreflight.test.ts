@@ -8,7 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { hostShellWord } from "../cli/invocation.ts";
@@ -21,6 +21,7 @@ import {
 } from "../persistence/Migrations.ts";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { BOOT_SERVICE_LAUNCHD_LABEL } from "./bootService.ts";
 import { runServicePreflight, runStagedServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
@@ -107,6 +108,26 @@ it.each([
 
   expect(result.status).toBe(status);
   if (result.status === "blocked") expect(result.reason).toContain("`cocode update --yes`");
+});
+
+it.each([
+  ["0.1.17", "blocked"],
+  ["0.1.29", "blocked"],
+  ["0.1.30", "ready"],
+  ["0.1.33", "ready"],
+  [null, "blocked"],
+] as const)("a remote update under the %s launcher is %s", (runningLauncherVersion, status) => {
+  const result = runServicePreflight({
+    databasePath: "/missing/state.sqlite",
+    launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+    trial: { ...noMemory, platform: "darwin", runningLauncherVersion },
+    version: "9.8.7",
+  });
+
+  expect(result.status).toBe(status);
+  if (result.status === "blocked") {
+    expect(result.reason).toContain(`launchctl bootout gui/$(id -u)/${BOOT_SERVICE_LAUNCHD_LABEL}`);
+  }
 });
 
 const makeDatabase = Effect.fn("makeDatabase")(function* () {
@@ -200,15 +221,14 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       const home = path.resolve("/home/me");
       const baseDir = path.join(home, directory);
       const databasePath = path.join(baseDir, "userdata", file);
-      const { reason } = yield* askPreflight(
+      const { reason, version } = yield* askPreflight(
         databasePath,
         JSON.stringify({ ...launcher, update: timedOut }),
         {},
       ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
       const word = hostShellWord(yield* HostProcess.Platform, baseDir);
-      const option = directory === ".cocode" ? "" : ` --base-dir ${word}`;
       expect(reason).toContain(`copy ${databasePath} and any -wal and -shm files`);
-      expect(reason).toContain(`\`cocode update --yes${option}\``);
+      expect(reason).toContain(`\`cocode update ${version} --yes --base-dir ${word}\``);
     }),
   );
 

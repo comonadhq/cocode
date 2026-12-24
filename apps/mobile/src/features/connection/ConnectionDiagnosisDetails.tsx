@@ -9,9 +9,9 @@ import {
   presentConnectionDiagnosis,
   type EnvironmentPresentation,
 } from "@cocode/client-runtime/connection";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import Constants from "expo-constants";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 

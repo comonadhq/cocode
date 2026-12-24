@@ -105,9 +105,9 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "list relay-managed environments",
   "list relay MCP client snapshots",
   "list relay client devices",
-  "list relay host requests",
-  "approve relay host request",
-  "reject relay host request",
+  "load machine requests",
+  "add the machine",
+  "reject the machine",
   "create relay environment link challenge",
   "link relay environment",
   "unlink relay environment",
@@ -125,9 +125,9 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay environment listing",
   "Relay MCP client listing",
   "Relay client device listing",
-  "Relay host request listing",
-  "Relay host request approval",
-  "Relay host request rejection",
+  "Loading machine requests",
+  "Adding the machine",
+  "Rejecting the machine",
   "Relay environment link challenge",
   "Relay environment linking",
   "Relay environment unlinking",
@@ -1009,7 +1009,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         .listHostRequests({ headers: bearerHeaders(input.userAccessToken) })
         .pipe(
           Effect.map((response) => response.requests),
-          Effect.mapError(relayRequestError("list relay host requests")),
+          Effect.mapError(relayRequestError("load machine requests")),
           Effect.catchIf(
             (error) =>
               error._tag === "ManagedRelayRequestFailedError" &&
@@ -1017,7 +1017,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
               error.relayError === undefined,
             () => Effect.succeed([]),
           ),
-          timeoutRelayRequest("Relay host request listing"),
+          timeoutRelayRequest("Loading machine requests"),
         );
     }, Effect.withSpan("clientRuntime.managedRelay.listHostRequests")),
     approveHostRequest: Effect.fnUntraced(function* (input) {
@@ -1028,8 +1028,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           payload: { hostKeyThumbprint: input.hostKeyThumbprint },
         })
         .pipe(
-          Effect.mapError(relayRequestError("approve relay host request")),
-          timeoutRelayRequest("Relay host request approval"),
+          Effect.mapError(relayRequestError("add the machine")),
+          timeoutRelayRequest("Adding the machine"),
         );
     }, Effect.withSpan("clientRuntime.managedRelay.approveHostRequest")),
     rejectHostRequest: Effect.fnUntraced(function* (input) {
@@ -1039,8 +1039,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           params: { requestId: input.requestId },
         })
         .pipe(
-          Effect.mapError(relayRequestError("reject relay host request")),
-          timeoutRelayRequest("Relay host request rejection"),
+          Effect.mapError(relayRequestError("reject the machine")),
+          timeoutRelayRequest("Rejecting the machine"),
         );
     }, Effect.withSpan("clientRuntime.managedRelay.rejectHostRequest")),
     createEnvironmentLinkChallenge: Effect.fnUntraced(function* (input) {

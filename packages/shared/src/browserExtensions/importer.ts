@@ -12,7 +12,7 @@ import {
   type StagedBrowserExtension,
   computeExpandedPermissions,
   isExtensionEligibleProfileId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserExtension";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

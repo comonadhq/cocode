@@ -1,4 +1,4 @@
-import { IssueTrackerAccountId, IssueTrackerKind } from "@cocode/contracts";
+import { IssueTrackerAccountId, IssueTrackerKind } from "@cocode/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import { boundIssueTrackerScopes, issueTrackerBindingFor } from "./issueTrackers.ts";

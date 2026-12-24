@@ -1,6 +1,7 @@
-import type { EnvironmentId, HomeWidget } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { HomeWidget } from "@cocode/contracts/homeWidget";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

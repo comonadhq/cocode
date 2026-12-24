@@ -1,9 +1,5 @@
-import {
-  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-} from "@cocode/contracts";
+import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@cocode/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

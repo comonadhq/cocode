@@ -6,7 +6,7 @@ import {
   type SharedContextAccount,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
 import { mSource, msg, useGT, useMessages, type M } from "gt-react-native";

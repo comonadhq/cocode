@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStack,
   PullRequestMergeMethod,
-} from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { ClockIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useMessages, msg, T, useGT, Var, plural, part, select } from "gt-react";

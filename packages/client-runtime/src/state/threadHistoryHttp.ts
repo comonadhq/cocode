@@ -1,4 +1,4 @@
-import type { ThreadId } from "@cocode/contracts";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import { restoreHistoryPageBodies } from "@cocode/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

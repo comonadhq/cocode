@@ -1,12 +1,11 @@
+import type { McpServerConfig } from "@cocode/contracts/agentTools";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
   requiredScopesForServerSettingsPatch,
   ServerSettings,
-  type McpServerConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

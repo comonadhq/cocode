@@ -1,13 +1,10 @@
 import { runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
-  MessageId,
   type OrchestrationV2Run,
-  type RunId,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type {
@@ -62,6 +59,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     const { turnItems } = yield* getThreadRecords(thread.id, ["turnItems"], {
       turnItemRunIds: [source.id],
       turnItemTypes: ["run_interrupt_request"],
+      turnItemStatuses: ["completed"],
     });
     if (turnItems.some((item) => item.runId === source.id && item.type === "run_interrupt_request"))
       return true;
@@ -88,6 +86,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     return (
       (yield* getThreadRecords(lineage.parentThreadId, ["turnItems"], {
         turnItemTypes: ["run_interrupt_request"],
+        turnItemStatuses: ["completed"],
         turnItemRunIds: [task.runId],
       })).turnItems.length > 0
     );

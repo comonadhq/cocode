@@ -1,13 +1,10 @@
-import type { SnapShotSource } from "@cocode/contracts";
+import type { AssetCreateUrlResult, AssetResource } from "@cocode/contracts/assets";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { SnapShotSource } from "@cocode/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@cocode/contracts";
 import { imageMimeType } from "@cocode/shared/image";
 import { videoMimeType } from "@cocode/shared/video";
 import { getMessages, msg } from "gt-react";

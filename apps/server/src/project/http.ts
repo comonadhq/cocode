@@ -1,8 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  requiredScopesForProjectMutation,
-} from "@cocode/contracts";
+import { AuthOrchestrationReadScope } from "@cocode/contracts/auth";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import { requiredScopesForProjectMutation } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

@@ -5,7 +5,7 @@ import {
   canEditPullRequestMaintainerEdits,
 } from "@cocode/client-runtime/pull-request-editing";
 import { canReactPullRequestComment } from "@cocode/client-runtime/pull-request-reactions";
-import type { PullRequestComment, PullRequestDetail } from "@cocode/contracts";
+import type { PullRequestComment, PullRequestDetail } from "@cocode/contracts/pullRequest";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { composerPullRequests } from "../../state/pull-requests";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";

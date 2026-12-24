@@ -11,7 +11,7 @@ import { SupabaseAuthProvider, useAuth } from "./supabaseAuth";
 export { activateCloudRelayAccount, deactivateCloudRelayAccount } from "./cloudAccountService";
 
 function CloudAuthBridge(props: { readonly children: ReactNode }) {
-  const { authConfirmed, getToken, isLoaded, isSignedIn, userId } = useAuth({
+  const { authConfirmed, getToken, isLoaded, session } = useAuth({
     treatPendingAsSignedOut: false,
   });
   const source = useRef(createSupabaseAccountSource());
@@ -27,8 +27,8 @@ function CloudAuthBridge(props: { readonly children: ReactNode }) {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pushes the loaded Supabase user to the cloud account service listeners
   useEffect(() => {
     if (!isLoaded) return;
-    source.current.emit(isSignedIn && userId ? { id: userId } : null, authConfirmed);
-  }, [authConfirmed, isLoaded, isSignedIn, userId]);
+    source.current.emit(session ? { id: session.user.id } : null, authConfirmed);
+  }, [authConfirmed, isLoaded, session]);
 
   return props.children;
 }

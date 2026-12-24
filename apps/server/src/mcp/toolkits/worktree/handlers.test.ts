@@ -7,15 +7,14 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  type ManagedPolicySummary,
-  type OrchestrationV2DomainEvent,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type WorktreeMcpHandoffResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import type { OrchestrationV2DomainEvent } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { WorktreeMcpHandoffResult } from "@cocode/contracts/worktreeMcp";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

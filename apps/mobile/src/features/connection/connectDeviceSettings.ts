@@ -2,7 +2,7 @@ import {
   connectDeviceRevokeChoices,
   type ConnectDeviceRevokeChoice,
 } from "@cocode/client-runtime/connect-devices";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { mSource, msg, type M } from "gt-react-native";
 
 export interface ConnectDeviceApprovalSwitchState {

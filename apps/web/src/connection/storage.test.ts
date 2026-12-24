@@ -2,7 +2,7 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@cocode/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { ConnectionCatalogDocument, Persistence } from "@cocode/client-runtime/platform";
 import { LEGACY_CONNECTION_DATABASE_NAME } from "@cocode/shared/legacyNames";
 import { describe, expect, it } from "@effect/vitest";

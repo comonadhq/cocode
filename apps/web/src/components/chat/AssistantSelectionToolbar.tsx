@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
   type AssistantCitation,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+} from "@cocode/contracts/assistantCitations";
+import { MessageId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import {

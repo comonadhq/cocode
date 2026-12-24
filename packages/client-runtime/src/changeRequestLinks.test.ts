@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type RepositoryIdentity,
-  SourceControlProviderKind,
-} from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@cocode/contracts/environment";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

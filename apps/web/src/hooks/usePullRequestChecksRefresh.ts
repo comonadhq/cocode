@@ -1,5 +1,5 @@
 import { pullRequestChecksRefreshIntervalMs } from "@cocode/client-runtime/pull-request-checks";
-import type { PullRequestCheck } from "@cocode/contracts";
+import type { PullRequestCheck } from "@cocode/contracts/pullRequest";
 
 import { useLiveRefresh } from "./useLiveRefresh";
 

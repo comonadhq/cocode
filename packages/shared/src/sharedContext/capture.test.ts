@@ -1,4 +1,4 @@
-import { ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { AccountRevision, ProjectLink } from "@cocode/contracts/sharedContext";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";

@@ -1,4 +1,5 @@
-import { type ManagedPolicySummary, type RuntimeMode } from "@cocode/contracts";
+import type { ManagedPolicySummary } from "@cocode/contracts/managedPolicy";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";

@@ -1,5 +1,6 @@
 import type { ManagedRelaySession, SharedContextFlow } from "@cocode/client-runtime/relay";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 

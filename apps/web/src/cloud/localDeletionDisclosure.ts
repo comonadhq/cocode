@@ -5,7 +5,7 @@ import {
 } from "@cocode/client-runtime/relay";
 import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { AccountId, type DeletionScope } from "@cocode/contracts/sharedContext";
 import type {
   SharedContextLocalDeletionInput,
@@ -13,7 +13,7 @@ import type {
 } from "@cocode/contracts/sharedContextRpc";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource, msg } from "gt-react";
 
 import { requestSharedContextAction } from "../components/settings/sharedContext/sharedContextActionState";

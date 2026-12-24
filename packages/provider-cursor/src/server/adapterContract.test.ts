@@ -1,5 +1,5 @@
 import type { InteractionUpdate } from "@cursor/sdk";
-import { ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as AdapterContract from "@cocode/provider-testing/adapterContract";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

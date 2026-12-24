@@ -1,5 +1,5 @@
 import type { ProjectGroupingSettings } from "@cocode/client-runtime/state/project-grouping";
-import type { SidebarProjectGroupingMode } from "@cocode/contracts";
+import type { SidebarProjectGroupingMode } from "@cocode/contracts/settings";
 
 import type { Preferences } from "../persistence/mobile-preferences";
 

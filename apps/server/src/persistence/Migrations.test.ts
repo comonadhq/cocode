@@ -14,15 +14,10 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import {
-  CommandId,
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type DatabaseMigrationProgress as Progress,
-  type OrchestrationV2AppThread,
-} from "@cocode/contracts";
+import { CommandId, EventId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { DatabaseMigrationProgress as Progress } from "@cocode/contracts/server";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -140,8 +135,9 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  it.effect("upgrades a database at exactly 54", () =>
+  it.effect("upgrades a database at exactly 54, then rechecks it without a write lock", () =>
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 54 });
       const current = yield* Ref.make<Progress | null>(null);
       const steps: Array<Progress | null> = [];
@@ -184,6 +180,10 @@ describe("runMigrations", () => {
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(yield* history, migrationManifest);
       assert.isAbove(yield* v2TableCount, 0);
+
+      yield* sql`PRAGMA query_only = ON`;
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* history, migrationManifest);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -532,3 +532,20 @@ describe("runMigrations", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
+
+it.effect("registers every migration file", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const files = yield* fs.readDirectory(path.join(import.meta.dirname, "Migrations"));
+    assert.deepStrictEqual(
+      files
+        .flatMap((name) => {
+          const match = /^(\d+)_(\w+)\.ts$/.exec(name);
+          return match ? [[Number(match[1]), match[2]] as const] : [];
+        })
+        .toSorted(([a], [b]) => a - b),
+      migrationManifest,
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

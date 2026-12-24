@@ -1,5 +1,5 @@
 import { reviewGuideState } from "@cocode/client-runtime/review-guide-tour";
-import type { PullRequestReviewGuideResult } from "@cocode/contracts";
+import type { PullRequestReviewGuideResult } from "@cocode/contracts/pullRequestReviewGuide";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../../i18n/messages";

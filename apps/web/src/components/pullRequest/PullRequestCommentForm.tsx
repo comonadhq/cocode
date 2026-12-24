@@ -1,6 +1,8 @@
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { canPerformPullRequestAction } from "@cocode/client-runtime/pull-request-actions";
 import { useAtomCommand } from "~/state/use-atom-command";
-import type { EnvironmentId, PullRequestDetailView, PullRequestRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestDetailView, PullRequestRef } from "@cocode/contracts/pullRequest";
 import { SendIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, select } from "gt-react";
 import { useEffect, useState, type RefObject } from "react";
@@ -77,16 +79,11 @@ export function PullRequestCommentForm({
     reportFailure: false,
   });
   const inlineConfirm = useInlineActionConfirm(reviewKey);
-  const followUpAction =
-    detail.state === "open" &&
-    detail.capabilities.actions.includes("close") &&
-    detail.viewerPermissions.actions.includes("close")
-      ? ("close" as const)
-      : detail.state === "closed" &&
-          detail.capabilities.actions.includes("reopen") &&
-          detail.viewerPermissions.actions.includes("reopen")
-        ? ("reopen" as const)
-        : null;
+  const followUpAction = canPerformPullRequestAction(detail, "close")
+    ? ("close" as const)
+    : canPerformPullRequestAction(detail, "reopen")
+      ? ("reopen" as const)
+      : null;
 
   const submit = async (action: "comment" | "close" | "reopen", text: string) => {
     const trimmed = trimCommentBody(text);

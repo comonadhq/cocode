@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectId, ServerSettings } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ServerSettings } from "@cocode/contracts/settings";
 
 export type AutoSettleSettings = Pick<
   ServerSettings,

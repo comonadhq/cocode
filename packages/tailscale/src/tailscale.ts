@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem.remove cannot remove an empty directory nonrecursively.
 import * as NodeFSP from "node:fs/promises";
-import { ExecutionEnvironmentDescriptor } from "@cocode/contracts";
+import { ExecutionEnvironmentDescriptor } from "@cocode/contracts/environment";
 import { isWindowsRenameLock } from "@cocode/shared/atomicWrite";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
@@ -20,8 +20,11 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 /**

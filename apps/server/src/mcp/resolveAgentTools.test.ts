@@ -1,10 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts/settings";
 import { isAgentMcpServerOff } from "@cocode/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 

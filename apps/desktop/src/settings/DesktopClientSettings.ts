@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@cocode/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@cocode/contracts/settings";
 import { decodeClientSettingsJson } from "@cocode/shared/clientSettingsFile";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import { resolveSymlinkTarget } from "@cocode/shared/symlink";

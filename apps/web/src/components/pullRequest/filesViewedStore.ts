@@ -3,11 +3,8 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  PullRequestFilesViewedResult,
-  PullRequestRef,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestFilesViewedResult, PullRequestRef } from "@cocode/contracts/pullRequest";
 
 import { getMessages, msg } from "gt-react";
 

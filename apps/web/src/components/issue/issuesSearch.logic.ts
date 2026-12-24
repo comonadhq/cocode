@@ -1,11 +1,7 @@
 import { pullRequestFilterProjects } from "@cocode/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type IssueListInput,
-  type ProjectId,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@cocode/contracts/issue";
 import type { IssueListTarget } from "@cocode/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";

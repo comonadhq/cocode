@@ -2,20 +2,20 @@ import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AuthProvidersManageScope } from "@cocode/contracts";
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type {
+  ChatGptHandoffInput,
+  ChatGptTransferredProfile,
+} from "@cocode/contracts/providerSetup";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  ChatGptHandoffInput,
-  ChatGptTransferredProfile,
-  EnvironmentId,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@cocode/contracts";
 import { codexAuthHandoffUrl } from "@cocode/shared/codexAuthHandoff";
 import { providerAuthReturnUrl } from "@cocode/shared/providerAuthReturnUrl";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
@@ -855,6 +855,7 @@ export function CodexManagedRuntimeFields({
           <div className="w-full sm:w-80">
             <Input
               aria-label={gt`Codex binary path`}
+              dir="ltr"
               value={executablePath}
               title={executablePath}
               placeholder={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
@@ -870,6 +871,7 @@ export function CodexManagedRuntimeFields({
           <div className="w-full sm:w-80">
             <Input
               aria-label={gt`Codex home path`}
+              dir="ltr"
               value={provider?.runtimePaths?.homePath ?? ""}
               title={provider?.runtimePaths?.homePath}
               placeholder={gt({ context: "path cannot be read" })`Unavailable`}
@@ -889,6 +891,7 @@ export function CodexManagedRuntimeFields({
           <div className="w-full sm:w-80">
             <Input
               aria-label={gt`Codex shadow home path`}
+              dir="ltr"
               value={provider?.runtimePaths?.shadowHomePath ?? ""}
               title={provider?.runtimePaths?.shadowHomePath ?? undefined}
               placeholder={

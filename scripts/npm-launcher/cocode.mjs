@@ -296,9 +296,10 @@ async function main() {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
       if (!ipc && signal === "SIGINT") return;
-      if (child.kill(signal)) {
-        force ??= setTimeout(() => stopRuntimeTree(child), TERMINATE_GRACE_MS).unref();
-      }
+      if (!child.kill(signal)) return;
+      // `cocode doctor` can only restart the service after its database rewrite, which can take an hour.
+      if (signal === "SIGHUP") return;
+      force ??= setTimeout(() => stopRuntimeTree(child), TERMINATE_GRACE_MS).unref();
     });
   }
   child.on("error", (error) =>

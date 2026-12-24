@@ -1,4 +1,4 @@
-import { CommandId } from "@cocode/contracts";
+import { CommandId } from "@cocode/contracts/baseSchemas";
 import { randomUuidV4 } from "@cocode/provider-core/server/randomUuid";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";

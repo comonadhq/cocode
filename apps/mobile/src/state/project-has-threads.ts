@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProjectId } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadShells, olderSettledThreads } from "./threads";
 

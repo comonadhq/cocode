@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RelayConfiguration from "../Config.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
+import * as ManagedEndpointConnectorTokens from "./ManagedEndpointConnectorTokens.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./ManagedEndpointReaper.ts";
 import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
@@ -64,6 +65,7 @@ function allocation(input: {
     updatedAt: "2026-08-25T11:00:00.000Z",
     generation: 1,
     tunnelReleasedAt: null,
+    connectorToken: null,
     recoveryEnabled: input.recoveryEnabled,
   };
 }
@@ -122,6 +124,7 @@ function makeInMemoryAllocations(
           updatedAt: `generation-${++mutationCount}`,
           generation: 0,
           tunnelReleasedAt: null,
+          connectorToken: null,
         };
         allocations.set(key, existing);
         return existing;
@@ -138,6 +141,7 @@ function makeInMemoryAllocations(
           tunnelId: input.tunnelId,
           tunnelReleasedAt: null,
           readyAt: entry.tunnelId === input.tunnelId ? entry.readyAt : null,
+          connectorToken: entry.tunnelId === input.tunnelId ? entry.connectorToken : null,
         }));
         return allocations.get(key)?.generation ?? null;
       }),
@@ -165,8 +169,21 @@ function makeInMemoryAllocations(
           ...entry,
           readyAt: NOW,
           origin: input.origin,
+          ...(input.connectorToken === undefined ? {} : { connectorToken: input.connectorToken }),
         }));
         return true;
+      }),
+    recordConnectorToken: (input) =>
+      Effect.sync(() => {
+        const key = allocationKey(input);
+        const current = allocations.get(key);
+        if (
+          current?.generation === input.generation &&
+          current.tunnelId === input.tunnelId &&
+          current.tunnelReleasedAt === null
+        ) {
+          allocations.set(key, { ...current, connectorToken: input.connectorToken });
+        }
       }),
     enableRecovery: (input) =>
       Effect.sync(() => {
@@ -200,6 +217,7 @@ function makeInMemoryAllocations(
         }
         mutate(key, (entry) => ({
           ...entry,
+          connectorToken: null,
           ...(input.markReleased === true ? { tunnelReleasedAt: NOW } : {}),
         }));
         return allocations.get(key)?.generation ?? null;
@@ -226,7 +244,7 @@ function makeInMemoryAllocations(
         if (current === undefined || current.generation !== input.generation) {
           return null;
         }
-        mutate(key, (entry) => entry);
+        mutate(key, (entry) => ({ ...entry, connectorToken: null }));
         return allocations.get(key)?.generation ?? null;
       }),
     removeClaimed: (input) =>
@@ -362,6 +380,7 @@ function harness(input?: {
               remaining.splice(index, 1);
             }
           }),
+    disconnect: () => Effect.die("the reaper never disconnects a tunnel"),
   });
   const allocationService = makeInMemoryAllocations(recorded);
   const config = RelayConfiguration.RelayConfiguration.of({
@@ -382,6 +401,7 @@ function harness(input?: {
     cloudMintPublicKey: "cloud-public-key",
     managedEndpointBaseDomain: "example.test",
     managedEndpointNamespace: input?.namespace ?? "prod",
+    managedEndpointConnectorTokenKey: Redacted.make("connector-token-key"),
     managedEndpointCleanupMode: input?.cleanupMode ?? "enabled",
     legacyManagedEndpointCleanupMode: input?.legacyCleanupMode ?? "off",
     ...(input?.legacyTunnelGraceMinutes === undefined
@@ -400,7 +420,10 @@ function harness(input?: {
     }),
   );
 
-  const realProviderLayer = ManagedEndpointProvider.layer.pipe(Layer.provide(baseDependencies));
+  const realProviderLayer = ManagedEndpointProvider.layer.pipe(
+    Layer.provide(ManagedEndpointConnectorTokens.layer),
+    Layer.provide(baseDependencies),
+  );
   const observedProviderLayer = Layer.effect(
     ManagedEndpointProvider.ManagedEndpointProvider,
     Effect.map(ManagedEndpointProvider.ManagedEndpointProvider, (real) => ({
@@ -430,7 +453,7 @@ describe("ManagedEndpointReaper", () => {
           id: "down-1",
           suffix: "aaaaaaaaaaaaaaaa",
           status: "down",
-          timestamp: "2026-08-25T11:55:00.000Z",
+          timestamp: "2026-08-25T10:00:00.000Z",
         }),
         tunnel({
           id: "inactive-1",
@@ -465,8 +488,8 @@ describe("ManagedEndpointReaper", () => {
           isDeleted: false,
           includePrefix: PREFIX,
           status: "down",
-          existedAt: "2026-08-25T11:55:00.000Z",
-          wasInactiveAt: "2026-08-25T11:55:00.000Z",
+          existedAt: "2026-08-25T10:00:00.000Z",
+          wasInactiveAt: "2026-08-25T10:00:00.000Z",
           page: 1,
           perPage: 100,
         },
@@ -489,14 +512,14 @@ describe("ManagedEndpointReaper", () => {
           id: "recent",
           suffix: "aaaaaaaaaaaaaaaa",
           status: "down",
-          timestamp: "2026-08-25T11:55:01.000Z",
+          timestamp: "2026-08-25T10:00:01.000Z",
         }),
         tunnel({
           id: "other-stage",
           prefix: `${PREFIX}julius-`,
           suffix: "bbbbbbbbbbbbbbbb",
           status: "down",
-          timestamp: "2026-08-25T11:00:00.000Z",
+          timestamp: "2026-08-25T09:00:00.000Z",
         }),
         tunnel({
           id: "missing-time",
@@ -527,7 +550,7 @@ describe("ManagedEndpointReaper", () => {
           id: "legacy",
           suffix: "aaaaaaaaaaaaaaaa",
           status: "down",
-          timestamp: "2026-08-25T11:00:00.000Z",
+          timestamp: "2026-08-25T09:00:00.000Z",
         }),
       ],
       allocations: [allocation({ tunnelId: "legacy", recoveryEnabled: false })],
@@ -625,13 +648,13 @@ describe("ManagedEndpointReaper", () => {
             id: "limited",
             suffix: "aaaaaaaaaaaaaaaa",
             status: "down",
-            timestamp: "2026-08-25T11:00:00.000Z",
+            timestamp: "2026-08-25T09:00:00.000Z",
           }),
           tunnel({
             id: "next",
             suffix: "bbbbbbbbbbbbbbbb",
             status: "down",
-            timestamp: "2026-08-25T11:00:00.000Z",
+            timestamp: "2026-08-25T09:00:00.000Z",
           }),
         ],
         allocations: [
@@ -662,7 +685,7 @@ describe("ManagedEndpointReaper", () => {
         id: `tunnel-${index}`,
         suffix: index.toString(16).padStart(16, "0"),
         status: "down",
-        timestamp: "2026-08-25T11:00:00.000Z",
+        timestamp: "2026-08-25T09:00:00.000Z",
       }),
     );
     const state = harness({
@@ -685,6 +708,33 @@ describe("ManagedEndpointReaper", () => {
     }).pipe(Effect.provide(state.layer));
   });
 
+  it.effect("reads every later page over consecutive sweeps of a large backlog", () => {
+    const state = harness({
+      cleanupMode: "dry-run",
+      tunnels: Array.from({ length: 850 }, (_, index) =>
+        tunnel({
+          id: `tunnel-${index}`,
+          suffix: index.toString(16).padStart(16, "0"),
+          status: "down",
+          timestamp: "2026-08-25T09:00:00.000Z",
+        }),
+      ),
+      allocations: [],
+    });
+
+    return Effect.gen(function* () {
+      const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
+      for (const sweep of [0, 1]) {
+        yield* TestClock.setTime(NOW_MILLIS + sweep * 5 * 60 * 1_000);
+        yield* reaper.sweep;
+      }
+      const pages = state.listRequests
+        .filter((request) => request.status === "down")
+        .map((request) => request.page);
+      expect(new Set(pages)).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+    }).pipe(Effect.provide(state.layer));
+  });
+
   it.effect("reports candidates without mutating them in dry-run mode", () => {
     const state = harness({
       cleanupMode: "dry-run",
@@ -693,7 +743,7 @@ describe("ManagedEndpointReaper", () => {
           id: "expired",
           suffix: "aaaaaaaaaaaaaaaa",
           status: "down",
-          timestamp: "2026-08-25T11:00:00.000Z",
+          timestamp: "2026-08-25T09:00:00.000Z",
         }),
       ],
       allocations: [allocation({ tunnelId: "expired", recoveryEnabled: true })],

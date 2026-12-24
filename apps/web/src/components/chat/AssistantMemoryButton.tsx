@@ -1,5 +1,5 @@
 import { SharedContextPage, managedRelaySessionAtom } from "@cocode/client-runtime/relay";
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { RegistryContext } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { BrainIcon } from "lucide-react";

@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@cocode/contracts";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

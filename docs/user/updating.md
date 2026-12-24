@@ -4,6 +4,8 @@ CoCode clients and servers can run on different machines and must share a compat
 
 ## Update everything at once
 
+On a machine that is always on (up about 22 hours a day for two of the last three days), the desktop app and the CoCode background service download updates in advance. On other machines, such as laptops and new installs, updates download when you choose to update. Preparing an update leaves the app and server running. Choose when to install it, since restarting can interrupt work.
+
 Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
 
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
@@ -44,4 +46,8 @@ Open **Settings → Providers** and click **Update now** on individual providers
 
 - **Version mismatch**: Update whichever side (app or server) the connection notice names.
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the CoCode home directory.
+- **Update refused: run the command from the refusal on the server machine**: A background service last started by an older version may roll an update back when its database upgrade takes long. After an earlier timeout, or with a large database, the server refuses the update from the app and keeps running. Update on the host once instead, in a terminal outside CoCode, since stopping the service closes CoCode's terminals. It has no time limit but makes no backup, and the server is down until the upgrade ends. On Linux:
+  1. Stop the service: `systemctl --user stop cocode`.
+  2. Copy the database file that the message names, with any `-wal` and `-shm` files beside it. For the default CoCode home: `mkdir -m 700 ~/cocode-backup && cp ~/.cocode/userdata/statev2.sqlite* ~/cocode-backup/`.
+  3. Run the command from the message (`cocode update --yes --base-dir <CoCode home>`). It returns right away and the service finishes the upgrade; follow "Upgrading database (N of M)" in `userdata/logs/boot-service.log` in that CoCode home. If the upgrade is interrupted, finished steps are kept and only the interrupted one starts over. Later updates can run from the app again, however long the database upgrade takes.
 - **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.

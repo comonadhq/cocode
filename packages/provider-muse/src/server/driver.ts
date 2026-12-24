@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { MuseSettings } from "../settings.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";

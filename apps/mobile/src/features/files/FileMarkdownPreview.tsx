@@ -1,5 +1,5 @@
 import { settlePromise } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
 import { getBrowseDirectoryPath } from "@cocode/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@cocode/shared/markdownFrontmatter";

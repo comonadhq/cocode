@@ -1,4 +1,5 @@
-import { type OrchestrationV2UserInputQuestion, TrimmedNonEmptyString } from "@cocode/contracts";
+import { TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2UserInputQuestion } from "@cocode/contracts/orchestrationV2";
 import type { AcpAdapterFlavor } from "@cocode/provider-acp/server/adapter";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

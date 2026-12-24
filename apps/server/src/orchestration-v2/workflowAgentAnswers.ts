@@ -1,4 +1,4 @@
-import type { OrchestrationV2WorkflowAgent } from "@cocode/contracts";
+import type { OrchestrationV2WorkflowAgent } from "@cocode/contracts/orchestrationV2";
 
 import { field, text } from "./unknownField.ts";
 

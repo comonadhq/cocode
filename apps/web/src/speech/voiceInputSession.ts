@@ -10,18 +10,18 @@ import {
   type VoiceInputState,
 } from "@cocode/client-runtime/voice-input";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentInternalError } from "@cocode/contracts/environmentHttp";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@cocode/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@cocode/contracts";
+} from "@cocode/contracts/speech";
 import { resolveSpeechVocabulary } from "@cocode/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";

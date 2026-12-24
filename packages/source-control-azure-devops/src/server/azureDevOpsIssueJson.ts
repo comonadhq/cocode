@@ -16,7 +16,7 @@ import type {
   IssueReaction,
   IssueReactionContent,
   IssueState,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
 import type { TrackerIssueSummary } from "@cocode/source-control-core/server/IssueTracker";
 

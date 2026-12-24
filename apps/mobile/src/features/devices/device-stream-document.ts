@@ -1,6 +1,6 @@
 import type { DeviceHubAccess } from "@cocode/client-runtime/device/hub-access";
 import { isMarked } from "@cocode/client-runtime/errors";
-import type { DevicePlatform } from "@cocode/contracts";
+import type { DevicePlatform } from "@cocode/contracts/device";
 import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {

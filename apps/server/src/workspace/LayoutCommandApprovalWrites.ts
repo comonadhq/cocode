@@ -1,4 +1,8 @@
-import type { ProjectId, TaskFolderError, WorktreeLayoutCommandKind } from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type {
+  TaskFolderError,
+  WorktreeLayoutCommandKind,
+} from "@cocode/contracts/workspaceFolders";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

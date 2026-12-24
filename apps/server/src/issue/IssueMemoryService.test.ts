@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@cocode/contracts/baseSchemas";
+import { TextGenerationError } from "@cocode/contracts/git";
+import {
   ISSUE_MEMORY_COMMENT_LIMIT,
   ISSUE_MEMORY_DRAFT_LIMIT,
   ISSUE_MEMORY_SOURCE_MAX_BYTES,
@@ -8,16 +14,12 @@ import {
   IssueDetail,
   IssueTrackerKind,
   IssueUnavailableError,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  ServerProvider,
-  TextGenerationError,
-  ThreadId,
-  TrimmedNonEmptyString,
   type IssueMemoryDraftInput,
-  type OrchestrationV2ThreadProjection,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { ServerProvider } from "@cocode/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

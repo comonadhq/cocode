@@ -1,21 +1,21 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { CoCodeProjectFile } from "@cocode/contracts/cocodeProjectFile";
 import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
-  type EnvironmentId,
   globalIdleCompaction,
   idleCompactionPatch,
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   ServerSettings,
-  type CoCodeProjectFile,
   type ServerSettingsPatch,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import { isSettingsConfigPending } from "@cocode/client-runtime/state/shared-settings";
 import { resolveServerBackgroundActivitySettings } from "@cocode/shared/backgroundActivitySettings";
 import {
   clearProjectSettingsOverrides,
@@ -26,7 +26,7 @@ import {
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Cause from "effect/Cause";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, mSource, getMessages, msg } from "gt-react";
 
 import { resolveVersionMismatch } from "../../versionSkew";
@@ -60,15 +60,6 @@ export function isConnectedWithConfig(
   environment: Pick<ScopedSettingsEnvironment, "connection" | "serverConfig">,
 ) {
   return environment.connection.phase === "connected" && environment.serverConfig !== null;
-}
-
-export function isConfigPending(
-  environment: Pick<ScopedSettingsEnvironment, "connection" | "serverConfig">,
-) {
-  return (
-    environment.connection.phase === "connecting" ||
-    (environment.connection.phase === "connected" && environment.serverConfig === null)
-  );
 }
 
 /**
@@ -159,7 +150,7 @@ export function selectScopedSettingsEnvironments<T extends ScopedSettingsEnviron
     connectedEnvironments.find((candidate) => candidate.environmentId === primaryEnvironmentId) ??
     connectedEnvironments[0] ??
     null;
-  const configPending = connectedEnvironments.length === 0 && environments.some(isConfigPending);
+  const configPending = isSettingsConfigPending(environments);
   return { environments, connectedEnvironments, environment, configPending };
 }
 

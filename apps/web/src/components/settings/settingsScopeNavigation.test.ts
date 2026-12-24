@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@cocode/contracts";
+import { EnvironmentId, ScheduledTaskId } from "@cocode/contracts/baseSchemas";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
   createMemoryHistory,
   createRootRoute,

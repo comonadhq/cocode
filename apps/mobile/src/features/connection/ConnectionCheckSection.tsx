@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { mSource, msg, T, useGT, useMessages, type M } from "gt-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";

@@ -1,5 +1,5 @@
 import { toServerClock } from "@cocode/client-runtime/clock";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { formatDuration } from "@cocode/shared/orchestrationTimingCopy";
 import { type M, msg } from "gt-react";
 

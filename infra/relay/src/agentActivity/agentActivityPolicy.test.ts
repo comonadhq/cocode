@@ -1,8 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { RelayAgentActivityState } from "@cocode/contracts/relay";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { makeAggregateState } from "./agentActivityAggregate.ts";
 import {
+  alertForAttentionTransition,
+  alertForNewlyTerminal,
   attentionTransitionRows,
   terminalTransitionRows,
   shouldAlertForActivity,
@@ -89,5 +92,78 @@ describe("shared agent activity policy", () => {
       }),
     ).toBe(false);
     expect(shouldAlertForActivity({ ...input, nowMs: 180_000 })).toBe(false);
+  });
+
+  it("keeps showing recently finished work when nothing is active and expires it after 15 minutes", () => {
+    const lingeringCompleted: RelayAgentActivityState = {
+      ...state,
+      phase: "completed",
+      updatedAt: "1970-01-01T00:59:00.000Z",
+    };
+    const next = makeAggregateState({
+      activeStates: [lingeringCompleted],
+      terminalState: null,
+      nowMs: 60 * 60 * 1_000,
+    });
+    expect(next).toMatchObject({
+      activeCount: 0,
+      subtitle: "Agent work completed",
+      activities: [{ phase: "completed", status: "Done" }],
+    });
+    expect(
+      makeAggregateState({
+        activeStates: [{ ...lingeringCompleted, updatedAt: "1970-01-01T00:44:00.000Z" }],
+        terminalState: null,
+        nowMs: 60 * 60 * 1_000,
+      }),
+    ).toBeNull();
+  });
+
+  it("alerts on attention transitions and terminal transitions, staying silent without a baseline", () => {
+    const base = aggregate([state]);
+    const attentionRow = {
+      ...requirePresent(base.activities[0]),
+      threadId: ThreadId.make("thread-2"),
+      threadTitle: "Blocked thread",
+      phase: "waiting_for_approval" as const,
+      status: "Approval",
+    };
+    expect(
+      alertForAttentionTransition({
+        previousAggregate: base,
+        nextAggregate: { ...base, activeCount: 2, activities: [...base.activities, attentionRow] },
+        preferences,
+      }),
+    ).toEqual({ title: "Blocked thread", body: "Approval: Project" });
+    expect(
+      alertForAttentionTransition({
+        previousAggregate: null,
+        nextAggregate: { ...base, activities: [attentionRow] },
+        preferences,
+      }),
+    ).toBeNull();
+
+    const doneRow = {
+      ...requirePresent(base.activities[0]),
+      phase: "completed" as const,
+      status: "Done",
+    };
+    const next = { ...base, activeCount: 0, activities: [attentionRow, doneRow] };
+    expect(
+      alertForNewlyTerminal({
+        previousAggregate: base,
+        nextAggregate: next,
+        preferences,
+        nowMs: 0,
+      }),
+    ).toEqual({ title: "Thread", body: "Done: Project" });
+    expect(
+      alertForNewlyTerminal({
+        previousAggregate: base,
+        nextAggregate: next,
+        preferences: { ...preferences, notifyOnCompletion: false },
+        nowMs: 0,
+      }),
+    ).toBeNull();
   });
 });

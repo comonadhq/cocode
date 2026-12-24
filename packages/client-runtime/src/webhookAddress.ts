@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@cocode/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@cocode/contracts/scheduledTask";
 import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

@@ -136,6 +136,12 @@ const MCP_SERVER_REMOVE = tool(
   "mcp-server-remove",
 );
 
+const PULL_REQUEST_SEARCH = tool(
+  ["Search", "Searching", "Searched", "pull requests"],
+  "search-repo-prs",
+  "pull-request",
+);
+
 const COCODE_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
@@ -639,7 +645,18 @@ export function resolveCoCodeMcpToolDefinition(
   const name = toolName == null ? null : resolveCoCodeMcpToolName(toolName);
   if (name === null || !Object.hasOwn(COCODE_MCP_TOOLS, name)) return null;
   const fields = asSummaryInput(input);
+  if (name === "pull_request_list") {
+    const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
+    if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
+  }
   if (name === "cocode_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  if (
+    name === "cocode_thread_configure" &&
+    fields &&
+    (fields.modelSelection ?? asSummaryInput(fields.args)?.modelSelection) === undefined
+  ) {
+    return COCODE_MCP_TOOLS.cocode_thread_configuration!;
+  }
   const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(COCODE_MCP_TOOLS, actionTool)
@@ -651,8 +668,6 @@ export function resolveCoCodeMcpToolDefinition(
 const ACTION_SUMMARIES: Readonly<
   Record<string, (input: SummaryInput) => CoCodeMcpToolSummaryAction | undefined>
 > = {
-  cocode_thread_configure: ({ modelSelection }) =>
-    modelSelection === undefined ? "thread-configuration" : "thread-configure",
   schedule_task: ({ scheduledTaskId }) =>
     scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
 };

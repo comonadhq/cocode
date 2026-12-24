@@ -1,11 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_MACHINE_KINDS,
-  isEnvironmentMachineKind,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ENVIRONMENT_MACHINE_KINDS, isEnvironmentMachineKind } from "@cocode/contracts/environment";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@cocode/contracts/server";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

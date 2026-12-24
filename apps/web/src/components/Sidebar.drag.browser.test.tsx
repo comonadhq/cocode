@@ -12,15 +12,13 @@ import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
 } from "@cocode/client-runtime/state/threads";
+import { ProjectId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  ProjectId,
-  WS_METHODS,
   type OrchestrationV2ShellStreamItem,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { WS_METHODS } from "@cocode/contracts/rpc";
+import type { ServerConfig, ServerConfigStreamEvent } from "@cocode/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { createMemoryHistory } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -346,6 +344,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           isRouteActive={false}
           scrollIntoView={false}
           resultId="result-0"
+          resultIndex={0}
           searchMatch={null}
           searchQuery="invoice"
           onHighlight={() => {}}

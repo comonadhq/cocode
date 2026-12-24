@@ -1,4 +1,5 @@
-import type { EnvironmentId, UnifiedSettings } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
 import { T, useGT, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";

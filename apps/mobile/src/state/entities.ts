@@ -7,14 +7,10 @@ import type {
   EnvironmentThread,
   EnvironmentThreadShell,
 } from "@cocode/client-runtime/state/shell";
-import {
-  allowsPreviewTunnel,
-  EnvironmentId,
-  ThreadId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type ServerConfig,
-} from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@cocode/contracts/environment";
+import { allowsPreviewTunnel } from "@cocode/contracts/managedPolicy";
+import type { ServerConfig } from "@cocode/contracts/server";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { quietThreadShellList } from "@cocode/client-runtime/state/threads";
 import {
@@ -26,7 +22,8 @@ import {
 } from "@cocode/shared/threadLinks";
 import { relabelThreadLinks } from "@cocode/shared/threadLinksCopy";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages } from "gt-react-native";
 
 import { orchestrationEnvironment } from "./orchestration";

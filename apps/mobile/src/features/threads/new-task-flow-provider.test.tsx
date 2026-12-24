@@ -2,18 +2,17 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { EnvironmentRegistry } from "@cocode/client-runtime/connection";
 import { createEnvironmentSubscriptionAtomFamily } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  type VcsListRefsResult,
-} from "@cocode/contracts";
+import { AuthFilesystemReadScope } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { VcsListRefsResult } from "@cocode/contracts/git";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -70,7 +69,6 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("../../state/pull-requests", () => ({ composerPullRequests: {} }));
-vi.mock("../../state/olderSettledShelf", () => ({ useOlderSettledCount: () => 0 }));
 vi.mock("../../state/project-grouping", () => ({
   useMobileProjectGroupingSettings: () => ({ sidebarProjectGroupingMode: "none" }),
 }));

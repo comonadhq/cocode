@@ -8,9 +8,9 @@ import {
   AuthPairingCredentialResult,
   AuthTokenExchangeGrantType,
   CLOUD_CONNECT_SUBJECT,
-  EnvironmentHttpApi,
-  type ManagedPolicyDocument,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import type { ManagedPolicyDocument } from "@cocode/contracts/managedPolicy";
 import { assert, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

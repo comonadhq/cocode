@@ -5,13 +5,12 @@ import {
   type AuthCreateMcpPatResult,
   type AuthMcpClient,
   type AuthMcpClientAccess,
-  AuthSessionId,
   MCP_CLIENT_LABEL_MAX_LENGTH,
   MCP_PAT_ACTIVE_LIMIT,
   MCP_PAT_PREFIX,
   mcpClientScopes,
-  NonNegativeInt,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { AuthSessionId, NonNegativeInt } from "@cocode/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

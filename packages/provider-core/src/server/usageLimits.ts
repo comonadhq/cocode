@@ -1,9 +1,9 @@
 import type {
   ProviderUsageLimitsUpdate,
-  ServerProvider,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerUsageLimits";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { planUsageWindows } from "@cocode/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

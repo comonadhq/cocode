@@ -1,4 +1,5 @@
-import { ProjectId, type ThreadPullRequestLink } from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import {
   linkedPullRequestMenuTitle,
   openFirstPullRequestListLines,

@@ -54,6 +54,27 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
     }),
   );
 
+  it.effect("keeps a user-local cocode reachable under sudo with system Node", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const prefix = yield* fs.makeTempDirectoryScoped();
+      const bin = path.join(prefix, "npm bin");
+      const launcher = path.join(bin, "cocode");
+      yield* fs.makeDirectory(bin);
+      yield* fs.writeFileString(launcher, "#!/bin/sh\n", { mode: 0o755 });
+
+      expect(
+        yield* rootCommand({
+          node: "/usr/bin/node",
+          entry: path.join(prefix, "lib/node_modules/@comonad/cocode/dist/bin.mjs"),
+          path: bin,
+          args: ["--base-dir", "/tmp/my home"],
+        }),
+      ).toBe(`sudo '${launcher}' browser setup --base-dir '/tmp/my home'`);
+    }),
+  );
+
   it.effect("names this install's launcher when cocode is not on PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -368,6 +389,42 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
           ),
         ).toBeNull();
       }
+    }),
+  );
+
+  it.effect("follows an alias that links to the launcher symlink", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const baseDir = path.join(root, ".cocode");
+      const executable = path.join(root, "data/cocode/runtime/versions/1.0.0/cocode");
+      const launcher = path.join(root, "real/bin/cocode");
+      yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
+      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+      yield* fs.makeDirectory(path.join(root, "alias"));
+      yield* fs.makeDirectory(path.join(root, "loop"));
+      yield* fs.writeFileString(executable, "", { mode: 0o755 });
+      yield* fs.symlink(path.join(root, "data/cocode"), baseDir);
+      // `..` in a relative target counts from the link's real directory, not the one PATH named.
+      yield* fs.symlink("../../.cocode/runtime/versions/1.0.0/cocode", launcher);
+      yield* fs.symlink(path.dirname(launcher), path.join(root, "bin"));
+      yield* fs.symlink("../bin/cocode", path.join(root, "alias/cocode"));
+      yield* fs.symlink("b", path.join(root, "loop/a"));
+      yield* fs.symlink("a", path.join(root, "loop/b"));
+      const resolve = (invokedAs: string) =>
+        resolveServerInstallation.pipe(
+          Effect.provideService(HostProcess.ExecutablePath, executable),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.InvokedAs, invokedAs),
+          Effect.provideService(HostProcess.WorkingDirectory, root),
+          Effect.provideService(HostProcess.Environment, { PATH: "alias" }),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.Platform, "linux"),
+        );
+
+      expect(yield* resolve("cocode")).toEqual({ kind: "cocode-launcher", launcher, baseDir });
+      expect(yield* resolve(path.join(root, "loop/a"))).toBeNull();
     }),
   );
 });

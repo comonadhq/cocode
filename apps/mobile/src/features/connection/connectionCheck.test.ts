@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 import { checkEnvironment, checkRelay, checkSignIn, runConnectionCheck } from "./connectionCheck";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";

@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/environment";
-import { type ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";

@@ -1,4 +1,4 @@
-import type { EnvironmentMachineKind } from "@cocode/contracts";
+import type { EnvironmentMachineKind } from "@cocode/contracts/environment";
 import { msg, type Msg } from "gt-react";
 import { CloudIcon, LaptopIcon, MonitorIcon, ServerIcon, type LucideProps } from "lucide-react";
 import type { FunctionComponent, SVGProps } from "react";

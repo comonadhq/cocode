@@ -2,7 +2,7 @@ import {
   workflowMemberCachedLabel,
   type RuntimeSubagent,
 } from "@cocode/client-runtime/state/subagentRuntime";
-import { isOrchestrationV2WorkActive } from "@cocode/contracts";
+import { isOrchestrationV2WorkActive } from "@cocode/contracts/orchestrationV2";
 import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
 import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";

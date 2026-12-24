@@ -2,7 +2,7 @@ import {
   BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
   BrowserExtensionError,
   parseChromeWebStoreInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserExtension";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -5,11 +5,7 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -17,8 +13,22 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import { ServerActivation } from "../serverActivation.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ProviderContinuationRequests from "@cocode/provider-core/server/ProviderContinuationRequests";
+import * as Option from "effect/Option";
+import * as Deferred from "effect/Deferred";
+import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
@@ -29,12 +39,13 @@ import * as Statement from "effect/sql/Statement";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EffectWorker from "./EffectWorker.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
-import { restartContinuationRun } from "./RestartContinuation.ts";
+import { restartContinuationRun, restartStopRequested } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const layerTest = Layer.mergeAll(
@@ -1303,9 +1314,196 @@ it.effect("wakes a settled run whose native subagent ran on its own provider thr
         kind: "subagent",
         label: "audit (id agent-thread)",
         id: "resume:codex:agent-thread",
+        runId: settledRun,
       },
     ]);
   }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect("startup closes a background questionnaire's request, node and card once", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const eventStore = yield* EventStore.EventStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = yield* createThread("background-questionnaire");
+    const nodeId = NodeId.make("node:background-questionnaire");
+    const requestId = RuntimeRequestId.make("request:background-questionnaire");
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:node"),
+      type: "node.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: nodeId,
+        threadId,
+        runId: null,
+        parentNodeId: null,
+        rootNodeId: nodeId,
+        kind: "user_input_request",
+        status: "waiting",
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: requestId,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:request"),
+      type: "runtime-request.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: requestId,
+        origin: "mcp_tool_call",
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("session:background-questionnaire"),
+        },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:background-questionnaire:card"),
+      type: "turn-item.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:background-questionnaire"),
+        type: "user_input_request",
+        threadId,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "waiting",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        requestId,
+        questions: [],
+      },
+    });
+
+    yield* recovery.recover;
+
+    const events = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+    assert.deepEqual(
+      Array.from(events, ({ event }) => event.type),
+      ["runtime-request.updated", "node.updated", "turn-item.updated"],
+    );
+    const { runtimeRequests, nodes, turnItems } = yield* projections.getThreadRecords(threadId, [
+      "runtimeRequests",
+      "nodes",
+      "turnItems",
+    ]);
+    assert.deepEqual(
+      [...runtimeRequests, ...nodes, ...turnItems].map((record) => record.status),
+      ["expired", "cancelled", "cancelled"],
+    );
+  }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each([
+  { owner: "its own run", status: "completed", stopped: true },
+  { owner: "its own run", status: "cancelled", stopped: false },
+  { owner: "the parent run", status: "completed", stopped: true },
+  { owner: "the parent run", status: "cancelled", stopped: false },
+] as const)(
+  "a $status stop request on $owner keeps a restarted turn stopped: $stopped",
+  ({ owner, status, stopped }) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const parent = yield* createThread("stop-parent");
+      const parentRunId = yield* createRun(parent, "running");
+      const taskId = NodeId.make("node:stop-task");
+      const child = yield* createThread("stop-child", {
+        lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
+        forkedFrom: { type: "node", nodeId: taskId },
+      });
+      const childRunId = yield* createRun(child, "cancelled");
+      yield* projections.apply({
+        id: EventId.make("event:stop-task"),
+        type: "subagent.updated",
+        threadId: parent,
+        occurredAt: now,
+        payload: {
+          id: taskId,
+          threadId: parent,
+          runId: parentRunId,
+          parentNodeId: NodeId.make("node:stop-parent"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver,
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId: child,
+          nativeTaskRef: null,
+          prompt: "Check the build.",
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+      const [threadId, runId] =
+        owner === "its own run" ? [child, childRunId] : [parent, parentRunId];
+      yield* projections.apply({
+        id: EventId.make("event:stop-request"),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("item:stop-request"),
+          type: "run_interrupt_request",
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status,
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          message: "Stop",
+        },
+      });
+
+      assert.equal(
+        yield* restartStopRequested(
+          projections.getThreadRecords,
+          yield* projections.getThread(child),
+          { id: childRunId },
+        ),
+        stopped,
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("startup ends the provider turn of a native child root it cancels", () =>
@@ -1406,3 +1604,344 @@ it.effect("startup ends the provider turn of a native child root it cancels", ()
     );
   }).pipe(Effect.provide(layerRecoveryTest)),
 );
+
+const adapter = {
+  instanceId: providerInstanceId,
+  driver,
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("This test never reaches a provider"),
+} as ProviderAdapter.ProviderAdapter["Service"];
+const lastThreadId = ThreadId.make("z-last");
+const makeStartupWakeLayer = (
+  sql: SqlClient.SqlClient,
+  signals: {
+    readonly activated: Deferred.Deferred<void>;
+    readonly woken: Deferred.Deferred<void>;
+  },
+) => {
+  const offered = Deferred.makeUnsafe<void>();
+  let workerListening = false;
+  return ProviderReplayHarness.layerWithRegistry(
+    { name: "restart-stuck-start" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    {
+      runEffectWorker: false,
+      databaseLayer: Layer.succeed(SqlClient.SqlClient, sql),
+      continuationRequests: Layer.effect(
+        ProviderContinuationRequests.ProviderContinuationRequests,
+        Effect.map(ProviderContinuationRequests.ProviderContinuationRequests, (live) => ({
+          offer: (request) =>
+            live.offer(request).pipe(Effect.andThen(Deferred.succeed(offered, undefined))),
+          take: Effect.suspend(() => {
+            workerListening = true;
+            return live.take;
+          }),
+        })),
+      ).pipe(Layer.provide(ProviderContinuationRequests.layer)),
+      // The last thread is recovered after the child's result reached the parent. A worker that
+      // already takes requests wakes the parent now, so recovery goes on only once it has.
+      wrapProjectionStore: (store) => ({
+        ...store,
+        getRuntimeRecoveryProjection: (threadId) =>
+          (threadId === lastThreadId
+            ? Deferred.await(offered).pipe(
+                Effect.andThen(
+                  Effect.suspend(() =>
+                    workerListening ? Deferred.await(signals.woken) : Effect.void,
+                  ),
+                ),
+              )
+            : Effect.void
+          ).pipe(Effect.andThen(store.getRuntimeRecoveryProjection(threadId))),
+      }),
+    },
+  ).pipe(Layer.provide(Layer.succeed(ServerActivation, Deferred.await(signals.activated))));
+};
+
+const startThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${threadId}`),
+    threadId,
+    projectId: ProjectId.make("project"),
+    title: threadId,
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`send:${threadId}`),
+    threadId,
+    messageId: MessageId.make(`message:${threadId}`),
+    text: "start",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+});
+
+const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make("delegate"),
+    parentThreadId,
+    parentRunId: parentRun.id,
+    parentNodeId: parentRun.rootNodeId!,
+    task: "review",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    completionWake: "always",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  return (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!.childThreadId!;
+});
+
+// What the lost process leaves: a finished parent, and a finished child whose helper still runs.
+const seedLostProcess = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const now = yield* DateTime.now;
+  yield* startThread(parentThreadId);
+  const childThreadId = yield* delegate(parentThreadId);
+  yield* startThread(lastThreadId);
+  const finished = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const finish = { status: "completed", startedAt: now, completedAt: now } as const;
+    const common = { threadId, runId: run.id, occurredAt: now };
+    return [
+      {
+        ...common,
+        id: EventId.make(`${threadId}:run`),
+        type: "run.updated",
+        payload: { ...run, ...finish },
+      },
+      {
+        ...common,
+        id: EventId.make(`${threadId}:turn`),
+        type: "provider-turn.updated",
+        payload: {
+          id: ProviderTurnId.make(`${threadId}:turn`),
+          providerThreadId: run.providerThreadId!,
+          nodeId: run.rootNodeId!,
+          runAttemptId: run.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          ...finish,
+        },
+      },
+    ] satisfies OrchestrationV2DomainEvent[];
+  });
+  const child = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+  const helper = NodeId.make("native-helper");
+  yield* (yield* EventSink.EventSinkV2).write({
+    events: [
+      ...(yield* finished(parentThreadId)),
+      ...(yield* finished(childThreadId)),
+      // The child owes its result until this helper ends, and recovering the child ends it.
+      {
+        id: EventId.make("helper"),
+        type: "subagent.updated",
+        threadId: childThreadId,
+        runId: child.id,
+        nodeId: helper,
+        occurredAt: now,
+        payload: {
+          id: helper,
+          threadId: childThreadId,
+          runId: child.id,
+          parentNodeId: child.rootNodeId!,
+          origin: "provider_native",
+          createdBy: "agent",
+          driver,
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId: null,
+          nativeTaskRef: null,
+          prompt: "Look something up",
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      },
+    ],
+  });
+});
+
+it.effect("a delegated result found during startup recovery leaves the parent a start to run", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const parentThreadId = ThreadId.make("a-parent");
+    yield* seedLostProcess(parentThreadId).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "restart-stuck-start" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { runEffectWorker: false, databaseLayer: Layer.succeed(SqlClient.SqlClient, sql) },
+        ),
+      ),
+    );
+
+    const activated = yield* Deferred.make<void>();
+    const woken = yield* Deferred.make<void>();
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      yield* orchestrator.streamDomainEventsFrom(0).pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "message.updated" &&
+            event.threadId === parentThreadId &&
+            event.payload.delegatedCompletion !== undefined,
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.andThen(Deferred.succeed(woken, undefined)),
+        Effect.forkScoped,
+      );
+
+      // Startup as the server runs it: recover, settle delegated tasks, then activate.
+      yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).recover;
+      yield* orchestrator.recoverDelegatedTasks;
+      yield* Deferred.succeed(activated, undefined);
+      yield* Deferred.await(woken);
+
+      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const wake = parent.runs.at(-1)!;
+      assert.strictEqual(wake.status, "starting");
+      const claimed = yield* outbox.claimNext({ workerId: "worker" });
+      assert.deepEqual(
+        Option.getOrUndefined(claimed)?.request,
+        { type: "provider-turn.start", runId: wake.id },
+        "the run says starting, so the effect worker must find its start",
+      );
+    }).pipe(Effect.provide(makeStartupWakeLayer(sql, { activated, woken })));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a parent resumes its cut turn before it gets a delegated result after a restart", () => {
+  const activated = Deferred.makeUnsafe<void>();
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parentThreadId = ThreadId.make("cut-parent");
+    yield* startThread(parentThreadId);
+    const childThreadId = yield* delegate(parentThreadId);
+    const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+    const cut = parent.runs[0]!;
+    const child = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    const providerSessionId = ProviderSessionId.make("cut-parent-session");
+    const turn = (run: OrchestrationV2Run, status: "running" | "completed") => {
+      const times = { status, startedAt: now, completedAt: status === "completed" ? now : null };
+      const common = { threadId: run.threadId, runId: run.id, occurredAt: now };
+      return [
+        {
+          ...common,
+          id: EventId.make(`${run.threadId}:run`),
+          type: "run.updated",
+          payload: { ...run, ...times },
+        },
+        {
+          ...common,
+          id: EventId.make(`${run.threadId}:turn`),
+          type: "provider-turn.updated",
+          payload: {
+            id: ProviderTurnId.make(`${run.threadId}:turn`),
+            providerThreadId: run.providerThreadId!,
+            nodeId: run.rootNodeId!,
+            runAttemptId: run.activeAttemptId,
+            nativeTurnRef: null,
+            ordinal: 1,
+            ...times,
+          },
+        },
+      ] satisfies OrchestrationV2DomainEvent[];
+    };
+    // What the lost process leaves: a parent mid-turn, and a finished child it has not heard from.
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("cut-parent:session"),
+          type: "provider-session.attached",
+          threadId: parentThreadId,
+          occurredAt: now,
+          payload: {
+            id: providerSessionId,
+            driver,
+            providerInstanceId,
+            status: "ready",
+            cwd: "/repo",
+            model: modelSelection.model,
+            capabilities: CodexProviderCapabilities,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+        },
+        {
+          id: EventId.make("cut-parent:provider-thread"),
+          type: "provider-thread.updated",
+          threadId: parentThreadId,
+          occurredAt: now,
+          payload: {
+            ...parent.providerThreads.find((thread) => thread.id === cut.providerThreadId)!,
+            providerSessionId,
+            status: "active",
+            nativeThreadRef: { driver, nativeId: "native", strength: "strong" },
+          },
+        },
+        ...turn(cut, "running"),
+        ...turn(child, "completed"),
+      ],
+    });
+
+    // Startup as the server runs it: recover, settle delegated tasks, then activate.
+    yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).recover;
+    yield* orchestrator.recoverDelegatedTasks;
+    yield* Deferred.succeed(activated, undefined);
+    yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).runOnce();
+    yield* orchestrator.streamDomainEventsFrom(0).pipe(
+      Stream.filter(
+        (event) =>
+          event.type === "message.updated" &&
+          event.threadId === parentThreadId &&
+          event.payload.delegatedCompletion !== undefined,
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+
+    const { runs } = yield* orchestrator.getThreadProjection(parentThreadId);
+    assert.deepEqual(
+      runs.map((run) => [run.status, run.restartContinuationOfRunId]),
+      [
+        ["cancelled", undefined],
+        ["starting", cut.id],
+        ["queued", undefined],
+      ],
+      "the cut turn's continuation runs, with the result queued behind it",
+    );
+  }).pipe(
+    Effect.provide(
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "restart-resume-order" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { runEffectWorker: false, continueThreadsAfterServerUpdate: true },
+      ).pipe(Layer.provide(Layer.succeed(ServerActivation, Deferred.await(activated)))),
+    ),
+  );
+});

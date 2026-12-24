@@ -1,4 +1,4 @@
-import type { PullRequestContextMetadata } from "@cocode/contracts";
+import type { PullRequestContextMetadata } from "@cocode/contracts/composerContext";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { useGT, useMessages, select } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";

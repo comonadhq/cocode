@@ -78,6 +78,8 @@ export class RelayConfiguration extends Context.Service<
     readonly legacyTunnelGraceMinutes?: number;
     readonly sharedContextQuietClaimRenewals?: boolean;
     readonly sharedContextThreadCaptureExclusion?: boolean;
+    /** Seals cached connector tokens. */
+    readonly managedEndpointConnectorTokenKey: Redacted.Redacted<string>;
   }
 >()("cocode-relay/Config/RelayConfiguration") {}
 

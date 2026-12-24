@@ -22,7 +22,7 @@ import * as SharedContextLedger from "./SharedContextLedger.ts";
 import * as RelayDb from "../db.ts";
 import { relayEnvironmentLinks, relayEnvironmentCredentials } from "../persistence/schema.ts";
 import * as Sc from "@cocode/contracts/sharedContext";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";

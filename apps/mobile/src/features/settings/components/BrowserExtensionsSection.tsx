@@ -2,18 +2,21 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import {
+  isExtensionEligibleProfileId,
+  parseChromeWebStoreInput,
+  type BrowserExtensionListResult,
+  type InstalledBrowserExtension,
+} from "@cocode/contracts/browserExtension";
 import {
   DEFAULT_BROWSER_PROFILE_ID,
   findBrowserProfile,
-  isExtensionEligibleProfileId,
-  managedCapabilityDenial,
-  parseChromeWebStoreInput,
-  type BrowserExtensionListResult,
   type BrowserProfile,
-  type EnvironmentId,
-  type InstalledBrowserExtension,
-} from "@cocode/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@cocode/contracts/browserProfile";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, part, plural, T, useGT, useMessages, Var, type M } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";

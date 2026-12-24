@@ -1,15 +1,17 @@
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import {
   DEFAULT_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   resolveEffectiveBrowserProfileId,
   type BrowserProfile,
-  type DesktopPreviewTabDefaults,
-  type PreviewAppearancePreference,
-  type PreviewViewportSetting,
-  type PreviewZoomFactor,
-  type ProjectId,
-  type ServerSettings,
-} from "@cocode/contracts";
+} from "@cocode/contracts/browserProfile";
+import type { DesktopPreviewTabDefaults } from "@cocode/contracts/ipc";
+import type {
+  PreviewAppearancePreference,
+  PreviewViewportSetting,
+  PreviewZoomFactor,
+} from "@cocode/contracts/preview";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 
 import {

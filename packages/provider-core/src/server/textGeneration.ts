@@ -1,11 +1,9 @@
-import type {
-  BranchNamingOptions,
-  ChatAttachment,
-  ModelSelection,
-  ProjectId,
-  PullRequestReviewGuide,
-  TextGenerationError,
-} from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { TextGenerationError } from "@cocode/contracts/git";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { PullRequestReviewGuide } from "@cocode/contracts/pullRequestReviewGuide";
+import type { BranchNamingOptions } from "@cocode/contracts/settings";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 

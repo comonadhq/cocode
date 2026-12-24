@@ -28,6 +28,7 @@ allowBuilds:
   "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.21-cc403e25.tgz": true
   # The CLI binary uploads source maps and dSYMs.
   "@sentry/cli": true
+  protobufjs: false
   sharp: true
   utf-8-validate: false
   workerd: false
@@ -107,22 +108,23 @@ catalog:
   unified: 11.0.5
 
 minimumReleaseAgeExclude:
-  - "@generaltranslation/api@12.0.0-samsara.21"
-  - "@generaltranslation/auth@12.0.0-samsara.21"
-  - "@generaltranslation/compiler@12.0.0-samsara.21"
-  - "@generaltranslation/format@12.0.0-samsara.21"
-  - "@generaltranslation/icu@12.0.0-samsara.21"
-  - "@generaltranslation/python-extractor@12.0.0-samsara.21"
-  - "@generaltranslation/react-core@12.0.0-samsara.21"
-  - "@generaltranslation/supported-locales@12.0.0-samsara.21"
-  - "@generaltranslation/svelte-extractor@12.0.0-samsara.21"
-  - "@generaltranslation/vue-extractor@12.0.0-samsara.21"
-  - generaltranslation@12.0.0-samsara.21
-  - gt-i18n@12.0.0-samsara.21
-  - gt-react-native@12.0.0-samsara.21
-  - gt-react@12.0.0-samsara.21
-  - gt-remark@12.0.0-samsara.21
-  - gt@12.0.0-samsara.21
+  - "@generaltranslation/api@12.0.0"
+  - "@generaltranslation/auth@12.0.0"
+  - "@generaltranslation/compiler@12.0.0"
+  - "@generaltranslation/format@12.0.0"
+  - "@generaltranslation/icu@12.0.0"
+  - "@generaltranslation/python-extractor@12.0.0"
+  - "@generaltranslation/react-core@12.0.0"
+  - "@generaltranslation/supported-locales@12.0.0"
+  - "@generaltranslation/svelte-extractor@12.0.0"
+  - "@generaltranslation/vue-extractor@12.0.0"
+  - "@generaltranslation/web@12.0.0"
+  - generaltranslation@12.0.0
+  - gt-i18n@12.0.0
+  - gt-react-native@12.0.0
+  - gt-react@12.0.0
+  - gt-remark@12.0.0
+  - gt@12.0.0
   - "@effect/tsgo-darwin-arm64@0.76.2"
   - "@effect/tsgo-darwin-x64@0.76.2"
   - "@effect/tsgo-linux-arm64@0.76.2"
@@ -193,7 +195,13 @@ minimumReleaseAgeExclude:
   - expo-sqlite@58.0.13
   - expo-symbols@58.0.4
   - electron@44.10.1
-  - "@anthropic-ai/claude-agent-sdk@0.3.276"
+  - "@anthropic-ai/claude-agent-sdk@0.3.326"
+  - "@cursor/sdk-darwin-arm64@1.7.0"
+  - "@cursor/sdk-darwin-x64@1.7.0"
+  - "@cursor/sdk-linux-arm64@1.7.0"
+  - "@cursor/sdk-linux-x64@1.7.0"
+  - "@cursor/sdk-win32-x64@1.7.0"
+  - "@cursor/sdk@1.7.0"
   - "@shadcn/lint@0.1.5"
   - cn@0.3.2
   - uniwind@1.13.0
@@ -307,6 +315,8 @@ overrides:
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
   react-native-image-viewing: 0.2.2
+  "@react-native/normalize-colors": 0.88.1
+  "@pierre/trees": 1.0.0
   "@exodus/bytes": 1.15.1
   mdast-util-math: 3.0.0
   micromark-extension-llm-math: 3.1.0
@@ -317,8 +327,9 @@ overrides:
   alchemy: "catalog:"
   expo-audio: 58.0.12
   expo-file-system: 58.0.15
+  expo-image-manipulator: 58.0.16
   expo-network: 58.0.5
-  "@cursor/sdk": 1.5.5
+  "@cursor/sdk": 1.7.0
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
   "@ff-labs/fff-node": 0.11.0
@@ -439,6 +450,7 @@ patchedDependencies:
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   # iOS: run FileSystemUploadTask.start on the main queue and lock task plus cancellation state.
   expo-file-system@58.0.15: patches/expo-file-system@58.0.15.patch
+  expo-image-manipulator@58.0.16: patches/expo-image-manipulator@58.0.16.patch
   expo-video@58.0.14: patches/expo-video@58.0.14.patch
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
@@ -452,7 +464,8 @@ patchedDependencies:
   "@ff-labs/fff-node@0.11.0": patches/@ff-labs__fff-node@0.11.0.patch
   # Exports the dependency-light subpaths mobile and the web diff parser import, re-measures
   # editor carets when the code font changes, stops the find bar reclaiming focus from the file,
-  # and keeps drag selections intact across virtualized scroll renders.
+  # keeps drag selections intact across virtualized scroll renders, and selects lines by their
+  # numbers in a thread pop-out.
   "@pierre/diffs@1.7.0-beta.4": patches/@pierre__diffs@1.7.0-beta.4.patch
   # Names whose middle-truncation split falls inside right-to-left text stay in one piece: split, their halves swapped places.
   "@pierre/trees@1.0.0": patches/@pierre__trees@1.0.0.patch
@@ -482,9 +495,9 @@ patchedDependencies:
   # Electron net requests never emit "socket", so upstream's idle timeout never fires and a
   # stalled update download hangs forever.
   electron-updater@6.8.9: patches/electron-updater@6.8.9.patch
-  # Local agents report startup progress, offer background shells to the host, refresh a cached
-  # model list on a miss, and resolve workspace rules across parent and home directories.
-  "@cursor/sdk@1.5.5": patches/@cursor__sdk@1.5.5.patch
+  # Preserve resume for runs saved before 1.5.4. Report startup phases and background
+  # shells to the host. Refresh model lists on a miss and clone marketplace caches sparsely.
+  "@cursor/sdk@1.7.0": patches/@cursor__sdk@1.7.0.patch
   # A failed Artifacts.cached effect hangs every later caller: https://github.com/alchemy-run/alchemy/issues/2981
   alchemy@2.0.0-beta.85: patches/alchemy@2.0.0-beta.85.patch
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.

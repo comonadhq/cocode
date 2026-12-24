@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@cocode/contracts";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";

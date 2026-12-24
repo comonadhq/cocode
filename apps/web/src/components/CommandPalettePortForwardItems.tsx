@@ -1,9 +1,6 @@
-import {
-  AuthTerminalOperateScope,
-  type DesktopPortForward,
-  type EnvironmentId,
-  type ThreadId,
-} from "@cocode/contracts";
+import { AuthTerminalOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { DesktopPortForward } from "@cocode/contracts/ipc";
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages, useGT } from "gt-react";
 import { CableIcon, ClipboardCopyIcon, ExternalLinkIcon, SquareIcon } from "lucide-react";

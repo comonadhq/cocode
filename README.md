@@ -20,7 +20,7 @@
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/Licence-MIT-121212?style=for-the-badge" alt="MIT Licence" /></a>
   <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node-26.13.1-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 26.13.1" /></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node-26.15.1-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 26.15.1" /></a>
   <a href="https://www.electronjs.org"><img src="https://img.shields.io/badge/Electron-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" /></a>
 </p>
 
@@ -71,7 +71,7 @@ The release feed at `https://code.comonad.co.uk/releases/` answers only signed-i
 
 ### Prerequisites
 
-- [Vite+](https://viteplus.dev/guide/) (`vp`). It provides the Node.js version pinned in [`package.json`](./package.json) (`26.13.1`).
+- [Vite+](https://viteplus.dev/guide/) (`vp`). It provides the Node.js version pinned in [`package.json`](./package.json) (`26.15.1`).
 - Git.
 
 On Windows, clone with Git long-path support. The steps are in [Development](./docs/operations/development.md#first-checkout).
@@ -117,7 +117,7 @@ The server is event-sourced. Clients send typed commands. The orchestrator decid
 ### App Stack
 
 - TypeScript monorepo (`pnpm@12.14.0` via `vp`, from `packageManager` in [`package.json`](./package.json))
-- Node.js `26.13.1`
+- Node.js `26.15.1`
 - React and Vite (`apps/web`)
 - Electron (`apps/desktop`)
 - Expo and React Native (`apps/mobile`)

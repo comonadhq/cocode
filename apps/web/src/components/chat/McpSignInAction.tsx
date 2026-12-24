@@ -1,11 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type McpStartupFailure,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { isManagedSettingPath } from "@cocode/contracts/managedPolicy";
+import type { McpStartupFailure } from "@cocode/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { writeAgentMcpServerOff } from "@cocode/client-runtime/state/server";
 import { isAgentMcpServerOff, isCoCodeMcpServer } from "@cocode/shared/agentTools";

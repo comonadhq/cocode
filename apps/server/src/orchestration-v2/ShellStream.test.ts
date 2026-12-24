@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { ApplicationStoredEvent } from "@cocode/contracts/applicationEvent";
+import { EventId, NodeId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type {
-  ApplicationStoredEvent,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
-} from "@cocode/contracts";
-import { EventId, NodeId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -19,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
+  applyShellStreamWireOptions,
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
@@ -483,7 +485,19 @@ describe("omitOlderSettledShells", () => {
         });
         const old = row("old", 30);
         const moved = row("thread:import:moved", 35);
-        const all = [...newest, old, moved, remoteParent, remoteChildParent, idleChild];
+        // Hidden from thread lists: neither counted nor among the 25 newest.
+        const step = (id: string, settledDaysAgo: number) =>
+          row(id, settledDaysAgo, {
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: ThreadId.make(id),
+              workflowStep: true,
+            },
+          });
+        // "late-step" is newer than the 25th listed thread, but not among the 25 newest settled.
+        const steps = [step("new-step", 0), step("late-step", 2.35), step("old-step", 30)];
+        const all = [...newest, ...steps, old, moved, remoteParent, remoteChildParent, idleChild];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -510,6 +524,7 @@ describe("omitOlderSettledShells", () => {
         });
         expect(snapshot.threads.map((thread) => thread.id)).toEqual([
           ...newest.map((thread) => thread.id),
+          "new-step",
           "thread:import:moved",
           "remote-parent",
           "remote-child-parent",
@@ -760,6 +775,65 @@ describe("dedupeShellEnrichment", () => {
         yield* Stream.fromIterable(values).pipe(dedupeShellEnrichment, Stream.runCollect),
       ).toEqual(values);
     }),
+  );
+});
+
+describe("applyShellStreamWireOptions", () => {
+  it.effect(
+    "sends the full row when a patch cannot carry a change or the client lost the row",
+    () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("a");
+        const updated = (
+          sequence: number,
+          thread: OrchestrationV2ThreadShell,
+          location: "active" | "archive" = "active",
+        ) => ({ kind: "thread.updated" as const, sequence, location, thread });
+        const idle = shellFixture({ id: threadId });
+        const busy = shellFixture({ id: threadId, runningSubagentCount: 2 });
+        const settled = shellFixture({ id: threadId, runningSubagentCount: 0 });
+        const removed = {
+          kind: "thread.removed" as const,
+          sequence: 5,
+          location: "active" as const,
+          threadId,
+        };
+        const patched = (sequence: number, runningSubagentCount: number) => ({
+          kind: "thread.patched",
+          sequence,
+          location: "active",
+          threadId,
+          patch: { runningSubagentCount },
+        });
+        const full = (item: ReturnType<typeof updated>) => ({ ...item, compactShell: true });
+
+        const sent = yield* applyShellStreamWireOptions(
+          Stream.fromIterable<OrchestrationV2ShellStreamItem>([
+            {
+              kind: "snapshot",
+              snapshot: { ...emptyShellSnapshot, snapshotSequence: 1, threads: [idle] },
+            },
+            updated(2, busy),
+            updated(3, settled),
+            updated(4, idle),
+            removed,
+            updated(6, idle),
+            updated(7, idle, "archive"),
+            updated(8, idle),
+          ]),
+          { compactShell: true, acceptShellDeltas: true },
+        ).pipe(Stream.runCollect);
+
+        expect(Array.from(sent).slice(1)).toEqual([
+          patched(2, 2),
+          patched(3, 0),
+          full(updated(4, idle)),
+          removed,
+          full(updated(6, idle)),
+          full(updated(7, idle, "archive")),
+          full(updated(8, idle)),
+        ]);
+      }),
   );
 });
 

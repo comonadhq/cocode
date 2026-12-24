@@ -1,10 +1,7 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import {
-  type EnvironmentId,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@cocode/contracts";
+import { type EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";

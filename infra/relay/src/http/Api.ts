@@ -1,5 +1,5 @@
 import { sql as drizzleSql } from "drizzle-orm";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { AccountId } from "@cocode/contracts/sharedContext";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
@@ -33,6 +33,7 @@ import {
   RelayApi,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
+  RelayAgentActivityPublishRateLimitedError,
   RelayClientAuth,
   RelayClientPrincipal,
   RelayAccessTokenType,
@@ -63,6 +64,7 @@ import {
   RelayHostRequestNotFoundError,
   RelayHostRequestRateLimitedError,
   RelayMcpClientsPublishProofInvalidError,
+  RelayMobileDeviceNotRegisteredError,
 } from "@cocode/contracts/relay";
 import {
   normalizeRelayIssuer,
@@ -80,6 +82,7 @@ import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
 import * as LiveActivities from "../agentActivity/LiveActivities.ts";
+import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentConnector from "../environments/EnvironmentConnector.ts";
@@ -217,6 +220,8 @@ const relayRequestDeadline = <E, R>(
     ),
   );
 
+const PRIVATE_REQUEST_HEADER =
+  /^(user-agent|cf-connecting-ip|cf-connecting-ipv6|cf-pseudo-ipv4|x-forwarded-for|x-real-ip|true-client-ip|forwarded)$/i;
 const SENDER_TRACE_HEADER = /^(traceparent|tracestate|b3|x-b3-.*)$/i;
 
 // Where the request entered Cloudflare's network. The Worker runs near its
@@ -253,7 +258,7 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
     headers: Headers.removeMany(
       request.headers,
       Object.keys(request.headers).filter(
-        (name) => name.toLowerCase() === "user-agent" || (isHook && SENDER_TRACE_HEADER.test(name)),
+        (name) => PRIVATE_REQUEST_HEADER.test(name) || (isHook && SENDER_TRACE_HEADER.test(name)),
       ),
     ),
     ...(isHook ? { url: redactRelayHookUrl(request.url) } : {}),
@@ -436,7 +441,16 @@ export const layerMetadataApi = HttpApiBuilder.group(
       RelayEnvironmentStatusScope,
       RelayMobileRegistrationScope,
     ] as const;
+    const cloudMint = yield* CloudMintSigner.CloudMintSigner;
     return handlers
+      .handle(
+        "cloudMintKeys",
+        Effect.fn("relay.api.cloudMintKeys")(function* () {
+          // A cached list could hide a successor or a retirement past a signing cutover.
+          yield* appendRelayCredentialResponseHeaders;
+          return { manifests: yield* cloudMint.manifests };
+        }),
+      )
       .handle("authorizationServer", () =>
         Effect.succeed({
           issuer,
@@ -780,15 +794,25 @@ export const layerMobileApi = HttpApiBuilder.group(
       )
       .handle(
         "registerLiveActivity",
-        Effect.fn("relay.api.mobile.registerLiveActivity")(function* (args) {
-          const { payload } = args;
-          const { userId, token } = yield* RelayClientPrincipal;
-          const proofKeyThumbprint = yield* requireDpopPrincipalScope("mobile:registration");
-          yield* requireDpopThumbprint(proofKeyThumbprint, {
-            expectedAccessToken: token,
-          }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
-          return yield* registrations.registerLiveActivity({ userId, payload });
-        }, mapRelayCommonApiErrors("invalid_dpop")),
+        Effect.fn("relay.api.mobile.registerLiveActivity")(
+          function* (args) {
+            const { payload } = args;
+            const { userId, token } = yield* RelayClientPrincipal;
+            const proofKeyThumbprint = yield* requireDpopPrincipalScope("mobile:registration");
+            yield* requireDpopThumbprint(proofKeyThumbprint, {
+              expectedAccessToken: token,
+            }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
+            return yield* registrations.registerLiveActivity({ userId, payload });
+          },
+          mapRelayCommonApiErrors("invalid_dpop"),
+          mapErrorTags({
+            LiveActivityDeviceNotRegisteredError: (_error, traceId) =>
+              new RelayMobileDeviceNotRegisteredError({
+                code: "mobile_device_not_registered",
+                traceId,
+              }),
+          }),
+        ),
       )
       .handle(
         "getAgentActivitySnapshot",
@@ -988,6 +1012,7 @@ export const layerHostEnrollmentApi = HttpApiBuilder.group(
               return yield* new HostRequests.HostRequestRateLimited({});
             }
             return yield* hostRequests.create({
+              clientIp,
               proof: payload.proof,
               observed: yield* observedHostNetwork,
             });
@@ -1399,6 +1424,7 @@ export const layerServerApi = HttpApiBuilder.group(
   "server",
   Effect.fnUntraced(function* (handlers) {
     const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
+    const publishRateLimiter = yield* AgentActivityPublisher.AgentActivityPublishRateLimiter;
     const publishSignatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
     const heldHooks = yield* HeldHooks.HeldHooks;
     const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
@@ -1419,7 +1445,23 @@ export const layerServerApi = HttpApiBuilder.group(
           if (principal.environmentId !== params.environmentId) {
             return yield* new HttpApiError.Unauthorized({});
           }
-          yield* publishSignatures.verify({
+          if (
+            !(yield* publishRateLimiter.allow(
+              `${principal.environmentId}:${principal.environmentPublicKey}`,
+            ))
+          ) {
+            yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+              Effect.succeed(
+                HttpServerResponse.setHeader(
+                  response,
+                  "retry-after",
+                  String(AgentActivityPublisher.AGENT_ACTIVITY_PUBLISH_RATE_LIMIT.periodSeconds),
+                ),
+              ),
+            );
+            return yield* new AgentActivityPublisher.AgentActivityPublishRateLimited({});
+          }
+          const proof = yield* publishSignatures.verify({
             environmentId: params.environmentId,
             environmentPublicKey: principal.environmentPublicKey,
             threadId: params.threadId,
@@ -1430,9 +1472,23 @@ export const layerServerApi = HttpApiBuilder.group(
             environmentPublicKey: principal.environmentPublicKey,
             threadId: params.threadId,
             state: payload.state,
+            proofJti: proof.jti,
           });
         },
         mapErrorTags({
+          AgentActivityPublishReplayed: (_error, traceId) =>
+            new RelayAgentActivityPublishProofInvalidError({
+              code: "agent_activity_publish_proof_invalid",
+              reason: "replayed_nonce",
+              traceId,
+            }),
+          AgentActivityPublishRateLimited: (_error, traceId) =>
+            new RelayAgentActivityPublishRateLimitedError({
+              code: "agent_activity_publish_rate_limited",
+              retryAfterSeconds:
+                AgentActivityPublisher.AGENT_ACTIVITY_PUBLISH_RATE_LIMIT.periodSeconds,
+              traceId,
+            }),
           EnvironmentPublishSignatureExpired: (_error, traceId) =>
             new RelayAgentActivityPublishProofExpiredError({
               code: "agent_activity_publish_proof_expired",
@@ -1442,12 +1498,6 @@ export const layerServerApi = HttpApiBuilder.group(
             new RelayAgentActivityPublishProofInvalidError({
               code: "agent_activity_publish_proof_invalid",
               reason: "invalid_signature_or_payload",
-              traceId,
-            }),
-          DpopProofReplayPersistenceError: (_error, traceId) =>
-            new RelayInternalError({
-              code: "internal_error",
-              reason: "persistence_failed",
               traceId,
             }),
           ApnsDeliveryJobQueuePayloadInvalid: (_error, traceId) =>
@@ -1645,6 +1695,20 @@ export const layerServerApi = HttpApiBuilder.group(
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(
+        "mintKeyReadiness",
+        Effect.fn("relay.api.server.mintKeyReadiness")(function* ({ params, payload }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          yield* Effect.annotateCurrentSpan({
+            "relay.environment_id": params.environmentId,
+            "relay.mint_key.generation": payload.generation,
+            "relay.mint_key.verifiable": payload.keys.length,
+          });
+          yield* appendRelayCredentialResponseHeaders;
+          // The relay holds one mint key, so there is nothing to retire yet.
+          return { manifests: [] };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
         "wakeHeldHooks",
         Effect.fn("relay.api.server.wakeHeldHooks")(function* ({ params }) {
           yield* requireOwnEnvironment(params.environmentId);
@@ -1705,8 +1769,8 @@ const RelayCommonPersistenceError = Schema.Union([
   EnvironmentCredentials.EnvironmentCredentialRevokePersistenceError,
   DpopProofs.DpopProofReplayPersistenceError,
   LiveActivities.LiveActivityTargetListPersistenceError,
+  LiveActivities.LiveActivityEnvironmentTargetListPersistenceError,
   AgentActivityRows.AgentActivityRowUpsertPersistenceError,
-  AgentActivityRows.AgentActivityRowDeletePersistenceError,
   AgentActivityRows.AgentActivityRowListPersistenceError,
   LiveActivities.LiveActivityDeliveryMarkPersistenceError,
   DeliveryAttempts.DeliveryAttemptRecordPersistenceError,

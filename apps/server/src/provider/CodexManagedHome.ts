@@ -1,4 +1,5 @@
-import type { CodexSettings, ProviderInstanceId } from "@cocode/contracts";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { CodexSettings } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";

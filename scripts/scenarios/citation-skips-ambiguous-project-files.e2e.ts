@@ -20,7 +20,7 @@ test(
       messages: [`See :codex-file-citation{path="${FILE}" line_range_start="1"}`],
     });
 
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await screen.getByRole("button", /^Agent See/).tap();
     await screen.getByRole("link", /^handoff\.txt/).tap();
 

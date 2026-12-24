@@ -1,4 +1,4 @@
-import type { SnapShotAccessibilityNode, SnapShotSource } from "@cocode/contracts";
+import type { SnapShotAccessibilityNode, SnapShotSource } from "@cocode/contracts/chatAttachment";
 
 export function resizeSnapShotSource(
   source: SnapShotSource,

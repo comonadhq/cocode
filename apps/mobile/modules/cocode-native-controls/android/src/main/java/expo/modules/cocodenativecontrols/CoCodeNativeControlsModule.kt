@@ -16,8 +16,11 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -45,13 +48,15 @@ class CoCodeNativeControlsModule : Module() {
 
     AsyncFunction("generateDpopKey") { CoCodeDpopKeys.generate() }
 
-    AsyncFunction("dpopKeyMatches") { privateKey: ByteArray, publicKey: ByteArray ->
-      CoCodeDpopKeys.matches(privateKey, publicKey)
-    }
+    AsyncFunction("dpopKeyMatches", CoCodeDpopKeys::matches)
 
     AsyncFunction("signDpop") { key: ByteArray, input: ByteArray ->
       CoCodeDpopKeys.sign(key, input)
     }
+
+    AsyncFunction("compressText", ::compressText)
+
+    AsyncFunction("decompressText", ::decompressText)
 
     AsyncFunction("openFile", ::openFile)
 
@@ -104,6 +109,15 @@ class CoCodeNativeControlsModule : Module() {
         ?.writeText(scene)
     }
   }
+
+  private fun compressText(text: String): ByteArray {
+    val data = ByteArrayOutputStream()
+    GZIPOutputStream(data).use { it.write(text.toByteArray()) }
+    return data.toByteArray()
+  }
+
+  private fun decompressText(data: ByteArray): String =
+    GZIPInputStream(data.inputStream()).bufferedReader().use { it.readText() }
 
   @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   private fun openFile(uri: String, mimeType: String, promise: Promise) {

@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestAction } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestAction } from "@cocode/contracts/pullRequest";
 import { type EnvironmentPullRequestEntry } from "@cocode/client-runtime/pull-request-list-merge";
 import { EyeIcon, LayersIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { useMessages } from "gt-react";

@@ -3,7 +3,7 @@ import {
   requestGoogleSignIn,
   type GoogleSignInOutcome,
 } from "@cocode/client-runtime/google-sign-in";
-import type { DesktopBridge } from "@cocode/contracts";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
 import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 

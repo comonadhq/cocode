@@ -1,4 +1,8 @@
-import { KeybindingRule, KeybindingsConfig } from "@cocode/contracts";
+import {
+  KeybindingRule,
+  KeybindingsConfig,
+  KeybindingsConfigError,
+} from "@cocode/contracts/keybindings";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { assertFailure } from "@effect/vitest/utils";
@@ -11,7 +15,6 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as SharedKeybindings from "@cocode/shared/keybindings";
-import { KeybindingsConfigError } from "@cocode/contracts";
 
 const KeybindingsConfigJson = Schema.fromJsonString(KeybindingsConfig);
 const encodeKeybindingsConfigJson = Schema.encodeEffect(KeybindingsConfigJson);

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@cocode/contracts";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";

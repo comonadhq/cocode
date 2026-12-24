@@ -26,6 +26,7 @@ const settings = RelayConfiguration.RelayConfiguration.of({
   cloudMintPublicKey: "cloud-mint-public-key",
   managedEndpointBaseDomain: "example.test",
   managedEndpointNamespace: "dev",
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 });
 
 const environmentId = "env-hook";

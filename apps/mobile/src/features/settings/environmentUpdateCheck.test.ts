@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@cocode/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,10 +1,10 @@
+import type { DesktopUpdateState } from "@cocode/contracts/ipc";
+import type { DesktopUpdateStatusReport } from "@cocode/contracts/resourceTelemetry";
 import {
   ServerSelfUpdateError,
-  type DesktopUpdateState,
-  type DesktopUpdateStatusReport,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/server";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";

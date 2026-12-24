@@ -4,16 +4,16 @@ import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
+import type { DesktopUpdateChannel } from "@cocode/contracts/ipc";
 import {
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
   type DesktopShellEnvironmentSnapshot,
   DesktopTelemetryControlMessage,
-  type DesktopUpdateChannel,
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
-} from "@cocode/contracts";
+} from "@cocode/contracts/resourceTelemetry";
 import { resolveServerBackgroundActivitySettings } from "@cocode/shared/backgroundActivitySettings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { applyShellEnvironment } from "@cocode/shared/shell";

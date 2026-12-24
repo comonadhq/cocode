@@ -5,7 +5,8 @@ import type {
   ExposureGrant,
   ProjectLink,
 } from "@cocode/contracts/sharedContext";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { memo, useMemo, useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 

@@ -13,7 +13,7 @@ import {
   mediaUrlReference,
   mediaReferenceFileName,
 } from "@cocode/client-runtime/media-reference";
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { normalizeNativeMarkdownUrl, resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 

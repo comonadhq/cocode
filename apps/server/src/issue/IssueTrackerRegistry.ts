@@ -4,7 +4,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { IssueTrackerKind, SourceControlProviderKind } from "@cocode/contracts";
+import { IssueTrackerKind } from "@cocode/contracts/issue";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import {
   isStandaloneIssueTracker,
   type IssueTrackerApi,

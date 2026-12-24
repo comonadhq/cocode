@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@cocode/contracts";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@cocode/contracts/speech";
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";

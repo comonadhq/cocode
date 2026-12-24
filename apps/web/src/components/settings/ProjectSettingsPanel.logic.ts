@@ -1,5 +1,5 @@
 import { deriveProjectGroupLabel } from "@cocode/client-runtime/state/project-grouping";
-import type { ProjectIconOverride } from "@cocode/contracts";
+import type { ProjectIconOverride } from "@cocode/contracts/project";
 
 import type {
   SidebarProjectGroupMember,

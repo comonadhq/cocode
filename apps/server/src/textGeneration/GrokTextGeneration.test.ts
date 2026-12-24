@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { createModelSelection } from "@cocode/shared/model";
 import { expect } from "vite-plus/test";
-import { ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { GrokSettings } from "@cocode/provider-grok/settings";
 
 import * as ServerConfig from "../config.ts";

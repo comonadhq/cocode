@@ -7,20 +7,19 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2ServerCommand,
-  SecretProviderId,
-  SecretProviderKind,
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { SecretProviderId } from "@cocode/contracts/secretReference";
+import { SecretProviderKind } from "@cocode/contracts/settings";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { defineSecretProviderDriver } from "@cocode/secret-provider-core/server/driver";
 import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
@@ -492,6 +491,37 @@ it.effect(
         }),
       { resolver: layer },
     );
+  },
+);
+
+it.effect(
+  "a pasted secret can be read through a reference, and a locked provider writes nothing",
+  () => {
+    const { state, layer } = fakeVault();
+    state.unlocked = false;
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            const input = {
+              threadId,
+              requestNamespace: "composer",
+              requestKey: "key-1",
+              reference: { provider: vault, reference: "fake://github/token" },
+            };
+            const locked = yield* service.savePasted(input).pipe(Effect.flip);
+            assert.equal(locked.reason, "reference_unreadable");
+            assert.isFalse(yield* fs.exists(`${directory}/files`));
+
+            state.unlocked = true;
+            const file = yield* service.savePasted(input);
+            assert.equal(yield* fs.readFileString(file), "ghp_from_vault");
+          }),
+        { directory, resolver: layer },
+      );
+    }).pipe(Effect.provide(NodeServices.layer));
   },
 );
 

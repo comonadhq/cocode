@@ -10,7 +10,7 @@ import type {
   DesktopCaptureConfigApplied,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigRequest,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 import {
   captureConfigKeys,
   editCaptureConfig,

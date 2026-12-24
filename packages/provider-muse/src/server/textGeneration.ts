@@ -1,10 +1,10 @@
+import { TextGenerationError } from "@cocode/contracts/git";
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   MUSE_DEFAULT_MODEL,
-  type ModelSelection,
-  type ServerProviderModel,
-  TextGenerationError,
-} from "@cocode/contracts";
+} from "@cocode/contracts/model";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ServerProviderModel } from "@cocode/contracts/server";
 import type { MuseSettings } from "../settings.ts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { getModelSelectionStringOptionValue } from "@cocode/shared/model";

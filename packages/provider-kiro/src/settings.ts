@@ -1,8 +1,5 @@
-import {
-  CustomModelSetting,
-  makeBinaryPathSetting,
-  makeProviderSettingsSchema,
-} from "@cocode/contracts";
+import { CustomModelSetting } from "@cocode/contracts/model";
+import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@cocode/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

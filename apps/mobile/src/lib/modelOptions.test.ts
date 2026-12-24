@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-  type ServerConfig,
-  type ServerSettings,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerConfig } from "@cocode/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts/settings";
 
 import {
   buildModelOptions,
@@ -419,6 +415,15 @@ describe("synchronized mobile model visibility", () => {
         .filter((option) => option.providerKey === other)
         .map((option) => option.selection.model),
     ).toEqual(["hidden", "first", "second", "custom"]);
+  });
+
+  it("keeps a hidden model out of implicit new-thread defaults", () => {
+    const remembered = { instanceId: provider, model: "hidden" };
+    const visible = { instanceId: provider, model: "first" };
+
+    expect(resolveDefaultableModelSelection(config, visible, null)).toEqual(visible);
+    expect(resolveDefaultableModelSelection(config, remembered, null)).toBeNull();
+    expect(resolveSelectableModelSelection(config, remembered, null)).toBeNull();
   });
 
   it("[control:sync-fix-48754-mobile] keeps a saved default alias on its catalog row and hides that row by its slug", () => {

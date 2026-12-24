@@ -37,6 +37,7 @@ function setup(storedSession: Session | null, sessionError: AuthError | null = n
   let getSessionOverride: (() => Promise<SessionResult>) | null = null;
   let listener: AuthListener | null = null;
   let relayEnvironmentRemovals = 0;
+  let relayEnvironmentsRemovable = true;
   const removalRegistries: Array<unknown> = [];
 
   const stack = new DisposableStack();
@@ -83,6 +84,7 @@ function setup(storedSession: Session | null, sessionError: AuthError | null = n
   stack.use(
     vi.spyOn(environmentCatalog.removeRelayEnvironments, "run").mockImplementation((registry) =>
       Effect.sync(() => {
+        if (!relayEnvironmentsRemovable) throw new Error("Persistence removal failed.");
         relayEnvironmentRemovals += 1;
         removalRegistries.push(registry);
       }),
@@ -99,6 +101,9 @@ function setup(storedSession: Session | null, sessionError: AuthError | null = n
     },
     set getSessionOverride(value: (() => Promise<SessionResult>) | null) {
       getSessionOverride = value;
+    },
+    set relayEnvironmentsRemovable(value: boolean) {
+      relayEnvironmentsRemovable = value;
     },
     get relayEnvironmentRemovals() {
       return relayEnvironmentRemovals;
@@ -353,6 +358,28 @@ describe("AuthProvider Connect environment cleanup", () => {
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("recovered@example.com"),
     );
     expect(auth.relayEnvironmentRemovals).toBe(0);
+  });
+
+  it("never activates the next account while the last account's Connect environments remain", async () => {
+    using auth = setup(sessionFor("first@example.com"));
+    using reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _screen = await renderWithManagedRelay();
+    const activeAccount = () => appAtomRegistry.get(managedRelaySessionAtom)?.accountId ?? null;
+    await vi.waitFor(() => expect(activeAccount()).toBe("first@example.com"));
+
+    auth.relayEnvironmentsRemovable = false;
+    await auth.emitAuthChange("SIGNED_IN", sessionFor("second@example.com"));
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith(
+        expect.stringContaining("cloud account"),
+        expect.anything(),
+      ),
+    );
+    expect(activeAccount()).toBeNull();
+
+    auth.relayEnvironmentsRemovable = true;
+    await auth.emitAuthChange("TOKEN_REFRESHED", sessionFor("second@example.com"));
+    await vi.waitFor(() => expect(activeAccount()).toBe("second@example.com"));
   });
 });
 

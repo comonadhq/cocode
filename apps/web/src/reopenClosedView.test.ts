@@ -1,9 +1,7 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as previewRuntime from "./browser/previewRuntime";

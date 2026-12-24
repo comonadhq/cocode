@@ -6,8 +6,8 @@ import {
   ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@cocode/contracts/orchestrationV2";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";

@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@cocode/contracts";
+import type { UsageProviderKind } from "@cocode/contracts/usage";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@cocode/shared/usageFormat";
 import { isModelCostUnknown, type MergedUsage } from "@cocode/shared/usageMerge";
 import type { UsageChartMetric } from "./usageChartData";

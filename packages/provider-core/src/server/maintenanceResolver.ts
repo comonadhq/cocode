@@ -8,11 +8,8 @@ import type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
 } from "@cocode/provider-core/server/maintenance";
-import {
-  ProviderDriverKind,
-  type ServerProvider,
-  type ServerProviderVersionAdvisory,
-} from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider, ServerProviderVersionAdvisory } from "@cocode/contracts/server";
 import { stripAppImageRuntimeEnv } from "@cocode/shared/appImageRuntimeEnv";
 import { compareSemverVersions, satisfiesSemverRange } from "@cocode/shared/semver";
 import * as HostProcess from "@cocode/shared/HostProcess";

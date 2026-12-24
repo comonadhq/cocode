@@ -11,11 +11,12 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
-import type { ManagedUpdatesPolicy } from "@cocode/contracts";
+import type { ManagedUpdatesPolicy } from "@cocode/contracts/managedPolicy";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -633,7 +634,7 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
       yield* withoutTerminals;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode update " });
       const version = packageJson.version;
       const runtime = pinnedRuntimePaths(path, baseDir, version, "linux");
       yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
@@ -712,6 +713,7 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
         output,
         `Background service still running the version before ${version}. Run \`cocode service restart\` when you are ready to switch it to ${version}.`,
       );
+      assert.include(output, `  Run '${runtime.entryPath}'`);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),

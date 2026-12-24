@@ -1,7 +1,7 @@
 import { SharedContextAccount, SharedContextLocal } from "@cocode/client-runtime/relay";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import * as SecureStore from "expo-secure-store";
 import * as Runtime from "../../lib/runtime";

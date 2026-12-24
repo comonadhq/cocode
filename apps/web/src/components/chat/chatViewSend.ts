@@ -1,16 +1,12 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  type ModelSelection,
-  type ScopedThreadRef,
-  type ThreadId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@cocode/contracts";
+import { CommandId, type EnvironmentId, type ThreadId } from "@cocode/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@cocode/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@cocode/client-runtime/errors";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
   squashAtomCommandFailure,

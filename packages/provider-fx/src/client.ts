@@ -4,7 +4,7 @@
  *
  * @module provider-fx/client
  */
-import { ProviderDriverKind } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { defineProviderClient } from "@cocode/provider-core/client";
 
 import { FxSettings } from "./settings.ts";

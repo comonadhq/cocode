@@ -1,4 +1,5 @@
-import type { DevicePlatform, PreviewViewportSetting } from "@cocode/contracts";
+import type { DevicePlatform } from "@cocode/contracts/device";
+import type { PreviewViewportSetting } from "@cocode/contracts/preview";
 
 import type { BrowserSurfaceContentPresentation } from "~/browser/browserSurfaceStore";
 import {

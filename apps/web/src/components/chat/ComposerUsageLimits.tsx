@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageLimitsReport } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@cocode/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@cocode/contracts/settings";
 import { limitsNotice } from "@cocode/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";

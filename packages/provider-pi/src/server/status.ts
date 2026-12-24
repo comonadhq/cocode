@@ -1,10 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
-import {
-  ProviderDriverKind,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+import type { CustomModelSetting } from "@cocode/contracts/model";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@cocode/contracts/server";
 import type { PiSettings } from "../settings.ts";
 import { causeErrorTag } from "@cocode/shared/observability";
 import { resolveSpawnCommand } from "@cocode/shared/shell";

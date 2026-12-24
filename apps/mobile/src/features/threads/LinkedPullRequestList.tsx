@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import type { ThreadPullRequestLink } from "@cocode/contracts";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {

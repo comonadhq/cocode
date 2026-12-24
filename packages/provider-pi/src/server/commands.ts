@@ -1,4 +1,4 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from "@cocode/contracts";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@cocode/contracts/server";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so CoCode can map it to RPC compact.

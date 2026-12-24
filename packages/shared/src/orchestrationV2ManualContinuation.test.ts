@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { RunAttemptId, RunId } from "@cocode/contracts/baseSchemas";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
-  RunAttemptId,
-  RunId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 
 import { manualContinuationSource } from "./orchestrationV2ManualContinuation.ts";
 

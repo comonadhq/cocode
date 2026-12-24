@@ -1,4 +1,6 @@
-import { type AssetCreateUrlInput, type EnvironmentId, WS_METHODS } from "@cocode/contracts";
+import type { AssetCreateUrlInput } from "@cocode/contracts/assets";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

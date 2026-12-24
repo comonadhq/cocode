@@ -1,9 +1,9 @@
+import { SecretProviderId } from "@cocode/contracts/secretReference";
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretProviderLabel,
   type SecretProviderConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,

@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderDriverKind } from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,

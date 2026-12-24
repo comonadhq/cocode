@@ -1,4 +1,4 @@
-import { EDITORS, type EditorId } from "@cocode/contracts";
+import { EDITORS, type EditorId } from "@cocode/contracts/editor";
 
 import { getLocalFileManagerName } from "~/lib/utils";
 import { mSource, msg } from "gt-react";

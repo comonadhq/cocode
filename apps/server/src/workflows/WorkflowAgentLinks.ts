@@ -1,12 +1,12 @@
 // Agent steps in a linked environment: the same three operations, as that environment's CoCode tools.
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestratorMcp";
 import {
   fileBasename,
   isWindowsDrivePath,

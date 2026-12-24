@@ -1,9 +1,9 @@
-import {
-  ProviderDriverKind,
-  type AntigravitySettings,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-} from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type {
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@cocode/contracts/providerUsageLimits";
+import type { AntigravitySettings } from "@cocode/contracts/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { compareSemverVersions } from "@cocode/shared/semver";
 import { resolveSpawnCommand } from "@cocode/shared/shell";

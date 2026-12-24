@@ -1,4 +1,4 @@
-import type { UsageSource } from "@cocode/contracts";
+import type { UsageSource } from "@cocode/contracts/usage";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 

@@ -1,8 +1,8 @@
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
-} from "@cocode/contracts";
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@cocode/contracts/server";
 import type { FxSettings } from "../settings.ts";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { resolveSpawnCommand } from "@cocode/shared/shell";

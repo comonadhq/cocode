@@ -1,4 +1,4 @@
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@cocode/contracts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@cocode/contracts/threadSearch";
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeThreadSearchQuery, truncate } from "./String.ts";

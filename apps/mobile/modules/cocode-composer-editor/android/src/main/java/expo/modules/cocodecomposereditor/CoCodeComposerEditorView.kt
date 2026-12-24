@@ -6,30 +6,45 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.InputFilter
+import android.text.Layout
+import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.method.Touch
 import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.TextAttribute
 import android.widget.EditText
+import androidx.annotation.RequiresApi
+import com.facebook.react.common.assets.ReactFontManager
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 
 class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
@@ -49,6 +64,7 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
   private val onComposerSelectionChange by EventDispatcher()
   private val onComposerFocus by EventDispatcher()
   private val onComposerBlur by EventDispatcher()
+  private val onComposerSubmit by EventDispatcher()
   private val onComposerPasteImages by EventDispatcher()
   private val onComposerContextPress by EventDispatcher()
   private val onComposerPasteContext by EventDispatcher()
@@ -78,6 +94,8 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
   private var autoCorrect = true
   private var spellCheck = true
   private var nativeEventCount = 0
+  private var dictationId = 0
+  private var lastPasteEventCount = 0
 
   init {
     editor.setBackgroundColor(Color.TRANSPARENT)
@@ -107,9 +125,11 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     }
     editor.pasteContextListener = { payload ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteContext(
         payload + mapOf(
           "value" to editor.text.toString(),
+          "dictationId" to dictationId,
           "eventCount" to nativeEventCount,
           "selection" to currentSelectionPayload(),
         )
@@ -126,8 +146,9 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
             val token =
               tokens.firstOrNull {
                 (it.type == "context" || it.type == "mention" || it.type == "skill") &&
-                  offset >= it.start &&
-                  offset < it.end
+                  offset in it.start..it.end &&
+                  it.end <= editor.length() &&
+                  chipContains(it, event.x, event.y)
               }
                 ?: return false
             if (token.end <= editor.length() &&
@@ -151,14 +172,19 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     }
     editor.pasteTextListener = { text, start, end ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteText(
         mapOf(
           "value" to editor.text.toString(),
+          "dictationId" to dictationId,
           "eventCount" to nativeEventCount,
           "text" to text,
           "selection" to currentSelectionPayload(start, end),
         ),
       )
+    }
+    editor.submitListener = { alternate ->
+      onComposerSubmit(mapOf("alternate" to alternate))
     }
     editor.setOnFocusChangeListener { _, hasFocus ->
       if (hasFocus) {
@@ -186,6 +212,7 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
           onComposerChange(
             mapOf(
               "value" to nextValue,
+              "dictationId" to dictationId,
               "selection" to selection,
               "eventCount" to nativeEventCount,
             ),
@@ -217,6 +244,7 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     val value = document.optString("value")
     if (document.optBoolean("isNativeEcho") && editor.text.toString() != value) return
 
+    dictationId = document.optInt("dictationId", 0)
     val nextTokensJson = document.optString("tokensJson", "[]")
     val nextTokens = if (nextTokensJson == tokensJson) tokens else parseTokens(nextTokensJson)
     val requestedSelection = document.optJSONObject("selection")
@@ -263,6 +291,12 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
 
   fun setPlaceholder(placeholder: String) {
     editor.placeholder = placeholder
+    emitContentSizeIfNeeded()
+  }
+
+  fun setPlaceholderHint(placeholderHint: String) {
+    editor.placeholderHint = placeholderHint
+    emitContentSizeIfNeeded()
   }
 
   fun setClipboardFragment(fragment: String) {
@@ -270,12 +304,13 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
   }
 
   fun setFontFamily(fontFamily: String) {
-    chipTypeface = CoCodeContextChip.typefaceFor()
+    chipTypeface = CoCodeContextChip.typefaceFor(fontFamily)
     editor.typeface = if (fontFamily.contains("Mono", ignoreCase = true)) {
       Typeface.MONOSPACE
     } else {
-      Typeface.DEFAULT
+      ReactFontManager.getInstance().getTypeface(fontFamily, Typeface.NORMAL, context.assets)
     }
+    applyLineHeight()
     editor.applyPlaceholder()
     applyTokenSpans()
   }
@@ -319,6 +354,14 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     editor.isCursorVisible = editor.isEnabled && !readOnly
   }
 
+  fun setEnterBehavior(behavior: String) {
+    editor.returnSends = behavior != "newline"
+  }
+
+  fun setSubmitEnabled(enabled: Boolean) {
+    editor.submitEnabled = enabled
+  }
+
   fun setScrollEnabled(scrollEnabled: Boolean) {
     editor.isVerticalScrollBarEnabled = scrollEnabled
   }
@@ -354,10 +397,22 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
   }
 
   fun blurEditor() {
+    // One keyboard serves the whole window, so another focused field keeps it.
+    val focused = editor.rootView.findFocus()
+    if (focused != null && focused !== editor && focused.onCheckIsTextEditor()) return
     editor.clearFocus()
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     imm?.hideSoftInputFromWindow(editor.windowToken, 0)
   }
+
+  fun readState(): Map<String, Any> =
+    mapOf(
+      "value" to editor.text.toString(),
+      "dictationId" to dictationId,
+      "selection" to currentSelectionPayload(),
+      "eventCount" to nativeEventCount,
+      "pasteEventCount" to lastPasteEventCount,
+    )
 
   fun setSelection(start: Int, end: Int) {
     applySelection(start, end)
@@ -424,6 +479,7 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     onComposerSelectionChange(
       mapOf(
         "value" to editor.text.toString(),
+        "dictationId" to dictationId,
         "selection" to currentSelectionPayload(start, end),
         "eventCount" to nativeEventCount,
       ),
@@ -435,9 +491,9 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     // JS can tell whether it fits a narrower row than the one it is laid out in; past
     // one line only the height matters. Trailing whitespace hangs past a line without
     // wrapping it, so getLineMax leaves it out.
-    val layout = editor.layout
+    val layout = editor.wrappedHintLayout() ?: editor.layout
     val contentHeight = layout?.height ?: editor.measuredHeight
-    val contentWidth = if (layout?.lineCount == 1) layout.getLineMax(0).toInt() else 0
+    val contentWidth = singleLineContentWidth(layout)
     if (contentHeight == lastContentHeight && contentWidth == lastContentWidth) return
     lastContentHeight = contentHeight
     lastContentWidth = contentWidth
@@ -447,7 +503,23 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     )
   }
 
-  private var chipTypeface = CoCodeContextChip.typefaceFor()
+  private fun chipContains(token: ComposerToken, viewX: Float, viewY: Float): Boolean {
+    val layout = editor.layout ?: return false
+    val x = viewX - editor.totalPaddingLeft + editor.scrollX
+    val y = viewY - editor.totalPaddingTop + editor.scrollY
+    val line = layout.getLineForOffset(token.start)
+    val left = layout.getPrimaryHorizontal(token.start)
+    val right =
+      if (layout.getLineForOffset(token.end) == line) {
+        layout.getPrimaryHorizontal(token.end)
+      } else {
+        layout.getLineRight(line)
+      }
+    return y >= layout.getLineTop(line) && y <= layout.getLineBottom(line) &&
+      x >= minOf(left, right) && x <= maxOf(left, right)
+  }
+
+  private var chipTypeface = CoCodeContextChip.typefaceFor("DMSans-Regular")
 
   private fun applyTokenSpans() {
     val editable = editor.text ?: return
@@ -501,6 +573,9 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
       fallback
     }
 }
+
+internal fun singleLineContentWidth(layout: Layout?): Int =
+  if (layout?.lineCount == 1) ceil(layout.getLineMax(0)).toInt() else 0
 
 private fun Int.withAlpha(alpha: Int): Int = (this and 0x00FFFFFF) or (alpha shl 24)
 
@@ -587,9 +662,21 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
   var pasteImagesListener: ((List<String>) -> Unit)? = null
   var pasteContextListener: ((Map<String, String>) -> Unit)? = null
   var pasteTextListener: ((String, Int, Int) -> Unit)? = null
+  var submitListener: ((Boolean) -> Unit)? = null
+  var submitEnabled = false
+  var returnSends = true
   var textPasteThresholdBytes = 0
   var maxInputChars = Int.MAX_VALUE
   var clipboardFragment = ""
+  private var touchDownScrollX = 0
+  private var touchDownScrollY = 0
+  private var touchDownCaret = -1
+  private var touchDownX = 0f
+  private var touchDownY = 0f
+  private var touchDragged = false
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+  override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
 
   /**
    * Editable TextView hints do not ellipsize, so long placeholders wrap and grow the composer.
@@ -601,14 +688,39 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
       applyPlaceholder()
     }
 
+  var placeholderHint = ""
+    set(value) {
+      field = value
+      applyPlaceholder()
+    }
+
   fun applyPlaceholder(availableWidth: Int = width - compoundPaddingLeft - compoundPaddingRight) {
-    val next =
-      if (availableWidth > 0) {
+    val next: CharSequence =
+      if (placeholderHint.isNotEmpty()) {
+        SpannableStringBuilder(placeholder).append("\u2002").append(
+          placeholderHint,
+          HintPillSpan,
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+      } else if (availableWidth > 0) {
         TextUtils.ellipsize(placeholder, paint, availableWidth.toFloat(), TextUtils.TruncateAt.END)
       } else {
         placeholder
       }
     if (hint?.toString() != next.toString()) hint = next
+  }
+
+  fun wrappedHintLayout(): Layout? {
+    val hint = hint?.takeIf { placeholderHint.isNotEmpty() && text.isNullOrEmpty() }
+    val availableWidth = width - compoundPaddingLeft - compoundPaddingRight
+    return if (hint == null || availableWidth <= 0) {
+      null
+    } else {
+      StaticLayout.Builder.obtain(hint, 0, hint.length, paint, availableWidth)
+        .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
+        .setIncludePad(includeFontPadding)
+        .build()
+    }
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -641,7 +753,42 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
     return spans.isNotEmpty()
   }
 
+  private fun returnSubmission(keyCode: Int, event: KeyEvent): Boolean? {
+    val isReturn = keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+    if (!isReturn || !canSubmit() || !isFromPhysicalKeyboard(event)) return null
+    return if (returnSends) {
+      when {
+        event.hasNoModifiers() -> false
+        event.hasModifiers(KeyEvent.META_CTRL_ON) -> true
+        else -> null
+      }
+    } else {
+      when {
+        event.hasModifiers(KeyEvent.META_CTRL_ON) -> false
+        event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) -> true
+        else -> null
+      }
+    }
+  }
+
+  private fun canSubmit(): Boolean =
+    submitEnabled && submitListener != null && !readOnly && isEnabled
+
+  // Some keyboards on screen send Return as device 0 without FLAG_SOFT_KEYBOARD.
+  private fun isFromPhysicalKeyboard(event: KeyEvent): Boolean {
+    val device = event.device
+    return (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0 &&
+      device != null &&
+      !device.isVirtual &&
+      device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+  }
+
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    val alternate = returnSubmission(keyCode, event)
+    if (alternate != null) {
+      if (event.repeatCount == 0) submitListener?.invoke(alternate)
+      return true
+    }
     val handled = when (keyCode) {
       KeyEvent.KEYCODE_DEL -> deleteChip(true)
       KeyEvent.KEYCODE_FORWARD_DEL -> deleteChip(false)
@@ -670,6 +817,94 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
         afterLength: Int
       ): Boolean = deleteAdjacentChip(beforeLength, afterLength) ||
         super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+
+      override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+        commitUnlessPasted(text) { super.commitText(text, newCursorPosition) }
+
+      // InputConnectionWrapper does not route this overload through the two-argument one.
+      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+      override fun commitText(
+        text: CharSequence,
+        newCursorPosition: Int,
+        textAttribute: TextAttribute?
+      ): Boolean = commitUnlessPasted(text) {
+        super.commitText(text, newCursorPosition, textAttribute)
+      }
+
+      private fun commitUnlessPasted(text: CharSequence?, commit: () -> Boolean): Boolean =
+        if (interceptKeyboardPaste(text)) {
+          // The keyboard's next word overwrites any composing span that is still set.
+          finishComposingText()
+          true
+        } else {
+          commit()
+        }
+    }
+  }
+
+  private fun interceptKeyboardPaste(text: CharSequence?): Boolean {
+    if (readOnly || textPasteThresholdBytes <= 0 || text == null) return false
+    val value = text.toString()
+    val composingStart = BaseInputConnection.getComposingSpanStart(editableText)
+    val composingEnd = BaseInputConnection.getComposingSpanEnd(editableText)
+    return when {
+      Character.codePointCount(text, 0, text.length) < 2 -> false
+      composingStart < 0 -> interceptPaste(value)
+      else -> {
+        val continuesWord = value.startsWith(editableText.subSequence(composingStart, composingEnd))
+        val exceedsInputLimit =
+          length().toLong() - (composingEnd - composingStart) + value.length > maxInputChars
+        val keepTyping = if (continuesWord && exceedsInputLimit && !shouldFoldText(value)) {
+          val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+          // commitText does not say whether the text was pasted.
+          clipboard?.primaryClip?.plainText() != value
+        } else {
+          false
+        }
+        !keepTyping && interceptPaste(value, start = composingStart, end = composingEnd)
+      }
+    }
+  }
+
+  // ArrowKeyMovementMethod scrolls back to the caret when a scrolling drag is released.
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      touchDownScrollX = scrollX
+      touchDownScrollY = scrollY
+      touchDownCaret = if (selectionStart == selectionEnd) selectionStart else -1
+      touchDownX = event.x
+      touchDownY = event.y
+    }
+    updateTouchDragged(event)
+    val releasesScroll =
+      event.actionMasked == MotionEvent.ACTION_UP &&
+        event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+        touchDownCaret >= 0 &&
+        selectionStart == touchDownCaret &&
+        selectionEnd == touchDownCaret &&
+        (scrollX != touchDownScrollX || scrollY != touchDownScrollY)
+    if (!releasesScroll) return super.onTouchEvent(event)
+    Touch.onTouchEvent(this, text, event)
+    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+    return try {
+      super.onTouchEvent(cancel)
+    } finally {
+      cancel.recycle()
+    }
+  }
+
+  // Touch drops a pending long press only if a drag scrolls, so at a scroll limit it would select.
+  override fun performLongClick(): Boolean = !touchDragged && super.performLongClick()
+
+  // Latched until the touch ends, so sliding back within slop does not re-enable the long press.
+  private fun updateTouchDragged(event: MotionEvent) {
+    touchDragged = when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+      MotionEvent.ACTION_MOVE -> touchDragged || (
+        event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+          (abs(event.x - touchDownX) >= touchSlop || abs(event.y - touchDownY) >= touchSlop)
+        )
+      else -> touchDragged
     }
   }
 
@@ -752,13 +987,17 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
   private fun pasteInterceptedText(clip: ClipData?, foldLargeText: Boolean = true): Boolean {
     val text = if (textPasteThresholdBytes > 0) clip?.plainText() else null
     if (text.isNullOrEmpty()) return false
-    val start = minOf(selectionStart, selectionEnd).coerceIn(0, length())
-    val end = maxOf(selectionStart, selectionEnd).coerceIn(start, length())
+    return interceptPaste(text, foldLargeText)
+  }
+
+  private fun interceptPaste(
+    text: String,
+    foldLargeText: Boolean = true,
+    start: Int = minOf(selectionStart, selectionEnd).coerceIn(0, length()),
+    end: Int = maxOf(selectionStart, selectionEnd).coerceIn(start, length())
+  ): Boolean {
     val exceedsInputLimit = length().toLong() - (end - start) + text.length > maxInputChars
-    val shouldFold = foldLargeText && (
-      text.length >= textPasteThresholdBytes ||
-        text.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes
-      )
+    val shouldFold = foldLargeText && shouldFoldText(text)
     val shouldIntercept = exceedsInputLimit || shouldFold
     if (shouldIntercept) {
       pasteTextListener?.invoke(text, start, end)
@@ -766,6 +1005,10 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
     // Let EditText perform ordinary pastes, retaining its native undo history.
     return shouldIntercept
   }
+
+  private fun shouldFoldText(text: String): Boolean =
+    text.length >= textPasteThresholdBytes ||
+      text.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes
 
   // Match native paste's newlines, including empty items.
   // URI-backed clips stay native: coerceToText can read a provider synchronously.
@@ -789,5 +1032,54 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
       return onTextContextMenuItem(android.R.id.pasteAsPlainText)
     }
     return super.onKeyShortcut(keyCode, event)
+  }
+}
+
+private object HintPillSpan : ReplacementSpan() {
+  private fun textPaint(paint: Paint) = TextPaint(paint).apply { textSize = paint.textSize * 0.8f }
+
+  private fun padding(paint: Paint) = paint.textSize * 0.4f
+
+  override fun getSize(
+    paint: Paint,
+    text: CharSequence?,
+    start: Int,
+    end: Int,
+    fm: Paint.FontMetricsInt?
+  ): Int = ceil(textPaint(paint).measureText(text, start, end) + 2 * padding(paint)).toInt()
+
+  override fun draw(
+    canvas: Canvas,
+    text: CharSequence?,
+    start: Int,
+    end: Int,
+    x: Float,
+    top: Int,
+    y: Int,
+    bottom: Int,
+    paint: Paint
+  ) {
+    val label = textPaint(paint)
+    val metrics = label.fontMetrics
+    val stroke = paint.textSize / 16f
+    val height = metrics.descent - metrics.ascent + paint.textSize * 0.12f
+    val center = y + (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2
+    val width = label.measureText(text, start, end) + 2 * padding(paint)
+    val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = stroke
+      color = paint.color
+      alpha = paint.alpha * 2 / 5
+    }
+    canvas.drawRoundRect(
+      RectF(x + stroke / 2, center - height / 2, x + width - stroke / 2, center + height / 2),
+      height / 2,
+      height / 2,
+      outline,
+    )
+    if (text != null) {
+      val baseline = center - (metrics.ascent + metrics.descent) / 2
+      canvas.drawText(text, start, end, x + padding(paint), baseline, label)
+    }
   }
 }

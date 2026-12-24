@@ -10,23 +10,21 @@ import {
   configuredSecretSources,
   secretRequestReference,
 } from "@cocode/client-runtime/secret-request";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import type { SecretProviderId } from "@cocode/contracts/secretReference";
+import type { VoiceTranscriptionDestination } from "@cocode/contracts/settings";
+import { isSecretReference, type SettingsSecretValue } from "@cocode/contracts/settingsSecretValue";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   CloudSpeechProvider,
   CloudSpeechApiKey,
   DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
   type CloudSpeechModelId,
-  isSecretReference,
   type CloudSpeechModel,
-  type SecretProviderId,
-  type SettingsSecretValue,
-  type VoiceTranscriptionDestination,
-} from "@cocode/contracts";
+} from "@cocode/contracts/speech";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
 import { Sheet } from "../../components/ui/Sheet";

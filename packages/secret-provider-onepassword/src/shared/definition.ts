@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@cocode/contracts";
+import { SecretProviderKind } from "@cocode/contracts/settings";
 import { defineSecretProvider } from "@cocode/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 

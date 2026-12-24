@@ -1,12 +1,9 @@
-import { AuthProvidersManageScope } from "@cocode/contracts";
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@cocode/contracts";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { usesChatGptSharing } from "@cocode/shared/usageLimits";
@@ -120,7 +117,6 @@ export function AddCodexAccountDialog({
                 control={
                   <Input
                     aria-label={gt`Account name`}
-                    dir="auto"
                     value={name}
                     disabled={pending}
                     onChange={(event) => setName(event.target.value)}

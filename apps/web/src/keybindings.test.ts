@@ -5,12 +5,12 @@ import {
   mergeWithDefaultKeybindings,
 } from "@cocode/shared/keybindings";
 
-import {
-  type KeybindingCommand,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ResolvedKeybindingsConfig,
-} from "@cocode/contracts";
+import type {
+  KeybindingCommand,
+  KeybindingShortcut,
+  KeybindingWhenNode,
+  ResolvedKeybindingsConfig,
+} from "@cocode/contracts/keybindings";
 import {
   findStepFromShortcut,
   formatShortcutLabel,

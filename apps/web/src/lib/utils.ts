@@ -1,4 +1,4 @@
-import { MessageId, ProjectId, ThreadId } from "@cocode/contracts";
+import { MessageId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { isMacPlatform } from "@cocode/shared/keybindings";
 import { normalizeSearchText } from "@cocode/shared/searchRanking";
 import { type CxOptions, cx } from "class-variance-authority";

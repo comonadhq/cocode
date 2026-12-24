@@ -1,5 +1,5 @@
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
-import { ProjectIconColor, type ProjectIconOverride } from "@cocode/contracts";
+import { ProjectIconColor, type ProjectIconOverride } from "@cocode/contracts/project";
 import { isProjectFaviconFallbackUrl } from "@cocode/shared/projectFavicon";
 import { projectMonogram } from "@cocode/shared/projectMonogram";
 import type { AppSymbolName } from "../components/ui/AppSymbol";

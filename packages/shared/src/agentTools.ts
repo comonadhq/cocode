@@ -1,10 +1,6 @@
-import { canDisableAgentMcpServer } from "@cocode/contracts";
-import type {
-  McpServerOAuth,
-  ProjectId,
-  ServerSettings,
-  ThreadToolOverrides,
-} from "@cocode/contracts";
+import type { McpServerOAuth, ThreadToolOverrides } from "@cocode/contracts/agentTools";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import { canDisableAgentMcpServer, type ServerSettings } from "@cocode/contracts/settings";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 

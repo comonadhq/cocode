@@ -2,9 +2,9 @@ import {
   isSecretReference,
   secretReferencesInSettings,
   SettingsSecretUnresolvedError,
-  type SettingsSecretValue,
   withSettingsSecrets,
-} from "@cocode/contracts";
+  type SettingsSecretValue,
+} from "@cocode/contracts/settingsSecretValue";
 import type * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";

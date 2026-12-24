@@ -22,7 +22,7 @@ test(
     const { cli } = makeState(COCODE_HOME);
     await runPromise(cli(["project", "add", nested, "--title", "Report docs"]));
     try {
-      await cocode.open(thread);
+      await cocode.open(thread, { fileLinkOpenTarget: "panel" });
       await screen.getByRole("button", /^Agent See/).tap();
       await screen.getByRole("link", /^quarterly-handoff\.txt/).tap();
 

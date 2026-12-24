@@ -3,7 +3,7 @@ import {
   THEME_WALLPAPER_MAX_DIMENSION,
   THEME_WALLPAPER_MAX_PIXELS,
   type ThemeWallpaperMimeType,
-} from "@cocode/contracts";
+} from "@cocode/contracts/themeWallpaper";
 
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,

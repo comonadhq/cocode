@@ -18,7 +18,8 @@ import {
 } from "@cocode/client-runtime/thread-pull-request-compatibility";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT, select } from "gt-react-native";
 

@@ -10,7 +10,7 @@ import {
   noIssuePicks,
 } from "@cocode/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@cocode/client-runtime/pull-request-selection";
-import type { IssueAssigneeCandidate } from "@cocode/contracts";
+import type { IssueAssigneeCandidate } from "@cocode/contracts/issue";
 import { useMessages, msg, useGT } from "gt-react-native";
 import { useEffectEvent, useEffect, useState } from "react";
 

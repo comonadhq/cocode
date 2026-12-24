@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@cocode/contracts";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { createModelSelection } from "@cocode/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

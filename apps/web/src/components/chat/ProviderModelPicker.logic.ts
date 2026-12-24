@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@cocode/contracts";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 
 import type { ModelEsque } from "./providerIconUtils";
 

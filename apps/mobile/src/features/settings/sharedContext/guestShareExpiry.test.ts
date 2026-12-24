@@ -1,5 +1,5 @@
 import { SharedContextPage, createManagedRelaySession } from "@cocode/client-runtime/relay";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { AccountQueryResult } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

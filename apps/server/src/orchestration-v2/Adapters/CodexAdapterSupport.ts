@@ -1,12 +1,14 @@
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+} from "@cocode/contracts/orchestrationV2";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type CodexSettings,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
   type ProviderInstanceId,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerInstance";
+import type { CodexSettings } from "@cocode/contracts/settings";
 import type * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -202,3 +204,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     });
   }),
 );
+
+export function enabledSkillNames(
+  skills: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
+): ReadonlySet<string> {
+  return new Set(skills.flatMap((skill) => (skill.enabled ? [skill.name] : [])));
+}

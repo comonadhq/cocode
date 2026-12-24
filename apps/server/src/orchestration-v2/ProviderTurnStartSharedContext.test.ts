@@ -8,17 +8,18 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
+} from "@cocode/contracts/baseSchemas";
+import {
   OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-  type Project,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { Project } from "@cocode/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

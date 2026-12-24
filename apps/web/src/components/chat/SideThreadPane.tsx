@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { sideThreadKindOf } from "@cocode/client-runtime/side-thread";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import { selectLatestSubagentsByChildThread } from "@cocode/client-runtime/state/thread-relationships";
@@ -12,11 +13,9 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  isOrchestrationV2WorkActive,
-  type ScopedThreadRef,
-} from "@cocode/contracts";
+import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import { isOrchestrationV2WorkActive } from "@cocode/contracts/orchestrationV2";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
 import { T, useGT, useMessages } from "gt-react";
@@ -250,7 +249,7 @@ export default function SideThreadPane(props: {
       toastManager.add({
         type: "error",
         title: gt`Could not delete the side chat`,
-        ...(error instanceof Error ? { description: error.message } : {}),
+        description: thrownErrorMessage(error, m),
       });
     }
   };

@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ProviderRuntimeModeLimit,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ProviderRuntimeModeLimit } from "@cocode/contracts/server";
 import { createContext } from "react";
 
 import { useEnvironmentQuery } from "./query";

@@ -32,7 +32,7 @@ const FONT_CHOICES: ReadonlyArray<FontChoice<MobileFontId>> = [
     // oxlint-disable-next-line cocode/no-untranslated-copy -- typeface names are not translated
     detail: Platform.OS === "ios" ? "SF Pro" : "Roboto",
   },
-  { id: "dm-sans", label: msg({ context: "font choice: the DM Sans typeface name" })`DM Sans` },
+  { id: "geist", label: msg({ context: "font choice: the Geist typeface name" })`Geist` },
 ];
 
 const MONO_FONT_CHOICES: ReadonlyArray<FontChoice<MobileMonoFontId>> = [

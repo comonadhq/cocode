@@ -1,8 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type CoCodeProjectFile,
-} from "@cocode/contracts";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@cocode/contracts/settings";
+import type { CoCodeProjectFile } from "@cocode/contracts/cocodeProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@cocode/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";

@@ -9,7 +9,7 @@ import {
   ChevronUpIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { THEME_CSS_MAX_BYTES, type ThemeCssFields } from "@cocode/contracts";
+import { THEME_CSS_MAX_BYTES, type ThemeCssFields } from "@cocode/contracts/server";
 import { parseThemeCss } from "@cocode/shared/themeCss";
 import {
   applyThemeColorPreview,
@@ -1024,7 +1024,6 @@ export function ThemeEditorPanel({
       <Input
         autoFocus
         size="sm"
-        dir="auto"
         onChange={(event) => {
           setName(event.currentTarget.value);
           setError(null);

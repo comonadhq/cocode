@@ -1,6 +1,9 @@
 // oxlint-disable effecttsgo/global-timers -- Accessibility timeouts run outside Effect fibers.
 
-import { SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS, type SnapShotAccessibility } from "@cocode/contracts";
+import {
+  SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS,
+  type SnapShotAccessibility,
+} from "@cocode/contracts/chatAttachment";
 import type * as Electron from "electron";
 
 import {

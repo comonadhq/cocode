@@ -1,4 +1,7 @@
-import type { PullRequestReviewGuideExcerpt, PullRequestReviewGuideStop } from "@cocode/contracts";
+import type {
+  PullRequestReviewGuideExcerpt,
+  PullRequestReviewGuideStop,
+} from "@cocode/contracts/pullRequestReviewGuide";
 import type { ReviewGuideGenerationResult } from "@cocode/provider-core/server/textGeneration";
 import { unquoteGitPatchPath } from "@cocode/shared/gitPatchPath";
 

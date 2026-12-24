@@ -2,8 +2,8 @@ import { managedRuntimeModeDenial } from "@cocode/client-runtime/contract-labels
 import {
   clampManagedRuntimeMode,
   type ManagedPolicySummary,
-  type RuntimeMode,
-} from "@cocode/contracts";
+} from "@cocode/contracts/managedPolicy";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

@@ -2,7 +2,8 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { IssueMemoryDrafts } from "@cocode/client-runtime/relay";
 import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { IssueDetail, IssueRef } from "@cocode/contracts/issue";
 import {
   IdempotencyKey,
   SharedProjectId,

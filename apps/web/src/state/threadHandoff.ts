@@ -1,7 +1,7 @@
 import { offersLinkedEnvironments } from "@cocode/client-runtime/link-request";
 import { createThreadHandoffEnvironmentAtoms } from "@cocode/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";

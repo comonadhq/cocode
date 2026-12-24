@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderFailure } from "@cocode/contracts";
+import type { OrchestrationV2ProviderFailure } from "@cocode/contracts/orchestrationV2";
 import { makeProviderFailure } from "@cocode/provider-core/server/failure";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { directoryCandidateNames } from "@cocode/shared/directoryEntries";

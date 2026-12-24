@@ -1,16 +1,14 @@
+import { CommandId, ProjectId, type ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
+import { isListedThreadLineage } from "@cocode/contracts/orchestrationV2";
 import {
-  CommandId,
-  isListedThreadLineage,
-  type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
-  ProjectId,
   type Project,
   type ProjectCreatePayload,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
-  type ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/project";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as Clock from "effect/Clock";

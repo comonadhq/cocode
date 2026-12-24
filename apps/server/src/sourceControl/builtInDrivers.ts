@@ -1,4 +1,4 @@
-import type { SourceControlProviderKind } from "@cocode/contracts";
+import type { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import type {
   SourceControlDriver,
   SourceControlDriverInstance,

@@ -1,9 +1,9 @@
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ScheduledTaskId,
-  type ThreadId,
-} from "@cocode/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
 import type { ControlRequest, ExposureTarget, WorkScopeId } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";

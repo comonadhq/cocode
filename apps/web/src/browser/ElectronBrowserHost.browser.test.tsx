@@ -1,17 +1,15 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@cocode/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
+import { ServerConfig } from "@cocode/contracts/server";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ServerConfig,
-  ThreadId,
   type ClientSettings,
-  type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

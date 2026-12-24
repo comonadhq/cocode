@@ -1,5 +1,7 @@
+import { type AccessPairingLink } from "@cocode/client-runtime/environment-access";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
-import type { AuthConnectDevice, EnvironmentId } from "@cocode/contracts";
+import type { AuthConnectDevice } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
 import {
   type AtomCommandResult,
@@ -11,7 +13,6 @@ import * as DateTime from "effect/DateTime";
 import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import type { ServerPairingLinkRecord } from "~/environments/primary";
 import type { MessageResolver } from "../../i18n/messages";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -72,7 +73,7 @@ export function ConnectDeviceApprovalSettings({
   requestRevoke,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly requests: ReadonlyArray<ServerPairingLinkRecord>;
+  readonly requests: ReadonlyArray<AccessPairingLink>;
   readonly devices: ReadonlyArray<AuthConnectDevice>;
   readonly canWrite: boolean;
   readonly managedReason: string | undefined;

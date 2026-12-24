@@ -3,7 +3,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
 import { type GT, T, useGT, useMessages, Var } from "gt-react";
 import { ServerIcon } from "lucide-react";
@@ -13,11 +13,13 @@ import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
   useManagedRelayHostRequests,
+  useManagedTunnelUsage,
 } from "../../cloud/managedRelayState";
 import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { CoCodeConnectHostRequests } from "../cloud/HostRequests";
+import { TunnelUsageMeter } from "../cloud/TunnelUsage";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
@@ -58,7 +60,7 @@ function CoCodeConnectEnvironmentRow(props: {
       <Collapsible open={props.confirmationOpen} onOpenChange={props.onConfirmationChange}>
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-sm leading-4.5 font-medium text-foreground">
+            <h3 dir="auto" className="truncate text-sm leading-4.5 font-medium text-foreground">
               {environment.label}
             </h3>
             <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
@@ -119,6 +121,16 @@ function CoCodeConnectEnvironmentRow(props: {
         </CollapsiblePanel>
       </Collapsible>
     </ClerkUserProfileRow>
+  );
+}
+
+function CoCodeConnectTunnelUsage() {
+  const usage = useManagedTunnelUsage();
+  if (usage.used === null) return null;
+  return (
+    <div className="border-t py-4">
+      <TunnelUsageMeter used={usage.used} limit={usage.limit} />
+    </div>
   );
 }
 
@@ -233,6 +245,7 @@ export function CoCodeConnectUserProfilePage() {
     >
       <div>
         <CoCodeConnectHostRequests />
+        <CoCodeConnectTunnelUsage />
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">

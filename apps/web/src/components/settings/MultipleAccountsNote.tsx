@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderDriverKind } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { T, Var } from "gt-react";
 import { InfoIcon } from "lucide-react";
 

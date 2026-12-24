@@ -2,15 +2,13 @@ import type {
   AuthClientMetadata,
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ExecutionEnvironmentCapabilities,
-} from "@cocode/contracts";
-import { PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES } from "@cocode/contracts";
+} from "@cocode/contracts/auth";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
 import {
-  isLocalLoopbackHost,
+  isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isTailnetHost,
   normalizeHostname,
@@ -189,17 +187,22 @@ function resolveClientIpAddress(request: AuthRequestMetadata): string | undefine
   return forwarded && NodeNet.isIP(forwarded) !== 0 ? forwarded : peer;
 }
 
-/**
- * Whether the client is on this machine or reaches it over Tailscale, with no tunnel between.
- * Cloudflare marks every request it carries; without that mark a tunnel looks like loopback.
- */
+function isForwarded(request: HttpServerRequest.HttpServerRequest): boolean {
+  return (
+    request.headers["x-forwarded-for"] !== undefined || request.headers["forwarded"] !== undefined
+  );
+}
+
 export function isDirectRouteRequest(request: HttpServerRequest.HttpServerRequest): boolean {
+  // Cloudflare tunnels can look like loopback even with no forwarded address.
   if (request.headers["cf-ray"] !== undefined) return false;
   const address = resolveClientIpAddress(request);
-  return (
-    address !== undefined &&
-    (isLocalLoopbackHost(address) || isTailnetHost(address) || isSharedAddressSpaceHost(address))
-  );
+  if (address === undefined || NodeNet.isIP(address) === 0) return false;
+  // A proxy can carry public traffic even on loopback. Tailscale Serve forwards a tailnet IP.
+  if (isForwarded(request)) {
+    return isTailnetHost(address) || isSharedAddressSpaceHost(address);
+  }
+  return isPrivateNetworkHost(address);
 }
 
 /**
@@ -211,33 +214,8 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
   return (
     peer !== undefined &&
     (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
-    request.headers["x-forwarded-for"] === undefined &&
-    request.headers["forwarded"] === undefined
+    !isForwarded(request)
   );
-}
-
-export function directUploadCapability(
-  request: AuthRequestMetadata,
-): ExecutionEnvironmentCapabilities["fileAttachments"] {
-  const { headers } = request;
-  if (headers["cf-ray"] !== undefined || headers.forwarded !== undefined) return undefined;
-  const peer = readRemoteAddressFromSource(request.source);
-  if (!peer) return undefined;
-  const local = isLoopbackIpAddress(peer);
-  const forwarded = headers["x-forwarded-for"];
-  const maxUploadBytes = PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
-  if (forwarded !== undefined) {
-    // Tailscale Serve appends its peer to X-Forwarded-For on a loopback connection.
-    const client = normalizeIpAddress(forwarded.split(",").at(-1));
-    if (!local || !client || !NodeNet.isIP(client)) return undefined;
-    return isTailnetHost(client) || isSharedAddressSpaceHost(client)
-      ? { maxUploadBytes }
-      : undefined;
-  }
-  if (local) return { maxUploadBytes };
-  return isTailnetHost(peer) || isSharedAddressSpaceHost(peer)
-    ? { maxUploadBytes, tailscalePeer: true }
-    : undefined;
 }
 
 export function deriveAuthClientMetadata(input: {

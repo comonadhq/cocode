@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
-import type { ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";
@@ -108,6 +108,13 @@ export function useThreadDetailsExpanded(
     () => (key === null ? false : readKey(key)),
     () => false,
   );
+}
+
+export function readThreadDetailsExpanded(
+  ref: ScopedThreadRef,
+  section: ThreadDetailsExpandableSection,
+): boolean {
+  return readKey(storageKey(ref, section));
 }
 
 export function setThreadDetailsExpanded(

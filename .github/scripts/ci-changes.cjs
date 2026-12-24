@@ -34,7 +34,7 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
-  "@cocode/evals": ["cocode"],
+  "@cocode/evals": ["cocode", "@cocode/client-runtime", "@cocode/mobile", "@cocode/web"],
   "@cocode/provider-pi": ["@cocode/client-runtime"],
   "@cocode/scripts": [
     "@cocode/desktop",
@@ -55,7 +55,7 @@ const DESKTOP_LAUNCH = [
   /^apps\/desktop\/src\/electron\/(ElectronApp|ElectronProtocol|ElectronWindow)\.ts$/,
   /^apps\/web\/src\/((main|AppRoot|appInit)\.tsx|(bootstrap|router)\.ts)$/,
   /^apps\/web\/src\/.*sidebar/i,
-  /^apps\/server\/src\/(bin|binMain|server|serverRuntimeStartup)\.ts$/,
+  /^apps\/server\/src\/(bin|binMain|server|serverStartup|serverRuntimeStartup)\.ts$/,
   /^apps\/server\/src\/persistence\/Migrations/,
   /^apps\/server\/src\/orchestration-v2\/((ThreadSettlementService|ProjectionStore)\.ts$|legacy\/)/,
   /^packages\/contracts\/src\/settings\.ts$/,

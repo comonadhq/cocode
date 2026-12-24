@@ -1,12 +1,15 @@
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Unify from "effect/Unify";
 
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
 import * as AgentActivityRows from "./agentActivity/AgentActivityRows.ts";
 import * as DeliveryAttempts from "./agentActivity/DeliveryAttempts.ts";
+import * as LiveActivities from "./agentActivity/LiveActivities.ts";
 import * as CliLogin from "./auth/CliLogin.ts";
 import * as DpopProofs from "./auth/DpopProofs.ts";
+import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.ts";
+import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
 import * as HostRequests from "./environments/HostRequests.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
 import * as McpClientSnapshots from "./mcpClients/McpClientSnapshots.ts";
@@ -14,26 +17,27 @@ import * as McpClientSnapshots from "./mcpClients/McpClientSnapshots.ts";
 export const runRelayMaintenanceCron = Effect.fn("relay.cron.prune_expired_state")(function* () {
   yield* Effect.all(
     [
-      DpopProofs.DpopProofReplay.pipe(
-        Effect.flatMap((dpopProofs) => dpopProofs.pruneExpired),
-        Effect.andThen(
-          Effect.all([AgentActivityRows.AgentActivityRows, DateTime.now]).pipe(
-            Effect.flatMap(([activityRows, now]) =>
-              activityRows.pruneTerminal({
-                updatedBefore: DateTime.formatIso(DateTime.subtract(now, { minutes: 30 })),
-              }),
-            ),
+      Effect.partition(
+        [
+          DpopProofs.DpopProofReplay.use((proofs) => proofs.pruneExpired),
+          AgentActivityRows.AgentActivityRows.use((rows) => rows.prune),
+          DeliveryAttempts.DeliveryAttempts.use((attempts) => attempts.pruneExpired),
+          McpClientSnapshots.McpClientSnapshots.use((snapshots) => snapshots.prune),
+          LiveActivities.LiveActivities.use((activities) => activities.clearExpiredAggregates),
+          EnvironmentLinks.EnvironmentLinks.use((links) => links.pruneRevoked),
+          EnvironmentCredentials.EnvironmentCredentials.use(
+            (credentials) => credentials.pruneRevoked,
           ),
-        ),
-        Effect.andThen(
-          DeliveryAttempts.DeliveryAttempts.pipe(
-            Effect.flatMap((attempts) => attempts.pruneExpired),
-          ),
-        ),
-        Effect.andThen(
-          McpClientSnapshots.McpClientSnapshots.pipe(
-            Effect.flatMap((snapshots) => snapshots.prune),
-          ),
+        ],
+        (cleanup) => Unify.unify(cleanup),
+        { concurrency: 2 },
+      ).pipe(
+        Effect.flatMap(([, failures]) =>
+          failures.length > 0
+            ? Effect.logWarning("Failed to prune expired relay state", {
+                failures: failures.map((failure) => failure._tag),
+              })
+            : Effect.void,
         ),
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)

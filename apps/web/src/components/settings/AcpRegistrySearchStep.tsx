@@ -1,19 +1,20 @@
 import {
   ACP_REGISTRY_MAX_AGENTS,
   ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH,
-  AuthProvidersManageScope,
-} from "@cocode/contracts";
+  type AcpRegistryPrepareResult,
+  type AcpRegistrySearchAgent,
+} from "@cocode/contracts/acpRegistry";
+import { AuthProvidersManageScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import {
+  type ProviderInstanceConfig,
+  ProviderDriverKind,
+} from "@cocode/contracts/providerInstance";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  AcpRegistryPrepareResult,
-  AcpRegistrySearchAgent,
-  EnvironmentId,
-  ProviderInstanceConfig,
-} from "@cocode/contracts";
 import { ExternalLinkIcon, SearchIcon } from "lucide-react";
 import { type M, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type FormEvent, useState } from "react";
@@ -27,7 +28,6 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { ScrollArea } from "../ui/scroll-area";
 import { isConfiguredAcpRegistryAgent } from "./AddProviderInstanceDialog.logic";
-import { ProviderDriverKind } from "@cocode/contracts";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "./providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -309,9 +309,11 @@ function AcpRegistryAgentRow({
             acpRegistryIconUrl={agent.icon ?? undefined}
             iconClassName="size-6 rounded-md text-muted-foreground"
           />
-          <h4 className="min-w-0 truncate text-sm font-medium text-foreground">{agent.name}</h4>
+          <h4 dir="auto" className="min-w-0 truncate text-sm font-medium text-foreground">
+            {agent.name}
+          </h4>
           {agent.description ? (
-            <p className="col-start-2 mt-0.5 truncate text-xs text-muted-foreground">
+            <p dir="auto" className="col-start-2 mt-0.5 truncate text-xs text-muted-foreground">
               {agent.description}
             </p>
           ) : null}

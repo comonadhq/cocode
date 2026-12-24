@@ -1,4 +1,5 @@
-import type { ModelSelection, OrchestrationV2ProviderCapabilities } from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts/orchestrationV2";
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;

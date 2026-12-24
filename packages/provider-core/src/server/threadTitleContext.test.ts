@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ChatAttachmentId } from "@cocode/contracts";
+import { ChatAttachmentId } from "@cocode/contracts/chatAttachment";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@cocode/shared/composerContextReferences";
 import {
   formatThreadTitleContext,

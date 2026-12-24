@@ -1,4 +1,5 @@
-import { WS_METHODS, type EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import {
   ImportSelection,
   UserControlCommand,
@@ -22,7 +23,7 @@ import type {
 } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

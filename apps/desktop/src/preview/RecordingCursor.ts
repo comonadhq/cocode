@@ -1,7 +1,7 @@
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewRecordingInput,
-} from "@cocode/contracts";
+} from "@cocode/contracts/ipc";
 
 import {
   DEFAULT_RECORDING_INPUT_OPTIONS,

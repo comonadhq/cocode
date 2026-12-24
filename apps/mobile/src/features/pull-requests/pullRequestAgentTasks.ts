@@ -1,7 +1,10 @@
 import type { PullRequestAgentTask } from "@cocode/client-runtime/pull-request-agent-tasks";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import type { MenuAction } from "@react-native-menu/menu";
-import type { PullRequestDetail, PullRequestLinkedThreadsResult } from "@cocode/contracts";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@cocode/contracts/pullRequest";
 import { mSource, msg, select } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

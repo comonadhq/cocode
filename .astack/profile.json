@@ -1,4 +1,8 @@
 {
-  "commentKeep": ["^--> statement-breakpoint$"],
+  "commentKeep": [
+    "^--> statement-breakpoint$",
+    "^(/\\*\\* )?The connection type for [A-Za-z]+\\.( \\*/)?$",
+    "^(/\\*\\* )?`(query|mutation) [A-Za-z]+`( \\*/)?$"
+  ],
   "merge": { "authority": "turn", "standingBases": ["main"], "requireChecks": true }
 }

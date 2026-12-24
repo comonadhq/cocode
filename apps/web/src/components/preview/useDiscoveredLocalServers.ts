@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@cocode/contracts/preview";
 import { isLoopbackHost } from "@cocode/shared/preview";
 
-import type { EnvironmentId } from "@cocode/contracts";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

@@ -1,19 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
-import {
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthSessionState,
-  type ScopedThreadRef,
-  ThreadIssueLink,
-  type ThreadPullRequestLink,
-  type VcsRef,
-} from "@cocode/contracts";
+import { AuthSourceControlWriteScope, type AuthSessionState } from "@cocode/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { VcsRef } from "@cocode/contracts/git";
+import { ThreadIssueLink } from "@cocode/contracts/issue";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -117,6 +113,8 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             ]
           : [],
       )) as never,
+    useServerConfigEnvironmentIds: () =>
+      new Set(state.configLoaded ? [EnvironmentId.make("environment")] : []),
   };
 });
 vi.mock(import("~/state/server"), async (importOriginal) => {

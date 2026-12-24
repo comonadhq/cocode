@@ -4,7 +4,7 @@ import {
   SharedContextPage,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { AccountId } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { useGT } from "gt-react-native";

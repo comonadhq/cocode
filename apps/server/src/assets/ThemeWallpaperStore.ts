@@ -3,7 +3,7 @@ import {
   ThemeWallpaperMissing,
   ThemeWallpaperRejected,
   type ThemeWallpaperId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/themeWallpaper";
 import { inspectThemeWallpaper } from "@cocode/shared/themeWallpaperImage";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

@@ -6,8 +6,11 @@ import {
   type ObservedPullRequestStatus,
 } from "@cocode/client-runtime/state/pull-requests";
 import { threadPullRequestKeyOf } from "@cocode/client-runtime/thread-pull-requests";
-import type { EnvironmentId, PullRequestSummary, ThreadPullRequestLink } from "@cocode/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestSummary } from "@cocode/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@cocode/contracts/threadPullRequest";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { rememberBounded } from "./thread-pr-presentation";
 

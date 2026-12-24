@@ -73,6 +73,40 @@ describe("Node runtime selection", () => {
     ),
   );
 
+  it.effect.skipIf(!symlinksSupported)(
+    "skips node aliases of the standalone app and uses a later Node",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const platform = yield* HostProcess.Platform;
+        const nodeName = platform === "win32" ? "node.exe" : "node";
+        const executable = path.join(directory, "cocode");
+        const directories = ["symlink", "hardlink", "real"].map((name) =>
+          path.join(directory, name),
+        );
+        yield* Effect.forEach(directories, (entry) => fs.makeDirectory(entry));
+        const [symlink = "", hardlink = "", real = ""] = directories.map((entry) =>
+          path.join(entry, nodeName),
+        );
+        yield* fs.writeFileString(executable, "standalone executable fixture");
+        yield* fs.chmod(executable, 0o755);
+        yield* fs.symlink(executable, symlink);
+        yield* fs.link(executable, hardlink);
+        yield* fs.symlink(process.execPath, real);
+        expect(
+          yield* resolveNodeExecutable("Local device support", {
+            PATH: directories.join(platform === "win32" ? ";" : ":"),
+          }).pipe(Effect.provideService(HostProcess.ExecutablePath, executable)),
+        ).toBe(real);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.IsExecutable, true),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
   it.effect.skipIf(!symlinksSupported)("preserves the node alias used by runtime launchers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

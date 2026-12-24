@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react";
 import { useLayoutEffect } from "react";
-import type { RunId } from "@cocode/contracts";
+import type { RunId } from "@cocode/contracts/baseSchemas";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
 import type { TimelineEntry } from "../../session-logic";
 import {

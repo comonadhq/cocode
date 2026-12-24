@@ -18,10 +18,10 @@
 /* ─── Typography ────────────────────────────────────────────────────── */
 @theme {
   /* Defaults only: the font preference swaps these at runtime (src/lib/fontFamilies.ts). */
-  --font-sans: "DMSans-Regular";
-  --font-medium: "DMSans-Medium";
-  --cocode-font-semibold: "DMSans-Bold";
-  --font-bold: "DMSans-Bold";
+  --font-sans: "Geist-Regular";
+  --font-medium: "Geist-Medium";
+  --cocode-font-semibold: "Geist-Bold";
+  --font-bold: "Geist-Bold";
 
   /* Keep this scale aligned with src/lib/typography.ts for native style props. */
   --text-3xs: 11px;

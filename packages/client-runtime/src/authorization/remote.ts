@@ -3,11 +3,11 @@ import {
   type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
-  type ClientConnectionMethod,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ClientConnectionMethod } from "@cocode/contracts/baseSchemas";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";

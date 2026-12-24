@@ -1,3 +1,4 @@
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import {
   IssueCapabilities,
   IssueCommentAudience,
@@ -7,15 +8,14 @@ import {
   IssueState,
   IssueTrackerKind,
   IssueUnavailableError,
-  McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
-  ProjectId,
-  ThreadId,
   ThreadIssueLinkSource,
-  TrimmedNonEmptyString,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
+import { McpCapabilityUnavailableError } from "@cocode/contracts/previewAutomation";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";

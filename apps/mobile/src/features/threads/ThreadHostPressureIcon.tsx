@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type ThreadId,
-  hostPressureCulprit,
-  hostPressureRanking,
-} from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { hostPressureCulprit, hostPressureRanking } from "@cocode/contracts/resourceTelemetry";
 import { useGT } from "gt-react-native";
 import { Pressable } from "react-native";
 

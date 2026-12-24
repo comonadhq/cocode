@@ -1,4 +1,7 @@
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@cocode/contracts";
+import {
+  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
+  type AssistantCitation,
+} from "@cocode/contracts/assistantCitations";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { useState } from "react";
 import { T, useGT } from "gt-react-native";

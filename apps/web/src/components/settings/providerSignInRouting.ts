@@ -1,5 +1,5 @@
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { isLoopbackHost } from "@cocode/shared/preview";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

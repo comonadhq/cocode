@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@cocode/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@cocode/contracts/settings";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 

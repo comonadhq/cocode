@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueMemoryDraft,
   IssueMemoryDraftResult,
   IssueMemorySourceCoverage,
-  ProjectId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
 import {
   type AccountOverview,
   type BatchControl,
@@ -19,7 +18,8 @@ import {
   type SharedProjectId,
   type SingleControlOutcome,
 } from "@cocode/contracts/sharedContext";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-i18n";
 import { ManagedRelaySharedContextError } from "./managedRelay.ts";

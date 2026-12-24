@@ -1,10 +1,8 @@
-import {
-  type ManagedPolicyDocument,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  type ProjectTrackedFolder,
-  type TaskFolderError,
-} from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ManagedPolicyDocument } from "@cocode/contracts/managedPolicy";
+import type { OrchestrationV2ThreadShell } from "@cocode/contracts/orchestrationV2";
+import type { ProjectTrackedFolder } from "@cocode/contracts/project";
+import type { TaskFolderError } from "@cocode/contracts/workspaceFolders";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";

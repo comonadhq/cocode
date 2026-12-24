@@ -4,12 +4,11 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import {
-  ProjectId,
-  ThreadId,
-  type DesktopAppActivationRequest,
-  type DesktopAppActivationResponse,
-} from "@cocode/contracts";
+import { ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type {
+  DesktopAppActivationRequest,
+  DesktopAppActivationResponse,
+} from "@cocode/contracts/desktopAppActivation";
 import { resolveDesktopAppControlAddress } from "@cocode/shared/desktopAppControl";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { it } from "@effect/vitest";

@@ -1,4 +1,4 @@
-import type { PreviewSessionSnapshot } from "@cocode/contracts";
+import type { PreviewSessionSnapshot } from "@cocode/contracts/preview";
 import { useEffect, useState } from "react";
 
 import { latestBrowserTab } from "./browserTabs";

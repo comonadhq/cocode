@@ -8,6 +8,7 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import type {
   PullRequestActor,
   PullRequestCheckStatus,
@@ -17,8 +18,7 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewerCandidate,
   PullRequestState,
-} from "@cocode/contracts";
-import { TrimmedNonEmptyString } from "@cocode/contracts";
+} from "@cocode/contracts/pullRequest";
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
 
 import { dedupeChecks } from "@cocode/source-control-core/server/pullRequestChecks";

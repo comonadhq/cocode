@@ -2,21 +2,23 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
-  IssueTrackerKind,
-  IssueUnavailableError,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  SourceControlProviderKind,
   ThreadId,
+} from "@cocode/contracts/baseSchemas";
+import {
+  IssueTrackerKind,
+  IssueUnavailableError,
   type IssueDetail,
   type IssueMemoryDraftInput,
   type IssueTrackerProjectBinding,
-  type OrchestrationProjectShell,
-  type OrchestrationV2DomainEvent,
   type ThreadIssueLink,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import type { OrchestrationProjectShell } from "@cocode/contracts/orchestrationProject";
+import type { OrchestrationV2DomainEvent } from "@cocode/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import { describe, expect, it } from "@effect/vitest";
 import {
   IssueTrackerError,
@@ -29,7 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import type { Tool } from "effect/ai";
+import type * as Tool from "effect/ai/Tool";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@cocode/contracts";
+import type { ProjectScript } from "@cocode/contracts/project";
+import { DEFAULT_TERMINAL_ID } from "@cocode/contracts/terminal";
 
 import { getTerminalLabel } from "@cocode/shared/terminalLabels";
 

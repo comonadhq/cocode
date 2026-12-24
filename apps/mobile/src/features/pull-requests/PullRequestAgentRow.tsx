@@ -1,4 +1,4 @@
-import type { PullRequestDetail } from "@cocode/contracts";
+import type { PullRequestDetail } from "@cocode/contracts/pullRequest";
 import { Menu } from "../../components/ui/Menu";
 import { PullRequestCardRow } from "./PullRequestControls";
 import type { PullRequestAgentTask } from "@cocode/client-runtime/pull-request-agent-tasks";

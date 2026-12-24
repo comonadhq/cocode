@@ -1,10 +1,10 @@
+import { requireSettingsSecretLiteral } from "@cocode/contracts/settingsSecretValue";
 import {
-  requireSettingsSecretLiteral,
   SourceControlProviderError,
   type ChangeRequest,
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
-} from "@cocode/contracts";
+} from "@cocode/contracts/sourceControl";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   isExecutableOnPath,

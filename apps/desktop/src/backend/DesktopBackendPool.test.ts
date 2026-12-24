@@ -1,4 +1,4 @@
-import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@cocode/contracts";
+import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@cocode/contracts/desktopBootstrap";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NetService from "@cocode/shared/Net";
 import { layerTailscaleServeOwnership } from "@cocode/tailscale";
@@ -15,8 +15,9 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";

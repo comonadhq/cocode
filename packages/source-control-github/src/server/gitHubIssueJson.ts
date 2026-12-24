@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@cocode/contracts";
+import { TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import type {
   IssueActor,
   IssueComment,
@@ -10,8 +10,8 @@ import type {
   IssueState,
   IssueTemplate,
   IssueViewerPermissions,
-  PullRequestState,
-} from "@cocode/contracts";
+} from "@cocode/contracts/issue";
+import type { PullRequestState } from "@cocode/contracts/pullRequest";
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
 import type { TrackerIssueSummary } from "@cocode/source-control-core/server/IssueTracker";
 

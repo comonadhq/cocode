@@ -1,6 +1,7 @@
 import { canCreateProjectInEnvironment } from "@cocode/client-runtime/operations/projects";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
-import { AuthSourceControlWriteScope, resolveEnvironmentMachineKind } from "@cocode/contracts";
+import { AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";

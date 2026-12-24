@@ -1,4 +1,4 @@
-import type { AuthConnectDevice } from "@cocode/contracts";
+import type { AuthConnectDevice } from "@cocode/contracts/auth";
 
 /**
  * CoCode Connect device keys first seen on a host after `seenThrough`, a host-clock watermark each

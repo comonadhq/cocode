@@ -4,7 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { RelayApi, RelayHookDeliveryProofPayload } from "@cocode/contracts/relay";
 import { RELAY_HOOK_DELIVERY_TYP, verifyRelayJwt } from "@cocode/shared/relayJwt";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
@@ -58,6 +58,7 @@ const settings: RelayConfiguration.RelayConfiguration["Service"] = {
   cloudMintPublicKey: mintKeys.publicKey,
   managedEndpointBaseDomain: "example.test",
   managedEndpointNamespace: "dev",
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 };
 
 const environmentId = "env-hook";
@@ -71,6 +72,7 @@ const readyAllocation: ManagedEndpointAllocations.ManagedEndpointAllocation = {
   dnsRecordId: "dns-record-id",
   readyAt: "2026-05-25T00:00:00.000Z",
   tunnelReleasedAt: null,
+  connectorToken: null,
   origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
   updatedAt: "2026-05-25T00:00:00.000Z",
   generation: 1,
@@ -463,6 +465,52 @@ describe("HookForwarder", () => {
       expect(serialized).not.toContain("header-secret");
       const server = spans.find((span) => span.kind === "server");
       expect(server?.attributes.get("url.path")).toBe(`/v1/hooks/${endpointKey}/hook-1/redacted`);
+
+      const recordRequest = Effect.fnUntraced(function* (path: string) {
+        spans.length = 0;
+        yield* traceRelayHttpRequestWith(
+          harness.handler,
+          Layer.succeed(Tracer.Tracer, tracer),
+        ).pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request(`https://relay.test${path}`, { method: "POST", body: "{}" }),
+            ),
+          ),
+        );
+        yield* Effect.yieldNow;
+        expect(
+          spans
+            .flatMap((span) => [span.name, ...Array.from(span.attributes.values(), String)])
+            .join("\n"),
+          path,
+        ).not.toContain("super-secret-token");
+        return {
+          routedToHook: spans.some((span) => span.attributes.has("relay.hook.outcome")),
+          urlPath: spans.find((span) => span.kind === "server")?.attributes.get("url.path"),
+        };
+      });
+      for (const path of [
+        `/V1/Hooks/${endpointKey}/hook-1/super-secret-token`,
+        `//v1/hooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1//hooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1/%68ooks/${endpointKey}/hook-1/super-secret-token`,
+        `/v1/hooks//${endpointKey}/hook-1/super-secret-token`,
+        `/v1/hooks/${endpointKey}/hook-1/super-secret-token;x=1`,
+      ]) {
+        const recorded = yield* recordRequest(path);
+        expect(recorded.routedToHook, path).toBe(true);
+        expect(recorded.urlPath, path).toMatch(/\/hook-1\/redacted$/);
+      }
+      for (const path of [
+        `/v1/hooks/${endpointKey}//super-secret-token`,
+        `/v1/hooks/${endpointKey}/hook-1/super-secret-token/extra`,
+      ]) {
+        const recorded = yield* recordRequest(path);
+        expect(recorded.routedToHook, path).toBe(false);
+        expect(recorded.urlPath, path).toMatch(new RegExp(`^/v1/hooks/${endpointKey}/redacted`));
+      }
 
       spans.length = 0;
       const failing = yield* makeHarness({

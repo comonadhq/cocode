@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   appendTerminalOutput,
+  appendTerminalOutputScreen,
   EMPTY_TERMINAL_OUTPUT,
+  EMPTY_TERMINAL_OUTPUT_SCREEN,
+  formatTerminalOutput,
   normalizeTerminalOutput,
   TERMINAL_PALETTES,
   terminalOutputCollapseRedraws,
@@ -46,6 +49,15 @@ describe("appendTerminalOutput", () => {
     const expected = "web: FAIL\napi: PASS";
     expect(appendTerminalOutput(first, "api: PASS").text).toBe(expected);
     expect(feed([terminalOutputResumeText(first), "api: PASS"]).text).toBe(expected);
+  });
+
+  it("applies C1 index and reverse index like ESC D and ESC M", () => {
+    const first = feed(["web: FAIL\u0084"]);
+    const expected = "web: FAIL\n         api: PASS";
+    expect(appendTerminalOutput(first, "api: PASS").text).toBe(expected);
+    expect(feed([terminalOutputResumeText(first), "api: PASS"]).text).toBe(expected);
+    expect(feed(["build: ..\ntests: PASS\u008d\r\u001b[7Cok"]).text).toBe("build: ok\ntests: PASS");
+    expect(feed(["one\u0084two\u008dX"]).text).toBe(feed(["one\u001bDtwo\u001bMX"]).text);
   });
 
   it("keeps only the latest frame of a carriage-return progress bar", () => {
@@ -344,6 +356,8 @@ describe("appendTerminalOutput under adversarial output", () => {
   it("coalesces consecutive CSI P deletes so repeated single deletes keep later erases", () => {
     const line = "FAILED: uploading build artifacts to the staging environment\r";
     const expected = "uploading build artifacts to the staging environment";
+    expect(feed([line, "\u001b[", "8P"]).text).toBe(expected);
+    expect(feed([line, "\u001b[P".repeat(8)]).text).toBe(expected);
     expect(terminalOutputReplayLineEdits(`${line}\u001b[8P`)).toBe(expected);
     expect(terminalOutputReplayLineEdits(`${line}${"\u001b[P".repeat(8)}`)).toBe(expected);
     expect(terminalOutputReplayLineEdits(`${line}${"\u001b[P".repeat(8)}\u001b[KOK`)).toBe("OK");
@@ -388,6 +402,23 @@ describe("terminalOutputResumeText with a saved cursor or trimmed output", () =>
       120,
     );
     expect(viewer.text).toBe(appendTerminalOutput(source, " edited", 120).text);
+  });
+});
+
+describe("appendTerminalOutputScreen and formatTerminalOutput", () => {
+  it("tracks truncation eagerly across color escapes and later clears, matching eager appends", () => {
+    const chunks = ["\u001b[31m12345\u001b[0m", "\u001b[2J\u001b[Hok"];
+    const eager = feed(chunks, 10);
+    const lazy = chunks.reduce(
+      (state, chunk) => appendTerminalOutputScreen(state, chunk, 10),
+      EMPTY_TERMINAL_OUTPUT_SCREEN,
+    );
+    expect(lazy.truncated).toBe(true);
+    expect(formatTerminalOutput(lazy, 10)).toEqual({
+      text: eager.text,
+      truncated: eager.truncated,
+    });
+    expect(terminalOutputResumeText(lazy)).toBe(terminalOutputResumeText(eager));
   });
 });
 

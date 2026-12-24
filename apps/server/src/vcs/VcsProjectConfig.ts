@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { VcsDriverKind, type VcsDriverKind as VcsDriverKindType } from "@cocode/contracts";
+import { VcsDriverKind, type VcsDriverKind as VcsDriverKindType } from "@cocode/contracts/vcs";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 
 const ProjectVcsConfig = Schema.Struct({

@@ -173,6 +173,12 @@ function registryProblems(source: string) {
   return problems;
 }
 
+const importStatement = /^import (?:[^;]*?from )?"[^"]+";\n/gm;
+const migrationBodySha256 = (file: string) =>
+  NodeCrypto.createHash("sha256")
+    .update(NodeFS.readFileSync(file, "utf8").replace(importStatement, ""))
+    .digest("hex");
+
 const registrySource = NodeFS.readFileSync(NodePath.join(persistence, "Migrations.ts"), "utf8");
 
 describe("installed migration identities", () => {
@@ -189,13 +195,10 @@ describe("installed migration identities", () => {
         "Migrations",
         `${String(id).padStart(3, "0")}_${name}.ts`,
       );
-      const sha256 = NodeCrypto.createHash("sha256")
-        .update(NodeFS.readFileSync(file))
-        .digest("hex");
-      digest.update(`${id}:${name}:${sha256}\n`);
+      digest.update(`${id}:${name}:${migrationBodySha256(file)}\n`);
     }
     expect(digest.digest("hex")).toBe(
-      "05e7f349463bcbfa5c0a0f0c587302980632db8244b8826faf4348f2b6d16011",
+      "bda09600617d3e1d5f52af1eea0b91d3117230328218b44d166b44446aafd624",
     );
     expect(entries.filter(({ id }) => id >= 131 && id <= 132)).toEqual([
       { id: 131, name: "DropCommandReceiptSequenceIndex" },
@@ -315,21 +318,48 @@ describe("installed migration identities", () => {
         "Migrations",
         `${String(id).padStart(3, "0")}_${name}.ts`,
       );
-      const sha256 = NodeCrypto.createHash("sha256")
-        .update(NodeFS.readFileSync(file))
-        .digest("hex");
-      digest.update(`${id}:${name}:${sha256}\n`);
+      digest.update(`${id}:${name}:${migrationBodySha256(file)}\n`);
     }
     expect(digest.digest("hex")).toBe(
-      "63b247891274e0ee38c86186428a50e07c8ab617ba9d674b59f5ac0ed2fc3c6d",
+      "897180ce9ee3e1e9163c296f08555d0740a53e46948f8143ee8a8fff0be17e4c",
     );
-    const added = entries.filter(({ id }) => id >= 140);
+    const added = entries.filter(({ id }) => id >= 140 && id <= 173);
     expect(added.map(({ id }) => id)).toEqual(
       Array.from({ length: 34 }, (_, index) => index + 140),
     );
     expect(added.filter(({ id }) => id === 152 || id === 153)).toEqual([
       { id: 152, name: "HomeWidgets" },
       { id: 153, name: "HomeWidgetInlineWorkOutput" },
+    ]);
+  });
+
+  it("[control:r9-sync-migration-ids] keeps the bodies of ids 1 to 174 and appends upstream's operations at 175 to 186", () => {
+    const entries = readRegistry(registrySource);
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of entries.filter((entry) => entry.id <= 174)) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      digest.update(`${id}:${name}:${migrationBodySha256(file)}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "4e70ab0355deb0663b6acca2d8c75dec989684e888984bf6e528820648ec92f8",
+    );
+    expect(entries.filter(({ id }) => id > 174)).toEqual([
+      { id: 175, name: "TaskFolderBaseBranch" },
+      { id: 176, name: "DeletedThreadWorktreeIndex" },
+      { id: 177, name: "PullRequestWatchCandidateIndex" },
+      { id: 178, name: "RemoteResultIndex" },
+      { id: 179, name: "DeletedThreadIndex" },
+      { id: 180, name: "RunProviderInstanceIndex" },
+      { id: 181, name: "WorkflowStepThreadIndexes" },
+      { id: 182, name: "ProviderAutoUpdateReleases" },
+      { id: 183, name: "ScheduledTaskCreatedFrom" },
+      { id: 184, name: "ContextHandoffWindowIndex" },
+      { id: 185, name: "ScopedMessageSearchThreadTriggers" },
+      { id: 186, name: "RefreshEscapeSearchText" },
     ]);
   });
 });

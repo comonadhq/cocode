@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { TimestampFormat } from "@cocode/contracts/settings";
 import { mSource, msg } from "gt-react";
 import {

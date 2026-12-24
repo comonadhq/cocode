@@ -1,7 +1,10 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { CoCodeProjectFile, COCODE_PROJECT_FILE_SCHEMA_URL } from "@cocode/contracts";
+import {
+  CoCodeProjectFile,
+  COCODE_PROJECT_FILE_SCHEMA_URL,
+} from "@cocode/contracts/cocodeProjectFile";
 
 import { fromLenientJson } from "./schemaJson.ts";
 

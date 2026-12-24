@@ -1,11 +1,10 @@
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
 import {
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
-  EnvironmentHttpApi,
   THEME_WALLPAPER_MAX_BYTES,
   ThemeWallpaperMissing,
   ThemeWallpaperRejected,
-} from "@cocode/contracts";
+} from "@cocode/contracts/themeWallpaper";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,5 +1,8 @@
 import { type ChatFileAttachment, type ChatImageAttachment } from "../../types";
-import type { ComposerContextRecord, KnownComposerContextRecord } from "@cocode/contracts";
+import type {
+  ComposerContextRecord,
+  KnownComposerContextRecord,
+} from "@cocode/contracts/composerContext";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { asKnownContextRecord } from "~/lib/composerContextRecords";

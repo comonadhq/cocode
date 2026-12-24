@@ -14,9 +14,9 @@ import {
   AuthRelayWriteScope,
   AuthSettingsWriteScope,
   AuthStandardClientScopes,
-  EnvironmentId,
-  ServerConfig,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ServerConfig } from "@cocode/contracts/server";
 import { RegistryContext } from "@effect/atom-react";
 import { GoTrueClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import * as DateTime from "effect/DateTime";
@@ -26,7 +26,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -318,10 +320,13 @@ function setup(input: {
       }),
     ),
   );
-  stack.use(vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void));
+  const refreshDiscovery = stack.use(
+    vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void),
+  );
 
   return {
     events,
+    refreshDiscovery,
     async renderAfterSignIn() {
       const screen = await render(
         <RegistryContext.Provider value={registry}>
@@ -386,5 +391,23 @@ describe("ConnectOnboardingDialog", () => {
     await expect
       .element(page.getByRole("switch", { name: "Require approval for new devices" }))
       .not.toBeInTheDocument();
+  });
+
+  it("[control:sync-fix-51819] looks for a device published while the list is empty, and reports none only after the first list", async () => {
+    using fixture = setup({ advertisesApproval: false, saveOutcomes: [] });
+    const listed = Promise.withResolvers<void>();
+    fixture.refreshDiscovery.mockReturnValueOnce(Effect.promise(() => listed.promise));
+    await using _screen = await fixture.renderAfterSignIn();
+    await userEvent.click(page.getByRole("button", { name: "Not now" }));
+
+    const none = page.getByText(/No other environments are published to your account yet/);
+    await expect.element(page.getByRole("button", { name: "Done" })).toBeVisible();
+    await vi.waitFor(() => expect(fixture.refreshDiscovery).toHaveBeenCalledOnce());
+    await expect.element(none).not.toBeInTheDocument();
+    await act(async () => listed.resolve());
+    await expect.element(none).toBeVisible();
+
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(fixture.refreshDiscovery).toHaveBeenCalledTimes(2));
   });
 });

@@ -1,10 +1,5 @@
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  isProviderDriverKind,
-  ProviderDriverKind,
-} from "@cocode/contracts";
+import { isProviderDriverKind, ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@cocode/contracts/settings";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@cocode/provider-core/client";
 import { modelShortName } from "@cocode/provider-core/modelShortName";

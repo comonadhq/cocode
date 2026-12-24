@@ -1,7 +1,7 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import { resolveAccessEnvironmentId } from "@cocode/client-runtime/environment-access";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { resolveAccessEnvironmentId } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 /**

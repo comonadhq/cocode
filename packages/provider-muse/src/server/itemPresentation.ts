@@ -1,4 +1,7 @@
-import type { OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus } from "@cocode/contracts";
+import type {
+  OrchestrationV2TurnItem,
+  OrchestrationV2TurnItemStatus,
+} from "@cocode/contracts/orchestrationV2";
 import { commandDescription } from "@cocode/shared/toolActivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

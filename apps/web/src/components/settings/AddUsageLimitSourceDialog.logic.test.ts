@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts/settings";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 import { describe, expect, it } from "vite-plus/test";
 

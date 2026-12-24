@@ -1,3 +1,4 @@
+import type { CommandId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -7,12 +8,11 @@ import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+} from "@cocode/contracts/orchestrationV2";
+import type {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
-  CommandId,
-  ThreadId,
-  TurnItemId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/providerPolicy";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -23,7 +23,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";

@@ -2,10 +2,10 @@ import { mediaFileReference, mediaUrlReference } from "@cocode/client-runtime/me
 import type {
   AssetImageDimensions,
   AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
   SOURCE_CONTROL_MEDIA_ASSET,
-} from "@cocode/contracts";
+} from "@cocode/contracts/assets";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import {
   isWindowsAbsolutePath,
   normalizeProjectPathForComparison,

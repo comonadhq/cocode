@@ -5,16 +5,13 @@ import {
   AuthEnvironmentMaintainScope,
   type AuthSessionState,
   sessionGrantsScope,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ServerInstallation, ServerSelfUpdateCapability } from "@cocode/contracts/environment";
+import type { DesktopUpdateChannel } from "@cocode/contracts/ipc";
 import { managedUpdatesDenial } from "@cocode/client-runtime/contract-labels";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
-import type {
-  DesktopUpdateChannel,
-  EnvironmentId,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@cocode/contracts";
 import {
   serverUpdateFailureText,
   type ServerUpdateStage,

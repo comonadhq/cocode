@@ -1,6 +1,7 @@
+import { BRAND_MOBILE_FONTS } from "@cocode/shared/brand";
 import { Platform } from "react-native";
 
-export type MobileFontId = "system" | "dm-sans";
+export type MobileFontId = "system" | "geist";
 export type MobileMonoFontId = "system" | "meslo";
 
 export interface MobileFontFamilies {
@@ -24,11 +25,11 @@ export const MOBILE_FONT_FAMILIES: Readonly<Record<MobileFontId, MobileFontFamil
     semibold: SYSTEM_SEMIBOLD_FAMILY,
     bold: SYSTEM_FAMILY,
   },
-  "dm-sans": {
-    regular: "DMSans-Regular",
-    medium: "DMSans-Medium",
-    semibold: "DMSans-Bold",
-    bold: "DMSans-Bold",
+  geist: {
+    regular: BRAND_MOBILE_FONTS.regular.family,
+    medium: BRAND_MOBILE_FONTS.medium.family,
+    semibold: BRAND_MOBILE_FONTS.bold.family,
+    bold: BRAND_MOBILE_FONTS.bold.family,
   },
 };
 
@@ -37,11 +38,11 @@ export const MOBILE_MONO_FONT_FAMILIES: Readonly<Record<MobileMonoFontId, string
   meslo: "MesloLGS-NF-Regular",
 };
 
-export const DEFAULT_MOBILE_FONT_ID: MobileFontId = Platform.OS === "ios" ? "system" : "dm-sans";
+export const DEFAULT_MOBILE_FONT_ID: MobileFontId = Platform.OS === "ios" ? "system" : "geist";
 export const DEFAULT_MOBILE_MONO_FONT_ID: MobileMonoFontId = "system";
 
 export function resolveMobileFontId(value: unknown): MobileFontId {
-  return value === "system" || value === "dm-sans" ? value : DEFAULT_MOBILE_FONT_ID;
+  return value === "system" || value === "geist" ? value : DEFAULT_MOBILE_FONT_ID;
 }
 
 export function resolveMobileMonoFontId(value: unknown): MobileMonoFontId {

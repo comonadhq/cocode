@@ -10,12 +10,12 @@ import { threadSearchRecency } from "@cocode/client-runtime/state/thread-search"
 import { threadWokeAt } from "@cocode/client-runtime/state/thread-settled";
 import { resolveThreadActivityTimestamp } from "@cocode/client-runtime/state/thread-sort";
 import { movedThreadCopyKeys } from "@cocode/client-runtime/state/threads";
-import type { EnvironmentMachineKind, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@cocode/contracts/environment";
 import { isMacPlatform } from "@cocode/shared/keybindings";
 import { threadRecentUse } from "@cocode/shared/paletteSearch";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { type AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { use, useId, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -80,7 +80,7 @@ const threadKeyOf = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id"
 
 // Closed popups can stay mounted, so only open ones count.
 const MODAL_SELECTOR =
-  '[data-slot="dialog-popup"][data-open],[data-slot="alert-dialog-popup"][data-open],[data-slot="sheet-popup"][data-open]';
+  '[data-slot="dialog-popup"][data-open],[data-slot="media-dialog-popup"][data-open],[data-slot="alert-dialog-popup"][data-open],[data-slot="sheet-popup"][data-open]';
 
 // Window listeners added after the dispatcher's, such as the chat's while the terminal is
 // focused, act on handled keys too.

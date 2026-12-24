@@ -1,9 +1,6 @@
-import {
-  type BackgroundScope,
-  type ClientActivityReportInput,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@cocode/contracts";
+import type { BackgroundScope, ClientActivityReportInput } from "@cocode/contracts/background";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

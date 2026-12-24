@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
-import type { AssistantCitation, ResponseContextRecord } from "@cocode/contracts";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
+import type { ResponseContextRecord } from "@cocode/contracts/composerContext";
 import {
   assistantCitationLabel,
   serializeAssistantCitation,

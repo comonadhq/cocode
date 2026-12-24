@@ -1,6 +1,6 @@
 import { SharedContextAccountCache } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 export function createEnvironmentSetAtomFamily<A>(
   build: (environmentIds: ReadonlyArray<EnvironmentId>) => Atom.Atom<A>,

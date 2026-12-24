@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { GitCommandError } from "@cocode/contracts";
+import { GitCommandError } from "@cocode/contracts/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";

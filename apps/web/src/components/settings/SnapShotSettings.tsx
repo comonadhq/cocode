@@ -1,13 +1,15 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type {
+  DesktopSnapShotShortcutAvailability,
+  DesktopSnapShotSetupAction,
+} from "@cocode/contracts/ipc";
 import {
   isModifierPairShortcut,
   type ClientSettingsPatch,
-  type DesktopSnapShotShortcutAvailability,
-  type DesktopSnapShotSetupAction,
   type SnapShotShortcut,
-} from "@cocode/contracts";
+} from "@cocode/contracts/settings";
 import { PlayIcon } from "lucide-react";
 import { settlePromise } from "@cocode/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

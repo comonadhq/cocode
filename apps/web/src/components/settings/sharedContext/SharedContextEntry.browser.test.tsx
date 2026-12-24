@@ -3,14 +3,16 @@ import {
   createManagedRelaySession,
   managedRelaySessionAtom,
 } from "@cocode/client-runtime/relay";
-import { type ClientSettings, type DesktopBridge } from "@cocode/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { RegistryContext } from "@effect/atom-react";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

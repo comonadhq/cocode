@@ -3,7 +3,7 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import {
   AccountControlState,
@@ -30,7 +30,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
-import { SqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
 import { getTableName, is } from "drizzle-orm";
@@ -48,7 +48,7 @@ const decodeManifest = Schema.decodeSync(SourceUnitManifest);
 const decodeChunk = Schema.decodeSync(StagedChunk);
 const decodeClaim = Schema.decodeSync(ClaimRequest);
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const isSqlError = Schema.is(SqlError);
+const isSqlError = Schema.is(SqlError.SqlError);
 const isRecoveryHold = Schema.is(Ledger.SharedContextRecoveryHold);
 const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
 const decodeProjectId = Schema.decodeSync(ProjectId);

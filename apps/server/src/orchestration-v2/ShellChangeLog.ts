@@ -1,4 +1,5 @@
-import type { ApplicationStoredEvent, ThreadId } from "@cocode/contracts";
+import type { ApplicationStoredEvent } from "@cocode/contracts/applicationEvent";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
 
 import {
   isSubagentTranscriptEvent,

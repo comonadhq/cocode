@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { BUILT_IN_THEMES } from "@cocode/shared/themePalettes";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {

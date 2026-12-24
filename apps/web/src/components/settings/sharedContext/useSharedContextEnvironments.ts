@@ -1,5 +1,5 @@
 import { SharedContextFlow } from "@cocode/client-runtime/relay";
-import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@cocode/contracts";
+import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@cocode/contracts/auth";
 
 import { useManagedRelayEnvironments } from "../../../cloud/managedRelayState";
 import { useEnvironments } from "../../../state/environments";

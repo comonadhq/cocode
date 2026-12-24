@@ -2,8 +2,9 @@ import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
-import { AuthSettingsWriteScope } from "@cocode/contracts";
-import { EnvironmentId, type CoCodeProjectFileScript } from "@cocode/contracts";
+import { AuthSettingsWriteScope } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { CoCodeProjectFileScript } from "@cocode/contracts/cocodeProjectFile";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

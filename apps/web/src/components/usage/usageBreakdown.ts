@@ -1,4 +1,4 @@
-import type { UsageTokenTotals } from "@cocode/contracts";
+import type { UsageTokenTotals } from "@cocode/contracts/usage";
 import {
   isModelCostUnknown,
   splitOutputTokens,

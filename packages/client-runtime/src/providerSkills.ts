@@ -1,15 +1,15 @@
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ProjectReadFileResult } from "@cocode/contracts/project";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
-  type EnvironmentId,
-  type ProjectReadFileResult,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@cocode/contracts";
-import { Atom } from "effect/reactivity";
+} from "@cocode/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 import { deadlineStore } from "./clock.ts";
 import { maskMarkdownFrontmatter } from "@cocode/shared/markdownFrontmatter";

@@ -1,11 +1,9 @@
+import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type OrchestrationMessageContext,
-  type ServerProviderSkill,
-} from "@cocode/contracts";
+} from "@cocode/contracts/composerContext";
+import type { ServerProviderSkill } from "@cocode/contracts/server";
 import { collectComposerInlineTokens } from "@cocode/shared/composerInlineTokens";
 import { markdownMathRanges } from "@cocode/shared/markdownMath";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";

@@ -1,16 +1,16 @@
 import { ANTIGRAVITY_BUILTIN_SKILL_SCOPE } from "./Drivers/AntigravitySkills.ts";
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderDriverKind,
-  type AntigravitySettings,
-  type ProviderSetupError,
-  type RuntimeMode,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-  type ServerProviderUsageLimits,
-} from "@cocode/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@cocode/contracts/model";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
+import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
+import type { ProviderSetupError } from "@cocode/contracts/providerSetup";
+import type { ServerProviderUsageLimits } from "@cocode/contracts/providerUsageLimits";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+} from "@cocode/contracts/server";
+import type { AntigravitySettings } from "@cocode/contracts/settings";
 import { createModelCapabilities } from "@cocode/shared/model";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

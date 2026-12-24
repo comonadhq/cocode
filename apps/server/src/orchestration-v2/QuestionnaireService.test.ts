@@ -4,11 +4,10 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { AskQuestionsInput, QuestionnaireResult } from "@cocode/contracts/questionnaireMcp";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Effect from "effect/Effect";
@@ -20,8 +19,11 @@ import * as Stream from "effect/Stream";
 import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 import * as Deferred from "effect/Deferred";
-import { HttpBody, HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
-import { Toolkit } from "effect/ai";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";

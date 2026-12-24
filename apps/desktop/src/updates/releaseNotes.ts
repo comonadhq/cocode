@@ -1,4 +1,4 @@
-import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@cocode/contracts";
+import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@cocode/contracts/ipc";
 
 import { desktopUpdateChannelOf } from "@cocode/shared/cliRelease";
 

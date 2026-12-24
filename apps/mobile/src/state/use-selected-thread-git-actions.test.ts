@@ -1,8 +1,8 @@
-import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@cocode/contracts";
-import type { VcsListRefsResult } from "@cocode/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@cocode/contracts/auth";
+import type { VcsListRefsResult } from "@cocode/contracts/git";
 import { resolveAutoFeatureBranchName } from "@cocode/shared/git";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

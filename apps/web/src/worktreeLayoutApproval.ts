@@ -1,12 +1,8 @@
 import { managedCapabilityDenial } from "@cocode/client-runtime/contract-labels";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type WorktreeLayoutCommand,
-} from "@cocode/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@cocode/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
+import type { WorktreeLayoutCommand } from "@cocode/contracts/workspaceFolders";
 import { getMessages, msg } from "gt-react";
 
 import { appAtomRegistry } from "./rpc/atomRegistry";

@@ -1,13 +1,8 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
-  TextGenerationError,
-  ThreadId,
-  type OrchestrationV2ProviderCapabilities,
-} from "@cocode/contracts";
+import { ProviderSessionId, ProviderThreadId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { TextGenerationError } from "@cocode/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@cocode/contracts";
+import type { ScopedProjectRef } from "@cocode/contracts/environment";
 import { flushSync } from "react-dom";
 
 import { type DraftId, type DraftSessionState, useComposerDraftStore } from "../composerDraftStore";

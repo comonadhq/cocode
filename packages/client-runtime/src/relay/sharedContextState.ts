@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import {
   BatchControl,
   DirectAccountControlCommand,
@@ -30,7 +30,9 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-i18n";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
 import {

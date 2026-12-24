@@ -10,27 +10,27 @@ import { makeManualOnlyProviderMaintenanceCapabilities } from "@cocode/provider-
 import { fromRunner } from "@cocode/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
+import { AuthEnvironmentScope } from "@cocode/contracts/auth";
 import {
-  AuthEnvironmentScope,
   AuthSessionId,
-  CALM_HOST_PRESSURE,
   EventId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   TurnItemId,
-  VcsProcessSpawnError,
   type EnvironmentId,
-  type ProjectEntry,
-  type PullRequestDiffResult,
+} from "@cocode/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
+import type { VcsStatusLocalResult, VcsStatusRemoteResult } from "@cocode/contracts/git";
+import type { ProjectEntry } from "@cocode/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { PullRequestDiffResult } from "@cocode/contracts/pullRequest";
+import {
+  CALM_HOST_PRESSURE,
   type ResourceMonitorSnapshotEvent,
-  type ReviewDiffPreviewResult,
-  type ServerProvider,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-} from "@cocode/contracts";
+} from "@cocode/contracts/resourceTelemetry";
+import type { ReviewDiffPreviewResult } from "@cocode/contracts/review";
+import type { ServerProvider } from "@cocode/contracts/server";
+import { VcsProcessSpawnError } from "@cocode/contracts/vcs";
 import * as Clock from "effect/Clock";
 import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

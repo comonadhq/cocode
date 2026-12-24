@@ -2,9 +2,9 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerProvider,
-} from "@cocode/contracts";
+} from "@cocode/contracts/auth";
+import type { ExecutionEnvironmentCapabilities } from "@cocode/contracts/environment";
+import type { ServerProvider } from "@cocode/contracts/server";
 import { cliReleaseIndexPageUrl, newestCliReleaseVersion } from "@cocode/shared/cliRelease";
 import { compareSemverVersions } from "@cocode/shared/semver";
 import { getMessages, msg } from "gt-react-native";

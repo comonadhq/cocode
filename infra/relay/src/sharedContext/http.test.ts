@@ -13,7 +13,7 @@ import {
   RelaySharedContextEnvironmentAuth,
   SharedContextEnvironmentPrincipal,
 } from "@cocode/contracts/sharedContextRelay";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
 import * as HttpRouter from "effect/http/HttpRouter";

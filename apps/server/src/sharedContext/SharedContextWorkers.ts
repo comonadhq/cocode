@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { flow } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
@@ -17,12 +17,9 @@ import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifac
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import type * as SqlClient from "effect/sql/SqlClient";
-import {
-  type EnvironmentId,
-  OrchestrationV2DomainEventJson,
-  ProviderDriverKind,
-  TurnItemId,
-} from "@cocode/contracts";
+import { type EnvironmentId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import { OrchestrationV2DomainEventJson } from "@cocode/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import {
   BindingId,
   SourceUnitManifest,
@@ -576,7 +573,7 @@ const applyRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(f
   });
   yield* store.writePartitions(next);
 });
-export const recordRelayFailure = flow(applyRelayFailure, (program) =>
+export const recordRelayFailure = Function.flow(applyRelayFailure, (program) =>
   Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
 );
 const encodeUploadIdentity = Schema.encodeEffect(

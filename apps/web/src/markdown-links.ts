@@ -1,4 +1,4 @@
-import { isLocalEditorFileUrl } from "@cocode/contracts";
+import { isLocalEditorFileUrl } from "@cocode/contracts/editor";
 import { fileBasename, isAbsolutePath, workspaceRelativeFilePath } from "@cocode/shared/path";
 import {
   inlineCodeFilePathCandidate,

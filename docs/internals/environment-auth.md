@@ -147,12 +147,15 @@ holds a thread credential, and hiding one from tool listings is only discovery. 
 mints a code that links another environment at a chosen access level, and the linking side's RPC
 requires the caller to hold that level's scopes.
 
-Three additional execution boundaries live on the server:
+Four additional execution boundaries live on the server:
 
 - **Workflow runs require the broadest allowed mode.** Because a workflow run picks its own modes,
   only a caller at the environment's broadest mode (full access, or a managed policy's ceiling
   below it) may start or mutate runs, write workflow stores, or read webhook paths; narrower
   callers may only read runs.
+- **Local MCP commands belong to one provider session.** Only its current credential can use its
+  gateway routes. Worktrees of the same project share discovery replies on disk. Keep credentials,
+  command arguments and environment settings out of those files.
 - **Worktree layout commands require exact-text human approval.** `cocode.json` `worktreeLayout`
   commands run as the server's OS user only through
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts), which checks exact-text approval

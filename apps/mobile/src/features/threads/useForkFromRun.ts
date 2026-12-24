@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
-import { type EnvironmentId, type RunId, ThreadId } from "@cocode/contracts";
+import { type EnvironmentId, type RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

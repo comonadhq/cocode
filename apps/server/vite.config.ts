@@ -1,4 +1,6 @@
 import "vite-plus/test/config";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown embeds the server assets and Pi extension as source text.
+import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
@@ -18,6 +20,16 @@ import {
 } from "../../scripts/lib/cli-external-packages.ts";
 
 export { shouldBundleCliDependency };
+
+const sourceDir = NodePath.join(import.meta.dirname, "src");
+const serverAssets = Object.fromEntries(
+  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
+    .sort()
+    .map((file) => [
+      file.replaceAll("\\", "/"),
+      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+    ]),
+);
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
@@ -44,6 +56,8 @@ const packBootstrap = packMode === "1" || packMode === "bootstrap";
 const packExecutable = packBootstrap || packMode === "bundle";
 const cliAssetDir = process.env.COCODE_CLI_ASSET_DIR ?? "";
 if (packExecutable && !cliAssetDir) throw new Error("Build the executable with build:exe.");
+const bundledOfficeEngines = new Set<string>();
+const ABSENT_OFFICE_FONTS = "@betteroffice/fonts-intl";
 const SEA_TARGETS = {
   "darwin-arm64": { platform: "darwin", arch: "arm64" },
   "darwin-x64": { platform: "darwin", arch: "x64" },
@@ -118,8 +132,41 @@ export default mergeConfig(
                     ? NodePath.join(import.meta.dirname, "src/cliUndici.ts")
                     : null,
               },
+              {
+                // The executable cannot import a package it does not bundle; BetterOffice reads this
+                // message as an absent optional font pack.
+                name: "cocode-cli-absent-office-fonts",
+                resolveId: (source: string) =>
+                  source === ABSENT_OFFICE_FONTS ? `\0${ABSENT_OFFICE_FONTS}` : null,
+                load: (id: string) =>
+                  id === `\0${ABSENT_OFFICE_FONTS}`
+                    ? `throw new Error("Cannot find package '${ABSENT_OFFICE_FONTS}'");`
+                    : null,
+              },
             ]
           : []),
+        {
+          // The web client beside the bundle already ships these engines.
+          name: "cocode:office-engines",
+          transform: {
+            filter: { id: /@betteroffice/, code: /_bg\.wasm/ },
+            handler: (source) => ({
+              map: null,
+              code: source.replaceAll(
+                /new URL\("\.\/generated\/(?:edit\/)?((?:docx_edit|pptx_wasm|xlsx_wasm)_bg)\.wasm",import\.meta\.url\)/g,
+                (_, engine: string) => {
+                  bundledOfficeEngines.add(engine);
+                  const assets = 'new URL("./client/assets/",import.meta.url)';
+                  return `new URL(process.getBuiltinModule("node:fs").readdirSync(${assets}).find((name)=>name.startsWith("${engine}-")),${assets})`;
+                },
+              ),
+            }),
+          },
+          buildEnd() {
+            if (!packBootstrap && bundledOfficeEngines.size !== 3)
+              this.error("BetterOffice changed how it locates its engines.");
+          },
+        },
       ],
       // SEA embeds one entry; expose the workers as hidden subcommands.
       entry: packBootstrap
@@ -129,9 +176,15 @@ export default mergeConfig(
           : ["src/bin.ts", "src/claude-history-worker.ts"],
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
+      minify: true,
       clean: true,
-      // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
-      ...(packExecutable ? { outputOptions: { codeSplitting: false } } : {}),
+      outputOptions: {
+        // V8 stores a whole chunk as UTF-16 when it holds one non-ASCII character.
+        charset: "ascii",
+        keepNames: true,
+        // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
+        ...(packExecutable ? { codeSplitting: false } : {}),
+      },
       ...(packMode === "1"
         ? {
             exe: {
@@ -163,6 +216,13 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
+        __COCODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
+        __COCODE_PI_MCP_EXTENSION__: JSON.stringify(
+          NodeFS.readFileSync(
+            new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
+            "utf8",
+          ),
+        ),
         __COCODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __COCODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __COCODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.COCODE_RELAY_URL?.trim() ?? ""),

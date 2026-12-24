@@ -11,14 +11,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import type {
-  EnvironmentId,
-  ProjectId,
-  OrchestrationV2AppThread,
-  ProviderDriverKind,
-  RunId,
-  ThreadId,
-} from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@cocode/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type {
   SharedContextStatusInput,
   SharedContextStatusResult,

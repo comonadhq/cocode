@@ -2,23 +2,22 @@ import type { ProviderMentionSkill } from "@cocode/client-runtime/providerSkills
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@cocode/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@cocode/client-runtime/state/models";
-import type {
-  ProviderApprovalDecision,
-  ResponseContextRecord,
-  RuntimeRequestId,
-  WorktreeSetupSnapshot,
-} from "@cocode/contracts";
 import {
+  type RuntimeRequestId,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2TurnItem,
   type RunAttemptId,
-  type ScopedThreadRef,
   type RunId,
   ThreadId,
   type TurnItemId,
-} from "@cocode/contracts";
-import type { AsyncResult, Atom } from "effect/reactivity";
+} from "@cocode/contracts/baseSchemas";
+import type { ResponseContextRecord } from "@cocode/contracts/composerContext";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
+import type { ProviderApprovalDecision } from "@cocode/contracts/providerPolicy";
+import type { WorktreeSetupSnapshot } from "@cocode/contracts/worktreeSetup";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { CommandOutputView } from "@cocode/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@cocode/client-runtime/state/subagentRuntime";
 import { createContext, type MouseEvent, type ReactNode } from "react";
@@ -66,6 +65,8 @@ export interface TimelineRowSharedState {
   workspaceRoot: string | undefined;
   /** Bare commands on this host run in cmd or PowerShell. */
   windowsHost?: boolean;
+  /** The host's `windowsDrivePaths` capability; on `false` a prose `C:\x` is read aloud as written. */
+  windowsDrivePaths?: boolean | undefined;
   skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;

@@ -2,14 +2,14 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
-  mcpServerTransportSummary,
-  type ProjectId,
-  type ProviderInstanceId,
   type ResolvedMcpServer,
-  type ServerProvider,
-  type ServerSettings,
   type ThreadToolOverrides,
-} from "@cocode/contracts";
+  mcpServerTransportSummary,
+} from "@cocode/contracts/agentTools";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type { ServerProvider } from "@cocode/contracts/server";
+import type { ServerSettings } from "@cocode/contracts/settings";
 import {
   applyThreadToolOverrides,
   isSkillDisabled,

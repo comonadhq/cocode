@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { IssueTrackerKind, ProjectId } from "@cocode/contracts";
+import { ProjectId } from "@cocode/contracts/baseSchemas";
+import { IssueTrackerKind } from "@cocode/contracts/issue";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@cocode/contracts";
+import type { ServerProviderUsageWindow } from "@cocode/contracts/providerUsageLimits";
 import {
   clampPercent,
   makeUnavailableUsageLimits,

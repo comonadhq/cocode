@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -150,6 +150,7 @@ describe("check:changed", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
     for (const file of [
+      "apps/server/src/serverStartup.ts",
       "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
       "apps/server/src/persistence/Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts",
       "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
@@ -372,15 +373,26 @@ it("invalidates cached checks for same-size tracked binary edits", () => {
 it("checks changed source paths through the native launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
+  const story = "packages/example/stories/Flow.story.ts";
+  project.write(story, "export const story = 1;\n");
   project.write(".repos/reference/index.ts", "export const reference = 1;\n");
   project.write(".repos/reference/index.test.ts", "throw new Error('read-only reference');\n");
   const result = project.run();
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
   expect(calls.find(({ args }) => args[0] === "exec")).toEqual({
-    args: ["exec", "effect-tsgo", "vp", "lint", "--no-error-on-unmatched-pattern", project.source],
+    args: [
+      "exec",
+      "effect-tsgo",
+      "vp",
+      "lint",
+      "--no-error-on-unmatched-pattern",
+      project.source,
+      story,
+    ],
     cwd: project.root,
   });
+  expect(calls.some(({ args }) => args[0] === "test" && args.includes(story))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);

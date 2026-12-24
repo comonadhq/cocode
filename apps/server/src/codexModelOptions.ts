@@ -1,4 +1,4 @@
-import type { ModelSelection } from "@cocode/contracts";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,

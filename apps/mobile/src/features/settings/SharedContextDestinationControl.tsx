@@ -5,7 +5,7 @@ import {
   managedRelaySessionAtom,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { ProjectId } from "@cocode/contracts";
+import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useMemo } from "react";

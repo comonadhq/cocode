@@ -1,14 +1,15 @@
+import { CommandId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2TurnItem,
-  type PullRequestSummary,
-  type ThreadId,
-  type ThreadPullRequestKey,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-  type ThreadPullRequestStack,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
+import type { PullRequestSummary } from "@cocode/contracts/pullRequest";
+import type {
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+  ThreadPullRequestStack,
+} from "@cocode/contracts/threadPullRequest";
 import { canonicalizeGitCafePullRequestUrl } from "@cocode/source-control-definitions/registry";
 import { makeDrainableWorker } from "@cocode/shared/DrainableWorker";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
@@ -974,7 +975,7 @@ export const make = Effect.gen(function* () {
   const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
     "PullRequestSyncReactor.start",
   )(function* () {
-    const events = engine.streamDomainEvents;
+    const events = engine.streamReactorEvents("withTurnItems");
     // Linking and reopening dispatch under the thread's lock, so a busy thread delays only its
     // own reactions. Refreshes queue with them, so each thread's reactions keep event order.
     const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();

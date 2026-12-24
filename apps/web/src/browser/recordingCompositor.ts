@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingInput } from "@cocode/contracts";
+import type { DesktopPreviewRecordingInput } from "@cocode/contracts/ipc";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 

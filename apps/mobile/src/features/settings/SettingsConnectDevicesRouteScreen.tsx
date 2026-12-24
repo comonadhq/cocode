@@ -5,17 +5,13 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
-import {
-  AuthAccessReadScope,
-  AuthAccessWriteScope,
-  isManagedSettingPath,
-  managedCapabilityDenial,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@cocode/contracts/auth";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { isManagedSettingPath, managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg, T, useGT, useMessages, Var, type M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";

@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@cocode/contracts";
+import { ProviderDriverKind } from "@cocode/contracts/providerInstance";
 import { defineProviderClient } from "@cocode/provider-core/client";
 
 import { PiSettings } from "./settings.ts";

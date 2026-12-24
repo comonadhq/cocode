@@ -20,7 +20,7 @@ import {
   SharedContextUploadRejectedError,
 } from "@cocode/contracts/sharedContextRelay";
 import { RelayAuthInvalidError, RelayInternalError } from "@cocode/contracts/relay";
-import { EnvironmentId, TrimmedNonEmptyString } from "@cocode/contracts";
+import { EnvironmentId, TrimmedNonEmptyString } from "@cocode/contracts/baseSchemas";
 import { ContentDigest, PublicationRejection } from "@cocode/contracts/sharedContext";
 import type {
   BindingView,

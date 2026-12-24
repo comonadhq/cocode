@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId } from "@cocode/contracts";
+import type { AssetResource } from "@cocode/contracts/assets";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 
 import type { FileBackedComposerAttachment } from "../../lib/composerImages";
 import type { AttachPreviewFile, MediaActionsSource } from "../../lib/mediaActionsSource";

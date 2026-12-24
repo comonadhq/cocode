@@ -1,3 +1,5 @@
+import { hmac } from "@noble/hashes/hmac";
+import { sha256 } from "@noble/hashes/sha2";
 import {
   type RelayEnvironmentLinkResponse,
   type RelayHostRequest,
@@ -9,7 +11,7 @@ import {
   RelayHostRequestStatus,
   RelayEnvironmentLinkProofPayload,
 } from "@cocode/contracts/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { hostKeyThumbprint, hostRequestAddressDigest } from "@cocode/shared/hostRequest";
 import {
   decodeRelayJwt,
@@ -18,7 +20,8 @@ import {
   RELAY_LINK_PROOF_TYP,
   verifyRelayJwt,
 } from "@cocode/shared/relayJwt";
-import { and, eq, gt, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Signature from "effect/crypto/Signature";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -26,7 +29,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as IpNetwork from "effect/net/IpNetwork";
+import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as DpopProofs from "../auth/DpopProofs.ts";
@@ -39,6 +46,7 @@ import * as EnvironmentLinker from "./EnvironmentLinker.ts";
 const REQUEST_LIFETIME = { days: 7 } as const;
 const RETENTION_AFTER_EXPIRY = { days: 7 } as const;
 const MAX_PENDING_PER_ADDRESS = 10;
+const MAX_PER_NETWORK_DAY = 5;
 const HOST_PROOF_MAX_AGE_SECONDS = 5 * 60;
 const HOST_PROOF_CLOCK_TOLERANCE_SECONDS = 60;
 export const HOST_REQUEST_CREATE_RATE_LIMIT = { limit: 20, periodSeconds: 60 } as const;
@@ -47,6 +55,20 @@ const ACTIVE = ["pending", "approved"] as const satisfies ReadonlyArray<RelayHos
 const ADDRESS_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
 type HostRequestRow = typeof relayHostRequests.$inferSelect;
+
+function requestNetwork(ip: string) {
+  const parsed = NetAddress.ipFromString(ip);
+  if (Result.isFailure(parsed)) return "unknown";
+  const address = NetAddress.toCanonical(parsed.success);
+  return NetAddress.isIpv4Address(address)
+    ? NetAddress.formatIp(address)
+    : IpNetwork.format(IpNetwork.fromAddressUnsafe(address, 64));
+}
+
+function sanitizeReported(reported: HostRequestRow["reportedJson"]) {
+  const name = reported.hostName.replace(/[^\p{L}\p{N}._-]/gu, "");
+  return { ...reported, hostName: Array.from(name).slice(0, 63).join("") || "unknown" };
+}
 
 export class HostRequestInvalid extends Schema.TaggedError<HostRequestInvalid>()(
   "HostRequestInvalid",
@@ -80,7 +102,7 @@ export class HostRequestRateLimited extends Schema.TaggedError<HostRequestRateLi
   {},
 ) {
   override get message(): string {
-    return "Too many pending host requests for this address";
+    return "Too many host requests. Try again later.";
   }
 }
 
@@ -121,9 +143,8 @@ class HostRequestStore extends Context.Service<
   HostRequestStore,
   {
     readonly create: (input: {
-      readonly row: HostRequestRow;
-      readonly now: string;
-      readonly maxPendingPerAddress: number;
+      readonly row: HostRequestRow & { networkDigest: string };
+      readonly windowStart: string;
     }) => Effect.Effect<HostRequestCreateResult, HostRequestPersistenceError>;
     readonly get: (
       requestId: string,
@@ -162,7 +183,8 @@ export const layerStore = Layer.effect(
     const db = yield* RelayDb.RelayDb;
     const t = relayHostRequests;
     return HostRequestStore.of({
-      create: Effect.fn("HostRequestStore.create")(function* ({ row, now, maxPendingPerAddress }) {
+      create: Effect.fn("HostRequestStore.create")(function* ({ row, windowStart }) {
+        const now = row.createdAt;
         const forKey = and(
           eq(t.environmentId, row.environmentId),
           eq(t.hostKeyThumbprint, row.hostKeyThumbprint),
@@ -171,14 +193,26 @@ export const layerStore = Layer.effect(
         return yield* db.$client
           .withTransaction(
             Effect.gen(function* () {
-              // Recipient then key, always in this order: the pending quota and one key's retries
-              // both serialize without deadlocks.
+              // Serialize the recipient's quota and the key's retries, in that order.
               yield* db.execute(
                 sql`select pg_advisory_xact_lock(1, hashtext(${row.addressDigest}))`,
               );
               yield* db.execute(
                 sql`select pg_advisory_xact_lock(2, hashtext(${`${row.environmentId}:${row.hostKeyThumbprint}`}))`,
               );
+              const pendingForAddress = and(
+                eq(t.addressDigest, row.addressDigest),
+                eq(t.status, "pending"),
+                gt(t.expiresAt, now),
+              );
+              // Two keys can swap recipients. Lock both sets in the same order before changing
+              // either one, including expired rows still covered by the active-key index.
+              yield* db
+                .select({ requestId: t.requestId })
+                .from(t)
+                .where(or(forKey, pendingForAddress))
+                .orderBy(t.requestId)
+                .for("update");
               yield* db
                 .update(t)
                 .set({ status: "expired" })
@@ -201,24 +235,40 @@ export const layerStore = Layer.effect(
                   return { _tag: "reused", row: reused } satisfies HostRequestCreateResult;
                 }
               }
-              const [pending] = yield* db
+              const [recent] = yield* db
                 .select({ count: sql<number>`count(*)::int` })
                 .from(t)
                 .where(
                   and(
                     eq(t.addressDigest, row.addressDigest),
-                    eq(t.status, "pending"),
-                    gt(t.expiresAt, now),
-                    or(
-                      ne(t.environmentId, row.environmentId),
-                      ne(t.hostKeyThumbprint, row.hostKeyThumbprint),
-                    ),
+                    eq(t.networkDigest, row.networkDigest),
+                    gt(t.createdAt, windowStart),
+                    notInArray(t.status, ["approved", "linked"]),
                   ),
                 );
-              if ((pending?.count ?? 0) >= maxPendingPerAddress) {
+              if (recent && recent.count >= MAX_PER_NETWORK_DAY) {
                 return { _tag: "rate_limited" } satisfies HostRequestCreateResult;
               }
               yield* db.update(t).set({ status: "cancelled", decidedAt: now }).where(forKey);
+              const pending = yield* db
+                .select({ requestId: t.requestId, networkDigest: t.networkDigest })
+                .from(t)
+                .where(pendingForAddress)
+                .orderBy(t.createdAt, t.requestId);
+              if (pending.length >= MAX_PENDING_PER_ADDRESS) {
+                // Pre-migration requests share one group. Each group is oldest first.
+                const groups = Arr.groupBy(pending, (request) => request.networkDigest ?? "legacy");
+                const largest = Object.values(groups).reduce((best, group) =>
+                  group.length > best.length ? group : best,
+                );
+                const own = groups[row.networkDigest];
+                // Count the arrival and break ties against the sender.
+                const victim = own && own.length + 1 >= largest.length ? own[0] : largest[0];
+                yield* db
+                  .update(t)
+                  .set({ status: "expired", expiresAt: now, decidedAt: now })
+                  .where(eq(t.requestId, victim.requestId));
+              }
               const [created] = yield* db.insert(t).values(row).returning();
               if (created === undefined)
                 return yield* Effect.die(new Error("Host request insert did not return its row"));
@@ -343,7 +393,7 @@ function toClientRecord(row: HostRequestRow, now: string): RelayHostRequest {
     environmentPublicKey: row.environmentPublicKey,
     hostKeyThumbprint: row.hostKeyThumbprint,
     managedTunnelsEnabled: row.managedTunnelsEnabled,
-    reported: row.reportedJson,
+    reported: sanitizeReported(row.reportedJson),
     observed: row.observedJson ?? null,
     createdAt: row.createdAt,
     lastSeenAt: row.lastSeenAt,
@@ -365,6 +415,7 @@ export class HostRequests extends Context.Service<
   HostRequests,
   {
     readonly create: (input: {
+      readonly clientIp: string;
       readonly proof: string;
       readonly observed: RelayHostRequestObserved | null;
     }) => Effect.Effect<RelayHostRequestHostView, HostRequestError>;
@@ -532,15 +583,27 @@ const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ "relay.environment_id": payload.environmentId });
       const createdAt = yield* DateTime.now;
       const now = DateTime.formatIso(createdAt);
+      const addressDigest = hostRequestAddressDigest(payload.address);
+      const encoder = new TextEncoder();
+      const networkDigest = Base64Url.encode(
+        hmac(
+          sha256,
+          encoder.encode(Redacted.value(config.apnsDeliveryJobSigningSecret)),
+          encoder.encode(
+            `cocode-host-request-network-v1:${addressDigest}:${requestNetwork(input.clientIp)}`,
+          ),
+        ),
+      );
       const outcome = yield* store.create({
         row: {
           requestId: `hr_${Base64Url.encode(yield* random.randomBytes(16))}`,
           environmentId: payload.environmentId,
           environmentPublicKey: payload.environmentPublicKey,
           hostKeyThumbprint: thumbprint,
-          addressDigest: hostRequestAddressDigest(payload.address),
+          addressDigest,
+          networkDigest,
           managedTunnelsEnabled: payload.managedTunnelsEnabled,
-          reportedJson: payload.reported,
+          reportedJson: sanitizeReported(payload.reported),
           observedJson: input.observed,
           status: "pending",
           approverUserId: null,
@@ -549,8 +612,7 @@ const make = Effect.gen(function* () {
           expiresAt: DateTime.formatIso(DateTime.add(createdAt, REQUEST_LIFETIME)),
           decidedAt: null,
         },
-        now,
-        maxPendingPerAddress: MAX_PENDING_PER_ADDRESS,
+        windowStart: DateTime.formatIso(DateTime.subtract(createdAt, { hours: 24 })),
       });
       if (outcome._tag === "rate_limited") return yield* new HostRequestRateLimited({});
       return hostView(outcome.row, now);

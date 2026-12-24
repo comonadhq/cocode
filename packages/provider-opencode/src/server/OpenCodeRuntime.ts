@@ -1,7 +1,9 @@
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@cocode/contracts";
+import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ModelSelection } from "@cocode/contracts/modelSelection";
+import type { ProviderApprovalDecision } from "@cocode/contracts/providerPolicy";
 import type {
   Agent,
   Command,

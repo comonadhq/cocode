@@ -1,4 +1,4 @@
-import type { UsageTokenTotals } from "@cocode/contracts";
+import type { UsageTokenTotals } from "@cocode/contracts/usage";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 

@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -17,7 +17,8 @@ import {
 } from "@cocode/contracts/sharedContext";
 import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import type { AtomCommandResult } from "../state/runtime.ts";

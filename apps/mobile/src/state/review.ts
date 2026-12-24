@@ -1,7 +1,8 @@
 import { createReviewEnvironmentAtoms } from "@cocode/client-runtime/state/review";
-import type { EnvironmentId, ReviewDiffPreviewSource } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ReviewDiffPreviewSource } from "@cocode/contracts/review";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

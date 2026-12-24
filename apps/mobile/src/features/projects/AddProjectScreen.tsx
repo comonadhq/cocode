@@ -58,15 +58,16 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+} from "@cocode/contracts/auth";
+import {
   CommandId,
   type EnvironmentId,
-  type EnvironmentMachineKind,
   ProjectId,
-  type ScopedThreadRef,
   type TurnItemId,
-  resolveEnvironmentMachineKind,
-  SourceControlProviderKind,
-} from "@cocode/contracts";
+} from "@cocode/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@cocode/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@cocode/contracts/server";
+import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
 import {
   StackActions,
   useNavigation,
@@ -82,7 +83,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Order from "effect/Order";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { cn } from "../../lib/cn";
 import { useProjects, useServerConfigs, waitForProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";

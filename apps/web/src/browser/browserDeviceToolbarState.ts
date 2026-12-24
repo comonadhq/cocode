@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting } from "@cocode/contracts";
+import type { PreviewViewportSetting } from "@cocode/contracts/preview";
 
 export async function commitViewportAndAspectRatio(
   setting: PreviewViewportSetting,

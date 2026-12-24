@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,

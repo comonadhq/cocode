@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { RelayAgentActivityState } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
@@ -82,6 +82,7 @@ const config = {
   cloudMintPublicKey: "unused",
   managedEndpointBaseDomain: undefined,
   managedEndpointNamespace: undefined,
+  managedEndpointConnectorTokenKey: Redacted.make("unused"),
 } satisfies RelayConfiguration.RelayConfiguration["Service"];
 
 function harness() {
@@ -121,7 +122,9 @@ function harness() {
     Layer.succeed(LiveActivities.LiveActivities, {
       register: () => Effect.void,
       listTargets: () => Effect.sync(() => [current.target]),
+      listDeliveryTargetsForEnvironment: () => Effect.succeed([]),
       listIdleArmedTargets: () => Effect.succeed([]),
+      clearExpiredAggregates: Effect.void,
       markDelivery: (input) =>
         Effect.sync(() => {
           marked.push(input);
@@ -131,9 +134,8 @@ function harness() {
       invalidateDeliveryToken: () => Effect.void,
     }),
     Layer.succeed(AgentActivityRows.AgentActivityRows, {
-      upsert: () => Effect.void,
-      remove: () => Effect.void,
-      pruneTerminal: () => Effect.void,
+      write: () => Effect.succeed(true),
+      prune: Effect.void,
       listForUser: () =>
         Effect.sync(() =>
           current.linked
@@ -175,6 +177,8 @@ function harness() {
       updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
       setHoldWebhooksWhileOffline: () => Effect.void,
       revokeForUser: () => Effect.succeed(false),
+      pruneRevoked: Effect.succeed(0),
+      getWithAllocationForUser: () => Effect.succeed(null),
       getForUser: (input) =>
         Effect.sync(() =>
           current.linked && !current.revokedEnvironments.includes(input.environmentId)

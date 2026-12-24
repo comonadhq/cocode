@@ -2,7 +2,7 @@ import type {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-} from "@cocode/contracts";
+} from "@cocode/contracts/orchestrationV2";
 import { boundedSnapshotProjection } from "@cocode/shared/orchestrationV2BoundedSnapshot";
 
 import {

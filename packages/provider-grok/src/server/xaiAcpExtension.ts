@@ -1,4 +1,5 @@
-import type { ProviderUserInputAnswers, UserInputQuestion } from "@cocode/contracts";
+import type { ProviderUserInputAnswers } from "@cocode/contracts/providerPolicy";
+import type { UserInputQuestion } from "@cocode/contracts/providerRuntime";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

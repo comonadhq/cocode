@@ -1,5 +1,5 @@
 import * as NodeModule from "node:module";
-import type { SpeechMathRequest } from "@cocode/contracts";
+import type { SpeechMathRequest } from "@cocode/contracts/readAloud";
 import { speakTex } from "@cocode/shared/read-aloud";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,6 +1,7 @@
 import { isolatedComposerDrafts } from "../../../test/isolatedComposerDrafts";
 import { scopedProjectKey } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { PullRequestRef } from "@cocode/contracts/pullRequest";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";

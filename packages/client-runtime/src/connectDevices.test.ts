@@ -1,4 +1,4 @@
-import type { AuthConnectDevice, AuthPairingLink } from "@cocode/contracts";
+import type { AuthConnectDevice, AuthPairingLink } from "@cocode/contracts/auth";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

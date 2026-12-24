@@ -89,6 +89,71 @@ requests must not follow redirects. These restrictions keep endpoint discovery
 from turning into arbitrary relay egress or exposing another service on the
 environment host.
 
+## Linked hosts also listen on private networks
+
+The tunnel already publishes the host's whole HTTP surface, so while CoCode Connect is on,
+[`PrivateNetworkListener`](../../apps/server/src/environment/PrivateNetworkListener.ts) serves the
+same port on this machine's LAN and tailnet addresses and nowhere else. On a Linux VM it serves only
+the tailnet: a provider can put other customers on the VM's private network, and not every provider
+answers the metadata check that recognizes a cloud.
+
+The server's own host stays loopback. Session cookies, pairing URLs, and the auth policy follow that
+value, so widening it instead would sign browsers out. An explicit `COCODE_HOST` turns the listener
+off. `COCODE_LAN=false` does not, because every new service is installed with it.
+
+## Mint key rotation uses signed key manifests
+
+An environment pins the relay's mint key when it links, and every relay token names its signing key
+(`kid`). A manifest is the full list of keys to trust, with a generation number, signed by a key the
+environment already trusts. Environments fetch manifests when a token names an unknown key, on the
+first token they verify after starting, and then each day, so an idle environment fetches nothing.
+They follow each generation in order
+([`CloudMintKeys.ts`](../../apps/server/src/cloud/CloudMintKeys.ts)). A key the newest manifest
+leaves out stops working, the pinned key included. The relay serves no manifest until its first
+rotation. After that it must keep serving every generation, so environments that fell behind can
+catch up.
+
+An environment asks before it drops a key. One that can verify more than one listed key tells the
+relay which ones. The relay answers "not yet", or with the manifest that retires the older key for
+that environment only, which makes the switch gradual. From the moment it sends that manifest, the
+relay must sign for that environment with a key the manifest keeps. That is safe even if the answer
+is lost, because the environment still trusts both keys and asks again.
+
+Only server builds with manifest support follow a rotation on their own, so ship that release first
+and give users time to update before step 3.
+
+1. Publish a manifest with the old and new keys, signed by the old key. Builds that do not support
+   the new key's algorithm keep it and ignore it, so a post-quantum key can be published before every
+   build supports it.
+2. Wait while environments pick it up. Idle ones catch up from the first token the new key signs.
+3. Sign with the new key. This is the update deadline: builds that cannot verify it stop working.
+4. Publish a manifest with only the new key, signed by the new key. Webhooks held in the offline
+   inbox are not stranded: the inbox signs each one again when it sends it
+   ([`deliveryProof.ts`](../../infra/relay/src/hooks/deliveryProof.ts)).
+
+Older builds never fetch manifests. From step 3 they reject every relay token, so CoCode Connect
+stops working for them. Updating fixes that on its own, because the updated server follows the
+manifests from the key it pinned. Otherwise the user must relink (`cocode connect link`), which pins
+the relay's current key. Relinking does not help once the relay signs only with a post-quantum key:
+those builds can pin only an Ed25519 one, so they must update.
+
+An unknown key means "retry", not "forged". When a token names a key the environment has not
+discovered yet, webhooks get 503 so the relay retries with the same delivery id, and health and mint
+requests get 500 instead of 401.
+
+A stolen mint key works until it is rotated out, because its holder can sign tokens and manifests.
+Rotating retires it, as long as the relay's origin is not also compromised. Relinking is the fallback
+that needs no key the environment already trusts.
+
+Relay tokens are signed with Ed25519. Servers can also verify ML-DSA-65
+([`relayJwt.ts`](../../packages/shared/src/relayJwt.ts)), but the relay does not sign with it yet.
+The environment's signed link proof names the algorithms it can pin (`mintKeyAlgorithms`), so the
+relay can return an ML-DSA key where it is supported. Once an older key is no longer trusted, new
+links must pin its successor directly: reaching it through a manifest means trusting the old key's
+signature. An environment stays exposed to a broken Ed25519 key until a manifest retires that key,
+not from when the ML-DSA one is published. Never serve a manifest with only an ML-DSA key to builds
+that cannot verify it: they follow it and can then verify nothing.
+
 ## Host requests
 
 A host without an account session signs each request with its environment key.
@@ -97,6 +162,13 @@ The comparison code identifies the host key and request. It has no authority to 
 
 The relay consumes the approval in a conditional database update before it calls the normal link operation.
 A failed link needs fresh approval, so an old request cannot restore a link after the user removes it.
+
+A rejection, cancellation or early expiry must not refund the network's daily budget. The relay
+uses a recipient-specific HMAC of the IPv4 address or IPv6 /64, so it can count repeat requests
+without storing the IP or identifying the same network across accounts. At capacity, a new request
+displaces the oldest pending request from the largest group. The count includes the arrival, and a tie
+goes against the sender's own group. This keeps one network from reserving every slot. Many distinct
+networks can still displace each other.
 
 ## The relay copies each linked environment's agent list
 

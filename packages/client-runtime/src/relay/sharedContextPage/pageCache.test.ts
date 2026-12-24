@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   AccountOverview,
   ControlRequest,

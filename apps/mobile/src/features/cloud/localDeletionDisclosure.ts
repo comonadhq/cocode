@@ -1,7 +1,7 @@
 import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { AccountId, DeletionScope } from "@cocode/contracts/sharedContext";
 import type {
   SharedContextLocalDeletionInput,

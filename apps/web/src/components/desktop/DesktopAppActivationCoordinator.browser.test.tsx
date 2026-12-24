@@ -3,20 +3,19 @@ import {
   PrimaryConnectionTarget,
   type ConnectionCatalogEntry,
 } from "@cocode/client-runtime/connection";
-import {
-  AuthAdministrativeClientScopes,
-  EnvironmentId,
-  ServerConfig,
-  type ClientSettings,
-  type DesktopBridge,
-} from "@cocode/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { AuthAdministrativeClientScopes } from "@cocode/contracts/auth";
+import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { DesktopBridge } from "@cocode/contracts/ipc";
+import { ServerConfig } from "@cocode/contracts/server";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import { RegistryContext } from "@effect/atom-react";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 const readiness: boolean[] = [];

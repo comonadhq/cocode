@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import type { PreviewViewportSetting, ScopedThreadRef } from "@cocode/contracts";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { PreviewViewportSetting } from "@cocode/contracts/preview";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 

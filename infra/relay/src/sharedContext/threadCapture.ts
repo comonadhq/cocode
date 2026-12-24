@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { acceptsThreadCapturedUnit } from "@cocode/shared/sharedContext/capture";
 import { eq } from "drizzle-orm";
