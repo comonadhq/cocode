@@ -174,6 +174,7 @@ const ACCOUNTS = {
 
 async function profilePage(options: Options = {}) {
   await using setup = new AsyncDisposableStack();
+  await loadOrCreateAgentAwarenessDeviceId();
   vi.useFakeTimers({ now: NOW });
   setup.defer(async () => {
     appAtomRegistry.reset();
