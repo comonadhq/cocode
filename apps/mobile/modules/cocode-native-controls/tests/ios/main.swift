@@ -1,8 +1,11 @@
 import QuickLook
 import UniformTypeIdentifiers
 
+let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("cocode-viewer-tests-\(UUID().uuidString)")
+
 func check<Value: Equatable>(_ actual: Value, _ expected: Value, _ message: String) {
   guard actual != expected else { return }
+  try? FileManager.default.removeItem(at: scratch)
   FileHandle.standardError.write(Data("\(message): got \(actual), expected \(expected)\n".utf8))
   exit(1)
 }
@@ -49,21 +52,37 @@ final class ViewerProbe {
   var closed = false
   private var waiter: CheckedContinuation<Void, Never>?
   private(set) lazy var viewer = CoCodeNativeImageViewer(
-    identifier: "test", sources: sources, sourceIdentifiers: Array(repeating: "", count: pictures),
-    actions: labels, onAction: { [weak self] index, action in self?.actions.append("\(action) \(index)") },
+    identifier: "test", sources: sources, sourceIdentifiers: urls.map { _ in "" },
+    actions: labels, onAction: { [weak self] index, action in self?.record(action, index) },
     onFinish: { [weak self] in
       self?.closed = true
       self?.waiter?.resume()
     }, completion: { _ in })
-  private let pictures: Int
+  private let urls: [URL?]
   private let labels: CoCodeImageViewerActionLabels?
 
-  init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil, links: String = "") {
-    self.pictures = pictures
+  init(urls: [URL?], at selected: Int, actions: CoCodeImageViewerActionLabels? = nil) {
+    self.urls = urls
     labels = actions
     viewer.present(
-      urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)\(links)") },
-      titles: (0..<pictures).map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
+      urls: urls, titles: urls.indices.map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
+  }
+
+  convenience init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil, links: String = "") {
+    self.init(urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)\(links)") }, at: selected,
+              actions: actions)
+  }
+
+  private func record(_ action: CoCodeImageViewerAction, _ index: Int) {
+    guard case .markedUp(let copy) = action else { actions.append("\(action) \(index)"); return }
+    actions.append("markedUp \(copy.name) \(index)")
+    CoCodeMarkedImage.remove(copy.file)
+  }
+
+  @MainActor
+  func close() async {
+    await viewer.settle()
+    viewer.finishImmediately()
   }
 
   @MainActor
@@ -85,7 +104,11 @@ extension CoCodeNativeImageViewer {
     while let task = loads.values.first ?? decodes.values.first { await task.value }
   }
 
+  func original(_ index: Int) -> URL? { files[index] }
+
   func turn(to position: Int) { screen.turn(to: position) }
+
+  func delivered() async { await markup?.delivery?.value }
 
   func saveDrawing(_ file: URL) {
     markup?.previewController(QLPreviewController(), didSaveEditedCopyOf: FilePreviewItem(), at: file)
@@ -117,7 +140,7 @@ let allActions = CoCodeImageViewerActionLabels(
   addToChat: "Add to chat", delete: "Delete", markUp: "Draw", openThread: "Open thread")
 
 func pictureFile(_ name: String, type: UTType, frames: Int = 1, color: UIColor = .red) -> URL {
-  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let directory = scratch.appendingPathComponent(UUID().uuidString)
   let file = directory.appendingPathComponent(name)
   do {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -137,7 +160,7 @@ func pictureFile(_ name: String, type: UTType, frames: Int = 1, color: UIColor =
 }
 
 func file(_ name: String, holding data: Data) -> URL {
-  let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(name)")
+  let file = scratch.appendingPathComponent("\(UUID().uuidString)-\(name)")
   guard FileManager.default.createFile(atPath: file.path, contents: data) else { fatalError("Could not write \(name)") }
   return file
 }
@@ -162,6 +185,7 @@ func opensOnlyNearOriginals() async {
   await probe.viewer.settle()
   check(probe.viewer.downloadedPages, [9, 10, 11, 29, 30, 31, 32],
         "a page that was left and reached again during its download still loads")
+  await probe.close()
   _ = OriginalServer.takeAsked()
 }
 
@@ -194,6 +218,7 @@ func loadsWithANewLinkAfterTheOldOneExpired() async {
     probe.viewer.update(index: 0, url: URL(string: "https://originals.test/0?expired"))
     await probe.viewer.settle()
     check(OriginalServer.takeAsked(), [], "a loaded picture ignores a later link")
+    await probe.close()
   }
 }
 
@@ -203,7 +228,10 @@ func keepsItsPlaceAfterDelete() async {
   await probe.viewer.settle()
   check(probe.viewer.screen.heading, ["Picture 1", "2 of 3"], "the second picture opens")
 
+  let deleted = probe.viewer.original(1)
+  check(deleted.flatMap(bytes(of:)), OriginalServer.picture, "the open picture has its original on the disk")
   probe.viewer.remove(index: 1)
+  check(deleted.flatMap(bytes(of:)), nil, "the original of a deleted picture does not stay")
   check(probe.viewer.screen.heading, ["Picture 2", "2 of 2"], "a delete of page 2 of 3 shows page 3")
   probe.viewer.remove(index: 1)
   check(probe.viewer.screen.heading, ["Picture 2", "2 of 2"], "a second delete of one picture changes nothing")
@@ -230,6 +258,7 @@ func keepsItsPlaceAfterDelete() async {
   last.viewer.turn(to: 0)
   last.viewer.remove(index: 0)
   check(last.viewer.screen.isClosing, true, "the viewer closes when the last picture goes")
+  for viewer in [probe, earlier, atEnd, far, last] { await viewer.close() }
 }
 
 @MainActor
@@ -258,12 +287,35 @@ func offersOnlyTheGivenActions() async {
   await two.viewer.settle()
   check(two.viewer.screen.toolbarTitles, ["Add to chat"], "an action with no label is not offered")
   check(two.viewer.screen.menuTitles, ["Save to Photos"], "the menu keeps Save to Photos")
+  for viewer in [plain, all, three, two] { await viewer.close() }
+}
+
+let svg = Data("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>".utf8)
+
+@MainActor
+func drawsOnlyOnAPictureThatQuickLookCanMark() async {
+  let pictures = [
+    pictureFile("moving.gif", type: .gif, frames: 2), pictureFile("still.png", type: .png), file("a.svg", holding: svg),
+  ]
+  let probe = ViewerProbe(urls: pictures, at: 0, actions: allActions)
+  probe.viewer.screen.animateIn()
+  for (page, expected) in [(0, false), (1, true), (2, false)] {
+    probe.viewer.turn(to: page)
+    await probe.viewer.settle()
+    check(probe.viewer.screen.toolbarTitles.contains("Draw"), expected, "the pencil of \(pictures[page].pathExtension)")
+  }
+
+  probe.viewer.turn(to: 1)
+  probe.viewer.screen.press("Draw")
+  probe.viewer.saveDrawing(pictureFile("drawn.png", type: .png))
+  await probe.viewer.delivered()
+  check(probe.actions, ["markedUp Picture 1.png 1"], "a marked copy names the picture that a person drew on")
+  await probe.close()
 }
 
 func marksUpOnlyProvenTypes() {
   guard let stillWebP = Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
   else { fatalError("The WebP is damaged") }
-  let svg = Data("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>".utf8)
   let cases: KeyValuePairs = [
     "a PNG": (pictureFile("a.png", type: .png), true),
     "a JPEG": (pictureFile("a.jpg", type: .jpeg), true),
@@ -304,6 +356,8 @@ final class MarkupProbe {
   }
 
   init() { screen.loadViewIfNeeded() }
+
+  deinit { copies.map(\.file).forEach(CoCodeMarkedImage.remove) }
 
   func save(_ file: URL) {
     markup.previewController(quickLook, didSaveEditedCopyOf: FilePreviewItem(), at: file)
@@ -446,6 +500,9 @@ func deliversADrawingBeforeTheViewerFinishes() async {
 @MainActor
 func runTests() async {
   URLProtocol.registerClass(OriginalServer.self)
+  try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+  let viewerFiles = { temporaryFiles("cocode-preview-").union(temporaryFiles("cocode-marked-")) }
+  let before = viewerFiles()
   marksUpOnlyProvenTypes()
   await givesTheCopyOfTheFirstSaveOnce()
   await leavesTheEditingModelOut()
@@ -454,7 +511,10 @@ func runTests() async {
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()
   await offersOnlyTheGivenActions()
+  await drawsOnlyOnAPictureThatQuickLookCanMark()
   await deliversADrawingBeforeTheViewerFinishes()
+  check(viewerFiles().subtracting(before), [], "closed viewers leave no file")
+  try? FileManager.default.removeItem(at: scratch)
 }
 
 Task { @MainActor in
