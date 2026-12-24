@@ -157,10 +157,8 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
     };
   return {
     ...actual,
-    useAssetUrlStates: ((...args: Parameters<typeof actual.useAssetUrlStates>) =>
-      stubbedAsset.url
-        ? args[1].map(galleryState)
-        : actual.useAssetUrlStates(...args)) as typeof actual.useAssetUrlStates,
+    useAssetUrlStates: (...args: Parameters<typeof actual.useAssetUrlStates>) =>
+      stubbedAsset.url ? args[1].map(galleryState) : actual.useAssetUrlStates(...args),
     useAssetUrlState: ((...args: Parameters<typeof actual.useAssetUrlState>) => {
       const resource = args[1];
       if (resource === null) return { _tag: "Loading" };

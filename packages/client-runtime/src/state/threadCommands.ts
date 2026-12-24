@@ -211,8 +211,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     );
   });
 
-  // The server sends the removal only to the thread that owns the records.
-  const removeAttachments = Effect.fn("ThreadCommands.removeAttachments")(function* (
+  const removeAttachmentsAndReloadForks = Effect.fn("ThreadCommands.removeAttachments")(function* (
     input: RemoveThreadAttachmentsInput,
     registry: AtomRegistry.AtomRegistry,
   ) {
@@ -343,7 +342,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     resumeThreadQueue: threadCommand("resume-queue", resumeThreadQueue),
     promoteQueuedRun: threadCommand("promote-queued-run", promoteQueuedRun),
     cancelQueuedRun: threadCommand("cancel-queued-run", cancelQueuedRun),
-    removeAttachments: threadCommand("remove-attachments", removeAttachments),
+    removeAttachments: threadCommand("remove-attachments", removeAttachmentsAndReloadForks),
     reorderQueuedRun: threadCommand("reorder-queued-run", reorderQueuedRun),
     retryWorkspacePreparation: threadCommand(
       "retry-workspace-preparation",

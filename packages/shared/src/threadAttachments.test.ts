@@ -383,8 +383,8 @@ describe.each(sources)("attachments of a %s", (_name, records) => {
       const stored = JSON.stringify(rest);
       for (const attachment of attachmentsOf(record)) {
         const { key, kind } = attachment;
-        // The text beside a saved screenshot can still name its file.
-        if (!keys.has(key) || key.startsWith("saved-screenshot:")) continue;
+        const textCanStillNameIt = key.startsWith("saved-screenshot:");
+        if (!keys.has(key) || textCanStillNameIt) continue;
         assert.notInclude(stored, secretOf(record, attachment));
         if (kind === "page" && "toolName" in record && record.toolName !== "execute")
           assert.notInclude(stored, PAGE_SOURCE);

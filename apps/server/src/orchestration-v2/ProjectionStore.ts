@@ -3415,8 +3415,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       /** Where the window read found the row, so later reads skip its key. Never sent. */
       readonly rowid?: number;
     };
-    // The wire drops these bytes, so the read leaves them in SQLite.
-    const timelinePayload = sql`CASE
+    const payloadWithoutUnsentImage = sql`CASE
       WHEN CASE WHEN item.inline_work_output AND octet_length(item.payload_json) > 65536
           AND json_valid(item.payload_json)
         THEN json_extract(item.payload_json, '$.viewedImagePath') END IS NOT NULL
@@ -5938,7 +5937,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 -- CROSS JOIN keeps the sorted IDs as the outer loop, so SQLite
                 -- skips sorting again once the payloads are attached. Carry the
                 -- rowid through selection to avoid a second string-key index lookup.
-                SELECT ${timelinePayload}, tail.turn_item_id AS work_last_id,
+                SELECT ${payloadWithoutUnsentImage}, tail.turn_item_id AS work_last_id,
                   deferred.last_ordinal AS work_last_ordinal, deferred.item_count AS work_item_count
                 FROM retained
                 CROSS JOIN orchestration_v2_projection_turn_items AS item
@@ -12187,7 +12186,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 turn_item_id: string;
                 payload_json: string;
               }>`
-          SELECT item.thread_id, item.turn_item_id, ${timelinePayload}
+          SELECT item.thread_id, item.turn_item_id, ${payloadWithoutUnsentImage}
           FROM json_each(${sources}) AS wanted
           CROSS JOIN orchestration_v2_projection_turn_items AS item
             ON item.rowid = ${timelineItemRow(sql`wanted`)}
