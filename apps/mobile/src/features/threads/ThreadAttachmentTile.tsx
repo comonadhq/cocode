@@ -66,11 +66,12 @@ function useAttachmentPreview(
   }
   const url = preview._tag === "Success" ? preview.url : null;
   const isBroken = broken !== null && broken.url === url;
-  const isRefused = preview._tag === "Failure" && preview.reason === "failed";
+  const isNotFound = preview._tag === "Failure" && preview.reason === "not-found";
+  const isRefused = isNotFound || (preview._tag === "Failure" && preview.reason === "failed");
   return {
     hasNoAccess: preview._tag === "Failure" && preview.reason === "missing-file-access",
     isUnavailable: isRefused || (isBroken && broken.isMintedAgain),
-    isOriginalGone: isRefused || (preview._tag === "Success" && isPreviewWithoutOriginal(preview)),
+    isOriginalGone: isNotFound || (preview._tag === "Success" && isPreviewWithoutOriginal(preview)),
     source:
       preview._tag === "Success" && !isBroken
         ? assetImageSource(environmentId, resource, preview.url, preview.fileRevision)
@@ -120,7 +121,7 @@ function PicturePreview(props: {
         source={preview.source}
         cachePolicy="memory-disk"
         contentFit={isWhole ? "contain" : "cover"}
-        contentPosition={isWhole ? "center" : "top"}
+        contentPosition={isWhole ? "center" : "top left"}
         accessible={false}
         onLoad={({ source }) => setDecodedSize({ width: source.width, height: source.height })}
         onError={preview.onError}
@@ -211,21 +212,23 @@ export function ThreadAttachmentTile(props: {
             </View>
           ) : null}
           {isSelecting ? (
-            <View
-              className={cn(
-                "absolute end-2 top-2 size-6 items-center justify-center rounded-full border-2 border-white",
-                isSelected ? "bg-primary" : "bg-black/30",
-              )}
-            >
-              {isSelected ? (
-                <SymbolView
-                  name="checkmark"
-                  size={11}
-                  weight="bold"
-                  tintColorClassName="accent-primary-foreground"
-                  type="monochrome"
-                />
-              ) : null}
+            <View className="absolute end-2 top-2 rounded-full border border-black/25">
+              <View
+                className={cn(
+                  "size-6 items-center justify-center rounded-full border-2 border-white",
+                  isSelected ? "bg-primary" : "bg-black/30",
+                )}
+              >
+                {isSelected ? (
+                  <SymbolView
+                    name="checkmark"
+                    size={11}
+                    weight="bold"
+                    tintColorClassName="accent-primary-foreground"
+                    type="monochrome"
+                  />
+                ) : null}
+              </View>
             </View>
           ) : null}
         </View>
@@ -238,13 +241,20 @@ export function ThreadAttachmentTile(props: {
       >
         {text.name}
       </Text>
-      <Text
-        textRole="label"
-        numberOfLines={isLargeText ? 3 : 1}
-        className="tabular-nums text-foreground-muted"
-      >
-        {text.maker}, {text.time}
-      </Text>
+      {isLargeText ? (
+        <Text textRole="label" numberOfLines={3} className="tabular-nums text-foreground-muted">
+          {text.maker}, {text.time}
+        </Text>
+      ) : (
+        <View className="flex-row">
+          <Text textRole="label" numberOfLines={1} className="shrink text-foreground-muted">
+            {text.maker}
+          </Text>
+          <Text textRole="label" className="tabular-nums text-foreground-muted">
+            , {text.time}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
