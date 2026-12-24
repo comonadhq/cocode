@@ -350,7 +350,7 @@ jobs:
 
       - name: Upload notarized CLI archive
         if: inputs.cli_archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cli-mac-arm64
           path: release-cli/*
@@ -392,7 +392,7 @@ jobs:
 
       - name: Upload launch check output
         if: failure() && inputs.launch_check
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-launch-check-${{ inputs.platform }}-${{ inputs.arch }}
           path: ${{ runner.temp }}/desktop-launch-check
@@ -444,7 +444,7 @@ jobs:
           test -f release-publish/latest-mac.yml
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-mac-arm64
           path: release-publish/*
