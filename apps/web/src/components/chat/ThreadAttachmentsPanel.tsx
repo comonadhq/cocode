@@ -348,8 +348,9 @@ function AttachmentList(props: {
   const deselect = (finished: ReadonlyArray<ThreadAttachmentEntry>) => {
     const keys = new Set<string>(finished.map((entry) => entry.key));
     setSelectedKeys((current) => {
-      const left = [...(current ?? [])].filter((key) => !keys.has(key));
-      return left.length === 0 ? null : new Set(left);
+      if (current === null) return null;
+      const left = new Set([...current].filter((key) => !keys.has(key)));
+      return left.size === 0 && current.size > 0 ? null : left;
     });
   };
   const open = (entry: ThreadAttachmentEntry) => {
@@ -542,6 +543,9 @@ function AttachmentList(props: {
         "group/attachments flex min-h-0 flex-1 flex-col outline-none",
         !isCurrent && "opacity-60",
       )}
+      onFocus={() => {
+        if (activeKey === null) activate(0);
+      }}
       onKeyDown={handleGridKey}
     >
       <LegendList

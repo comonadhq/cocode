@@ -55,6 +55,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { threadAttachments } from "../state/threadAttachments";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
@@ -2085,6 +2086,34 @@ describe("Attachments panel", () => {
     await expect.element(nothing).not.toBeInTheDocument();
     answered.resolve();
     await expect.element(nothing).toBeVisible();
+  });
+
+  it("keeps the active file when a newer one comes, and the select mode that a delete did not end", async () => {
+    const thread = threadWithHistory("attachments-steady", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second"].map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread);
+    const deleted = Promise.withResolvers<void>();
+    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    await expect.element(tile("first")).toBeVisible();
+    await act(() => grid().element().focus());
+    server.entries = [attachment("newest", thread.id), ...server.entries];
+    const input = { threadId: thread.id, scope: "tree" } as const;
+    await act(() =>
+      appAtomRegistry.refresh(threadAttachments.pages({ environmentId: ENVIRONMENT_ID, input })),
+    );
+    await expect.element(tile("newest")).toBeVisible();
+    await userEvent.keyboard("{Delete}");
+    const question = page.getByRole("alertdialog", { name: 'Delete "first"?' });
+    await expect.element(question).toBeVisible();
+    await userEvent.click(question.getByRole("button", { name: "Delete" }));
+
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    deleted.resolve();
+    await expect.element(tile("first")).not.toBeInTheDocument();
+    await expect.element(page.getByText("0 selected")).toBeVisible();
   });
 
   it("adds the selected files to the message, and keeps those that fail selected", async () => {
