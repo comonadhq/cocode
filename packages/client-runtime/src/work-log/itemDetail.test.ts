@@ -339,6 +339,19 @@ describe("tool image output parsing", () => {
       ).toBe("File contents");
     },
   );
+
+  it("keeps the asset index of an image when an image before it is deleted", () => {
+    const item = {
+      ...toolItem([
+        { type: "image", mimeType: "image/png" },
+        { type: "image", mimeType: "image/png" },
+      ]),
+      removedAttachments: [{ key: "tool-image:0:images", kind: "image" }],
+    };
+    expect(turnItemOutputImages(item)).toEqual([
+      { _tag: "tool-output-image", threadId: "thread", itemId: "images", index: 1 },
+    ]);
+  });
 });
 
 describe("tool text output formatting", () => {

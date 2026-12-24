@@ -14,6 +14,7 @@ import {
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
+  workEntriesDeletedImages,
   workEntriesViewedImages,
 } from "./presentation.js";
 
@@ -259,6 +260,43 @@ describe("workEntriesViewedImages", () => {
         readWithItem("running", "inProgress"),
       ]).map(({ stored }) => stored),
     ).toEqual([{ _tag: "tool-output-image", threadId: "thread", itemId: "second", index: 0 }]);
+  });
+
+  it("asks for no deleted image, also when the row still names its path", () => {
+    const removed = { key: "tool-image:0:shot", kind: "image" };
+    const deleted: WorkLogPresentationEntry = {
+      id: "shot",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      label: "Read",
+      detail: "/tmp/shot.png",
+      tone: "tool",
+      itemType: "dynamic_tool",
+      toolLifecycleStatus: "completed",
+      structuredPayload: {
+        id: TurnItemId.make("shot"),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        type: "dynamic_tool",
+        toolName: "Read",
+        input: { file_path: "/tmp/shot.png" },
+        removedAttachments: [removed],
+      },
+    };
+    expect({
+      images: workEntriesViewedImages([deleted]),
+      deleted: workEntriesDeletedImages([read("kept", "/repo/a.png", "completed"), deleted]),
+    }).toEqual({ images: [], deleted: [removed] });
   });
 });
 

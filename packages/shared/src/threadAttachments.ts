@@ -40,7 +40,8 @@ type StoredAttachment = ThreadAttachment & { readonly key: StoredThreadAttachmen
 
 const ATTACHMENT_PREFIX = "attachment:";
 const attachmentKey = (attachmentId: string) => `${ATTACHMENT_PREFIX}${attachmentId}` as const;
-const toolImageKey = (itemId: string, index: number) => `tool-image:${index}:${itemId}` as const;
+export const toolImageKey = (itemId: string, index: number) =>
+  `tool-image:${index}:${itemId}` as const;
 const savedScreenshotKey = (itemId: string) => `saved-screenshot:${itemId}` as const;
 
 const fileName = (path: string | undefined) => path?.split(/[\\/]/).at(-1)?.trim() || undefined;

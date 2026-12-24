@@ -12,6 +12,7 @@ import {
   type ToolActivityIcon,
 } from "@cocode/contracts/providerRuntime";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import {
   resolveCoCodeMcpSummaryAction,
   resolveCoCodeMcpToolDefinition,
@@ -674,12 +675,26 @@ export function workEntryViewedImageDimensions(
   return item?.type === "dynamic_tool" ? item.viewedImageDimensions : undefined;
 }
 
-function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
-  return (
-    viewedImagePreviewPath(entry.viewedImagePath) ??
-    (toolGroupAction(entry) === "read" ? viewedImagePreviewPath(entry.detail) : undefined) ??
-    null
+function deletedImagesOf(entry: WorkLogPresentationEntry): ReadonlyArray<RemovedThreadAttachment> {
+  const item = entry.structuredPayload;
+  return item?.type === "dynamic_tool"
+    ? (item.removedAttachments ?? []).filter(({ kind }) => kind === "image")
+    : [];
+}
+
+export function workEntriesDeletedImages(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+): ReadonlyArray<RemovedThreadAttachment> {
+  return entries.flatMap((entry) =>
+    toolGroupAction(entry) === "read" ? deletedImagesOf(entry) : [],
   );
+}
+
+function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
+  const viewed = viewedImagePreviewPath(entry.viewedImagePath);
+  if (viewed !== undefined) return viewed;
+  if (toolGroupAction(entry) !== "read" || deletedImagesOf(entry).length > 0) return null;
+  return viewedImagePreviewPath(entry.detail) ?? null;
 }
 
 type StoredImage = Extract<AssetResource, { readonly _tag: "tool-output-image" }>;
