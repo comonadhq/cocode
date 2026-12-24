@@ -13,6 +13,7 @@ import {
   ITEM_IMAGE_PATH,
   ITEM_TOOL_NAME,
   LOCAL_LAUNCHING_THREAD,
+  NAMES_UNLISTED_FILE,
 } from "../../orchestration-v2/attachmentCount.ts";
 
 const ROW_PAGE_SIZE = 200;
@@ -96,6 +97,11 @@ export default Effect.gen(function* () {
       ${sql.literal(ITEM_IMAGE_PATH)}
     )
     WHERE attachment_count > 0
+  `;
+  yield* sql`
+    CREATE INDEX orchestration_v2_projection_turn_items_unlisted_file_idx
+    ON orchestration_v2_projection_turn_items(thread_id, turn_item_id)
+    WHERE ${sql.literal(NAMES_UNLISTED_FILE)}
   `;
   yield* sql`
     CREATE INDEX orchestration_v2_projection_threads_launched_from_idx

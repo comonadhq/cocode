@@ -3,7 +3,10 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { LOCAL_LAUNCHING_THREAD } from "../../orchestration-v2/attachmentCount.ts";
+import {
+  LOCAL_LAUNCHING_THREAD,
+  NAMES_UNLISTED_FILE,
+} from "../../orchestration-v2/attachmentCount.ts";
 import { runMigrations } from "../Migrations.ts";
 
 const at = "2026-12-01T00:00:00.000Z";
@@ -48,6 +51,7 @@ const tool = (id: string, toolName: string, output: unknown, fields: object = {}
   item(id, "dynamic_tool", { toolName, input: {}, output, ...fields });
 
 const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
+const screenshotPath = "/data/browser-artifacts/browser-screenshot-one.png";
 const deeperThanSqliteReads = JSON.parse(`${"[".repeat(1_100)}${"]".repeat(1_100)}`) as unknown;
 
 it.effect("counts what each stored record holds or shows, over more than one page of rows", () =>
@@ -96,9 +100,9 @@ it.effect("counts what each stored record holds or shows, over more than one pag
         },
       ]),
       tool("recording", "mcp__cocode__preview_recording_stop", { id: "recording" }),
-      tool("saved", "mcp__cocode__preview_snapshot", {
-        screenshotPath: "/data/browser-artifacts/browser-screenshot-one.png",
-      }),
+      tool("saved", "mcp__cocode__preview_snapshot", { screenshotPath }),
+      tool("saved-and-opened", "Read", {}, { viewedImagePath: screenshotPath }),
+      tool("saved-and-kept", "Read", [image], { viewedImagePath: screenshotPath }),
       tool("opened", "Read", { content: [{ type: "image", mimeType: "image/png" }] }),
       tool("deep", "Read", { content: [image], structuredContent: deeperThanSqliteReads }),
       item("mirror", "user_message", {
@@ -155,7 +159,15 @@ it.effect("counts what each stored record holds or shows, over more than one pag
         { id: "page-in-text", count: 1 },
         { id: "recording", count: 1 },
         { id: "saved", count: 1 },
+        { id: "saved-and-kept", count: 1 },
+        { id: "saved-and-opened", count: 0 },
       ],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT turn_item_id AS id FROM orchestration_v2_projection_turn_items
+          INDEXED BY orchestration_v2_projection_turn_items_unlisted_file_idx
+        WHERE ${sql.literal(NAMES_UNLISTED_FILE)}`,
+      [{ id: "saved-and-opened" }],
     );
     assert.deepEqual(
       yield* sql`SELECT SUM(attachment_count) AS count

@@ -24,6 +24,7 @@ import {
   attachmentsOf,
   savedScreenshotOf,
   shownImagesOf,
+  shownScreenshotKeys,
   withoutAttachments,
 } from "./threadAttachments.ts";
 import { toolOutputImages } from "./toolOutput.ts";
@@ -32,7 +33,8 @@ type Rec = OrchestrationV2ConversationMessage | OrchestrationV2TurnItem;
 
 const RUNS = 1_000;
 const OPENED_PATH = "/private/tmp/opened.png";
-const SCREENSHOT_PATH = "/data/browser-artifacts/browser-screenshot-orders.png";
+const SCREENSHOT = "browser-screenshot-orders.png";
+const SCREENSHOT_PATH = `/data/browser-artifacts/${SCREENSHOT}`;
 const PAGE_SOURCE = "<p>page source</p>";
 const now = DateTime.makeUnsafe(0);
 const threadId = ThreadId.make("thread:one");
@@ -263,14 +265,24 @@ const tools = Arbitrary.map(
     envelope: literals(envelopes),
     imageShapes,
     id: fileId,
-    opened: flag,
+    viewedImagePath: Arbitrary.map(literals(["none", OPENED_PATH, SCREENSHOT_PATH]), (path) =>
+      path === "none" ? undefined : path,
+    ),
     saved: flag,
   }),
-  ({ toolName, result, envelope, imageShapes, id, opened, saved }): OrchestrationV2TurnItem => ({
+  ({
+    toolName,
+    result,
+    envelope,
+    imageShapes,
+    id,
+    viewedImagePath,
+    saved,
+  }): OrchestrationV2TurnItem => ({
     ...itemBase,
     type: "dynamic_tool",
     toolName,
-    viewedImagePath: opened ? OPENED_PATH : undefined,
+    viewedImagePath,
     input: toolName.endsWith("html_render")
       ? { title: "Page", html: PAGE_SOURCE }
       : { path: "/tmp/one.png" },
@@ -294,7 +306,9 @@ const entriesOf = (record: Rec) => {
   const reply = "role" in record ? record : record.type === "assistant_message" ? record : null;
   return [
     ...attachmentsOf(record),
-    ...(reply === null ? [] : shownImagesOf({ ...reply, id: MessageId.make("message:one") })),
+    ...(reply === null
+      ? shownScreenshotKeys(record, new Set([SCREENSHOT])).map((key) => ({ key }))
+      : shownImagesOf({ ...reply, id: MessageId.make("message:one") })),
   ];
 };
 
@@ -385,7 +399,7 @@ describe.each(sources)("attachments of a %s", (_name, records) => {
     ({ record, picks }) => {
       if ("role" in record || record.type !== "dynamic_tool") return;
       const keys = choose(record, picks);
-      const images = attachmentsOf(record).filter(({ key }) => !isStoredFile(key));
+      const images = entriesOf(record).filter(({ key }) => !isStoredFile(key));
       const isLastImage = images.length > 0 && images.every(({ key }) => keys.has(key));
       const next = withoutAttachments(record, keys);
       assert.strictEqual(
@@ -502,3 +516,19 @@ it("reads the size of an image whose data is mostly padding", () => {
     [750_000],
   );
 });
+
+it.each([
+  ["without the bytes", "Read", [{ type: "image", mimeType: "image/png" }], ["tool-image:0:"]],
+  ["with no image block", "view_image", { path: SCREENSHOT_PATH }, ["tool-image:0:"]],
+  ["with the bytes", "Read", [{ type: "image", mimeType: "image/png", data: "AAAA" }], []],
+  ["that saved it", "mcp__cocode__preview_snapshot", { screenshotPath: SCREENSHOT_PATH }, []],
+])(
+  "a row that opened a saved screenshot, %s, shows its file: %s",
+  (_name, toolName, output, keys) => {
+    const item = { ...toolItem(toolName, output), viewedImagePath: SCREENSHOT_PATH };
+    assert.deepEqual(
+      shownScreenshotKeys(item, new Set([SCREENSHOT])),
+      keys.map((prefix) => `${prefix}${item.id}`),
+    );
+  },
+);

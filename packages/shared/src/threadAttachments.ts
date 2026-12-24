@@ -213,11 +213,41 @@ export function shownImagesOf(
   }));
 }
 
+const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
+
+function openedScreenshot(item: ToolRecord): ReadonlyArray<ThreadAttachment> {
+  const path = viewedImagePreviewPath(item.viewedImagePath);
+  if (
+    path === undefined ||
+    savedScreenshotName(path) === undefined ||
+    toolFiles(item).some(isRowImage)
+  ) {
+    return [];
+  }
+  return [
+    {
+      key: toolImageKey(item.id, 0),
+      kind: "image",
+      maker: "agent",
+      name: toolImageName(item),
+      mimeType: "image/png",
+      sizeBytes: null,
+      asset: { _tag: "media-file", threadId: item.threadId, path },
+      userFilePath: path,
+    },
+  ];
+}
+
 function shownBy(record: AttachmentRecord): ReadonlyArray<ThreadAttachment> {
   if ("role" in record) return shownImagesOf(record);
-  return record.type === "assistant_message"
-    ? shownImagesOf({ ...record, id: record.messageId })
-    : [];
+  switch (record.type) {
+    case "assistant_message":
+      return shownImagesOf({ ...record, id: record.messageId });
+    case "dynamic_tool":
+      return openedScreenshot(record);
+    default:
+      return [];
+  }
 }
 
 export const shownScreenshotKeys = (record: AttachmentRecord, files: ReadonlySet<string>) =>
@@ -242,10 +272,8 @@ export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
   return screenshot === undefined ? files : [...files, screenshot];
 }
 
-const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
-
 const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKey>) => {
-  const images = toolFiles(item).filter(isRowImage);
+  const images = [...toolFiles(item).filter(isRowImage), ...openedScreenshot(item)];
   return images.length > 0 && images.every(({ key }) => keys.has(key));
 };
 

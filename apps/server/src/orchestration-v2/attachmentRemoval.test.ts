@@ -1257,6 +1257,71 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       }),
   );
 
+  it.effect.each(["own", "another"] as const)(
+    "a row of the %s thread that opened a deleted screenshot keeps only its own bytes",
+    (reader) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const saved = yield* storeScreenshot(`opened-by-${reader}`);
+        const threadId = ThreadId.make(`opened-by-${reader}`);
+        const readerId = reader === "own" ? threadId : ThreadId.make("opens-a-screenshot");
+        const itemId = TurnItemId.make(`${threadId}:shot`);
+        const opened = (name: string, output: unknown) => {
+          const item = makeDynamicToolItem(readerId, TurnItemId.make(`${reader}:${name}`), start, {
+            toolName: "Read",
+            viewedImagePath: saved,
+            viewedImageDimensions: { width: 2, height: 1 },
+            output,
+          });
+          return turnItemUpdatedEvent(`event:${item.id}`, item);
+        };
+        const image = { type: "image", mimeType: "image/png" };
+        const events = [
+          opened("with-bytes", { content: [{ ...image, data: "AAAA" }] }),
+          opened("without-bytes", { content: [image] }),
+          opened("without-image", {}),
+        ];
+        const thread = yield* openThread(
+          threadId,
+          turnItemUpdatedEvent(
+            `event:${itemId}`,
+            makeDynamicToolItem(threadId, itemId, start, {
+              toolName: "mcp__cocode__preview_snapshot",
+              output: { screenshotPath: saved },
+            }),
+          ),
+          ...(reader === "own" ? events : []),
+        );
+        if (reader !== "own") yield* openThread(readerId, ...events);
+
+        const { storedEvents } = yield* thread.remove("shot", `saved-screenshot:${itemId}`);
+        assert.equal(storedEvents.length, 3);
+        const { turnItems } = yield* orchestrator.getThreadProjection(readerId);
+        assert.deepEqual(
+          turnItems.flatMap((item) =>
+            item.type === "dynamic_tool" && item.toolName === "Read"
+              ? [[item.id, item.output, item.viewedImagePath, item.removedAttachments]]
+              : [],
+          ),
+          [
+            [`${reader}:with-bytes`, { content: [{ ...image, data: "AAAA" }] }, saved, undefined],
+            [
+              `${reader}:without-bytes`,
+              { content: [image] },
+              undefined,
+              [{ key: `tool-image:0:${reader}:without-bytes`, kind: "image" }],
+            ],
+            [
+              `${reader}:without-image`,
+              {},
+              undefined,
+              [{ key: `tool-image:0:${reader}:without-image`, kind: "image" }],
+            ],
+          ],
+        );
+      }),
+  );
+
   it.effect("two removals at once both leave the reply that shows their screenshots", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

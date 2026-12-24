@@ -40,7 +40,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
+import { canHoldStoredFile, ITEM_TOOL_NAME, NAMES_UNLISTED_FILE } from "./attachmentCount.ts";
 import { canContinueRun, preparationToRetry } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
@@ -119,29 +119,46 @@ const readMessages = Effect.fn("attachmentRemoval.readMessages")(function* (
   return [...messages.values(), ...(yield* readItems(threadId, itemRows))];
 });
 
-const readScreenshotReplies = Effect.fn("attachmentRemoval.readScreenshotReplies")(function* (
+const readScreenshotReaders = Effect.fn("attachmentRemoval.readScreenshotReaders")(function* (
   screenshots: ReadonlyArray<string>,
 ) {
   if (screenshots.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const threads = yield* sql<{ readonly thread_id: ThreadId }>`
-    WITH RECURSIVE ${shownThreads(sql)}
-    SELECT DISTINCT thread.thread_id
-    FROM orchestration_v2_projection_messages AS message
-      INDEXED BY orchestration_v2_projection_messages_attachment_idx
+  const namesScreenshot = namesOneOf(sql, sql`payload_json`, screenshots);
+  const rows = yield* sql<{
+    readonly thread_id: ThreadId;
+    readonly turn_item_id: TurnItemId | null;
+  }>`
+    WITH RECURSIVE ${shownThreads(sql)},
+    reader(thread_id, turn_item_id) AS (
+      SELECT thread_id, NULL FROM orchestration_v2_projection_messages
+        INDEXED BY orchestration_v2_projection_messages_attachment_idx
+      WHERE attachment_count > 0 AND ${namesScreenshot}
+      UNION
+      SELECT thread_id, turn_item_id FROM orchestration_v2_projection_turn_items
+        INDEXED BY orchestration_v2_projection_turn_items_unlisted_file_idx
+      WHERE ${sql.literal(NAMES_UNLISTED_FILE)} AND ${namesScreenshot}
+    )
+    SELECT reader.thread_id, reader.turn_item_id
+    FROM reader
     JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
-    WHERE message.attachment_count > 0
-      AND ${namesOneOf(sql, sql`message.payload_json`, screenshots)}
-      AND (
-        thread.deleted_at IS NULL
-        OR thread.thread_id IN (SELECT thread_id FROM shown WHERE thread_id IS NOT NULL)
-      )
-    ORDER BY thread.thread_id
+    WHERE thread.deleted_at IS NULL
+      OR thread.thread_id IN (SELECT thread_id FROM shown WHERE thread_id IS NOT NULL)
+    ORDER BY reader.thread_id, reader.turn_item_id
   `.pipe(NodeSqliteClient.readOnly);
-  const replies = yield* Effect.forEach(threads, (thread) =>
-    readMessages(thread.thread_id, screenshots),
+  const readers = yield* Effect.forEach(
+    Map.groupBy(rows, (row) => row.thread_id),
+    ([threadId, named]) =>
+      Effect.zipWith(
+        readMessages(threadId, screenshots),
+        readItems(
+          threadId,
+          named.flatMap(({ turn_item_id }) => (turn_item_id === null ? [] : [{ turn_item_id }])),
+        ),
+        (replies, opened) => [...replies, ...opened],
+      ),
   );
-  return replies.flat();
+  return readers.flat();
 });
 
 const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
@@ -351,14 +368,14 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   const browserScreenshots = [
     ...new Set(records.flatMap((record) => savedScreenshotOf(record, requested) ?? [])),
   ];
-  const replies = yield* readScreenshotReplies(browserScreenshots);
+  const readers = yield* readScreenshotReaders(browserScreenshots);
   const removed = new Set<ThreadAttachmentKey>([
     ...requested,
-    ...replies.flatMap((reply) => shownScreenshotKeys(reply, new Set(browserScreenshots))),
+    ...readers.flatMap((record) => shownScreenshotKeys(record, new Set(browserScreenshots))),
   ]);
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const now = yield* DateTime.now;
-  const changed = new Map([...records, ...replies].map((record) => [String(record.id), record]));
+  const changed = new Map([...records, ...readers].map((record) => [String(record.id), record]));
   for (const record of changed.values()) {
     const rest = withoutAttachments(record, removed);
     if (rest === record) continue;
