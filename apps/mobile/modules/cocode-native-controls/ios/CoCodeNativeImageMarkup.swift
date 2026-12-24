@@ -130,12 +130,11 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
     let navigation = CoCodeImageMarkupNavigation(rootViewController: preview)
     navigation.onClosed = { [weak self] in self?.didClose() }
     navigation.modalPresentationStyle = .fullScreen
+    navigation.modalTransitionStyle = UIAccessibility.isReduceMotionEnabled ? .crossDissolve : .coverVertical
     navigation.overrideUserInterfaceStyle = .dark
     preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
-      systemItem: .done, primaryAction: UIAction { [weak navigation] _ in
-        navigation?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
-      })
-    presenter.present(navigation, animated: !UIAccessibility.isReduceMotionEnabled)
+      systemItem: .done, primaryAction: UIAction { [weak navigation] _ in navigation?.dismiss(animated: true) })
+    presenter.present(navigation, animated: true)
   }
 
   func didClose() {
@@ -175,7 +174,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
       guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
       stage = .saved(copy)
       guard let screen = controller.navigationController, !screen.isBeingDismissed else { return }
-      screen.presentingViewController?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+      screen.presentingViewController?.dismiss(animated: true)
     case .closed:
       guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
       deliver(copy)
