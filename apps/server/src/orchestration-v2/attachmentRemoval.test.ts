@@ -1411,9 +1411,9 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         for (const { key: entryKey } of [requirePresent(shown), requirePresent(kept)]) {
           yield* sql`
             INSERT INTO thread_attachment_previews (
-              record_id, entry_key, mime_type, width, height, created_at, bytes
+              record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
             ) VALUES (
-              ${replyId}, ${entryKey}, 'image/jpeg', 2, 1,
+              ${replyId}, ${entryKey}, 'first', 'image/jpeg', 2, 1,
               ${DateTime.formatIso(start)}, ${new Uint8Array([1])}
             )
           `;
