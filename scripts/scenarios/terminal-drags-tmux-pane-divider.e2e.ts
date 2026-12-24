@@ -3,10 +3,10 @@
 import { expect } from "e2e";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
 import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./cocode.ts";
+import { waitForShell } from "./terminal.ts";
 
 const SOCKET = `cocode-scenario-divider-${process.pid}`;
 
@@ -36,30 +36,12 @@ test(
     test.skip(!(await tmuxInstalled()), "The tmux command is not installed.");
     const project = await cocode.project("demo");
     const thread = await cocode.thread({ project, title: "Panes", messages: ["hello"] });
-    const read = (file: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${project}/${file}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
     await cocode.open(thread);
 
     await screen.getByRole("button", "Toggle terminal drawer").tap();
     const terminal = screen.getByLabel("Terminal input");
 
-    // Input sent before the shell runs is dropped, so retype until it lands.
-    await expect
-      .poll(
-        async () => {
-          await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
-          await browser.keyboard.press("Enter");
-          return read("shell-ready");
-        },
-        { timeout: 30_000 },
-      )
-      .toBe("ready\n");
+    await waitForShell(browser, terminal, project);
 
     try {
       await terminal.focus();
