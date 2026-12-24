@@ -601,7 +601,7 @@ export function withSavedScreenshotPath<
     return item;
   }
   const saved = outputBlocks(item.output)
-    .flatMap((block) => textOf(block).split("\n\n"))
+    .flatMap((block) => textOf(block).split("\n"))
     .filter((text) => text.includes('"screenshotPath"'))
     .map(parsedObject)
     .find((result) => screenshotPathIn(result) !== undefined);

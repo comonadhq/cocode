@@ -68,6 +68,7 @@ import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
 import {
   compactCoCodeMcpToolOutput,
+  savedScreenshotPath,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@cocode/shared/toolOutput";
@@ -1252,6 +1253,18 @@ function screenshotToolOutput(result: unknown): Record<string, unknown> | undefi
   };
 }
 
+function savedScreenshotOutput(result: unknown): Record<string, unknown> | undefined {
+  if (!isCallToolResult(result) || result.isError === true) return undefined;
+  const { structuredContent } = result;
+  const screenshotPath = savedScreenshotPath({
+    toolName: "preview_snapshot",
+    output: structuredContent,
+  });
+  if (screenshotPath === undefined || !Predicate.isObject(structuredContent)) return undefined;
+  const { title } = structuredContent;
+  return { screenshotPath, ...(title === undefined ? {} : { title }) };
+}
+
 /**
  * ACP runtimes and Code Mode wrappers can drop or replace structured MCP tool results on
  * completion. Recording each thread-scoped call's compact result before returning lets adapters
@@ -1295,12 +1308,17 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
                 if (exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)) {
                   return;
                 }
+                const toolId = resolveCoCodeMcpToolId(toolName) ?? toolName;
                 const screenshot =
-                  exit._tag === "Success" &&
-                  SCREENSHOT_TOOLS.has(resolveCoCodeMcpToolId(toolName) ?? toolName) &&
-                  (yield* mcpSessions.value.areToolResultImagesRecovered(thread.providerInstanceId))
-                    ? screenshotToolOutput(exit.value)
-                    : undefined;
+                  exit._tag !== "Success" || !SCREENSHOT_TOOLS.has(toolId)
+                    ? undefined
+                    : (yield* mcpSessions.value.areToolResultImagesRecovered(
+                          thread.providerInstanceId,
+                        ))
+                      ? screenshotToolOutput(exit.value)
+                      : toolId === "preview_snapshot"
+                        ? savedScreenshotOutput(exit.value)
+                        : undefined;
                 const output =
                   exit._tag === "Success"
                     ? (screenshot ?? compactCoCodeMcpToolOutput(toolName, exit.value))

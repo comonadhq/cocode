@@ -160,6 +160,11 @@ describe("ProviderEventIngestor browser screenshots", () => {
       { content: [{ type: "text", text: `{"url":"https://shop.test/"}\n\n${result}` }, image] },
       "tool-image:0:item",
     ],
+    [
+      "lines and a picture",
+      { content: [{ type: "text", text: `{"url":"https://shop.test/"}\n${result}` }, image] },
+      "tool-image:0:item",
+    ],
     ["text blocks", { content: textOnly, isError: false }, "saved-screenshot:item"],
     [
       "a result with fields",

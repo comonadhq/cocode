@@ -542,6 +542,12 @@ it.effect("keeps screenshot results only for provider instances that recover the
 
       yield* callSnapshot(args);
       expect(yield* sessions.takeToolResult(threadId, "preview_snapshot", args)).toBeUndefined();
+      const saves = { ...args, save: true };
+      yield* callSnapshot(saves);
+      expect(yield* sessions.takeToolResult(threadId, "preview_snapshot", saves)).toEqual({
+        screenshotPath: expect.stringMatching(/browser-screenshot-[a-z0-9-]+\.png$/),
+        title: snapshotResult.title,
+      });
 
       yield* sessions.recoversToolResultImages(invocation.thread.providerInstanceId);
       yield* callSnapshot(args);
