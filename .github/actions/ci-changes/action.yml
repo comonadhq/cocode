@@ -7,6 +7,8 @@ outputs:
     value: ${{ steps.detect.outputs.build }}
   desktop_launch:
     value: ${{ steps.detect.outputs.desktop_launch }}
+  cli_archive:
+    value: ${{ steps.detect.outputs.cli_archive }}
   test:
     value: ${{ steps.detect.outputs.test }}
   test_packages:

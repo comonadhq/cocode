@@ -24,6 +24,8 @@ const EXTRA_OWNERS = [
   [/^scripts\/lib\//, ["@cocode/desktop", "@cocode/mobile", "@cocode/web", "cocode"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@cocode/scripts"]],
+  // The build job runs this hook of the Mac package on the built bundle.
+  [/^scripts\/prepare-server-compile-cache\.cjs$/, ["@cocode/desktop"]],
   [/^native\/browser-secret\//, ["@cocode/desktop"]],
   [/^native\/kde-snap-shot\//, ["@cocode/desktop"]],
   [/^native\/libghostty-vt\//, ["@cocode/web"]],
@@ -60,6 +62,13 @@ const DESKTOP_LAUNCH = [
   /^apps\/server\/src\/orchestration-v2\/((ThreadSettlementService|ProjectionStore)\.ts$|legacy\/)/,
   /^packages\/contracts\/src\/settings\.ts$/,
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
+];
+
+const CLI_ARCHIVE = [
+  /^apps\/server\/src\/(bin|binMain|binCli|cliUndici|cliCompileCache)\.ts$/,
+  /^apps\/server\/(vite\.config|scripts\/(cli|cliErrors))\.ts$/,
+  /^scripts\/(build-cli-archive|smoke-cli-archive|build-desktop-artifact)\.ts$/,
+  /^scripts\/(lib|licenses)\//,
 ];
 
 const OWN_TEST_JOB = new Set(["cocode", "@cocode/web", "@cocode/monorepo"]);
@@ -162,18 +171,26 @@ function decide(files, packages, full) {
     (pkg) => pkg.hasTest && !OWN_TEST_JOB.has(pkg.name) && affected.has(pkg.name),
   );
   const has = (name) => affected.has(name);
-  const desktopLaunch =
+  const touches = (patterns) =>
     everything ||
     files.some(
-      (file) => !/\.test\.tsx?$/.test(file) && DESKTOP_LAUNCH.some((pattern) => pattern.test(file)),
+      (file) => !/\.test\.tsx?$/.test(file) && patterns.some((pattern) => pattern.test(file)),
     );
+  const desktopLaunch = touches(DESKTOP_LAUNCH);
+  const cliArchive = touches(CLI_ARCHIVE);
 
   return {
     affected: [...affected].sort(),
     outputs: {
       typecheck: affected.size > 0,
-      build: has("@cocode/desktop") || has("cocode") || has("@cocode/web") || desktopLaunch,
+      build:
+        has("@cocode/desktop") ||
+        has("cocode") ||
+        has("@cocode/web") ||
+        desktopLaunch ||
+        cliArchive,
       desktop_launch: desktopLaunch,
+      cli_archive: cliArchive,
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),

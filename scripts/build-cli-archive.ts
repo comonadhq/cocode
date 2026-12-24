@@ -342,6 +342,24 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
   yield* Effect.log(`[cli-archive] Bundled ${source} as lib/libatomic.so.1.`);
 });
 
+export const prepareLinuxExecutable = Effect.fn("prepareLinuxExecutable")(function* (input: {
+  readonly repoRoot: string;
+  readonly contentDir: string;
+  readonly executablePath: string;
+  readonly arch: BuildArch;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* bundleLinuxLibatomic(input);
+  if (input.arch === "arm64") {
+    const bytes = yield* fs.readFile(input.executablePath);
+    yield* Effect.try({
+      try: () => assertLinuxArm64PageCompatibility(bytes),
+      catch: (cause) =>
+        new CliArchiveLinuxArm64PageError({ executablePath: input.executablePath, cause }),
+    });
+  }
+});
+
 const MacSigningConfig = Config.all({
   identity: Config.String("COCODE_CLI_MAC_SIGN_IDENTITY").pipe(Config.option),
   // oxlint-disable-next-line cocode/prefer-redacted-config -- not the key: notarytool's --key takes the path of the .p8 file
@@ -740,14 +758,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
-  }
-  if (input.platform === "linux" && input.arch === "arm64") {
-    const bytes = yield* fs.readFile(executablePath);
-    yield* Effect.try({
-      try: () => assertLinuxArm64PageCompatibility(bytes),
-      catch: (cause) => new CliArchiveLinuxArm64PageError({ executablePath, cause }),
-    });
+    yield* prepareLinuxExecutable({ repoRoot, contentDir, executablePath, arch: input.arch });
   }
   if (input.platform === "mac") {
     yield* signMacArchiveContents({
