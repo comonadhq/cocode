@@ -67,6 +67,7 @@
     "@effect/platform-node-shared": "catalog:",
     "@ff-labs/fff-node": "0.11.0",
     "@muse-code/sdk": "1.4.6",
+    "@silvia-odwyer/photon-node": "0.3.4",
     "character-entities": "2.0.2",
     "character-entities-legacy": "3.0.0",
     "diff": "8.0.3",

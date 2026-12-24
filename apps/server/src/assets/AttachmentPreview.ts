@@ -1,0 +1,397 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the isolated decoder process is an external runtime boundary.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeURL from "node:url";
+
+import { ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import {
+  OrchestrationV2ConversationMessageJson,
+  OrchestrationV2TurnItemJson,
+} from "@cocode/contracts/orchestrationV2";
+import type { ThreadAttachment } from "@cocode/contracts/threadAttachments";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as KeyedLock from "@cocode/shared/KeyedLock";
+import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import {
+  type AttachmentRecord,
+  attachmentsOf,
+  shownImagesOf,
+} from "@cocode/shared/threadAttachments";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Pool from "effect/Pool";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
+
+const MAX_DECODER_PROCESSES = 2;
+const DECODER_IDLE_TIME = "20 seconds";
+const DECODE_TIME_LIMIT = "15 seconds";
+const MAX_REMEMBERED_REFUSALS = 1024;
+
+const RefusalReason = Schema.Literals(["unsupported", "too-large", "undecodable", "no-decoder"]);
+const MadePreview = Schema.TaggedStruct("Preview", {
+  mimeType: Schema.Literals(["image/jpeg", "image/webp"]),
+  width: Schema.Int,
+  height: Schema.Int,
+  bytes: Schema.Uint8Array,
+});
+type MadePreview = typeof MadePreview.Type;
+const PreviewReply = Schema.Union([
+  MadePreview,
+  Schema.TaggedStruct("Refused", { reason: RefusalReason }),
+]);
+export type PreviewReply = typeof PreviewReply.Type;
+const decodeReply = Schema.decodeUnknownEffect(PreviewReply);
+
+class AttachmentPreviewStoreError extends Schema.TaggedError<AttachmentPreviewStoreError>()(
+  "AttachmentPreviewStoreError",
+  {
+    operation: Schema.Literals(["find", "read", "save"]),
+    threadId: ThreadId,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to ${this.operation} an attachment preview.`;
+  }
+}
+
+export class PreviewRefusedError extends Schema.TaggedError<PreviewRefusedError>()(
+  "PreviewRefusedError",
+  {
+    reason: Schema.Union([RefusalReason, Schema.Literal("timeout")]),
+  },
+) {
+  override get message(): string {
+    return `The preview process made no preview (${this.reason}).`;
+  }
+}
+
+class PreviewProcessError extends Schema.TaggedError<PreviewProcessError>()("PreviewProcessError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return "The preview process stopped.";
+  }
+}
+
+const decodeMessage = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+const decodeTurnItem = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2TurnItemJson),
+);
+
+const RECORDS = {
+  message: {
+    table: "orchestration_v2_projection_messages",
+    id: "message_id",
+    attachmentIndex: "orchestration_v2_projection_messages_attachment_idx",
+  },
+  "turn-item": {
+    table: "orchestration_v2_projection_turn_items",
+    id: "turn_item_id",
+    attachmentIndex: "orchestration_v2_projection_turn_items_attachment_idx",
+  },
+} as const;
+type RecordKind = keyof typeof RECORDS;
+
+const decodeRecord = (
+  kind: RecordKind,
+  payload: string,
+): Effect.Effect<AttachmentRecord, Schema.SchemaError> =>
+  kind === "message" ? decodeMessage(payload) : decodeTurnItem(payload);
+
+const ITEM_IMAGE_KEY = /^(?:tool-image:\d+|saved-screenshot):(.+)$/s;
+const SHOWN_IMAGE_KEY = /^shown-image:[^:]*:(.+)$/s;
+const ATTACHMENT_KEY = /^attachment:(.+)$/s;
+
+const listedImage = (record: AttachmentRecord, key: ThreadAttachmentKey) =>
+  [...attachmentsOf(record), ...("role" in record ? shownImagesOf(record) : [])].find(
+    (entry) => entry.key === key && entry.kind === "image",
+  );
+
+interface HeldImage {
+  readonly image: ThreadAttachment;
+  readonly record: AttachmentRecord;
+  readonly recordKind: RecordKind;
+  readonly attachmentCount: number;
+  readonly hasPreview: boolean;
+}
+
+interface RecordLookup {
+  readonly recordKind: RecordKind;
+  readonly usesAttachmentIndex: boolean;
+  readonly condition: Statement.Fragment;
+}
+
+interface ImageKey {
+  readonly threadId: ThreadId;
+  readonly key: ThreadAttachmentKey;
+}
+
+type AttachmentPreviewResult =
+  | { readonly _tag: "Preview"; readonly mimeType: string; readonly bytes: Uint8Array }
+  | { readonly _tag: "NoPreview" }
+  | { readonly _tag: "NotFound" };
+
+export class AttachmentPreview extends Context.Service<
+  AttachmentPreview,
+  {
+    readonly findImage: (
+      input: ImageKey,
+    ) => Effect.Effect<HeldImage | null, AttachmentPreviewStoreError>;
+    readonly previewAttachment: <R>(
+      input: ImageKey & {
+        readonly originalChangedAtMs: number;
+        readonly readOriginal: Effect.Effect<Uint8Array | null, PreviewRefusedError, R>;
+      },
+    ) => Effect.Effect<AttachmentPreviewResult, AttachmentPreviewStoreError, R>;
+  }
+>()("cocode/assets/AttachmentPreview") {}
+
+const makeDecoder = Effect.gen(function* () {
+  const executable = yield* HostProcess.ExecutablePath;
+  const isExecutable = yield* HostProcess.IsExecutable;
+  const environment = yield* HostProcess.Environment;
+  const entry = NodeURL.fileURLToPath(
+    new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
+  );
+  const child = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      NodeChildProcess.spawn(
+        executable,
+        [...(isExecutable ? [] : [entry]), "__attachment-preview"],
+        {
+          stdio: ["ignore", "ignore", "ignore", "ipc"],
+          serialization: "advanced",
+          windowsHide: true,
+          env: {
+            ...environment,
+            ELECTRON_RUN_AS_NODE: "1",
+            NODE_OPTIONS: `${environment.NODE_OPTIONS ?? ""} --max-old-space-size=192`,
+          },
+        },
+      ),
+    ),
+    (process) => Effect.sync(() => process.kill("SIGKILL")),
+  );
+  const stopped = yield* Deferred.make<never, PreviewProcessError>();
+  const stop = (cause: unknown) =>
+    void Deferred.doneUnsafe(stopped, Effect.fail(new PreviewProcessError({ cause })));
+  child.on("error", stop);
+  child.on("exit", (code, signal) => stop(new Error(`Exit ${signal ?? code}.`)));
+  const request = (source: Uint8Array) =>
+    Effect.callback<unknown, PreviewProcessError>((resume) => {
+      const receive = (message: unknown) => resume(Effect.succeed(message));
+      child.once("message", receive);
+      child.send(source, (error) => {
+        if (error !== null) stop(error);
+      });
+      return Effect.sync(() => child.off("message", receive));
+    });
+  return Effect.fn("AttachmentPreview.decode")(function* (source: Uint8Array) {
+    const reply = yield* request(source).pipe(
+      Effect.raceFirst(Deferred.await(stopped)),
+      Effect.flatMap(decodeReply),
+      Effect.catchTags({
+        SchemaError: (cause) => Effect.fail(new PreviewProcessError({ cause })),
+      }),
+      Effect.timeoutOrElse({
+        duration: DECODE_TIME_LIMIT,
+        orElse: () => Effect.fail(new PreviewRefusedError({ reason: "timeout" })),
+      }),
+    );
+    if (reply._tag === "Refused") {
+      return yield* new PreviewRefusedError({ reason: reply.reason });
+    }
+    return reply;
+  });
+});
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const decoders = yield* Pool.makeWithTTL({
+    acquire: makeDecoder,
+    min: 0,
+    max: MAX_DECODER_PROCESSES,
+    timeToLive: DECODER_IDLE_TIME,
+    timeToLiveStrategy: "usage",
+  });
+  const scope = yield* Effect.scope;
+  const pictureLocks = yield* KeyedLock.make<string>();
+  const refused = new Set<string>();
+
+  const storeError = (operation: AttachmentPreviewStoreError["operation"], threadId: ThreadId) =>
+    Effect.mapError(
+      (cause: unknown) => new AttachmentPreviewStoreError({ operation, threadId, cause }),
+    );
+
+  const readRecords = Effect.fn("AttachmentPreview.readRecords")(function* (
+    { recordKind, usesAttachmentIndex, condition }: RecordLookup,
+    { threadId, key }: ImageKey,
+  ) {
+    const { table, id, attachmentIndex } = RECORDS[recordKind];
+    const rows = yield* sql<{
+      readonly payload_json: string;
+      readonly attachment_count: number;
+      readonly has_preview: number;
+    }>`
+      SELECT payload_json, attachment_count, EXISTS (
+        SELECT 1 FROM thread_attachment_previews
+        WHERE record_id = ${sql(id)} AND entry_key = ${key}
+      ) AS has_preview
+      FROM ${sql(table)} ${usesAttachmentIndex ? sql`INDEXED BY ${sql(attachmentIndex)}` : sql``}
+      WHERE thread_id = ${threadId} AND attachment_count > 0 AND ${condition}
+      ORDER BY ${sql(id)}
+    `.pipe(NodeSqliteClient.readOnly);
+    const held: HeldImage[] = [];
+    for (const row of rows) {
+      const record = yield* decodeRecord(recordKind, row.payload_json);
+      const image = listedImage(record, key);
+      if (image === undefined) continue;
+      held.push({
+        image,
+        record,
+        recordKind,
+        attachmentCount: row.attachment_count,
+        hasPreview: row.has_preview === 1,
+      });
+    }
+    return held;
+  });
+
+  const lookupsOf = (key: ThreadAttachmentKey): ReadonlyArray<RecordLookup> => {
+    const byId = (recordKind: RecordKind, condition: Statement.Fragment) => [
+      { recordKind, usesAttachmentIndex: false, condition },
+    ];
+    const itemId = ITEM_IMAGE_KEY.exec(key)?.[1];
+    if (itemId !== undefined) return byId("turn-item", sql`turn_item_id = ${itemId}`);
+    const messageId = SHOWN_IMAGE_KEY.exec(key)?.[1];
+    if (messageId !== undefined) return byId("message", sql`message_id = ${messageId}`);
+    const attachmentId = ATTACHMENT_KEY.exec(key)?.[1];
+    if (attachmentId === undefined) return [];
+    const namesFile = sql`instr(payload_json, ${attachmentId}) > 0`;
+    return [
+      { recordKind: "message", usesAttachmentIndex: true, condition: namesFile },
+      {
+        recordKind: "turn-item",
+        usesAttachmentIndex: true,
+        condition: sql`type = 'user_input_request' AND ${namesFile}`,
+      },
+    ];
+  };
+
+  const findImage = Effect.fn("AttachmentPreview.findImage")(
+    function* (input: ImageKey) {
+      const held = yield* Effect.forEach(lookupsOf(input.key), (lookup) =>
+        readRecords(lookup, input),
+      );
+      return held.flat()[0] ?? null;
+    },
+    (effect, { threadId }) => effect.pipe(storeError("find", threadId)),
+  );
+
+  const readStored = Effect.fn("AttachmentPreview.readStored")(function* (
+    { record }: HeldImage,
+    { key, originalChangedAtMs }: ImageKey & { readonly originalChangedAtMs: number },
+  ) {
+    const rows = yield* sql<{ readonly mime_type: string; readonly bytes: Uint8Array }>`
+      SELECT mime_type, bytes FROM thread_attachment_previews
+      WHERE record_id = ${record.id} AND entry_key = ${key}
+        AND created_at > ${DateTime.formatIso(DateTime.makeUnsafe(originalChangedAtMs))}
+    `.pipe(NodeSqliteClient.readOnly);
+    return rows[0];
+  });
+
+  const save = Effect.fn("AttachmentPreview.save")(function* (
+    { record, recordKind, attachmentCount }: HeldImage,
+    key: ThreadAttachmentKey,
+    preview: MadePreview,
+    createdAt: DateTime.Utc,
+  ) {
+    const { table, id } = RECORDS[recordKind];
+    const saved = yield* sql`
+      INSERT INTO thread_attachment_previews (
+        record_id, entry_key, mime_type, width, height, created_at, bytes
+      )
+      SELECT ${record.id}, ${key}, ${preview.mimeType}, ${preview.width}, ${preview.height},
+        ${DateTime.formatIso(createdAt)}, ${preview.bytes}
+      FROM ${sql(table)}
+      WHERE ${sql(id)} = ${record.id} AND attachment_count = ${attachmentCount}
+      ON CONFLICT (record_id, entry_key) DO UPDATE SET
+        mime_type = excluded.mime_type, width = excluded.width, height = excluded.height,
+        created_at = excluded.created_at, bytes = excluded.bytes
+      RETURNING record_id
+    `;
+    return saved.length > 0;
+  });
+
+  const makePreview = Effect.fn("AttachmentPreview.makePreview")(function* <R>(
+    held: HeldImage,
+    { threadId, key }: ImageKey,
+    readOriginal: Effect.Effect<Uint8Array | null, PreviewRefusedError, R>,
+  ) {
+    const made = yield* Pool.use(decoders, (decode) =>
+      Effect.gen(function* () {
+        const createdAt = yield* DateTime.now;
+        const original = yield* readOriginal;
+        if (original === null) return null;
+        const preview = yield* decode(original).pipe(
+          Effect.onError(() => Pool.invalidate(decoders, decode)),
+        );
+        return { preview, createdAt };
+      }),
+    );
+    if (made === null) return { _tag: "NotFound" as const };
+    const { preview, createdAt } = made;
+    const isSaved = yield* save(held, key, preview, createdAt).pipe(storeError("save", threadId));
+    return isSaved || (yield* findImage({ threadId, key })) !== null
+      ? { _tag: "Preview" as const, mimeType: preview.mimeType, bytes: preview.bytes }
+      : { _tag: "NotFound" as const };
+  });
+
+  const previewAttachment: AttachmentPreview["Service"]["previewAttachment"] = Effect.fn(
+    "AttachmentPreview.previewAttachment",
+  )(function* (input) {
+    const { threadId, key, originalChangedAtMs, readOriginal } = input;
+    const held = yield* findImage(input);
+    if (held === null) return { _tag: "NotFound" };
+    const picture = [held.record.id, key, originalChangedAtMs].join("\n");
+    const makeOnce = Effect.gen(function* () {
+      const stored = yield* readStored(held, input).pipe(storeError("read", threadId));
+      if (stored !== undefined) {
+        return { _tag: "Preview" as const, mimeType: stored.mime_type, bytes: stored.bytes };
+      }
+      if (refused.has(picture)) return { _tag: "NoPreview" as const };
+      const making = yield* makePreview(held, input, readOriginal).pipe(
+        Effect.catchTags({
+          PreviewRefusedError: ({ reason }) =>
+            Effect.sync(() => {
+              if (refused.size >= MAX_REMEMBERED_REFUSALS) refused.clear();
+              refused.add(picture);
+            }).pipe(
+              Effect.andThen(Effect.logWarning("Made no attachment preview.", { reason })),
+              Effect.as({ _tag: "NoPreview" as const }),
+            ),
+          PreviewProcessError: (cause) =>
+            Effect.logWarning("The attachment preview process stopped.", { cause }).pipe(
+              Effect.as({ _tag: "NoPreview" as const }),
+            ),
+        }),
+        Effect.forkIn(scope),
+      );
+      return yield* Fiber.join(making);
+    });
+    return yield* pictureLocks.withLock(picture, makeOnce);
+  });
+
+  return AttachmentPreview.of({ findImage, previewAttachment });
+});
+
+export const layer = Layer.effect(AttachmentPreview, make);

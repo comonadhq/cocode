@@ -1,0 +1,376 @@
+import * as NodeNet from "node:net";
+import * as NodeURL from "node:url";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { MessageId, RuntimeRequestId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import type { StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import { readImageDimensions } from "@cocode/shared/imageDimensions";
+import { withoutAttachments } from "@cocode/shared/threadAttachments";
+import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  makeDynamicToolItem,
+  makeMessage,
+  makeThread,
+  makeTurnItem,
+  messageUpdatedEvent,
+  threadCreatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import { picture, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as AttachmentPreview from "./AttachmentPreview.ts";
+
+const layerStores = Layer.mergeAll(
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  NodeServices.layer,
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+const layerTest = AttachmentPreview.layer.pipe(Layer.provideMerge(layerStores));
+
+const threadId = ThreadId.make("thread-previews");
+const shotAt = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
+
+const shotKey = (itemId: string, index = 0) => `tool-image:${index}:${itemId}` as const;
+const makeShot = (itemId: string, count = 1) =>
+  makeDynamicToolItem(threadId, TurnItemId.make(itemId), shotAt, {
+    output: {
+      content: Array.from({ length: count }, (_, index) => ({
+        type: "image",
+        mimeType: "image/png",
+        data: Buffer.from(`picture ${index}`).toString("base64"),
+      })),
+    },
+  });
+
+const saveShots = Effect.fn("saveShots")(function* (...shots: ReturnType<typeof makeShot>[]) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  yield* projections.apply(threadCreatedEvent("event:thread", makeThread(threadId, shotAt)));
+  for (const shot of shots) {
+    yield* projections.apply(turnItemUpdatedEvent(`event:${shot.id}`, shot));
+  }
+});
+
+const removeShot = Effect.fn("removeShot")(function* (
+  shot: ReturnType<typeof makeShot>,
+  key: StoredThreadAttachmentKey,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const emptied = withoutAttachments(shot, new Set([key]));
+  if ("role" in emptied) return yield* Effect.die("A tool item stays a tool item.");
+  yield* projections.apply(turnItemUpdatedEvent(`event:${shot.id}:removed`, emptied));
+});
+
+const preview = Effect.fn("preview")(function* (
+  key: StoredThreadAttachmentKey,
+  original: Uint8Array,
+) {
+  const previews = yield* AttachmentPreview.AttachmentPreview;
+  return yield* previews.previewAttachment({
+    threadId,
+    key,
+    originalChangedAtMs: -1,
+    readOriginal: Effect.succeed(original),
+  });
+});
+
+const storedKeys = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly entry_key: string }>`
+    SELECT entry_key FROM thread_attachment_previews ORDER BY entry_key
+  `;
+  return rows.map((row) => row.entry_key);
+});
+
+const HOLD_EACH_MESSAGE = `
+import * as net from "node:net";
+const on = process.on.bind(process);
+process.on = (event, listener) => {
+  if (event !== "message") return on(event, listener);
+  const socket = net.connect(Number(process.env.DECODER_GATE_PORT), "127.0.0.1");
+  return on("message", (message) => {
+    socket.write("held");
+    socket.once("data", (verdict) => {
+      if (String(verdict) === "hang") for (;;);
+      listener(message);
+    });
+  });
+};
+`;
+
+interface HeldPicture {
+  readonly processNumber: number;
+  readonly answer: (verdict: "decode" | "hang") => Effect.Effect<void>;
+  readonly processEnded: Effect.Effect<void>;
+}
+
+const makeDecoderGate = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-decoder-gate-" });
+  const hook = path.join(directory, "hold.mjs");
+  yield* fs.writeFileString(hook, HOLD_EACH_MESSAGE);
+  const held = yield* Queue.unbounded<HeldPicture>();
+  let processCount = 0;
+  const server = NodeNet.createServer((socket) => {
+    const processNumber = processCount++;
+    const ended = Deferred.makeUnsafe<void>();
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => Deferred.doneUnsafe(ended, Effect.void));
+    socket.on("data", () => {
+      Queue.offerUnsafe(held, {
+        processNumber,
+        answer: (verdict) => Effect.sync(() => socket.write(verdict)),
+        processEnded: Deferred.await(ended),
+      });
+    });
+  });
+  yield* Effect.acquireRelease(
+    Effect.callback<void>((resume) => {
+      server.listen(0, "127.0.0.1", () => resume(Effect.void));
+    }),
+    () => Effect.sync(() => server.close()),
+  );
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    return yield* Effect.die("The gate listens on a port.");
+  }
+  const environment = yield* HostProcess.Environment;
+  return {
+    held: Queue.take(held),
+    heldCount: Queue.size(held),
+    layer: Layer.fresh(AttachmentPreview.layer).pipe(
+      Layer.provide(
+        Layer.succeed(HostProcess.Environment, {
+          ...environment,
+          DECODER_GATE_PORT: String(address.port),
+          NODE_OPTIONS: `--import=${NodeURL.pathToFileURL(hook).href}`,
+        }),
+      ),
+    ),
+  };
+});
+
+it.effect("stores one small picture and gives it back without a new decode", () =>
+  Effect.gen(function* () {
+    yield* saveShots(makeShot("opaque"), makeShot("glass"));
+    const opaque = yield* preview(shotKey("opaque"), plainPicture(1_200, 600, "red"));
+    const glass = yield* preview(shotKey("glass"), plainPicture(300, 700, "glass"));
+    if (opaque._tag !== "Preview" || glass._tag !== "Preview") {
+      return yield* Effect.die("Both pictures have a preview.");
+    }
+    expect(opaque.mimeType).toBe("image/jpeg");
+    expect(readImageDimensions(opaque.bytes)).toEqual({ width: 480, height: 240 });
+    expect(pictureColorAt(opaque.bytes, 100, 100)).toBe("red");
+    expect(glass.mimeType).toBe("image/webp");
+    expect(readImageDimensions(glass.bytes)).toEqual({ width: 206, height: 480 });
+    expect(pictureColorAt(glass.bytes, 100, 100)).toBe("glass");
+
+    expect(yield* preview(shotKey("opaque"), new Uint8Array())).toEqual(opaque);
+    expect(yield* storedKeys).toEqual([shotKey("glass"), shotKey("opaque")]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("previews a sent picture, also when only the answer to a question holds it", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const file = (id: string, type: "image" | "file") =>
+      ({ type, id, name: `${id}.png`, mimeType: "image/png", sizeBytes: 3 }) as const;
+    yield* saveShots();
+    yield* projections.apply(
+      messageUpdatedEvent(
+        "event:sent",
+        makeMessage(threadId, MessageId.make("sent"), shotAt, {
+          role: "user",
+          attachments: [file("sent-picture", "image"), file("sent-document", "file")],
+        }),
+      ),
+    );
+    yield* projections.apply(
+      turnItemUpdatedEvent(
+        "event:answer",
+        makeTurnItem(threadId, TurnItemId.make("answer"), shotAt, {
+          type: "user_input_request",
+          requestId: RuntimeRequestId.make("request"),
+          questions: [],
+          questionAnswer: {
+            requestId: "request",
+            answers: {},
+            attachmentsByQuestionId: { which: [file("answer-picture", "image")] },
+          },
+        }),
+      ),
+    );
+    const picture = plainPicture(600, 600, "red");
+    expect(yield* preview("attachment:sent-picture", picture)).toMatchObject({ _tag: "Preview" });
+    expect(yield* preview("attachment:answer-picture", picture)).toMatchObject({ _tag: "Preview" });
+    expect(yield* preview("attachment:sent-document", picture)).toEqual({ _tag: "NotFound" });
+    expect(yield* preview("attachment:picture", picture)).toEqual({ _tag: "NotFound" });
+    expect(yield* storedKeys).toEqual(["attachment:answer-picture", "attachment:sent-picture"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const withOrientation = (jpeg: Uint8Array, orientation: number) => {
+  const exif = Buffer.concat([
+    Buffer.from("Exif\0\0", "latin1"),
+    Buffer.from([0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01]),
+    Buffer.from([0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, orientation]),
+    Buffer.alloc(6),
+  ]);
+  return Buffer.concat([
+    jpeg.subarray(0, 2),
+    Buffer.from([0xff, 0xe1, 0x00, exif.length + 2]),
+    exif,
+    jpeg.subarray(2),
+  ]);
+};
+
+it.effect.each([
+  { orientation: 1, size: [480, 320], corners: ["red", "green", "blue", "white"] },
+  { orientation: 2, size: [480, 320], corners: ["green", "red", "white", "blue"] },
+  { orientation: 3, size: [480, 320], corners: ["white", "blue", "green", "red"] },
+  { orientation: 4, size: [480, 320], corners: ["blue", "white", "red", "green"] },
+  { orientation: 5, size: [320, 480], corners: ["red", "blue", "green", "white"] },
+  { orientation: 6, size: [320, 480], corners: ["blue", "red", "white", "green"] },
+  { orientation: 7, size: [320, 480], corners: ["white", "green", "blue", "red"] },
+  { orientation: 8, size: [320, 480], corners: ["green", "white", "red", "blue"] },
+])("turns a phone photo with EXIF orientation $orientation upright", (photo) =>
+  Effect.gen(function* () {
+    yield* saveShots(makeShot("photo"));
+    const stored = picture(960, 640, (x, y) =>
+      y < 320 ? (x < 480 ? "red" : "green") : x < 480 ? "blue" : "white",
+    ).get_bytes_jpeg(90);
+    const made = yield* preview(shotKey("photo"), withOrientation(stored, photo.orientation));
+    if (made._tag !== "Preview") return yield* Effect.die("The photo has a preview.");
+    const [width = 0, height = 0] = photo.size;
+    expect(readImageDimensions(made.bytes)).toEqual({ width, height });
+    expect([
+      pictureColorAt(made.bytes, 20, 20),
+      pictureColorAt(made.bytes, width - 20, 20),
+      pictureColorAt(made.bytes, 20, height - 20),
+      pictureColorAt(made.bytes, width - 20, height - 20),
+    ]).toEqual(photo.corners);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("makes no preview of a picture that it cannot or must not decode", () =>
+  Effect.gen(function* () {
+    const names = ["over-24-megapixels", "vector", "cut", "whole"];
+    yield* saveShots(...names.map((name) => makeShot(name)));
+    const whole = plainPicture(600, 600, "green");
+    const large = Uint8Array.from(whole);
+    new DataView(large.buffer).setUint32(16, 6_001);
+    new DataView(large.buffer).setUint32(20, 4_000);
+    const vector = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="http://127.0.0.1/x.png"/></svg>',
+    );
+    expect(yield* preview(shotKey("over-24-megapixels"), large)).toEqual({ _tag: "NoPreview" });
+    expect(yield* preview(shotKey("vector"), vector)).toEqual({ _tag: "NoPreview" });
+    expect(yield* preview(shotKey("cut"), whole.subarray(0, 200))).toEqual({ _tag: "NoPreview" });
+    expect(yield* preview(shotKey("whole"), whole)).toMatchObject({ _tag: "Preview" });
+    expect(yield* storedKeys).toEqual([shotKey("whole")]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("[control:attachments-preview-race] a delete during a decode leaves no preview", () =>
+  Effect.gen(function* () {
+    const gate = yield* makeDecoderGate;
+    const deleted = makeShot("deleted");
+    const sibling = makeShot("sibling", 2);
+    yield* saveShots(deleted, sibling);
+    yield* Effect.gen(function* () {
+      const picture = plainPicture(600, 600, "red");
+      const ofDeleted = yield* preview(shotKey("deleted"), picture).pipe(Effect.forkChild);
+      const whileDeleted = yield* gate.held;
+      yield* removeShot(deleted, shotKey("deleted"));
+      yield* whileDeleted.answer("decode");
+      expect(yield* Fiber.join(ofDeleted)).toEqual({ _tag: "NotFound" });
+
+      const ofSibling = yield* preview(shotKey("sibling", 1), picture).pipe(Effect.forkChild);
+      const whileSiblingDeleted = yield* gate.held;
+      yield* removeShot(sibling, shotKey("sibling", 0));
+      yield* whileSiblingDeleted.answer("decode");
+      expect(yield* Fiber.join(ofSibling)).toMatchObject({ _tag: "Preview" });
+      expect(yield* storedKeys).toEqual([]);
+    }).pipe(Effect.provide(gate.layer));
+  }).pipe(Effect.provide(layerStores)),
+);
+
+it.effect(
+  "[control:attachments-preview-timeout] a decoder that never returns does not block the next preview",
+  () =>
+    Effect.gen(function* () {
+      const gate = yield* makeDecoderGate;
+      yield* saveShots(makeShot("stuck-1"), makeShot("stuck-2"), makeShot("next"));
+      yield* Effect.gen(function* () {
+        const picture = plainPicture(600, 600, "red");
+        const stuck = yield* Effect.forEach(["stuck-1", "stuck-2"], (name) =>
+          preview(shotKey(name), picture).pipe(Effect.forkChild),
+        );
+        for (const held of [yield* gate.held, yield* gate.held]) yield* held.answer("hang");
+        const next = yield* preview(shotKey("next"), picture).pipe(Effect.forkChild);
+        yield* TestClock.adjust("15 seconds");
+        yield* (yield* gate.held).answer("decode");
+        expect(yield* Fiber.join(next)).toMatchObject({ _tag: "Preview" });
+        expect(yield* Effect.forEach(stuck, Fiber.join)).toEqual([
+          { _tag: "NoPreview" },
+          { _tag: "NoPreview" },
+        ]);
+        expect(yield* storedKeys).toEqual([shotKey("next")]);
+        expect(yield* preview(shotKey("stuck-1"), picture)).toEqual({ _tag: "NoPreview" });
+      }).pipe(Effect.provide(gate.layer));
+    }).pipe(Effect.provide(layerStores)),
+);
+
+it.effect("decodes a picture once for two clients that ask at the same time", () =>
+  Effect.gen(function* () {
+    const gate = yield* makeDecoderGate;
+    yield* saveShots(makeShot("shared"));
+    yield* Effect.gen(function* () {
+      const picture = plainPicture(600, 600, "red");
+      const clients = yield* Effect.forEach(["desktop", "phone"], () =>
+        preview(shotKey("shared"), picture).pipe(Effect.forkChild),
+      );
+      yield* (yield* gate.held).answer("decode");
+      const [desktop, phone] = yield* Effect.forEach(clients, Fiber.join);
+      expect(desktop).toMatchObject({ _tag: "Preview" });
+      expect(phone).toEqual(desktop);
+      expect(yield* gate.heldCount).toBe(0);
+    }).pipe(Effect.provide(gate.layer));
+  }).pipe(Effect.provide(layerStores)),
+);
+
+it.effect("uses one decoder process for a batch and ends it when it is idle", () =>
+  Effect.gen(function* () {
+    const gate = yield* makeDecoderGate;
+    yield* saveShots(makeShot("first"), makeShot("second"));
+    yield* Effect.gen(function* () {
+      const processes = yield* Effect.forEach(["first", "second"], (name) =>
+        Effect.gen(function* () {
+          const made = yield* preview(shotKey(name), plainPicture(600, 600, "red")).pipe(
+            Effect.forkChild,
+          );
+          const held = yield* gate.held;
+          yield* held.answer("decode");
+          expect(yield* Fiber.join(made)).toMatchObject({ _tag: "Preview" });
+          return held;
+        }),
+      );
+      expect(processes.map(({ processNumber }) => processNumber)).toEqual([0, 0]);
+      yield* TestClock.adjust("1 minute");
+      yield* Effect.forEach(processes, ({ processEnded }) => processEnded);
+    }).pipe(Effect.provide(gate.layer));
+  }).pipe(Effect.provide(layerStores)),
+);
