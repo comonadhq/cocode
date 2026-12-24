@@ -33,6 +33,7 @@ import {
   type EnvironmentRpcUnavailableError,
   request,
 } from "../rpc/client.ts";
+import { requestError } from "./attachments.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 
 export type ThreadAttachmentsFilter = Omit<ThreadAttachmentsListInput, "cursor">;
@@ -256,12 +257,12 @@ export function threadAttachmentRemovals(
 
 type AttachmentRemoval = ReturnType<typeof threadAttachmentRemovals>[number];
 
-export interface DeletedThreadAttachments<Entry, E> {
+export interface DeletedThreadAttachments<Entry> {
   readonly deleted: ReadonlyArray<Entry>;
   readonly inUse: ReadonlyArray<Entry>;
   readonly notSent: ReadonlyArray<Entry>;
   readonly failed: ReadonlyArray<Entry>;
-  readonly error: Option.Option<E>;
+  readonly error: Option.Option<unknown>;
 }
 
 const refusedKeys = (error: unknown): ReadonlyArray<string> =>
@@ -280,11 +281,12 @@ export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(fun
   const inUse = new Set<Entry["key"]>();
   const notSent = new Set<Entry["key"]>();
   const failed = new Set<Entry["key"]>();
-  let firstError = Option.none<E>();
+  let firstError = Option.none<unknown>();
   const removeUnused = (removal: AttachmentRemoval): Effect.Effect<void, never, R> =>
     input.remove(removal).pipe(
       Effect.asVoid,
-      Effect.catch((error) => {
+      Effect.catchCause((cause) => {
+        const error = requestError(cause);
         const refused = removal.keys.filter((key) => refusedKeys(error).includes(key));
         if (refused.length === 0) {
           for (const key of removal.keys) failed.add(key);
@@ -310,7 +312,7 @@ export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(fun
     notSent: entries.filter(({ key }) => notSent.has(key)),
     failed: entries.filter(({ key }) => failed.has(key)),
     error: firstError,
-  } satisfies DeletedThreadAttachments<Entry, E>;
+  } satisfies DeletedThreadAttachments<Entry>;
 });
 
 type ForkShell = Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "forkedFrom" | "createdAt">;

@@ -259,6 +259,29 @@ describe("deleteThreadAttachments", () => {
         );
       }),
   );
+
+  it.effect.each([
+    {
+      end: "a lost connection",
+      remove: Effect.interrupt,
+      message: "The environment is not connected.",
+    },
+    {
+      end: "an answer that nobody can read",
+      remove: Effect.die(new Error("Unknown reason")),
+      message: "Unknown reason",
+    },
+  ])("names the files that failed after $end", ({ remove, message }) =>
+    Effect.gen(function* () {
+      const file = entry("file");
+      const { deleted, failed, error } = yield* deleteThreadAttachments({
+        entries: [file],
+        remove: () => remove,
+      });
+      assert.deepEqual({ deleted, failed }, { deleted: [], failed: [file] });
+      assert.include(Option.getOrThrow(error), { message });
+    }),
+  );
 });
 
 describe("forksShowingAttachments", () => {
