@@ -48,6 +48,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@cocode/contracts/baseSchemas";
+import { ChatAttachmentId, type ChatAttachment } from "@cocode/contracts/chatAttachment";
 import { ComposerContextId } from "@cocode/contracts/composerContext";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
@@ -74,7 +75,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
@@ -85,6 +86,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
@@ -109,6 +111,7 @@ import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -941,6 +944,94 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           assert.isFalse(yield* fileSystem.exists(filePath(shared)));
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "[control:int-attachment-other-thread] a message keeps the file of another thread after that thread is deleted",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const filePath = (file: ChatAttachment) => path.join(attachmentsDir, `${file.id}.png`);
+        const projectId = ProjectId.make("file-of-another-thread");
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("file-of-another-thread"),
+          projectId,
+          title: "Files",
+          workspaceRoot: "/work/files",
+        });
+        const [first, second] = [
+          ThreadId.make("file-first-thread"),
+          ThreadId.make("file-second-thread"),
+        ];
+        for (const threadId of [first, second])
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`${threadId}:create`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId,
+            projectId,
+            title: "File",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+        const send = Effect.fn("test.sendFile")(function* (
+          threadId: ThreadId,
+          name: string,
+          file: ChatAttachment,
+        ) {
+          const messageId = MessageId.make(`${threadId}:${name}`);
+          yield* ThreadMessageIntake.dispatchCommand(
+            {
+              type: "message.dispatch",
+              commandId: CommandId.make(`${threadId}:${name}`),
+              threadId,
+              messageId,
+              text: "See the file.",
+              attachments: [file],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "user",
+              creationSource: "web",
+            },
+            { managesProviders: true },
+          );
+          const sent = (yield* threads.getMessagesById(threadId, [messageId])).get(messageId)
+            ?.attachments[0];
+          if (sent === undefined) throw new Error("Expected the file in the message");
+          return sent;
+        });
+        const upload = {
+          type: "image" as const,
+          id: ChatAttachmentId.make(createPendingAttachmentId()),
+          name: "screen.png",
+          mimeType: "image/png",
+          sizeBytes: 5,
+        };
+        yield* fileSystem.writeFileString(filePath(upload), "bytes");
+        const firstFile = yield* send(first, "upload", upload);
+        assert.deepEqual(yield* send(first, "again", firstFile), firstFile);
+        const secondFile = yield* send(second, "file of the first thread", firstFile);
+
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`${first}:delete`),
+          threadId: first,
+        });
+        yield* worker.drain();
+
+        const storedText = (attachment: ChatAttachment) =>
+          fileSystem.readFileString(filePath(attachment)).pipe(Effect.orElseSucceed(() => null));
+        assert.isNull(yield* storedText(firstFile));
+        assert.equal(yield* storedText(secondFile), "bytes");
+      }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
   );
 
   it.effect("waits for an in-flight thread update before planning deletion", () =>

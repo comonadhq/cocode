@@ -131,20 +131,22 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   return match[1]?.toLowerCase() ?? null;
 }
 
+export function isThreadAttachmentId(threadId: string, attachmentId: string): boolean {
+  const segment = toSafeThreadAttachmentSegment(threadId);
+  return segment !== null && parseThreadSegmentFromAttachmentId(attachmentId) === segment;
+}
+
 /** Only this thread's ids qualify, preserving source pages when deleting a fork. */
 export function threadHtmlRenderAttachmentIds(
   threadId: string,
   items: Iterable<{ readonly toolName: string | null | undefined; readonly output?: unknown }>,
 ) {
-  const segment = toSafeThreadAttachmentSegment(threadId);
-  if (segment === null) return [];
   return Array.from(items).flatMap((item) => {
     const attachmentId =
       htmlRenderFromToolItem(item)?.attachmentId ??
       mcpAppFromToolItem(item)?.attachmentId ??
       previewRecordingIdFromToolItem(item);
-    return attachmentId !== undefined &&
-      parseThreadSegmentFromAttachmentId(attachmentId) === segment
+    return attachmentId !== undefined && isThreadAttachmentId(threadId, attachmentId)
       ? [attachmentId]
       : [];
   });
@@ -242,8 +244,8 @@ export function planAttachmentClaim(input: {
   if (!toSafeThreadAttachmentSegment(input.threadId)) {
     return { ok: false, reason: "invalid thread id" };
   }
-  if (requestedSegment !== PENDING_ATTACHMENT_THREAD_SEGMENT) {
-    return { ok: false, reason: "attachment must be a pending upload" };
+  if (isThreadAttachmentId(input.threadId, input.attachmentId)) {
+    return { ok: false, reason: "attachment already belongs to this thread" };
   }
 
   const currentPath = resolveAttachmentPathById({

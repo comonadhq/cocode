@@ -47,7 +47,7 @@ describe("attachmentStore", () => {
     expect(edited).not.toBe(sent);
   });
 
-  it("rejects thread-owned attachments even when thread segments collide", () => {
+  it("leaves a file that already has the thread's own segment where it is", () => {
     const attachmentsDir = NodeFS.mkdtempSync(
       NodePath.join(NodeOS.tmpdir(), "cocode-attachment-ownership-"),
     );
@@ -57,7 +57,7 @@ describe("attachmentStore", () => {
 
       expect(planAttachmentClaim({ attachmentsDir, threadId: "a b", attachmentId })).toEqual({
         ok: false,
-        reason: "attachment must be a pending upload",
+        reason: "attachment already belongs to this thread",
       });
     } finally {
       NodeFS.rmSync(attachmentsDir, { recursive: true, force: true });

@@ -158,7 +158,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       const attachmentsByQuestionId: import("@cocode/contracts/providerPolicy").UserInputAttachments =
         {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
-        const claimed = yield* AttachmentClaims.claimPendingAttachments({
+        const claimed = yield* AttachmentClaims.claimAttachments({
           threadId: command.threadId,
           attachments,
         });
@@ -259,7 +259,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
-  const claim = yield* AttachmentClaims.claimPendingAttachments({
+  const claim = yield* AttachmentClaims.claimAttachments({
     threadId: command.threadId,
     attachments: command.attachments ?? [],
   }).pipe(Effect.result);
@@ -318,7 +318,7 @@ const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(function* (
   input: ThreadManagement.ThreadManagementSendInput,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const claim = yield* AttachmentClaims.claimPendingAttachments(input).pipe(Effect.result);
+  const claim = yield* AttachmentClaims.claimAttachments(input).pipe(Effect.result);
   if (claim._tag === "Failure") {
     // A rejected send's retry replays its rejection even after the upload is gone.
     if (yield* threads.hasReceipt(input.commandId)) return yield* threads.sendToThread(input);
@@ -365,15 +365,15 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
-  if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {
+  if (input.initialMessage === undefined || input.initialMessage.attachments.length === 0) {
     return yield* launches.launch(input);
   }
   if (input.threadId === undefined) {
     return yield* new AttachmentClaims.AttachmentClaimError({
-      message: "Uploaded attachments need a thread id at launch.",
+      message: "Attachments need a thread id at launch.",
     });
   }
-  const claimed = yield* AttachmentClaims.claimPendingAttachments({
+  const claimed = yield* AttachmentClaims.claimAttachments({
     threadId: input.threadId,
     attachments: input.initialMessage.attachments,
   });

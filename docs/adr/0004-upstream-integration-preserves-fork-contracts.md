@@ -641,6 +641,7 @@ The [control matrix](../../.astack/integration-controls.json) links the provider
 
 A queued edit records file cleanup with its committed edit.
 A live descendant keeps ownership of inherited files even after deletion of earlier owners.
+A message, an answer or a launch that names a file of another thread gets its own copy of that file.
 An attachment lock protects both admission of a new reference and cleanup of the same file.
 A receipt replay adds no reference.
 

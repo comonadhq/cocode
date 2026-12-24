@@ -1524,7 +1524,7 @@ it.effect.each([
 ])("cocode_thread_send_attachments $outcome", ({ refusal, reply }) => {
   const stored = ChatImageAttachment.make({
     type: "image",
-    id: "owned-image",
+    id: `${sendTargetId}-00000000-0000-4000-8000-000000000001`,
     name: "original.png",
     mimeType: "image/png",
     sizeBytes: 12,
