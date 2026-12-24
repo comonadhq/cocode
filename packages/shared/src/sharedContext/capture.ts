@@ -345,16 +345,16 @@ const base64FileSignatures = {
 } as const;
 const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))`;
 const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
-const noHexHash = "(?![A-Za-z0-9+/]*[0-9a-f]{32})";
 const hasBase64 = (minimumLength: number) =>
   String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})`;
 
 const longestPrintedLine = 200;
+const noHexHash = `(?![A-Za-z0-9+/]{0,${longestPrintedLine - 32}}[0-9a-f]{32})`;
 const fewestUnsignedLines = 8;
 const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
 const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
 const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
-const nextPrintedLine = `${lineBreak}${linePrefix}([A-Za-z0-9+/]{1,${longestPrintedLine}})(={0,2})${lineEnd}`;
+const nextPrintedLine = `${lineBreak}${linePrefix}${noHexHash}([A-Za-z0-9+/]{1,${longestPrintedLine}})(={0,2})${lineEnd}`;
 
 const encodedFileStart = [
   `(?<=;base64,)${hasBase64(60)}`,

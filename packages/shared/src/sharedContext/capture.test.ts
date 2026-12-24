@@ -217,6 +217,11 @@ describe("shared context capture", () => {
         `[encoded-file-removed]\n${line}\n`,
       );
     }
+    const hash = "0123456789abcdef".repeat(4);
+    const printed = `${"iVBORw0KGgo".padEnd(64, "Ab9+/x7Z")}\n${"Ab9+/x7Z".repeat(8)}`;
+    expect(maskCapturedText(`${printed}\n${hash}\n`).text).toBe(
+      `[encoded-file-removed]\n${hash}\n`,
+    );
   });
 
   it("[control:sc-capture-media-limits] drops a picture of any size and an unmarked run from 512 characters, and keeps shorter or ordinary text", () => {
