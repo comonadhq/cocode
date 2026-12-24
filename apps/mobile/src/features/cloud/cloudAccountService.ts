@@ -27,24 +27,42 @@ import {
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
 
+interface SignedInAccount {
+  readonly id: string;
+  readonly token: string;
+}
+
 export interface SupabaseAccountSource extends CloudAccountSource {
   readonly readToken: () => Promise<string | null>;
+  readonly takeToken: (accountId: string) => string | null;
 }
 
 type AccountListener = Parameters<CloudAccountSource["addListener"]>[0];
 
 export function createSupabaseAccountSource(): SupabaseAccountSource & {
   readonly setTokenReader: (reader: () => Promise<string | null>) => void;
-  readonly emit: (user: { readonly id: string } | null | undefined, authConfirmed: boolean) => void;
+  readonly emit: (account: SignedInAccount | null, authConfirmed: boolean) => void;
 } {
   let readToken: () => Promise<string | null> = async () => null;
+  let signedIn: SignedInAccount | null = null;
+  const departedAccountTokens = new Map<string, string>();
   const listeners = new Set<AccountListener>();
   return {
     setTokenReader(reader) {
       readToken = reader;
     },
     readToken: () => readToken(),
-    emit(user, authConfirmed) {
+    takeToken(accountId) {
+      const token = departedAccountTokens.get(accountId) ?? null;
+      departedAccountTokens.delete(accountId);
+      return token;
+    },
+    emit(account, authConfirmed) {
+      if (signedIn !== null && signedIn.id !== account?.id) {
+        departedAccountTokens.set(signedIn.id, signedIn.token);
+      }
+      signedIn = account;
+      const user = account === null ? null : { id: account.id };
       for (const listener of listeners) listener({ user, authConfirmed });
     },
     addListener(listener) {
@@ -72,35 +90,27 @@ export function activateCloudRelayAccount(
   });
 }
 
-const cleanUpCloudAccount = async (
-  source: SupabaseAccountSource,
-  accountId: string | null,
-  wasActive: boolean,
-) => {
-  const removal = await runAtomCommand(appAtomRegistry, removeCloudEnvironments, accountId, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
-  const results = await Promise.all([
+const clearRelayTokens = ManagedRelay.ManagedRelayClient.pipe(
+  Effect.flatMap((client) => client.resetTokenCache),
+);
+
+const cleanUpCloudAccount = async (source: SupabaseAccountSource, accountId: string | null) => {
+  const token = accountId === null ? null : source.takeToken(accountId);
+  const unregister =
+    token === null
+      ? Effect.void
+      : unregisterAgentAwarenessDeviceForCurrentUser(() => Promise.resolve(token));
+  const [removal, relayCleanup] = await Promise.all([
+    runAtomCommand(appAtomRegistry, removeCloudEnvironments, accountId, {
+      reportFailure: false,
+      reportDefect: false,
+    }),
     settleAsyncResult(() =>
-      runtime.runPromiseExit(
-        ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
-      ),
+      runtime.runPromiseExit(unregister.pipe(Effect.ensuring(clearRelayTokens))),
     ),
-    ...(wasActive
-      ? [
-          settleAsyncResult(() =>
-            runtime.runPromiseExit(
-              unregisterAgentAwarenessDeviceForCurrentUser(() => source.readToken()),
-            ),
-          ),
-        ]
-      : []),
   ]);
-  for (const result of results) {
-    reportAtomCommandResult(result, { label: "cloud account cleanup" });
-  }
+  reportAtomCommandResult(relayCleanup, { label: "cloud account cleanup" });
+  if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
 };
 
 export const cloudAccountService = createCloudAccountService<SupabaseAccountSource>({
@@ -113,11 +123,11 @@ export const cloudAccountService = createCloudAccountService<SupabaseAccountSour
   onStateChange: (state) => appAtomRegistry.set(cloudAccountStateAtom, state),
   // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
-  cleanUp: ({ source, accountId, wasActive }) => cleanUpCloudAccount(source, accountId, wasActive),
+  cleanUp: ({ source, accountId }) => cleanUpCloudAccount(source, accountId),
   prepare: async ({ source, accountId, isCurrent }) => {
     const storedAccount = await getComposerCloudAccountId();
     if (storedAccount !== null && storedAccount !== accountId) {
-      await cleanUpCloudAccount(source, storedAccount, false);
+      await cleanUpCloudAccount(source, storedAccount);
     }
     if (!isCurrent()) return;
     await restoreCloudComposerDrafts(accountId);
