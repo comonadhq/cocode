@@ -19,13 +19,14 @@ const sessionId = "proposed-plan-scenario";
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 const update = (update) => send({ method: "session/update", params: { sessionId, update } });
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method } = JSON.parse(line);
+  const { id, method, params } = JSON.parse(line);
   if (id === undefined) continue;
   if (method === "initialize") {
     send({ id, result: { protocolVersion: 2, info: { name: "plan-agent", version: "1.0.0" } } });
   } else if (method === "session/new") {
     send({ id, result: { sessionId } });
   } else if (method === "session/prompt") {
+    update({ sessionUpdate: "user_message", messageId: "prompt", content: params.prompt });
     update({ sessionUpdate: "plan_update", plan: { type: "markdown", planId: "release", content: ${JSON.stringify(PLAN)} } });
     update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
     send({ id, result: {} });
