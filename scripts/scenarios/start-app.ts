@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { writeFakeCli } from "@cocode/provider-testing/fakeCli";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
+import { readUserLoginShell } from "@cocode/shared/shell";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -33,10 +34,10 @@ const REAL_PROVIDERS = [
   "antigravity",
 ];
 
-/** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
 export const SCENARIO_LINEAR_PORT = 13_997;
 
+/** Captures must not depend on, or show, the machine that made them. */
 export const SCENARIO_MACHINE_ENV = {
   COCODE_ENVIRONMENT_LABEL: "Scenario",
   COCODE_ENVIRONMENT_MACHINE_KIND: "laptop",
@@ -86,6 +87,48 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
   );
 });
 
+const ACCOUNT_CLIS = ["gh", "glab", "az"];
+
+/**
+ * The machine that a scenario's server sees. The server puts the PATH of its login shell first, so
+ * that shell must report this PATH, or the real commands and accounts of this machine win.
+ */
+export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
+  home: string,
+  shell = readUserLoginShell() ?? "/bin/sh",
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const isWindows = (yield* HostProcess.Platform) === "win32";
+  const { PATH = "" } = yield* HostProcess.Environment;
+  const signedOut = path.join(home, "signed-out");
+  for (const name of ACCOUNT_CLIS) {
+    writeFakeCli({
+      directory: signedOut,
+      name,
+      source: 'process.stderr.write("scenarios have no account\\n");\nprocess.exit(1);',
+    });
+  }
+  const loginShell = path.join(home, "login-shell", path.basename(shell));
+  if (!isWindows) {
+    yield* fs.makeDirectory(path.dirname(loginShell), { recursive: true });
+    yield* fs.writeFileString(
+      loginShell,
+      `#!/bin/sh\nif [ "$1" = "-ilc" ]; then exec /bin/sh -c "$2"; fi\nexec "${shell}" "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+  return {
+    PATH: [path.join(home, "bin"), signedOut, PATH].join(isWindows ? ";" : ":"),
+    ...(isWindows ? {} : { SHELL: loginShell }),
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "credential.helper",
+    GIT_CONFIG_VALUE_0: "",
+    COCODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    ...SCENARIO_MACHINE_ENV,
+  };
+});
+
 export const start = Effect.fn("startApp.start")(function* (input: {
   readonly cwd: string;
   readonly command: string;
@@ -127,14 +170,7 @@ export const startApp = Effect.fn("startApp")(function* (input: {
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   yield* prepareHome(input.home);
-  const env = {
-    ...hostEnvironment,
-    PATH: [path.join(input.home, "bin"), hostEnvironment.PATH ?? ""].join(
-      (yield* HostProcess.Platform) === "win32" ? ";" : ":",
-    ),
-    COCODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-    ...SCENARIO_MACHINE_ENV,
-  };
+  const env = { ...hostEnvironment, ...(yield* scenarioMachine(input.home)) };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",
     mode,

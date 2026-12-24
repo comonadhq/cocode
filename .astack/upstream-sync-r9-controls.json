@@ -12,7 +12,8 @@
     "infra/relay/src/environments/HostRequests.test.ts",
     "infra/relay/src/environments/ManagedEndpointProvider.test.ts",
     "packages/client-runtime/stories/CommandPermissions.story.ts",
-    "packages/provider-cursor/src/server/adapter.test.ts"
+    "packages/provider-cursor/src/server/adapter.test.ts",
+    "scripts/scenarios/start-app.test.ts"
   ],
   "links": [
     {
@@ -100,6 +101,17 @@
     {
       "criterion": "R9-DESKTOP-NETWORK-OFF",
       "controls": ["r9-desktop-network-off"]
+    },
+    {
+      "criterion": "R9-SCENARIO-MACHINE",
+      "controls": ["r9-scenario-machine"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "selected-startup-exit",
+      "kind": "regression",
+      "reason": "An earlier sync contract owns this startup check."
     }
   ]
 }

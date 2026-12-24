@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "change": "upstream-scenarios-170",
+  "base": "bd897584e7333416a8c1326539b031dabc4dbee9",
+  "scope": [
+    {
+      "path": ".astack/proof/desktop-network-access-off.json",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": ".astack/proof/upstream-scenarios-170.json",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": ".astack/models/ScenarioMachine.tla",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": ".astack/models/ScenarioMachine.cfg",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-contract.md",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-controls.json",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": "docs/cocode/upstream-sync.md",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": "docs/operations/scenarios.md",
+      "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": "scripts/scenarios/*",
+      "obligation": "R9-SCENARIO-MACHINE"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "scripts/scenarios/start-app.ts",
+      "symbol": "scenarioMachine"
+    },
+    "terms": ["Selected snapshot"],
+    "invariants": [
+      {
+        "name": "A fake command of a scenario wins over the real command.",
+        "modelRef": "FakeWins"
+      },
+      {
+        "name": "No scenario uses a real forge account.",
+        "modelRef": "NoRealAccount"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D36"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-r9-controls.json",
+      "criteria": ["R9-SCENARIO-MACHINE"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "Each scenario keeps its assertion, and the start script gives its server a machine with no accounts."
+    },
+    "objects": [
+      {
+        "name": "Scenario home",
+        "link": {
+          "path": "scripts/scenarios/start-app.ts",
+          "symbol": "prepareHome"
+        }
+      },
+      {
+        "name": "Scenario machine",
+        "link": {
+          "path": "scripts/scenarios/start-app.ts",
+          "symbol": "scenarioMachine"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "scenarioMachine",
+        "from": "Scenario home",
+        "to": "Scenario machine",
+        "link": {
+          "path": "scripts/scenarios/start-app.ts",
+          "symbol": "scenarioMachine"
+        },
+        "effects": ["fs-write"]
+      }
+    ],
+    "composites": [],
+    "equality": "Two machines agree if each command name resolves to the same source.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The setup has one arrow and composes no other."
+      }
+    ],
+    "typedWitness": "scripts/scenarios/start-app.test.ts"
+  },
+  "abstraction": {
+    "hides": "The server reads the PATH of its login shell first, so the setup gives it a login shell of its own.",
+    "callersKnow": [
+      "Put a fake command in the bin folder of the scenario home.",
+      "gh, glab and az answer as signed out."
+    ],
+    "deletionTest": "Without the setup, the real gh runs on a Mac and reads the login of the developer.",
+    "alternatives": [
+      {
+        "name": "Set an empty gh configuration folder",
+        "rejectedBecause": "gh then reads the token from the macOS keychain."
+      },
+      {
+        "name": "Patch each scenario",
+        "rejectedBecause": "Each new scenario with a fake command has the same problem."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/scenarios/start-app.ts",
+          "symbol": "scenarioMachine"
+        },
+        "modelAction": "Start"
+      },
+      {
+        "concrete": {
+          "path": "scripts/scenarios/shell.ts",
+          "symbol": "run"
+        },
+        "modelAction": "Run"
+      }
+    ],
+    "omitted": ["The scenario runs check the ported behavior. The model does not."]
+  },
+  "model": {
+    "module": ".astack/models/ScenarioMachine.tla",
+    "config": ".astack/models/ScenarioMachine.cfg",
+    "dependencies": [],
+    "bounds": [
+      "Two commands and three command folders. Each command can have a fake, and a scenario can remove it."
+    ],
+    "fairness": [],
+    "invariants": ["FakeWins", "NoRealAccount"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/ScenarioMachine.tla",
+      "action": "Start",
+      "original": "  /\\ path' = <<\"fake\", \"signed-out\", \"machine\">>",
+      "replacement": "  /\\ path' = <<\"signed-out\", \"fake\", \"machine\">>",
+      "defect": "A signed-out command hides the fake command of a scenario.",
+      "expect": {
+        "kind": "invariant",
+        "name": "FakeWins"
+      }
+    },
+    {
+      "file": ".astack/models/ScenarioMachine.tla",
+      "action": "Start",
+      "original": "  /\\ path' = <<\"fake\", \"signed-out\", \"machine\">>",
+      "replacement": "  /\\ path' = <<\"machine\", \"fake\", \"signed-out\">>",
+      "defect": "The login shell of the machine puts its own tools first.",
+      "expect": {
+        "kind": "invariant",
+        "name": "NoRealAccount"
+      }
+    }
+  ],
+  "limits": [
+    "The proof does not cover the behavior that each ported scenario checks. The recorded scenario run covers it.",
+    "No Linux or iOS run was made."
+  ]
+}

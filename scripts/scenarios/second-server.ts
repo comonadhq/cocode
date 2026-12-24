@@ -8,11 +8,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as Path from "effect/Path";
 
 import { APP_DIR, COCODE_HOME } from "../e2e.config.ts";
 import { ScenarioError } from "./shell.ts";
-import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
+import { prepareHome, scenarioMachine, start } from "./start-app.ts";
 
 export const SECOND_HOME = `${COCODE_HOME}-second-environment`;
 
@@ -22,7 +21,6 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
   devUrl: string,
   paired: (target: { readonly host: string; readonly token: string }) => void,
 ) {
-  const path = yield* Path.Path;
   const node = yield* HostProcess.ExecutablePath;
   const hostEnvironment = yield* HostProcess.Environment;
   const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
@@ -43,12 +41,7 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
       "--dev-url",
       devUrl,
     ],
-    env: {
-      PATH: `${path.join(SECOND_HOME, "bin")}:${hostEnvironment.PATH ?? ""}`,
-      HOME: hostEnvironment.HOME,
-      COCODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-      ...SCENARIO_MACHINE_ENV,
-    },
+    env: { HOME: hostEnvironment.HOME, ...(yield* scenarioMachine(SECOND_HOME)) },
     onLine: (line) => {
       const value = /^Token:\s*(\S+)/.exec(line)?.[1];
       return value === undefined ? Effect.void : Deferred.succeed(token, value).pipe(Effect.asVoid);

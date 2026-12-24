@@ -8,7 +8,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { startApp } from "./start-app.ts";
+import { run } from "./shell.ts";
+import { scenarioMachine, startApp } from "./start-app.ts";
 
 it.live("[control:selected-startup-exit] reports exit before mobile readiness", () =>
   Effect.gen(function* () {
@@ -46,4 +47,22 @@ it.live("[control:selected-startup-exit] reports exit before mobile readiness", 
       ),
     ),
   ),
+);
+
+it.live(
+  "[control:r9-scenario-machine] puts fake commands first and hides the accounts of this machine",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped();
+      const { PATH, SHELL = "", ...env } = yield* scenarioMachine(root, "/bin/bash");
+      const inShell = (flag: string, command: string, allowExit = [0]) =>
+        run(SHELL, [flag, command], { env: { ...env, PATH }, allowExit });
+      expect((yield* inShell("-ilc", 'printf %s "$PATH"')).stdout).toBe(PATH);
+      expect((yield* inShell("-c", 'printf %s "$BASH"')).stdout).toBe("/bin/bash");
+      expect((yield* inShell("-ilc", "gh auth token", [1])).stdout).toBe("");
+      expect((yield* inShell("-ilc", "git config --get-all credential.helper")).stdout).toMatch(
+        /\n$/,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
