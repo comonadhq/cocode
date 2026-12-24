@@ -119,5 +119,12 @@
         "sco-s2-localdelete-target-web"
       ]
     }
+  ],
+  "exemptions": [
+    {
+      "control": "sc-queue-stable-mask",
+      "kind": "shared",
+      "reason": "Belongs to SCO-S3-STABLE-MASK in the shared context matrix that ADR 0026 governs."
+    }
   ]
 }
