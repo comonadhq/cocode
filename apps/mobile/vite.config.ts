@@ -18,6 +18,7 @@ const reactTests = [
   "src/features/threads/git/GitCommitSheet.test.tsx",
   "src/features/threads/new-task-flow-provider.test.tsx",
   "src/features/layout/workspace/workspace-tabs-state.test.ts",
+  "src/state/use-thread-attachment-actions.test.tsx",
   "src/state/use-thread-pr.demand.test.tsx",
   "src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
   "src/features/threads/git/GitBranchesSheet.pagination.test.tsx",
@@ -77,11 +78,13 @@ const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.COCODE_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
 const nativePackage = new RegExp(
   `^(${[
-    "react-native(?:-gesture-handler|-safe-area-context|-screens)?",
+    "react-native(?:-gesture-handler|-keyboard-controller|-safe-area-context|-screens)?",
     "@react-native-menu/menu",
-    "@react-navigation/native",
+    "@react-navigation/(?:native|elements)",
+    "@sentry/react-native",
     "@tabler/icons-react-native/.+",
     "@expo/ui/swift-ui(?:/modifiers)?",
+    "@legendapp/list/react-native",
     "expo(?:-.+)?",
     "uniwind",
   ].join("|")})$`,

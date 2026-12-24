@@ -37,6 +37,30 @@ export const ScrollView = ({
   refreshControl,
 }: HostProps & { readonly refreshControl?: ReactNode }) =>
   createElement(Fragment, null, refreshControl, children);
+export const LegendList = <Item>(props: {
+  readonly data: ReadonlyArray<Item>;
+  readonly keyExtractor: (item: Item) => string;
+  readonly renderItem: (row: { readonly item: Item }) => ReactNode;
+  readonly onEndReached?: () => void;
+  readonly ListHeaderComponent?: ReactNode;
+  readonly ListEmptyComponent?: ReactNode;
+}) =>
+  createElement(
+    Fragment,
+    null,
+    props.ListHeaderComponent,
+    props.data.length === 0 ? props.ListEmptyComponent : null,
+    props.data.map((item) =>
+      createElement(Fragment, { key: props.keyExtractor(item) }, props.renderItem({ item })),
+    ),
+    createElement(Pressable, { accessibilityLabel: "ListEnd", onPress: props.onEndReached }),
+  );
+export const Image = Object.assign(() => null, {
+  clearDiskCache: async () => true,
+  clearMemoryCache: async () => true,
+});
+export const selectionAsync = async () => undefined;
+export const requireNativeView = () => passThrough;
 export const RefreshControl = ({ onRefresh }: { readonly onRefresh: () => void }) =>
   createElement(Pressable, { accessibilityLabel: "RefreshControl", onPress: onRefresh });
 export const ActivityIndicator = drawNothing;
@@ -92,11 +116,17 @@ const navigation = {
   getParent: () => undefined,
   getState: () => navigationState,
   goBack: nothing,
+  navigate: nothing,
   isFocused: () => true,
 };
 export const NavigationContext = createContext(undefined);
 export const NavigationRouteContext = createContext(undefined);
 export const createNavigationContainerRef = () => navigation;
+const stackAction = (type: string) => (name: string, params: object) => ({
+  type,
+  payload: { name, params },
+});
+export const StackActions = { push: stackAction("PUSH"), replace: stackAction("REPLACE") };
 
 const DeviceContext = createContext({
   classStyles: {},
