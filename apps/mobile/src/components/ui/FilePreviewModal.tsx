@@ -87,6 +87,14 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
     const subtitles = images.flatMap((image) => image.viewerSubtitle ?? []);
     return subtitles.length === images.length ? [labels, subtitles] : [labels];
   });
+  const loadAgain = async (index: number) => {
+    const { source, loadImageUri } = props;
+    if (source.kind !== "image" || !loadImageUri) return;
+    const isResolving = index === source.selectedIndex && source.images[index]?.uri === undefined;
+    if (isResolving) return;
+    const uri = await loadImageUri(index);
+    await NativeControls.updateFile(identifier, index, uri).catch(() => undefined);
+  };
   const onImageAction = useEffectEvent((action: NativeImageAction) => {
     if (action.identifier !== identifier || presented.kind !== "image") return;
     const { index, type } = action;
@@ -98,7 +106,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       case "open-thread":
         return onOpenThread?.(item);
       case "reload":
-        return props.onReloadImage?.(index);
+        return void loadAgain(index);
       case "marked-up": {
         const { uri, name, mimeType, sizeBytes } = action;
         const dispose = () => void removeTemporaryCapture(uri);
@@ -198,5 +206,12 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
 
 /** Shows images, PDFs and documents full screen in the native viewer (Android: FilePreviewModal.android.tsx). */
 export function FilePreviewModal(props: FilePreviewModalProps) {
-  return <FilePreviewSession {...props} progressiveGallery Viewer={NativeFilePreview} />;
+  return (
+    <FilePreviewSession
+      {...props}
+      progressiveGallery
+      asksForEachImage={supportsImagePreviewActions}
+      Viewer={NativeFilePreview}
+    />
+  );
 }

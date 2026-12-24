@@ -35,6 +35,8 @@ import type {
 interface FilePreviewSessionOptions {
   /** Opens before every image resolves; the viewer takes later URLs as they arrive. */
   readonly progressiveGallery: boolean;
+  /** The viewer reports each image that it wants, so only the selected one resolves at the start. */
+  readonly asksForEachImage?: boolean;
   readonly Viewer: ComponentType<FilePreviewViewerProps>;
 }
 
@@ -125,7 +127,7 @@ function ResolvedFilePreview(
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const gt = useGT();
-  const { progressiveGallery, Viewer } = props;
+  const { progressiveGallery, asksForEachImage = false, Viewer } = props;
   // Freeze the group at opening; streaming messages and URL refreshes must not reopen the viewer.
   const [items] = useState(() => filePreviewGallery(props.source, []));
   const selectedKey = filePreviewKey(props.source);
@@ -139,17 +141,11 @@ function ResolvedFilePreview(
     else Dialog.alert(gt`Could not open preview`, error.fallbackMessage);
     props.onRequestClose();
   });
-  const onReloadImage = (index: number) => {
+  const loadImageUri = async (index: number) => {
     const item = items[index];
-    if (!item || !("resource" in item)) return;
-    void refreshAssetUrl(item.environmentId, item.resource).then(
-      (url) => {
-        if (!url) return;
-        const uri = url + (item.srcFragment ?? "");
-        setUris((current) => current.map((value, at) => (at === index ? uri : value)));
-      },
-      () => undefined,
-    );
+    if (!item || !("resource" in item)) return null;
+    const resolved = await resolvePreviewUri(item, new AbortController().signal).catch(() => null);
+    return resolved?.uri ?? null;
   };
   // Resolves once per presentation and holds local file leases until it closes.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- resolves preview files and holds their local file leases until the preview closes
@@ -160,6 +156,7 @@ function ResolvedFilePreview(
       setUris((current) => current.map((value, at) => (at === index ? uri : value)));
     items.forEach((item, index) => {
       if ("uri" in item) return;
+      if (asksForEachImage && "resource" in item && index !== selectedIndex) return;
       void resolvePreviewUri(item, controller.signal).then(
         (resolved) => {
           if (controller.signal.aborted) return resolved?.dispose?.();
@@ -185,7 +182,7 @@ function ResolvedFilePreview(
       controller.abort();
       for (const dispose of leases) dispose();
     };
-  }, [items, selectedIndex]);
+  }, [items, selectedIndex, asksForEachImage]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     // A viewer that resets image gestures when its sources change waits for every image.
@@ -206,7 +203,7 @@ function ResolvedFilePreview(
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
         imageActions={props.imageActions}
-        onReloadImage={onReloadImage}
+        loadImageUri={loadImageUri}
         onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
       />
@@ -306,6 +303,7 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
       source={source}
       onRequestClose={props.onRequestClose}
       progressiveGallery={props.progressiveGallery}
+      asksForEachImage={props.asksForEachImage === true}
       Viewer={props.Viewer}
       onAttachFile={props.onAttachFile}
       imageActions={props.imageActions}

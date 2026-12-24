@@ -39,6 +39,8 @@ final class CoCodeNativeImageViewer: NSObject {
   /// Pages showing their decoded original; only the current page and its neighbours keep one.
   private var decoded: Set<Int> = []
   private var awaitingRetry: Set<Int> = []
+  /// Pages that asked JavaScript for their URL, which it resolves only for the pages near the open one.
+  private var asked: Set<Int> = []
   private var supportsMarkup: Set<Int> = []
   private var markup: CoCodeNativeImageMarkup?
   private var controller: CoCodeImageViewerController?
@@ -87,7 +89,7 @@ final class CoCodeNativeImageViewer: NSObject {
   func update(index: Int, url: URL?) {
     guard !finished, files.indices.contains(index), files[index] == nil else { return }
     guard let url else {
-      if urls[index] == nil { fail(index, retryable: false) }
+      if urls[index] == nil { fail(index, retryable: asked.contains(index)) }
       return
     }
     urls[index] = url
@@ -179,7 +181,11 @@ final class CoCodeNativeImageViewer: NSObject {
   private func load(_ index: Int) {
     guard !finished, isNearCurrent(index), !awaitingRetry.contains(index) else { return }
     controller?.setLoading(at: index)
-    guard files[index] == nil, loads[index] == nil, let url = urls[index] else { return }
+    guard files[index] == nil, loads[index] == nil else { return }
+    guard let url = urls[index] else {
+      if asked.insert(index).inserted { onAction(index, .reload) }
+      return
+    }
     let title = titles[index]
     loads[index] = Task { @MainActor [self] in
       defer {

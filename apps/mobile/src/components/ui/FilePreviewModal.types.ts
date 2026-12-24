@@ -77,7 +77,7 @@ export interface FilePreviewViewerProps {
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;
   readonly imageActions?: ImagePreviewActions | undefined;
-  readonly onReloadImage?: (index: number) => void;
+  readonly loadImageUri?: (index: number) => Promise<string | null>;
   /** Called once the viewer hands its file to a native presentation, with a check for its close. */
   readonly onPresent?: (isFinished: () => boolean) => void;
 }

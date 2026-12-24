@@ -190,6 +190,30 @@ func opensOnlyNearOriginals() async {
   _ = OriginalServer.takeAsked()
 }
 
+@MainActor
+func asksOnlyForNearLinks() async {
+  func address(_ index: Int) -> URL? { URL(string: "https://originals.test/\(index)") }
+  let probe = ViewerProbe(urls: (0..<60).map { $0 == 30 ? address($0) : nil }, at: 30)
+  await probe.viewer.settle()
+  check(probe.actions.sorted(), ["reload 29", "reload 31"], "60 pictures ask for the links of the two neighbours")
+
+  probe.viewer.update(index: 31, url: address(31))
+  probe.viewer.turn(to: 31)
+  await probe.viewer.settle()
+  check(probe.viewer.downloadedPages, [30, 31], "a link that comes later loads its picture")
+  check(probe.actions.sorted(), ["reload 29", "reload 31", "reload 32"], "the next page asks for one more link")
+
+  probe.viewer.update(index: 32, url: nil)
+  probe.viewer.turn(to: 32)
+  probe.viewer.screen.onRetry(32)
+  check(probe.actions.filter { $0 == "reload 32" }.count, 2, "Try Again asks for a link that did not come")
+  probe.viewer.update(index: 32, url: address(32))
+  await probe.viewer.settle()
+  check(probe.viewer.downloadedPages, [30, 31, 32], "the second answer loads the picture")
+  await probe.close()
+  _ = OriginalServer.takeAsked()
+}
+
 func leavesNoPartOfACancelledDownload() async {
   guard let stalled = URL(string: "https://originals.test/0?stalled") else { fatalError("Bad link") }
   let downloads = { temporaryFiles("CFNetworkDownload").union(temporaryFiles("cocode-preview")) }
@@ -517,6 +541,7 @@ func runTests() async {
   await givesTheCopyOfTheFirstSaveOnce()
   await leavesTheEditingModelOut()
   await opensOnlyNearOriginals()
+  await asksOnlyForNearLinks()
   await leavesNoPartOfACancelledDownload()
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()

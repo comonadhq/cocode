@@ -261,13 +261,14 @@ it.each([
   },
 );
 
-it("gives the viewer a new link for the one image that a person loads again", async () => {
+it("resolves only the images that the viewer wants, and again after a failure", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  let signature = 0;
-  harness.refreshAssetUrl.mockImplementation(
-    async (_environmentId, resource) =>
-      `https://signed.test/${resource.url.split("/").pop()}?${++signature}`,
-  );
+  const asked: string[] = [];
+  let isOffline = false;
+  harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
+    asked.push(resource.url);
+    return isOffline ? null : `${resource.url}?${asked.length}`;
+  });
   const selected = image("https://github.com/b.png");
   const gallery = [image("https://github.com/a.png"), selected, image("https://github.com/c.png")];
   const root = createRoot(document.createElement("div"));
@@ -276,11 +277,28 @@ it("gives the viewer a new link for the one image that a person loads again", as
       <IosFilePreviewModal source={{ ...selected, gallery }} onRequestClose={() => {}} />,
     ),
   );
+  const want = (index: number) =>
+    act(async () =>
+      harness.native.act({ identifier: harness.native.opened, index, type: "reload" }),
+    );
+  expect(asked.splice(0)).toEqual(["https://github.com/b.png"]);
   harness.native.linked.length = 0;
 
-  const identifier = harness.native.opened;
-  await act(async () => harness.native.act({ identifier, index: 2, type: "reload" }));
-  expect(harness.native.linked).toEqual([[2, "https://signed.test/c.png?4"]]);
+  isOffline = true;
+  await want(2);
+  await want(2);
+  expect(harness.native.linked.splice(0)).toEqual([
+    [2, null],
+    [2, null],
+  ]);
+  isOffline = false;
+  await want(2);
+  await want(1);
+  expect(harness.native.linked).toEqual([
+    [2, "https://github.com/c.png?3"],
+    [1, "https://github.com/b.png?4"],
+  ]);
+  expect(asked).not.toContain("https://github.com/a.png");
 
   await act(async () => root.unmount());
 });
