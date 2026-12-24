@@ -14,6 +14,7 @@ final class OriginalServer: URLProtocol {
   }
   private static let lock = NSLock()
   private static var asked: [Int] = []
+  static let halfSent = AsyncStream.makeStream(of: Void.self)
 
   static func takeAsked() -> [Int] {
     lock.withLock {
@@ -31,6 +32,11 @@ final class OriginalServer: URLProtocol {
     else { return }
     Self.lock.withLock { Self.asked.append(page) }
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    guard url.query != "stalled" else {
+      client?.urlProtocol(self, didLoad: Self.picture.prefix(20))
+      Self.halfSent.continuation.yield()
+      return
+    }
     client?.urlProtocol(self, didLoad: Self.picture)
     client?.urlProtocolDidFinishLoading(self)
   }
@@ -157,6 +163,17 @@ func opensOnlyNearOriginals() async {
   check(probe.viewer.downloadedPages, [9, 10, 11, 29, 30, 31, 32],
         "a page that was left and reached again during its download still loads")
   _ = OriginalServer.takeAsked()
+}
+
+func leavesNoPartOfACancelledDownload() async {
+  guard let stalled = URL(string: "https://originals.test/0?stalled") else { fatalError("Bad link") }
+  let downloads = { temporaryFiles("CFNetworkDownload").union(temporaryFiles("cocode-preview")) }
+  let before = downloads()
+  let load = Task { try await CoCodeNativeFilePresentation.prepareFile(url: stalled, title: "a.png") }
+  for await _ in OriginalServer.halfSent.stream { break }
+  load.cancel()
+  _ = await load.result
+  check(downloads().subtracting(before), [], "a cancelled download leaves no file")
 }
 
 @MainActor
@@ -433,6 +450,7 @@ func runTests() async {
   await givesTheCopyOfTheFirstSaveOnce()
   await leavesTheEditingModelOut()
   await opensOnlyNearOriginals()
+  await leavesNoPartOfACancelledDownload()
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()
   await offersOnlyTheGivenActions()

@@ -25,6 +25,47 @@ private final class FilePreviewController: QLPreviewController {
   }
 }
 
+// A cancelled URLSession download can leave its partial file on the disk, so this writes into the caller's own file.
+private final class CoCodeFileDownload: NSObject, URLSessionDataDelegate {
+  private let output: FileHandle
+  private let mimeType: AsyncThrowingStream<String?, Error>.Continuation
+
+  private init(output: FileHandle, mimeType: AsyncThrowingStream<String?, Error>.Continuation) {
+    self.output = output
+    self.mimeType = mimeType
+  }
+
+  static func run(_ url: URL, to destination: URL) async throws -> String? {
+    try Data().write(to: destination)
+    let (mimeTypes, mimeType) = AsyncThrowingStream.makeStream(of: String?.self)
+    let task = URLSession.shared.dataTask(with: url)
+    task.delegate = CoCodeFileDownload(output: try FileHandle(forWritingTo: destination), mimeType: mimeType)
+    mimeType.onTermination = { _ in task.cancel() }
+    task.resume()
+    for try await mimeType in mimeTypes { return mimeType }
+    throw CancellationError()
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                  didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+    if let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) { return .allow }
+    mimeType.finish(throwing: URLError(.badServerResponse))
+    return .cancel
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    do { try output.write(contentsOf: data) } catch { mimeType.finish(throwing: error) }
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                  willCacheResponse proposedResponse: CachedURLResponse) async -> CachedURLResponse? { nil }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if error == nil { mimeType.yield(task.response?.mimeType) }
+    mimeType.finish(throwing: error)
+  }
+}
+
 /// A load faster than this zooms straight from the thumbnail without a spinner.
 private let spinnerDelayNanoseconds: UInt64 = 250_000_000
 
@@ -218,12 +259,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
       return url.absoluteString.lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
     }
     guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
-    let (temporaryFile, response) = try await URLSession.shared.download(from: url)
-    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    try FileManager.default.moveItem(at: temporaryFile, to: destination)
-    return response.mimeType
+    return try await CoCodeFileDownload.run(url, to: destination)
   }
 
   /// Copy original bytes so preview and sharing do not mutate a draft or workspace file.
