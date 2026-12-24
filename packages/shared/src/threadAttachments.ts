@@ -12,11 +12,14 @@ import type {
 import type {
   RemovedThreadAttachment,
   ThreadAttachment,
+  ThreadAttachmentKind,
 } from "@cocode/contracts/threadAttachments";
 import { sha256 } from "@noble/hashes/sha2";
 import * as Hex from "effect/encoding/Hex";
 import * as Predicate from "effect/Predicate";
 
+import { resolveCoCodeMcpToolId } from "./cocodeMcpToolPresentation.ts";
+import { HTML_RENDER_TOOL_NAME } from "./htmlRender.ts";
 import { viewedImagePreviewPath } from "./mediaPreview.ts";
 import {
   base64DecodedLength,
@@ -24,6 +27,7 @@ import {
   omitSavedScreenshotPath,
   omitToolOutputFile,
   omitToolOutputImageData,
+  OPENCODE_CODE_MODE_TOOL_NAME,
   previewRecordingIdFromToolItem,
   savedScreenshotPath,
   toolOutputImages,
@@ -149,6 +153,18 @@ function toolFiles(item: ToolRecord): ReadonlyArray<StoredAttachment> {
           },
         ]),
   ];
+}
+
+export function attachmentKindFromToolName(toolName: string | null): ThreadAttachmentKind | null {
+  if (toolName === null || toolName === OPENCODE_CODE_MODE_TOOL_NAME) return null;
+  switch (resolveCoCodeMcpToolId(toolName)) {
+    case HTML_RENDER_TOOL_NAME:
+      return "page";
+    case "preview_recording_stop":
+      return "video";
+    default:
+      return "image";
+  }
 }
 
 function filesOf(record: AttachmentRecord): ReadonlyArray<StoredAttachment> {
