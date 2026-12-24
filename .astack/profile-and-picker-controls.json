@@ -9,6 +9,7 @@
     "packages/client-runtime/src/relay/managedRelayState.test.ts",
     "packages/client-runtime/src/googleSignIn.test.ts",
     "apps/mobile/src/features/cloud/CloudAuthProvider.test.ts",
+    "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
     ".astack/model-picker.check.mjs"
   ],
   "links": [
@@ -37,8 +38,19 @@
       "controls": ["profile-unregister-token"]
     },
     {
+      "criterion": "PROFILE-UNREGISTER-REPEAT",
+      "controls": ["profile-unregister-repeat"]
+    },
+    {
       "criterion": "PICKER-LIST-KEEPS-HALF",
       "controls": ["picker-list-keeps-half"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-device-ready",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
     }
   ]
 }

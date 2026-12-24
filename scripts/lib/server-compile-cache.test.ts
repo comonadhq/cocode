@@ -83,10 +83,10 @@ it.each(["app", "server"])(
       );
       NodeFS.writeFileSync(
         NodePath.join(producer, `${archive}.asar/apps/server/dist/server-fixture.mjs`),
-        "export { answer } from './server-shared.mjs';",
+        "export { answer } from './server-a-shared.mjs';",
       );
       NodeFS.writeFileSync(
-        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-shared.mjs`),
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-a-shared.mjs`),
         "export const answer = 43;",
       );
       run(
@@ -103,7 +103,7 @@ it.each(["app", "server"])(
         const first = consume("first-user");
         expect(first).toMatch(/binCli-fixture\.mjs was accepted/);
         expect(first).toMatch(/server-fixture\.mjs was accepted/);
-        expect(first).toMatch(/server-shared\.mjs was accepted/);
+        expect(first).toMatch(/server-a-shared\.mjs was accepted/);
 
         const server = NodePath.join(root, "first-user", "server");
         const install = NodePath.join(server, NodeFS.readdirSync(server)[0]!);

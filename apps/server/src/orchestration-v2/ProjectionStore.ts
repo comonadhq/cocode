@@ -133,7 +133,7 @@ import {
 } from "@cocode/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@cocode/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@cocode/shared/turnFoldReplies";
-import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { isThreadAttachmentId, threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -903,6 +903,16 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadAttachmentIds: (
     threadId: ThreadId,
     options?: { readonly includeShownByLiveFork?: boolean },
+  ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  /** The given files that a thread must copy before it can hold them. See ADR 0004 D15. */
+  readonly getForeignAttachmentIds: (
+    threadId: ThreadId,
+    attachmentIds: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  /** The given files that another live thread, or a live fork of a deleted one, still shows. */
+  readonly getAttachmentIdsShownElsewhere: (
+    threadId: ThreadId,
+    attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   /** Deletion keeps a thread's history through the last run a live fork shows. */
   readonly isRunShownByLiveFork: (
@@ -10407,6 +10417,98 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
 
+    // Only a thread that asked a question has answers, so their threads bound the item search.
+    const otherAttachmentHolders = (threadId: ThreadId, attachmentIds: ReadonlyArray<string>) =>
+      sql<{
+        readonly id: string;
+        readonly thread_id: ThreadId;
+        readonly deleted_at: string | null;
+        readonly run_ordinal: number;
+      }>`
+        WITH held(thread_id, run_id, id) AS (
+          SELECT message.thread_id, message.run_id, json_extract(attachment.value, '$.id')
+          FROM orchestration_v2_projection_messages AS message,
+            json_each(
+              CASE WHEN json_valid(message.payload_json) THEN message.payload_json END,
+              '$.attachments'
+            ) AS attachment
+          WHERE instr(message.payload_json, '"attachments":[{') > 0
+          UNION
+          SELECT item.thread_id, item.run_id, json_extract(attachment.value, '$.id')
+          FROM (
+            SELECT DISTINCT thread_id FROM orchestration_v2_projection_runtime_requests
+            WHERE kind = 'user_input'
+          ) AS asked
+          CROSS JOIN orchestration_v2_projection_turn_items AS item
+            ON item.thread_id = asked.thread_id AND item.type = 'user_input_request',
+            json_each(
+              CASE WHEN json_valid(item.payload_json) THEN item.payload_json END,
+              '$.questionAnswer.attachmentsByQuestionId'
+            ) AS question,
+            json_each(question.value) AS attachment
+          UNION
+          SELECT thread.thread_id, NULL, json_extract(attachment.value, '$.id')
+          FROM orchestration_v2_projection_threads AS thread,
+            json_each(
+              CASE WHEN json_valid(thread.payload_json) THEN thread.payload_json END,
+              '$.guestShare.messages'
+            ) AS message,
+            json_each(message.value, '$.attachments') AS attachment
+          WHERE thread.deleted_at IS NULL
+            AND instr(thread.payload_json, '"attachments":[{') > 0
+        )
+        SELECT held.id, held.thread_id, thread.deleted_at,
+          COALESCE(run.ordinal, -1) AS run_ordinal
+        FROM held
+        JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
+        LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = held.run_id
+        WHERE held.thread_id <> ${threadId}
+          AND held.id IN (SELECT value FROM json_each(${encodeIdList([...attachmentIds])}))
+      `;
+
+    const getForeignAttachmentIds: ProjectionStoreV2Shape["getForeignAttachmentIds"] = Effect.fn(
+      "ProjectionStore.getForeignAttachmentIds",
+    )(
+      function* (threadId, attachmentIds) {
+        if (attachmentIds.length === 0) return [];
+        const holders = yield* otherAttachmentHolders(threadId, attachmentIds);
+        const heldElsewhere = new Set(holders.map(({ id }) => id));
+        const unsure = attachmentIds.filter(
+          (id) => heldElsewhere.has(id) || !isThreadAttachmentId(threadId, id),
+        );
+        if (unsure.length === 0) return [];
+        const own = new Set(
+          yield* getThreadAttachmentIds(threadId, { includeShownByLiveFork: true }),
+        );
+        return unsure.filter((id) => !own.has(id));
+      },
+      (effect, threadId) =>
+        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
+
+    const getAttachmentIdsShownElsewhere: ProjectionStoreV2Shape["getAttachmentIdsShownElsewhere"] =
+      Effect.fn("ProjectionStore.getAttachmentIdsShownElsewhere")(
+        function* (threadId, attachmentIds) {
+          if (attachmentIds.length === 0) return [];
+          const shown = yield* Effect.filter(
+            yield* otherAttachmentHolders(threadId, attachmentIds),
+            (holder) =>
+              holder.deleted_at === null
+                ? Effect.succeed(true)
+                : lastRunsShownByLiveForks(holder.thread_id, holder.thread_id).pipe(
+                    Effect.map(
+                      ({ with_fork }) => with_fork !== null && holder.run_ordinal <= with_fork,
+                    ),
+                  ),
+          );
+          return [...new Set(shown.map(({ id }) => id))];
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+          ),
+      );
+
     const getMessagesById = Effect.fn("ProjectionStore.getMessagesById")(
       function* (threadId: ThreadId, messageIds: ReadonlyArray<MessageId>) {
         if (messageIds.length === 0)
@@ -15010,6 +15112,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
+      getForeignAttachmentIds: readOnReader(getForeignAttachmentIds),
+      getAttachmentIdsShownElsewhere: readOnReader(getAttachmentIdsShownElsewhere),
       isRunShownByLiveFork: readOnReader(isRunShownByLiveFork),
     } satisfies ProjectionStoreV2Shape;
   }),

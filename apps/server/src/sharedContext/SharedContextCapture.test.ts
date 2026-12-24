@@ -14,6 +14,7 @@ import {
 import {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEventJson,
+  type OrchestrationV2TurnItem,
 } from "@cocode/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import {
@@ -78,6 +79,9 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
+import { capToolItemForStorage } from "../orchestration-v2/toolItemStorage.ts";
+import { boundFileChangeForStorage } from "../orchestration-v2/WireProjection.ts";
+import { boundAntigravityToolText } from "../provider/acp/AntigravityProtocol.ts";
 
 const accountId = AccountId.make("capture-account");
 const bindingId = BindingId.make("capture-binding");
@@ -590,6 +594,36 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const threadCreated = (title: string, instanceId: ProviderInstanceId, now: DateTime.Utc) => ({
+  id: EventId.make(`${title}-thread`),
+  type: "thread.created" as const,
+  threadId,
+  occurredAt: now,
+  payload: OrchestrationV2AppThread.make({
+    createdBy: "user",
+    creationSource: "web",
+    id: threadId,
+    projectId,
+    title,
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model: "fixture" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    deletedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+  }),
+});
+
 it.effect(
   "queues no picture bytes from committed, native, interrupted or notification text [control:sc-capture-no-pictures]",
   () =>
@@ -634,35 +668,7 @@ it.effect(
       });
       yield* sink.write({
         events: [
-          {
-            id: EventId.make("picture-thread"),
-            type: "thread.created",
-            threadId,
-            occurredAt: now,
-            payload: OrchestrationV2AppThread.make({
-              createdBy: "user",
-              creationSource: "web",
-              id: threadId,
-              projectId,
-              title: "Pictures",
-              providerInstanceId: instanceId,
-              modelSelection: { instanceId, model: "fixture" },
-              runtimeMode: "full-access",
-              interactionMode: "default",
-              branch: null,
-              worktreePath: null,
-              activeProviderThreadId: null,
-              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-              forkedFrom: null,
-              createdAt: now,
-              updatedAt: now,
-              archivedAt: null,
-              deletedAt: null,
-              settledOverride: null,
-              settledAt: null,
-              lastVisitedAt: null,
-            }),
-          },
+          threadCreated("Pictures", instanceId, now),
           screenshot("committed", "completed"),
           screenshot("interrupted", "running"),
           {
@@ -725,6 +731,131 @@ it.effect(
       }
       expect(archived.filter((text) => text.includes("iVBORw0KGgo"))).toEqual([]);
     }).pipe(Effect.provide(testLayer)),
+);
+
+const keyLabel = "PRIVATE KEY";
+const keyPart = "FixtureKeyLine9+";
+const keyLines = [
+  `-----BEGIN ${keyLabel}-----`,
+  ...Array.from({ length: 7 }, () => keyPart.repeat(4)),
+  `-----END ${keyLabel}-----`,
+];
+const shortKey = keyLines.join("\n");
+const numberedKey = keyLines.map((line, index) => `${index + 20}\t${line}`).join("\n");
+const logText = (length: number) => "log line\n".repeat(length).slice(-length);
+const keyCutAt = (cut: number, length: number, key = shortKey) =>
+  `${logText(cut - Math.floor(key.length / 2))}${key}\n${logText(length)}`.slice(0, length);
+const longOutput = 200_000;
+const keptEnd = (128 * 1024 - 64) / 2;
+const toolItem = (now: DateTime.Utc) => ({
+  id: TurnItemId.make("cut-item"),
+  threadId,
+  runId: null,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: 1,
+  status: "completed" as const,
+  title: null,
+  startedAt: now,
+  completedAt: now,
+  updatedAt: now,
+});
+const commandItem = (output: string) => (now: DateTime.Utc) =>
+  capToolItemForStorage({
+    ...toolItem(now),
+    type: "command_execution",
+    input: "print",
+    output,
+    exitCode: 0,
+  });
+const cutTexts: ReadonlyArray<
+  readonly [name: string, item: (now: DateTime.Utc) => OrchestrationV2TurnItem]
+> = [
+  ["the first part of a command output", commandItem(keyCutAt(keptEnd, longOutput))],
+  ["the last part of a command output", commandItem(keyCutAt(longOutput - keptEnd, longOutput))],
+  ["the first part of numbered lines", commandItem(keyCutAt(keptEnd, longOutput, numberedKey))],
+  [
+    "the last part of numbered lines",
+    commandItem(keyCutAt(longOutput - keptEnd, longOutput, numberedKey)),
+  ],
+  [
+    "an Antigravity tool result",
+    (now) => ({
+      ...toolItem(now),
+      type: "dynamic_tool",
+      toolName: "view_file",
+      input: {},
+      output: { text: boundAntigravityToolText(keyCutAt(longOutput - 8_000, longOutput)) },
+    }),
+  ],
+  [
+    "an Antigravity result with numbered lines",
+    (now) => ({
+      ...toolItem(now),
+      type: "dynamic_tool",
+      toolName: "view_file",
+      input: {},
+      output: {
+        text: boundAntigravityToolText(keyCutAt(longOutput - 8_000, longOutput, numberedKey)),
+      },
+    }),
+  ],
+  [
+    "a large file change",
+    (now) =>
+      boundFileChangeForStorage({
+        ...toolItem(now),
+        type: "file_change",
+        fileName: "certs/server.pem",
+        diffStr: keyCutAt(32 * 1024 - 64, longOutput),
+      }),
+  ],
+];
+
+const queuedTextOf = Effect.fn("test.queuedTextOf")(function* (
+  item: (now: DateTime.Utc) => OrchestrationV2TurnItem,
+) {
+  const store = yield* initialize;
+  const sink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* sink.write({
+    events: [
+      threadCreated("Cut texts", ProviderInstanceId.make("cut-provider"), now),
+      {
+        id: EventId.make("cut-item-event"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        driver: ProviderDriverKind.make("claude"),
+        payload: item(now),
+      },
+    ],
+  });
+  yield* captureOnce;
+  return (yield* store.pendingUploads({ accountId, limit: 20 })).map(decodePendingText).join("\n");
+});
+
+it.effect.each(cutTexts)(
+  "queues no line of a private key that was cut in %s [control:sc-capture-cut-key]",
+  ([_name, item]) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      expect(JSON.stringify(item(now))).toContain(keyPart);
+      const queued = yield* queuedTextOf(item);
+      expect(queued).toContain("log line");
+      expect(queued).not.toContain(keyPart);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("queues a cut command output with no key as it is [control:sc-capture-long-output]", () =>
+  Effect.gen(function* () {
+    const item = commandItem(logText(longOutput))(yield* DateTime.now);
+    const kept = item.type === "command_execution" ? item.output : undefined;
+    expect(yield* queuedTextOf(() => item)).toContain(JSON.stringify(kept));
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(

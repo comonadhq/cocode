@@ -72,6 +72,9 @@ try {
     [secretBinding]: redacted(keys.privateKey),
     CloudMintKeyPair_publicKey: keys.publicKey,
     ApnsDeliveryJobSigningSecret_text: redacted(NodeCrypto.randomBytes(32).toString("base64url")),
+    ManagedEndpointConnectorTokenKey_text: redacted(
+      NodeCrypto.randomBytes(32).toString("base64url"),
+    ),
     ManagedEndpointZone_name: "tunnel.example.com",
     RelayApiZone_zoneId: "0".repeat(32),
     ALCHEMY_CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),

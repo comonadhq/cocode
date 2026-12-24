@@ -50,6 +50,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Deferred from "effect/Deferred";
@@ -194,11 +195,11 @@ const link = Effect.gen(function* () {
     new TextEncoder().encode("fixture-credential"),
   );
 });
-const captured = Effect.gen(function* () {
+const capturedText = Effect.fn("test.capturedText")(function* (text: string) {
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
   const digests = yield* Digest.Digest;
-  const body = maskCredentials("password=secret\n", { detectors: [], marks: [] });
+  const body = maskCredentials(text, { detectors: [], marks: [] });
   const bytes = new TextEncoder().encode(body.text);
   const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   return {
@@ -227,6 +228,7 @@ const captured = Effect.gen(function* () {
     }),
   };
 });
+const captured = capturedText("password=secret\n");
 
 it.effect(
   "retries a lost publication with one immutable logical batch after reconciling [control:sc-reconcile-queued-classes]",
@@ -2682,6 +2684,111 @@ it.effect.each([
           (partition) => partition.kind === "active" && partition.mode,
         ),
       ).toEqual(["current"]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "publishes a password before a private key and rejects only a stored text that changed [control:sc-upload-stable-mask]",
+  () => {
+    const stagedTexts = new Map<string, string>();
+    const publishedUnits: string[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/chunks")) {
+        const chunk = staged(request.body);
+        const bytes = Result.getOrThrow(Base64.decode(chunk.base64));
+        stagedTexts.set(chunk.manifest.sourceUnitId, new TextDecoder().decode(bytes));
+        return Promise.resolve(Response.json({ staged: true }));
+      }
+      if (request.path.endsWith("/publications")) {
+        const { batch } = publication(request.body);
+        if (batch._tag !== "captured")
+          return Promise.reject(new Error("Expected captured fixture publication"));
+        for (const item of batch.items) publishedUnits.push(item.sourceUnitId);
+        return Promise.resolve(
+          Response.json({
+            accountRevision: 3,
+            replayed: false,
+            items: batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      if (!request.path.endsWith("/binding"))
+        return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 2,
+          headChangeId: "change-two",
+        }),
+      );
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const label = "PRIVATE KEY";
+      const key = `-----BEGIN ${label}-----\nMIIFixtureOnly9+\n-----END ${label}-----`;
+      const unit = yield* capturedText(`password: ${key}x`);
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities: [
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("local-project"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "local-project",
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      const changed = {
+        ...unit,
+        manifest: manifest({ ...unit.manifest, sourceUnitId: "a-changed-text" }),
+      };
+      yield* store.commitCapture({ throughSequence: 1, units: [changed, unit], gaps: [] });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE shared_context_outbox SET masked_text = 'password=longer-secret'
+        WHERE item_id = 'a-changed-text'`;
+
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(publishedUnits).toEqual(["source-one"]);
+      expect([...stagedTexts]).toEqual([["source-one", `password: ${"*".repeat(key.length + 1)}`]]);
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
+        pending: 0,
+        held: [],
+        rejected: 1,
+        rejectedReasons: [{ reason: "integrity-mismatch", count: 1 }],
+      });
     }).pipe(Effect.provide(layer));
   },
 );

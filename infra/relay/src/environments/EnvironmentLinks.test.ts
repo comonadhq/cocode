@@ -10,6 +10,7 @@ import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import {
   relayEnvironmentLinks,
   relayManagedEndpointAllocations,
+  relayManagedTunnelLimits,
   relayScAccountHeads,
   relayScProjectLinks,
 } from "../persistence/schema.ts";
@@ -65,6 +66,51 @@ describe("EnvironmentLinks", () => {
       ),
     );
   });
+
+  it.effect(
+    "[control:tunnel-limit-of-account] lists the active environments of an account with its own tunnel limit",
+    () =>
+      Effect.gen(function* () {
+        const at = "2026-12-01T00:00:00.000Z";
+        const link = (userId: string, environmentId: string, revokedAt: string | null = null) => ({
+          userId,
+          environmentId,
+          environmentPublicKey: "key-1",
+          endpointHttpBaseUrl: "https://environment.test",
+          endpointWsBaseUrl: "wss://environment.test",
+          endpointProviderKind: "cloudflare_tunnel",
+          revokedAt,
+          createdAt: at,
+          updatedAt: at,
+        });
+        const db = yield* RelayDb.RelayDb;
+        yield* db
+          .insert(relayEnvironmentLinks)
+          .values([
+            link("raised", "studio"),
+            link("raised", "laptop"),
+            link("raised", "sold", at),
+            link("default", "desktop"),
+          ]);
+        yield* db.insert(relayManagedTunnelLimits).values([
+          { userId: "raised", maxTunnels: 10, createdAt: at, updatedAt: at },
+          { userId: "raised-and-empty", maxTunnels: 5, createdAt: at, updatedAt: at },
+        ]);
+        const links = yield* EnvironmentLinks.EnvironmentLinks;
+        const listed = Effect.fnUntraced(function* (userId: string) {
+          const { environments, maxTunnels } = yield* links.listForUser({ userId });
+          return { maxTunnels, ids: environments.map((row) => row.environmentId).toSorted() };
+        });
+
+        expect(yield* listed("raised")).toEqual({ maxTunnels: 10, ids: ["laptop", "studio"] });
+        expect(yield* listed("default")).toEqual({ maxTunnels: 3, ids: ["desktop"] });
+        expect(yield* listed("raised-and-empty")).toEqual({ maxTunnels: 5, ids: [] });
+      }).pipe(
+        Effect.provide(
+          EnvironmentLinks.layer.pipe(Layer.provideMerge(PgliteRelayDb.layerMigrated)),
+        ),
+      ),
+  );
 
   it.effect("prunes old revoked links that no tunnel teardown or shared context refers to", () =>
     Effect.gen(function* () {

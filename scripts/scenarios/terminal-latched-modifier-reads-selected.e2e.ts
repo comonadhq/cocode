@@ -21,7 +21,7 @@ test(
       environmentId(`http://${MOBILE.host}:${MOBILE.serverPort}`),
     );
     await device.openLink(`cocode-dev://threads/${environment}/${threadId}/terminal`, {
-      app: "com.cocode.cocode.dev",
+      app: MOBILE.appId,
     });
     await device.alert("accept").catch(() => {});
 

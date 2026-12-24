@@ -65,13 +65,18 @@ export const MenuView = ({
   actions,
   onPressAction,
 }: {
-  readonly actions: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  readonly actions: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly attributes?: { readonly disabled?: boolean };
+  }>;
   readonly onPressAction: (event: { readonly nativeEvent: { readonly event: string } }) => void;
 }) =>
-  actions.map(({ id, title }) =>
+  actions.map(({ id, title, attributes }) =>
     createElement(Pressable, {
       key: id,
       accessibilityLabel: title,
+      disabled: attributes?.disabled ?? false,
       onPress: () => onPressAction({ nativeEvent: { event: id } }),
     }),
   );

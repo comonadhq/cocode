@@ -238,6 +238,7 @@ function ConnectSections({
           />
           <PhonesSection
             listing={connect.phones}
+            identity={identity}
             thisPhone={connect.thisPhone}
             offline={offline}
             visible={visible}

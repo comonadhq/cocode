@@ -12,6 +12,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   awaitCliNotarization,
+  prepareLinuxExecutable,
   signMacArchiveContents,
   stageRuntimeExternals,
 } from "./build-cli-archive.ts";
@@ -25,15 +26,18 @@ const signedEnv = {
 
 type NotaryReply = { readonly exitCode: number; readonly stdout?: string };
 
-/** Stands in for `xcrun notarytool`, codesign and ditto; records each invocation. */
-function stubSpawner(notary: (subcommand: string) => NotaryReply) {
+/** Stands in for `xcrun notarytool` and the other packaging tools; records each invocation. */
+function stubSpawner(
+  notary: (subcommand: string) => NotaryReply,
+  tool: (argv: ReadonlyArray<string>) => NotaryReply = () => ({ exitCode: 0 }),
+) {
   const calls: Array<ReadonlyArray<string>> = [];
   const spawner = ChildProcessSpawner.make((command) => {
     const argv = ChildProcess.isStandardCommand(command)
       ? [command.command, ...command.args.map(String)]
       : [];
     calls.push(argv);
-    const reply = argv[1] === "notarytool" ? notary(argv[2] ?? "") : { exitCode: 0 };
+    const reply = argv[1] === "notarytool" ? notary(argv[2] ?? "") : tool(argv);
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
@@ -220,6 +224,32 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
       ).pipe(Effect.flip);
       assert.equal(error._tag, "CliArchiveNotarizationRejectedError");
       assert.isTrue(notarySubcommands(stub.calls)[0]?.includes("--wait"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("[control:arm64-page-check] refuses an arm64 program that fails the page check", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const repoRoot = yield* path.fromFileUrl(new URL("..", import.meta.url));
+      const { contentDir, executablePath } = yield* makeContent();
+      const stub = stubSpawner(
+        () => ({ exitCode: 1 }),
+        ([command, flag]) => ({
+          exitCode: 0,
+          stdout:
+            command === "ldd"
+              ? `libatomic.so.1 => ${executablePath} (0x0)`
+              : flag === "-S"
+                ? `libatomic1:arm64: ${executablePath}`
+                : "14.2.0 gcc-14 14.2.0",
+        }),
+      );
+      const error = yield* withStubs(
+        prepareLinuxExecutable({ repoRoot, contentDir, executablePath, arch: "arm64" }),
+        stub,
+      ).pipe(Effect.flip);
+      assert.equal(error._tag, "CliArchiveLinuxArm64PageError");
+      assert.equal(stub.calls.at(-1)?.[0], "patchelf");
     }).pipe(Effect.scoped),
   );
 

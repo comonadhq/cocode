@@ -57,6 +57,7 @@ export function favoriteCatalogModels(
 export function openingRail(input: {
   readonly chosenRail: string | undefined;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly unavailableProviderKeys: ReadonlySet<string>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly selectedProviderKey: string | undefined;
   readonly isProviderLocked: boolean;
@@ -64,7 +65,13 @@ export function openingRail(input: {
   const { chosenRail, providerGroups } = input;
   const hasProvider = (key: string | undefined) =>
     providerGroups.some((group) => group.providerKey === key);
-  if (chosenRail === FAVORITES_SECTION_KEY || hasProvider(chosenRail)) return chosenRail;
+  if (
+    chosenRail !== undefined &&
+    (chosenRail === FAVORITES_SECTION_KEY ||
+      hasProvider(chosenRail) ||
+      input.unavailableProviderKeys.has(chosenRail))
+  )
+    return chosenRail;
   if (
     !input.isProviderLocked &&
     favoriteCatalogModels(providerGroups, input.favoriteKeys).length > 0
@@ -73,13 +80,13 @@ export function openingRail(input: {
   }
   return hasProvider(input.selectedProviderKey)
     ? input.selectedProviderKey
-    : providerGroups[0]?.providerKey;
+    : (providerGroups[0]?.providerKey ?? [...input.unavailableProviderKeys][0]);
 }
 
 export function useOpeningRail(picker: Omit<Parameters<typeof openingRail>[0], "chosenRail">) {
   const [railChoice, setRailChoice] = useState<string>();
   const openRail = openingRail({ ...picker, chosenRail: railChoice });
-  if (railChoice === undefined && openRail !== undefined) setRailChoice(openRail);
+  if (railChoice === undefined && picker.providerGroups.length > 0) setRailChoice(openRail);
   return { rail: openRail ?? FAVORITES_SECTION_KEY, setRailChoice };
 }
 

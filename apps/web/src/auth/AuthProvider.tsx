@@ -23,7 +23,12 @@ import {
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
-import { SignInScreen, type SignInMethod } from "./SignInScreen";
+import {
+  SignInCheckingPage,
+  SignInScreen,
+  SignInUnconfirmedPage,
+  type SignInMethod,
+} from "./SignInScreen";
 import { canStartGoogleSignIn, requiresSignInGate } from "./signInGate";
 import { Dialog, DialogPopup } from "../components/ui/dialog";
 
@@ -128,17 +133,17 @@ function isGatedOrigin(): boolean {
 }
 
 /**
- * Wraps the app on hosted origins: renders nothing until the session is known,
- * then only the sign-in form until signed in. Fails closed without sign-in config.
+ * Fails closed without sign-in config.
  * Mount it inside the account-lifecycle providers so they see sign-out.
  */
 export function HostedSignInGate({ children }: { readonly children: ReactNode }) {
   const auth = useContext(AuthContext);
   const method = useContext(SignInContext);
-  if (typeof window === "undefined" || !isGatedOrigin()) return children;
-  if (!method || !auth.isLoaded) return null;
-  if (!auth.isSignedIn) return <SignInScreen method={method} variant="page" />;
-  return children;
+  if (!method) return null;
+  if (!auth.isLoaded) return <SignInCheckingPage />;
+  if (auth.isSignedIn) return children;
+  if (!auth.authConfirmed) return <SignInUnconfirmedPage recheck={auth.recheck} />;
+  return <SignInScreen method={method} variant="page" />;
 }
 
 export function AuthProvider({

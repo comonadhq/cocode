@@ -7,6 +7,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AppState, Platform } from "react-native";
@@ -972,7 +973,10 @@ export const unregisterAgentAwarenessDeviceForCurrentUser: (
       return;
     }
     yield* deviceRegistrationSendLock.withPermit(
-      unregisterDeviceWithRelay({ deviceId, tokenProvider }),
+      unregisterDeviceWithRelay({ deviceId, tokenProvider }).pipe(
+        Effect.retry({ schedule: Schedule.exponential("1 second"), times: 3 }),
+        Effect.timeout("20 seconds"),
+      ),
     );
   },
   Effect.catch((error) =>

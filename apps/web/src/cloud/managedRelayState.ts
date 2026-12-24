@@ -20,6 +20,7 @@ import {
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
   type RelayHostRequest,
+  type RelayListEnvironmentsResponse,
 } from "@cocode/contracts/relay";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { deadlineAfter, secondTick } from "@cocode/client-runtime/clock";
@@ -68,6 +69,14 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
     execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),
   },
 );
+
+export const removeManagedRelayPhoneCommand = createRuntimeCommand(managedRelayAtomRuntime, {
+  label: "web:managed-relay:remove-phone",
+  scheduler: managedRelayMutationScheduler,
+  concurrency: { mode: "serial", key: (input: { readonly accountId: string }) => input.accountId },
+  execute: (input: Parameters<typeof managedRelayQueryManager.removeDevice>[1], registry) =>
+    managedRelayQueryManager.removeDevice(registry, input),
+});
 
 const muteKey = (accountId: string) => `cocode:host-request-mute-until:${accountId}`;
 const noticeState = Atom.family((accountId: string) =>
@@ -168,8 +177,7 @@ export function useManagedRelayEnvironments() {
   const atom = accountId
     ? managedRelayQueryManager.environmentsAtom(accountId)
     : EMPTY_ENVIRONMENTS_ATOM;
-  const result = useAtomValue(atom);
-  return { ...readManagedRelaySnapshotState(result), accountId };
+  return readManagedRelaySnapshotState(useAtomValue(atom));
 }
 
 export function useManagedRelayAccountLists() {
@@ -201,16 +209,26 @@ export function refreshManagedTunnelUsage() {
   managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
 }
 
+const NO_ENVIRONMENT_LIST_ATOM = Atom.make(
+  AsyncResult.initial<RelayListEnvironmentsResponse>(),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:environment-list:null"));
+
 /** Managed tunnels on this account and its cap. A null count is loading or failed. */
 export function useManagedTunnelUsage() {
-  const environments = useManagedRelayEnvironments();
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const result = useAtomValue(
+    accountId === null
+      ? NO_ENVIRONMENT_LIST_ATOM
+      : managedRelayQueryManager.environmentListAtom(accountId),
+  );
+  const list = AsyncResult.getOrElse(result, () => null);
   const used =
-    environments.accountId === null
-      ? null
-      : (environments.data?.filter(
-          (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
-        ).length ?? null);
-  const loading =
-    environments.accountId !== null && environments.data === null && environments.isPending;
-  return { used, limit: DEFAULT_MANAGED_TUNNEL_LIMIT, loading };
+    list?.environments.filter(
+      (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
+    ).length ?? null;
+  return {
+    used,
+    limit: list?.maxTunnels ?? DEFAULT_MANAGED_TUNNEL_LIMIT,
+    loading: list === null && result.waiting,
+  };
 }

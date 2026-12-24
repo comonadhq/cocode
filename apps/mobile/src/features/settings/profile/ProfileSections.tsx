@@ -7,6 +7,7 @@ import {
 import {
   type AccountIdentity,
   checkedText,
+  type ConfirmText,
   deregisterText,
   environmentFacts,
   joinCommand,
@@ -24,6 +25,7 @@ import {
   PROFILE_LABELS,
   type ProfileLink,
   type RegisteredEnvironment,
+  removePhoneText,
   type SharedContextHint,
   sharedContextText,
   signOutFailedText,
@@ -32,10 +34,10 @@ import {
   type ThisPhone,
 } from "@cocode/client-runtime/relay";
 import {
+  type AtomCommand,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import {
@@ -45,6 +47,7 @@ import {
   type RefObject,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
 } from "react";
 import { AccessibilityInfo, useWindowDimensions, View } from "react-native";
@@ -70,6 +73,7 @@ import {
   deregisterManagedRelayEnvironmentCommand,
   refreshManagedRelayEnvironments,
   refreshManagedRelayPhones,
+  removeManagedRelayPhoneCommand,
 } from "../../cloud/managedRelayState";
 import { useSupabaseAuthClient } from "../../cloud/supabaseAuth";
 import { ConnectionStatusDot } from "../../connection/ConnectionStatusDot";
@@ -247,6 +251,103 @@ function ListingRows<Row>({
   }
 }
 
+function useRemoval<Input>({
+  command,
+  failed,
+  section,
+}: {
+  readonly command: AtomCommand<Input, unknown, unknown>;
+  readonly failed: string;
+  readonly section: RefObject<ComponentRef<typeof View> | null>;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const remove = useAtomCommand(command);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+
+  const run = async (id: string, input: Input) => {
+    setLeavingId(id);
+    const result = await remove(input);
+    setLeavingId(null);
+    if (result._tag === "Success") {
+      moveAccessibilityFocus(section);
+      return;
+    }
+    if (isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    const traceId = findErrorTraceId(error);
+    Dialog.alert(
+      m(failed),
+      errorDisplayMessage(error, m) ?? m(PROFILE_LABELS.page.tryLater),
+      traceId === null
+        ? undefined
+        : [
+            {
+              text: m(PROFILE_LABELS.page.copyTraceId),
+              onPress: () => copyTextWithHaptic(traceId, { target: "connection-trace-id" }),
+            },
+            { text: gt`OK`, style: "cancel" },
+          ],
+    );
+  };
+
+  const ask = (id: string, input: Input, { title, body, confirm }: ConfirmText) =>
+    void Dialog.confirm({
+      title,
+      message: body.join("\n\n"),
+      confirmText: confirm,
+      destructive: true,
+      onConfirm: () => void run(id, input),
+    });
+
+  return { leavingId, ask };
+}
+
+function RemovalMenu({
+  accessibilityLabel,
+  title,
+  busy,
+  disabled,
+  onPress,
+}: {
+  readonly accessibilityLabel: string;
+  readonly title: string;
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <View
+      pointerEvents={disabled ? "none" : "auto"}
+      className="-my-[3px] -mr-[13px] min-h-[44px] min-w-[44px] items-center justify-center"
+    >
+      {busy ? (
+        <AppActivityIndicator colorClassName="accent-icon-muted" />
+      ) : (
+        <Menu
+          actions={[
+            {
+              id: "remove",
+              title,
+              image: "trash",
+              attributes: { destructive: true, disabled },
+            },
+          ]}
+          isAnchoredToRight
+          onPressAction={onPress}
+        >
+          <IconButton
+            accessibilityLabel={accessibilityLabel}
+            icon="ellipsis"
+            disabled={disabled}
+            tintColorClassName="accent-icon-muted"
+          />
+        </Menu>
+      )}
+    </View>
+  );
+}
+
 const DOT_STATES = { up: "connected", down: "offline" } as const;
 
 function MachineMark({ row }: { readonly row: RegisteredEnvironment }) {
@@ -300,34 +401,13 @@ function EnvironmentItem({
         description={facts}
         detail={word}
         accessory={
-          <View
-            pointerEvents={disabled ? "none" : "auto"}
-            className="-my-[3px] -mr-[13px] min-h-[44px] min-w-[44px] items-center justify-center"
-          >
-            {busy ? (
-              <AppActivityIndicator colorClassName="accent-icon-muted" />
-            ) : (
-              <Menu
-                actions={[
-                  {
-                    id: "deregister",
-                    title: deregister,
-                    image: "trash",
-                    attributes: { destructive: true, disabled },
-                  },
-                ]}
-                isAnchoredToRight
-                onPressAction={onDeregister}
-              >
-                <IconButton
-                  accessibilityLabel={gt`Actions for ${{ environment: row.name }}`}
-                  icon="ellipsis"
-                  disabled={disabled}
-                  tintColorClassName="accent-icon-muted"
-                />
-              </Menu>
-            )}
-          </View>
+          <RemovalMenu
+            accessibilityLabel={gt`Actions for ${{ environment: row.name }}`}
+            title={deregister}
+            busy={busy}
+            disabled={disabled}
+            onPress={onDeregister}
+          />
         }
       />
       {note === null ? null : (
@@ -378,48 +458,13 @@ export function EnvironmentsSection({
   readonly ref: RefObject<ComponentRef<typeof View> | null>;
   readonly identity: AccountIdentity;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const now = useNowMinuteMs(visible);
-  const deregister = useAtomCommand(deregisterManagedRelayEnvironmentCommand);
-  const [leavingId, setLeavingId] = useState<EnvironmentId | null>(null);
-
-  const run = async (environmentId: EnvironmentId) => {
-    setLeavingId(environmentId);
-    const result = await deregister({ accountId: identity.userId, environmentId });
-    setLeavingId(null);
-    if (result._tag === "Success") {
-      moveAccessibilityFocus(ref);
-      return;
-    }
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    const traceId = findErrorTraceId(error);
-    Dialog.alert(
-      m(PROFILE_LABELS.environments.deregisterFailed),
-      errorDisplayMessage(error, m) ?? m(PROFILE_LABELS.page.tryLater),
-      traceId === null
-        ? undefined
-        : [
-            {
-              text: m(PROFILE_LABELS.page.copyTraceId),
-              onPress: () => copyTextWithHaptic(traceId, { target: "connection-trace-id" }),
-            },
-            { text: gt`OK`, style: "cancel" },
-          ],
-    );
-  };
-
-  const ask = (row: RegisteredEnvironment) => {
-    const { title, body, confirm } = deregisterText(row, m);
-    void Dialog.confirm({
-      title,
-      message: body.join("\n\n"),
-      confirmText: confirm,
-      destructive: true,
-      onConfirm: () => void run(row.environmentId),
-    });
-  };
+  const { leavingId, ask } = useRemoval({
+    command: deregisterManagedRelayEnvironmentCommand,
+    failed: PROFILE_LABELS.environments.deregisterFailed,
+    section: ref,
+  });
 
   return (
     <View ref={ref} collapsable={false}>
@@ -447,7 +492,13 @@ export function EnvironmentsSection({
                   row={row}
                   busy={leavingId === row.environmentId}
                   disabled={offline || leavingId !== null}
-                  onDeregister={() => ask(row)}
+                  onDeregister={() =>
+                    ask(
+                      row.environmentId,
+                      { accountId: identity.userId, environmentId: row.environmentId },
+                      deregisterText(row, m),
+                    )
+                  }
                 />
               ))
             )
@@ -481,13 +532,25 @@ function RegisterThisPhone(props: {
   );
 }
 
-function PhoneItem({ phone }: { readonly phone: PhoneRow }) {
+function PhoneItem({
+  phone,
+  busy,
+  disabled,
+  onRemove,
+}: {
+  readonly phone: PhoneRow;
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const formatDate = useDateLabel();
   const { liveActivitiesOn, liveActivitiesOff, thisPhone } = PROFILE_LABELS.phones;
   const alerts = phoneAlerts(phone, m);
   const liveActivities = m(phone.liveActivities ? liveActivitiesOn : liveActivitiesOff);
+  const remove = m(PROFILE_LABELS.phones.remove);
   const content = {
     icon: "iphone",
     label: phone.name,
@@ -506,8 +569,25 @@ function PhoneItem({ phone }: { readonly phone: PhoneRow }) {
       onPress={() => pushSettingsPage(navigation, "SettingsNotifications")}
     />
   ) : (
-    <View accessible accessibilityLabel={[content.label, content.description].join(", ")}>
-      <ListRowLayout {...content} />
+    <View
+      accessible
+      accessibilityLabel={[content.label, content.description].join(", ")}
+      accessibilityState={{ busy }}
+      accessibilityActions={busy || disabled ? [] : [{ name: "remove", label: remove }]}
+      onAccessibilityAction={onRemove}
+    >
+      <ListRowLayout
+        {...content}
+        accessory={
+          <RemovalMenu
+            accessibilityLabel={gt`Actions for ${{ phone: phone.name }}`}
+            title={remove}
+            busy={busy}
+            disabled={disabled}
+            onPress={onRemove}
+          />
+        }
+      />
     </View>
   );
 }
@@ -516,38 +596,62 @@ export function PhonesSection({
   listing,
   offline,
   visible,
+  identity,
   thisPhone,
-}: ListSectionProps<PhoneRow> & { readonly thisPhone: ThisPhone }) {
+}: ListSectionProps<PhoneRow> & {
+  readonly identity: AccountIdentity;
+  readonly thisPhone: ThisPhone;
+}) {
   const m = useMessages();
   const now = useNowMinuteMs(visible);
+  const section = useRef<ComponentRef<typeof View>>(null);
+  const { leavingId, ask } = useRemoval({
+    command: removeManagedRelayPhoneCommand,
+    failed: PROFILE_LABELS.phones.removeFailed,
+    section,
+  });
   return (
-    <SettingsSection
-      title={m(PROFILE_LABELS.phones.title)}
-      footer={phonesFooter("phone", m)
-        .map(({ text }) => text)
-        .join("")}
-    >
-      <ListingRows
-        listing={listing}
-        loadingText={m(PROFILE_LABELS.phones.loading)}
-        now={now}
-        offline={offline}
-        visible={visible}
-        onRetry={refreshManagedRelayPhones}
+    <View ref={section} collapsable={false}>
+      <SettingsSection
+        title={m(PROFILE_LABELS.phones.title)}
+        footer={phonesFooter("phone", m)
+          .map(({ text }) => text)
+          .join("")}
       >
-        {(rows) => (
-          <>
-            <RegisterThisPhone thisPhone={thisPhone} offline={offline} visible={visible} />
-            {rows.map((phone) => (
-              <PhoneItem key={phone.deviceId} phone={phone} />
-            ))}
-            {rows.length === 0 && thisPhone === "quiet" ? (
-              <NoteRow text={m(PROFILE_LABELS.phones.empty)} />
-            ) : null}
-          </>
-        )}
-      </ListingRows>
-    </SettingsSection>
+        <ListingRows
+          listing={listing}
+          loadingText={m(PROFILE_LABELS.phones.loading)}
+          now={now}
+          offline={offline}
+          visible={visible}
+          onRetry={refreshManagedRelayPhones}
+        >
+          {(rows) => (
+            <>
+              <RegisterThisPhone thisPhone={thisPhone} offline={offline} visible={visible} />
+              {rows.map((phone) => (
+                <PhoneItem
+                  key={phone.deviceId}
+                  phone={phone}
+                  busy={leavingId === phone.deviceId}
+                  disabled={offline || leavingId !== null}
+                  onRemove={() =>
+                    ask(
+                      phone.deviceId,
+                      { accountId: identity.userId, deviceId: phone.deviceId },
+                      removePhoneText(phone, m),
+                    )
+                  }
+                />
+              ))}
+              {rows.length === 0 && thisPhone === "quiet" ? (
+                <NoteRow text={m(PROFILE_LABELS.phones.empty)} />
+              ) : null}
+            </>
+          )}
+        </ListingRows>
+      </SettingsSection>
+    </View>
   );
 }
 

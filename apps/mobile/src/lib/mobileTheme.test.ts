@@ -149,6 +149,7 @@ describe("mobile themes", () => {
           "--color-foreground-muted",
           "--color-placeholder",
           "--color-primary-text",
+          "--color-danger-foreground",
         ] as const) {
           expect(
             contrastRatio(variables[role], group),

@@ -18,6 +18,7 @@ import {
   RelayGetEnvironmentStatusEndpoint,
   RelayJwtSubjectTokenType,
   type RelayAgentActivitySnapshotResponse,
+  type RelayListEnvironmentsResponse,
   type RelayLiveActivityRegistrationRequest,
   RelayMobileDeviceNotRegisteredError,
   RelayMobileRegistrationScope,
@@ -105,6 +106,7 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "list relay-managed environments",
   "list relay MCP client snapshots",
   "list relay client devices",
+  "remove the phone",
   "load machine requests",
   "add the machine",
   "reject the machine",
@@ -125,6 +127,7 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay environment listing",
   "Relay MCP client listing",
   "Relay client device listing",
+  "Removing the phone",
   "Loading machine requests",
   "Adding the machine",
   "Rejecting the machine",
@@ -345,10 +348,14 @@ export class ManagedRelayClient extends Context.Service<
     }) => Effect.Effect<SuppressionsQueryResponse, SharedContextAccountClientError>;
     readonly listEnvironments: (input: {
       readonly clerkToken: string;
-    }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
+    }) => Effect.Effect<RelayListEnvironmentsResponse, ManagedRelayClientError>;
     readonly listDevices: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientDeviceRecord>, ManagedRelayClientError>;
+    readonly removeDevice: (input: {
+      readonly clerkToken: string;
+      readonly deviceId: string;
+    }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly listHostRequests: (input: {
       readonly userAccessToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayHostRequest>, ManagedRelayClientError>;
@@ -565,6 +572,7 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     querySuppressions: unavailable("clientRuntime.managedRelay.querySuppressions"),
     listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
+    removeDevice: unavailable("clientRuntime.managedRelay.removeDevice"),
     listHostRequests: unavailable("clientRuntime.managedRelay.listHostRequests"),
     approveHostRequest: unavailable("clientRuntime.managedRelay.approveHostRequest"),
     rejectHostRequest: unavailable("clientRuntime.managedRelay.rejectHostRequest"),
@@ -988,7 +996,6 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       return yield* client.client
         .listEnvironments({ headers: bearerHeaders(input.clerkToken) })
         .pipe(
-          Effect.map((response) => response.environments),
           Effect.mapError(relayRequestError("list relay-managed environments")),
           timeoutRelayRequest("Relay environment listing"),
         );
@@ -1004,6 +1011,17 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           timeoutRelayRequest("Relay client device listing"),
         );
     }, Effect.withSpan("clientRuntime.managedRelay.listDevices")),
+    removeDevice: Effect.fnUntraced(function* (input) {
+      return yield* client.client
+        .removeDevice({
+          headers: bearerHeaders(input.clerkToken),
+          params: { deviceId: input.deviceId },
+        })
+        .pipe(
+          Effect.mapError(relayRequestError("remove the phone")),
+          timeoutRelayRequest("Removing the phone"),
+        );
+    }, Effect.withSpan("clientRuntime.managedRelay.removeDevice")),
     listHostRequests: Effect.fnUntraced(function* (input) {
       return yield* client.hostRequestClient
         .listHostRequests({ headers: bearerHeaders(input.userAccessToken) })

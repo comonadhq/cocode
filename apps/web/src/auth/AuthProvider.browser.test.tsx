@@ -21,12 +21,14 @@ import { MainRoot } from "../AppRoot";
 import BrowserManagedAuthShell from "../components/clerk/BrowserManagedAuthShell";
 import { CoCodeConnectSidebarSignIn } from "../components/clerk/CoCodeConnectSidebarSignIn";
 import ElectronManagedAuthShell from "../components/clerk/ElectronManagedAuthShell";
+import { LabsSettingsPanel } from "../components/settings/LabsSettingsPanel";
+import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { AuthProvider, requestSignInDialog, useAuth } from "./AuthProvider";
+import { AuthProvider, HostedSignInGate, requestSignInDialog, useAuth } from "./AuthProvider";
 
 type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 type SessionResult = {
@@ -385,7 +387,17 @@ describe("AuthProvider session", () => {
     expect(otherDevices.mock.calls).toEqual([["access-kept@example.com", "others"]]);
   });
 
-  it("offers sign-in in the settings sidebar only to a person who is known to be signed out", async () => {
+  it.each([
+    { place: "the settings sidebar", surface: <CoCodeConnectSidebarSignIn /> },
+    {
+      place: "the guest links row",
+      surface: (
+        <SettingsScopeProvider search={{}} onChange={() => {}}>
+          <LabsSettingsPanel />
+        </SettingsScopeProvider>
+      ),
+    },
+  ])("offers sign-in in $place only after a confirmed sign-out", async ({ surface }) => {
     using auth = setup(null, unreachable());
     vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay-sidebar.test");
     const read = Promise.withResolvers<SessionResult>();
@@ -394,11 +406,11 @@ describe("AuthProvider session", () => {
       <AuthProvider>
         <SidebarProvider>
           <LoadedEmail />
-          <CoCodeConnectSidebarSignIn />
+          {surface}
         </SidebarProvider>
       </AuthProvider>,
     );
-    const signIn = screen.getByRole("button", { name: "Sign in to CoCode Connect" });
+    const signIn = screen.getByRole("button", { name: /^Sign in/ });
     await expect.element(screen.getByText("Reading the session")).toBeVisible();
     await expect.element(signIn).not.toBeInTheDocument();
 
@@ -429,6 +441,83 @@ describe("AuthProvider session", () => {
     await act(() => read.resolve({ data: { session: null }, error: unreachable() }));
     await expect.element(screen.getByRole("status")).toHaveTextContent("rechecked");
     await expect.element(screen.getByText("kept@example.com")).toBeVisible();
+  });
+});
+
+describe("HostedSignInGate", () => {
+  const unanswered = () =>
+    page.getByRole("heading", { name: "CoCode cannot confirm your sign-in" });
+  const signInForm = () => page.getByRole("heading", { name: "Sign in to CoCode" });
+  const tryAgain = () => page.getByRole("button", { name: "Try again" });
+
+  function renderHostedApp() {
+    return render(
+      <AuthProvider>
+        <HostedSignInGate>
+          <SignedInEmail />
+        </HostedSignInGate>
+      </AuthProvider>,
+    );
+  }
+
+  async function clickTryAgain(auth: ReturnType<typeof setup>) {
+    const read = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => read.promise;
+    await userEvent.click(tryAgain());
+    await expect.element(tryAgain()).toHaveAttribute("aria-busy", "true");
+    return { answer: (result: SessionResult) => act(() => read.resolve(result)) };
+  }
+
+  it.each([
+    {
+      outcome: "opens the app when Try again finds the session",
+      recover: async (auth: ReturnType<typeof setup>) => {
+        const read = await clickTryAgain(auth);
+        await read.answer({ data: { session: sessionFor("back@example.com") }, error: null });
+      },
+      shown: () => page.getByText("back@example.com"),
+    },
+    {
+      outcome: "opens the app when the service answers without a click",
+      recover: (auth: ReturnType<typeof setup>) =>
+        auth.emitAuthChange("TOKEN_REFRESHED", sessionFor("back@example.com")),
+      shown: () => page.getByText("back@example.com"),
+    },
+    {
+      outcome: "asks for a sign-in when Try again finds no session",
+      recover: async (auth: ReturnType<typeof setup>) => {
+        const read = await clickTryAgain(auth);
+        await read.answer({ data: { session: null }, error: null });
+      },
+      shown: signInForm,
+    },
+  ])("says that the sign-in service did not answer, then $outcome", async ({ recover, shown }) => {
+    using auth = setup(null, unreachable());
+    await using _screen = await renderHostedApp();
+    await expect.element(unanswered()).toBeVisible();
+    await expect.element(signInForm()).not.toBeInTheDocument();
+
+    await recover(auth);
+
+    await expect.element(shown()).toBeVisible();
+    await expect.element(unanswered()).not.toBeInTheDocument();
+  });
+
+  it("says that it checks the sign-in, and offers Try again after each check that fails", async () => {
+    using auth = setup(null);
+    const launch = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => launch.promise;
+    await using _screen = await renderHostedApp();
+    await expect
+      .element(page.getByRole("heading", { name: "Checking your sign-in" }))
+      .toBeInTheDocument();
+    await expect.element(signInForm()).not.toBeInTheDocument();
+    await act(() => launch.resolve({ data: { session: null }, error: unreachable() }));
+
+    const read = await clickTryAgain(auth);
+    await read.answer({ data: { session: null }, error: unreachable() });
+    await expect.element(tryAgain()).toHaveAttribute("aria-busy", "false");
+    await expect.element(unanswered()).toBeVisible();
   });
 });
 

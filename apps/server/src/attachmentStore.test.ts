@@ -47,7 +47,7 @@ describe("attachmentStore", () => {
     expect(edited).not.toBe(sent);
   });
 
-  it("rejects thread-owned attachments even when thread segments collide", () => {
+  it("gives a file of another thread a new id, also when both threads have one segment", () => {
     const attachmentsDir = NodeFS.mkdtempSync(
       NodePath.join(NodeOS.tmpdir(), "cocode-attachment-ownership-"),
     );
@@ -55,10 +55,14 @@ describe("attachmentStore", () => {
       const attachmentId = "a-b-00000000-0000-4000-8000-000000000003";
       NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${attachmentId}.png`), "pixels");
 
-      expect(planAttachmentClaim({ attachmentsDir, threadId: "a b", attachmentId })).toEqual({
-        ok: false,
-        reason: "attachment must be a pending upload",
+      const claim = planAttachmentClaim({ attachmentsDir, threadId: "a b", attachmentId });
+      expect(claim).toEqual({
+        ok: true,
+        finalId: expect.stringMatching(/^a-b-/),
+        currentPath: NodePath.join(attachmentsDir, `${attachmentId}.png`),
+        finalPath: expect.stringMatching(/\/a-b-[0-9a-f-]{36}\.png$/),
       });
+      expect(claim).not.toHaveProperty("finalId", attachmentId);
     } finally {
       NodeFS.rmSync(attachmentsDir, { recursive: true, force: true });
     }

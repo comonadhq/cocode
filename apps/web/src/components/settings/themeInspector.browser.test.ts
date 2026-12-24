@@ -54,6 +54,13 @@ describe("inspectThemeRoleFromUtilitiesAtElement", () => {
     expect(inspectThemeRoleFromUtilitiesAtElement(dom.target)?.role).toBe("sidebar");
   });
 
+  it("names the error text role for danger text and the error role for a danger line", () => {
+    using text = mount(`<p data-target class="text-destructive/80">Failed</p>`);
+    expect(inspectThemeRoleFromUtilitiesAtElement(text.target)?.role).toBe("errorForeground");
+    using line = mount(`<div data-target class="border border-destructive/40"></div>`);
+    expect(inspectThemeRoleFromUtilitiesAtElement(line.target)?.role).toBe("error");
+  });
+
   it("evaluates bare, bracket, negated, and chained aria-* state variants", () => {
     const toggle = (attr: string) =>
       `<button data-target ${attr} class="bg-card aria-pressed:bg-accent/60 not-aria-pressed:text-muted-foreground aria-pressed:hover:bg-primary"></button>`;

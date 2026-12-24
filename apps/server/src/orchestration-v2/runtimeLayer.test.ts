@@ -48,6 +48,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@cocode/contracts/baseSchemas";
+import { ChatAttachmentId, type ChatAttachment } from "@cocode/contracts/chatAttachment";
 import { ComposerContextId } from "@cocode/contracts/composerContext";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
@@ -74,7 +75,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
@@ -85,6 +86,15 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
+import {
+  makeMessage,
+  makeRun,
+  makeThread as makeStoredThread,
+  messageUpdatedEvent,
+  runEvent,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
@@ -109,6 +119,7 @@ import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -564,6 +575,9 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(layerPlatformTest),
 );
 
+const createdThreadsPrefix =
+  "thread:mcp:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002";
+
 it.layer(layerProjectDeletionTest)("project deletion during thread commands", (it) => {
   it.effect(
     "cleanupAttachments removes attachment files, extracted sidecars, and orphaned sidecars",
@@ -941,6 +955,192 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           assert.isFalse(yield* fileSystem.exists(filePath(shared)));
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([
+    { ids: "short thread ids", first: "file-first-thread", second: "file-second-thread" },
+    {
+      ids: "the long ids of one create_threads call",
+      first: `${createdThreadsPrefix}:0`,
+      second: `${createdThreadsPrefix}:1`,
+    },
+  ])(
+    "[control:int-attachment-other-thread] a message keeps the file of another thread after that thread is deleted, with $ids",
+    (named) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const filePath = (file: ChatAttachment) => path.join(attachmentsDir, `${file.id}.png`);
+        const projectId = ProjectId.make(`file-of:${named.first}`);
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make(`file-of:${named.first}`),
+          projectId,
+          title: "Files",
+          workspaceRoot: `/work/${named.first}`,
+        });
+        const [first, second] = [ThreadId.make(named.first), ThreadId.make(named.second)];
+        for (const threadId of [first, second])
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`${threadId}:create`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId,
+            projectId,
+            title: "File",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+        const send = Effect.fn("test.sendFile")(function* (
+          threadId: ThreadId,
+          name: string,
+          file: ChatAttachment,
+        ) {
+          const messageId = MessageId.make(`${threadId}:${name}`);
+          yield* ThreadMessageIntake.dispatchCommand(
+            {
+              type: "message.dispatch",
+              commandId: CommandId.make(`${threadId}:${name}`),
+              threadId,
+              messageId,
+              text: "See the file.",
+              attachments: [file],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "user",
+              creationSource: "web",
+            },
+            { managesProviders: true },
+          );
+          const sent = (yield* threads.getMessagesById(threadId, [messageId])).get(messageId)
+            ?.attachments[0];
+          if (sent === undefined) throw new Error("Expected the file in the message");
+          return sent;
+        });
+        const upload = {
+          type: "image" as const,
+          id: ChatAttachmentId.make(createPendingAttachmentId()),
+          name: "screen.png",
+          mimeType: "image/png",
+          sizeBytes: 5,
+        };
+        yield* fileSystem.writeFileString(filePath(upload), "bytes");
+        const firstFile = yield* send(first, "upload", upload);
+        assert.deepEqual(yield* send(first, "again", firstFile), firstFile);
+        const secondFile = yield* send(second, "file of the first thread", firstFile);
+
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`${first}:delete`),
+          threadId: first,
+        });
+        yield* worker.drain();
+
+        const storedText = (attachment: ChatAttachment) =>
+          fileSystem.readFileString(filePath(attachment)).pipe(Effect.orElseSucceed(() => null));
+        assert.isNull(yield* storedText(firstFile));
+        assert.equal(yield* storedText(secondFile), "bytes");
+      }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+  );
+
+  it.effect(
+    "[control:int-attachment-shared-before] cleanup in one thread keeps a file that another thread shows, until both are gone",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const now = yield* DateTime.now;
+        const [owner, borrower] = [
+          ThreadId.make("shared-before-owner"),
+          ThreadId.make("shared-before-borrower"),
+        ];
+        const file = {
+          type: "image" as const,
+          id: ChatAttachmentId.make(`${owner}-00000000-0000-4000-8000-000000000001`),
+          name: "screen.png",
+          mimeType: "image/png",
+          sizeBytes: 5,
+        };
+        const storedPath = path.join(attachmentsDir, `${file.id}.png`);
+        yield* fileSystem.writeFileString(storedPath, "bytes");
+        const queued = MessageId.make("shared-before-queued");
+        const queuedRunId = RunId.make("shared-before-queued-run");
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent("shared-before:owner", makeStoredThread(owner, now)),
+            threadCreatedEvent("shared-before:borrower", makeStoredThread(borrower, now)),
+            messageUpdatedEvent(
+              "shared-before:sent",
+              makeMessage(owner, MessageId.make("shared-before-sent"), now, {
+                role: "user",
+                attachments: [file],
+              }),
+            ),
+            messageUpdatedEvent(
+              "shared-before:queued",
+              makeMessage(borrower, queued, now, {
+                role: "user",
+                runId: queuedRunId,
+                attachments: [file],
+              }),
+            ),
+            runEvent(
+              "shared-before:run",
+              "run.created",
+              makeRun(borrower, queuedRunId, now, {
+                userMessageId: queued,
+                status: "queued",
+                startedAt: null,
+                completedAt: null,
+              }),
+            ),
+          ],
+        });
+        const editQueued = (text: string, attachments: ReadonlyArray<ChatAttachment>) =>
+          ThreadMessageIntake.dispatchCommand(
+            {
+              type: "queued-run.edit",
+              commandId: CommandId.make(`shared-before:edit:${text}`),
+              threadId: borrower,
+              runId: queuedRunId,
+              text,
+              attachments,
+            },
+            { managesProviders: true },
+          ).pipe(Effect.andThen(worker.drain()));
+        const deleteThread = (threadId: ThreadId) =>
+          orchestrator
+            .dispatch({
+              type: "thread.delete",
+              commandId: CommandId.make(`shared-before:delete:${threadId}`),
+              threadId,
+            })
+            .pipe(Effect.andThen(worker.drain()));
+        const queuedFiles = threads
+          .getMessagesById(borrower, [queued])
+          .pipe(Effect.map((messages) => messages.get(queued)?.attachments));
+
+        yield* editQueued("New words, same file", [file]);
+        assert.deepEqual(yield* queuedFiles, [file]);
+        assert.isTrue(yield* fileSystem.exists(storedPath));
+
+        yield* deleteThread(owner);
+        assert.isTrue(yield* fileSystem.exists(storedPath));
+
+        yield* deleteThread(borrower);
+        assert.isFalse(yield* fileSystem.exists(storedPath));
+      }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
   );
 
   it.effect("waits for an in-flight thread update before planning deletion", () =>

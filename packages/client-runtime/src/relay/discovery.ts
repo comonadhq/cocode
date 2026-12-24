@@ -299,7 +299,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       if (!(yield* isCurrent)) return;
       const clerkToken = token.success;
       yield* beginList;
-      const environments = yield* relay
+      const { environments } = yield* relay
         .listEnvironments({ clerkToken })
         .pipe(Effect.mapError(mapManagedRelayError));
       return { clerkToken, environments };

@@ -175,12 +175,42 @@ describe("check:changed", () => {
     );
   });
 
+  it("builds the CLI archive only for changes to what the release packs into it", () => {
+    const packages = readWorkspace();
+    const outputs = (file: string) => decide([file], packages, false).outputs;
+    for (const file of [
+      "package.json",
+      "pnpm-lock.yaml",
+      "patches/effect.patch",
+      "apps/server/src/binMain.ts",
+      "apps/server/vite.config.ts",
+      "apps/server/scripts/cli.ts",
+      "scripts/build-cli-archive.ts",
+      "scripts/smoke-cli-archive.ts",
+      "scripts/lib/cli-external-packages.ts",
+    ]) {
+      assert.include(outputs(file), { cli_archive: true, build: true }, file);
+    }
+    for (const file of [
+      "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "apps/web/src/components/chat/ChatView.tsx",
+      "scripts/build-cli-archive.test.ts",
+    ]) {
+      assert.isFalse(outputs(file).cli_archive, file);
+    }
+    assert.isTrue(
+      outputs("scripts/prepare-server-compile-cache.cjs").build,
+      "the build runs the cache hook of the Mac package",
+    );
+  });
+
   it.each([
-    { desktopLaunch: "true", status: 1 },
-    { desktopLaunch: "false", status: 0 },
+    { desktopLaunch: "true", cliArchive: "false", status: 1 },
+    { desktopLaunch: "false", cliArchive: "true", status: 1 },
+    { desktopLaunch: "false", cliArchive: "false", status: 0 },
   ])(
-    "[control:ci-launch-gate] the Check job exits $status when Build skips and desktop_launch is $desktopLaunch",
-    ({ desktopLaunch, status }) => {
+    "[control:ci-launch-gate] the Check job exits $status when Build skips, desktop_launch is $desktopLaunch and cli_archive is $cliArchive",
+    ({ desktopLaunch, cliArchive, status }) => {
       const ci = NodeFS.readFileSync(
         NodePath.join(import.meta.dirname, "../.github/workflows/ci.yml"),
         "utf8",
@@ -190,7 +220,12 @@ describe("check:changed", () => {
       const results = {
         changes: {
           result: "success",
-          outputs: { build: "false", typecheck: "false", desktop_launch: desktopLaunch },
+          outputs: {
+            build: "false",
+            typecheck: "false",
+            desktop_launch: desktopLaunch,
+            cli_archive: cliArchive,
+          },
         },
         build: { result: "skipped" },
       };

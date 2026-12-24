@@ -112,8 +112,6 @@ test(
     const primary = makeState(MOBILE_COCODE_HOME, { COCODE_PORT: String(MOBILE.serverPort) });
     await runPromise(primary.cli(["project", "add", repository, "--title", "Release"]));
     try {
-      // A local simulator keeps the last run's pairing.
-      await app.clearState().catch(() => {});
       await cocode.open();
       // Pull requests and issues share one tab; its title switches between them.
       await screen.getByRole("tab", "PRs").tap({ timeout: 120_000 });

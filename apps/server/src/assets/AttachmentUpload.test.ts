@@ -22,7 +22,7 @@ import { extractedTextPath } from "../attachmentPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import {
-  claimPendingAttachments,
+  claimAttachments,
   releaseClaimedAttachments,
 } from "../orchestration-v2/AttachmentClaims.ts";
 import {
@@ -102,8 +102,9 @@ describe("AttachmentUpload", () => {
         });
         expect(yield* fileSystem.readFile(filePath)).toEqual(Buffer.from(bytes));
         expect(yield* fileSystem.readFileString(sidecar)).toContain("Violet crates: 19");
-        const claimed = yield* claimPendingAttachments({
+        const claimed = yield* claimAttachments({
           threadId: "document-thread",
+          foreignIds: [],
           attachments: [
             {
               type: "file",

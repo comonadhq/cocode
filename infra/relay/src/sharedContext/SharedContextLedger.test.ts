@@ -577,6 +577,94 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+/** Puts a text in place of the uploaded one that the relay took under an older masking rule. */
+const replaceWithOlderText = Effect.fn("SharedContextLedgerTest.replaceWithOlderText")(function* (
+  f: Effect.Success<ReturnType<typeof setupCapture>>,
+) {
+  const bytes = new TextEncoder().encode("password=hunter2 stays readable for the older rule.");
+  const digest = Hex.encode(sha256(bytes));
+  const older = sourceManifest({
+    ...f.manifest,
+    chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+    contentDigest: digest,
+    byteLength: bytes.byteLength,
+  });
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScSources)
+    .set({ manifest: yield* encodeSourceManifest(older), byteLength: bytes.byteLength })
+    .where(eq(Tables.relayScSources.accountId, f.actor.accountId));
+  yield* db
+    .update(Tables.relayScStagedChunks)
+    .set({ digest, body: Buffer.from(bytes) })
+    .where(eq(Tables.relayScStagedChunks.accountId, f.actor.accountId));
+  return { older, bytes, maskedText: "password=******* stays readable for the older rule." };
+});
+
+it.effect(
+  "masks a published source again when a newer rule finds a credential in it [control:sc-stored-source-masked]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("older-rule");
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "publish",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      const { older, maskedText } = yield* replaceWithOlderText(f);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: older.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: older, maskedText } });
+      expect(
+        (yield* f.ledger.hydrate(f.env, {
+          refs: [{ _tag: "source", sourceUnitId: older.sourceUnitId }],
+          sourceBodies: "bounded",
+        })).entities.map(({ entity }) => entity),
+      ).toEqual([{ _tag: "source", manifest: older, maskedText }]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "refuses to stage or publish a text that the current rule still changes [control:sc-unmasked-upload-refused]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("older-upload");
+      const refused = new SharedContextLedger.SharedContextUploadRejected({
+        accountId: f.actor.accountId,
+        reason: "integrity",
+      });
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      const { older, bytes } = yield* replaceWithOlderText(f);
+      expect(
+        yield* Effect.flip(
+          f.ledger.publish(
+            f.env,
+            publication({
+              idempotencyKey: "publish",
+              batch: { _tag: "captured", items: [older] },
+            }),
+          ),
+        ),
+      ).toEqual(refused);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: older.sourceUnitId }),
+      ).toEqual({ _tag: "not-found" });
+      expect(
+        yield* Effect.flip(
+          f.ledger.stageChunk(f.env, {
+            manifest: sourceManifest({ ...older, sourceUnitId: "older-upload-again" }),
+            index: 0,
+            digest: older.contentDigest,
+            base64: Base64.encode(bytes),
+          }),
+        ),
+      ).toEqual(refused);
+    }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect(
   "hydrates current tombstones instead of deleted change bodies [control:sc-purgelog-reference-only]",
   () =>

@@ -65,9 +65,22 @@ function requestNetwork(ip: string) {
     : IpNetwork.format(IpNetwork.fromAddressUnsafe(address, 64));
 }
 
-function sanitizeReported(reported: HostRequestRow["reportedJson"]) {
-  const name = reported.hostName.replace(/[^\p{L}\p{N}._-]/gu, "");
-  return { ...reported, hostName: Array.from(name).slice(0, 63).join("") || "unknown" };
+const NOT_IN_HOST_NAME = /[^\p{L}\p{N}._-]/gu;
+const NOT_IN_SYSTEM_VALUE = /[^\w.+-]/gu;
+
+function cleanReported(value: string, unusable: RegExp, maxLength: number) {
+  return Array.from(value.replace(unusable, "")).slice(0, maxLength).join("") || "unknown";
+}
+
+function sanitizeReported(
+  reported: HostRequestRow["reportedJson"],
+): HostRequestRow["reportedJson"] {
+  return {
+    hostName: cleanReported(reported.hostName, NOT_IN_HOST_NAME, 63),
+    platform: cleanReported(reported.platform, NOT_IN_SYSTEM_VALUE, 32),
+    arch: cleanReported(reported.arch, NOT_IN_SYSTEM_VALUE, 32),
+    version: cleanReported(reported.version, NOT_IN_SYSTEM_VALUE, 64),
+  };
 }
 
 export class HostRequestInvalid extends Schema.TaggedError<HostRequestInvalid>()(

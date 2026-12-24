@@ -73,6 +73,7 @@ export function SettingsProviderAccountsRouteScreen() {
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}

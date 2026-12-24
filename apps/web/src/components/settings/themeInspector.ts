@@ -74,6 +74,11 @@ const THEME_UTILITY_ROLES: Readonly<Partial<Record<string, ThemeColorRole>>> = {
   ring: "focus",
 };
 
+const THEME_TEXT_UTILITY_ROLES: typeof THEME_UTILITY_ROLES = {
+  ...THEME_UTILITY_ROLES,
+  destructive: "errorForeground",
+};
+
 const THEME_UTILITY_PREFIXES: Readonly<Record<ThemePaintKind, ReadonlyArray<string>>> = {
   background: ["bg-"],
   border: ["border-", "outline-", "ring-"],
@@ -415,7 +420,8 @@ function themeRoleFromUtilities(element: Element): ThemeColorRole | "unknown" | 
         // CSS variables may resolve to a theme token, so probe computed styles instead.
         const end = value.startsWith("[") ? value.indexOf("]") : 0;
         if (value.startsWith("(") || value.slice(0, end).includes("var(--")) return "unknown";
-        roles.add(THEME_UTILITY_ROLES[value.split("/", 1)[0] ?? ""]);
+        const utilityRoles = prefix === "text-" ? THEME_TEXT_UTILITY_ROLES : THEME_UTILITY_ROLES;
+        roles.add(utilityRoles[value.split("/", 1)[0] ?? ""]);
       }
       if (roles.size > 1) return "unknown";
       const [onlyRole] = roles;

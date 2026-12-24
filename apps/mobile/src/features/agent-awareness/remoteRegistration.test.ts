@@ -10,6 +10,7 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { ManagedRelay } from "@cocode/client-runtime/relay";
 
@@ -732,6 +733,45 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     });
   });
 
+  const refused = Effect.fail(
+    new ManagedRelay.ManagedRelayRequestFailedError({
+      action: "unregister relay mobile device",
+      cause: "refused",
+    }),
+  );
+
+  it.effect.each([
+    { relayDoes: "accepts the third call", replies: [refused, refused, accepted], calls: 3 },
+    { relayDoes: "refuses every call", replies: [refused], calls: 4 },
+    { relayDoes: "does not answer", replies: [Effect.never], calls: 1 },
+  ])(
+    "[control:profile-unregister-repeat] ends the sign-out cleanup within 20 seconds and $calls unregister call(s) when the relay $relayDoes",
+    ({ replies, calls }) => {
+      const sentTokens = new Array<string>();
+      const relay = relayWith({
+        unregisterDevice: ({ clerkToken }) =>
+          Effect.suspend(() => {
+            const reply = replies[Math.min(sentTokens.length, replies.length - 1)] ?? accepted;
+            sentTokens.push(clerkToken);
+            return reply;
+          }),
+      });
+
+      return Effect.gen(function* () {
+        const unregistering = yield* Effect.forkChild(
+          unregisterAgentAwarenessDeviceForCurrentUser(() => Promise.resolve("token-a")).pipe(
+            Effect.provide(relay),
+          ),
+          { startImmediately: true },
+        );
+        yield* TestClock.adjust("20 seconds");
+
+        expect(unregistering.pollUnsafe()).toEqual(Exit.void);
+        expect(sentTokens).toEqual(new Array(calls).fill("token-a"));
+      });
+    },
+  );
+
   it.effect("continues queued device registration after a failed auth lookup", () => {
     Constants.expoConfig!.extra = {
       relay: {
@@ -1002,6 +1042,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           sharedContextQuery: unexpected,
           listEnvironments: unexpected,
           listDevices: unexpected,
+          removeDevice: unexpected,
           listHostRequests: unexpected,
           approveHostRequest: unexpected,
           rejectHostRequest: unexpected,

@@ -1,0 +1,884 @@
+{
+  "version": 1,
+  "change": "before-0134",
+  "base": "cebebe2e8737ab2acfabcc5ab4036f857d3789c0",
+  "scope": [
+    {
+      "path": ".astack/before-0134-contract.md",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": ".astack/before-0134-controls.json",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": ".astack/brand-fix-and-sync-audit-contract.md",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": ".astack/cross-harness-memory-controls.json",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": ".astack/models/SharedContextMasking.cfg",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/models/SharedContextMasking.tla",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/profile-and-picker-controls.json",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": ".astack/proof/before-0134.json",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/proof/repair-scenarios-176.json",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/relay-router.check.mjs",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-contract.md",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-controls.json",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": ".astack/sheet-bottom-reach.check.mjs",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": ".github/actions/ci-changes/action.yml",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": ".github/scripts/ci-changes.cjs",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": ".github/scripts/ci-changes.d.cts",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": "apps/mobile/generated-uniwind-themes.css",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/managedRelayState.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderModelsRouteScreen.tsx",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderRouteScreen.tsx",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/ProfileSections.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/SettingsProfileRouteScreen.test.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/SettingsProfileRouteScreen.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/McpSignInSheet.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownImage.test.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.ts",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-work-log.tsx",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "apps/mobile/src/lib/mobileTheme.test.ts",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "apps/mobile/src/lib/modelOptions.test.ts",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/lib/modelOptions.ts",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/mobile/src/native/nativeModules.test-support.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/server/src/assets/AttachmentUpload.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/attachmentStore.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/attachmentStore.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/cli/connect.test.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cli/connect.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cloud/CliState.test.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cloud/CliState.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.lifecycle.test.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/cloud/config.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/core.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.test.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/AttachmentClaims.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/AttachmentClaims.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.attachmentHolders.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.test.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.testkit.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityProtocol.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextStore.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.browser.test.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/auth/SignInScreen.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/cloud/managedRelayState.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/cloud/useCloudLinkController.ts",
+      "obligation": "HOST-STAYS-DEREGISTERED"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelPickerSidebar.tsx",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "apps/web/src/components/clerk/BrowserManagedAuthShell.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/cloud/TunnelUsage.browser.test.tsx",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/mcp/mcpGate.test.ts",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/mcp/mcpGate.ts",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/DesktopSignInStep.browser.test.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/DesktopSignInStep.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomePage.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSections.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSettingsPage.browser.test.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSettingsPage.tsx",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextPerformance.browser.test.tsx",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "apps/web/src/components/settings/themeInspector.browser.test.ts",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "apps/web/src/components/settings/themeInspector.ts",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "SIGN-IN-UNCONFIRMED"
+    },
+    {
+      "path": "apps/web/src/index.css",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "apps/web/src/themePalette.browser.test.tsx",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+      "obligation": "FILE-OF-ONE-THREAD"
+    },
+    {
+      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
+      "path": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "docs/operations/scenarios.md",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "docs/user/remote-access.md",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/FcmDeliveries.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/agentActivity/MobileRegistrations.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentConnector.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentLinks.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentLinks.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/http/Api.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/http/Api.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/client-runtime/src/providerStatus.ts",
+      "obligation": "IOS-MODEL-VISIBILITY"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/accountProfile.test.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/accountProfileText.ts",
+      "obligation": "PHONE-LEAVES-LIST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/maskedSelection.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/projectMemory.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/contracts/src/relay.ts",
+      "obligation": "TUNNEL-LIMIT-OF-ACCOUNT"
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.test.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.ts",
+      "obligation": "GENERATED-PICTURE-PATH"
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.test.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/shared/src/sharedContext/privateKeys.ts",
+      "obligation": "MASKED-KEY"
+    },
+    {
+      "path": "packages/shared/src/themePalettes.test.ts",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "packages/shared/src/themePalettes.ts",
+      "obligation": "DANGER-TEXT-CONTRAST"
+    },
+    {
+      "path": "scripts/build-cli-archive.test.ts",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": "scripts/build-cli-archive.ts",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": "scripts/check-changed.test.ts",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": "scripts/check-changed.ts",
+      "obligation": "ARM64-PAGE-CHECK"
+    },
+    {
+      "path": "scripts/e2e.config.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/lib/server-compile-cache.test.ts",
+      "obligation": "SERVER-CACHE-FILES"
+    },
+    {
+      "path": "scripts/scenarios/cocode-mobile.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/scenarios/git-menu-branch-keeps-whole-characters.e2e.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/scenarios/issues-failed-next-page-waits-for-retry.e2e.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/scenarios/mobile-checkout-failure-details-on-open.e2e.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/scenarios/new-task-draft-title-keeps-whole-characters.e2e.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/scenarios/terminal-latched-modifier-reads-selected.e2e.ts",
+      "obligation": "IOS-SCENARIO-LOCAL"
+    },
+    {
+      "path": "scripts/sheet-bottom-reach-control.test.ts",
+      "obligation": "SHEET-REACH-IN-CI"
+    }
+  ],
+  "domain": {
+    "context": "Shared context",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/shared/src/sharedContext/capture.ts",
+      "symbol": "maskCapturedText"
+    },
+    "terms": ["Source unit"],
+    "invariants": [
+      {
+        "name": "No key line enters the upload queue, also when a cut removed a marker line.",
+        "modelRef": "NoKeyQueued"
+      },
+      {
+        "name": "The queued text matches its digest at the upload.",
+        "modelRef": "QueuedTextUploads"
+      },
+      {
+        "name": "Text with no secret stays the same.",
+        "modelRef": "PlainTextKept"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/before-0134-controls.json",
+      "criteria": [
+        "HOST-STAYS-DEREGISTERED",
+        "TUNNEL-LIMIT-OF-ACCOUNT",
+        "SIGN-IN-UNCONFIRMED",
+        "DANGER-TEXT-CONTRAST",
+        "MASKED-KEY",
+        "FILE-OF-ONE-THREAD",
+        "PHONE-LEAVES-LIST",
+        "IOS-MODEL-VISIBILITY",
+        "IOS-SCENARIO-LOCAL",
+        "SERVER-CACHE-FILES",
+        "GENERATED-PICTURE-PATH",
+        "ARM64-PAGE-CHECK",
+        "SHEET-REACH-IN-CI"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "pure"
+    },
+    "objects": [
+      {
+        "name": "Captured text",
+        "link": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "maskCapturedText"
+        }
+      },
+      {
+        "name": "Masked text",
+        "link": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "MaskedText"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "maskCapturedText",
+        "from": "Captured text",
+        "to": "Masked text",
+        "link": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "maskCapturedText"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Two masked texts are equal if their text and their ranges are equal.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The proof covers one pure function. It composes no arrows."
+      }
+    ],
+    "typedWitness": "packages/shared/src/sharedContext/capture.test.ts"
+  },
+  "abstraction": {
+    "hides": "The formats in which a tool prints a key, and the number of passes until the text no longer changes.",
+    "callersKnow": [
+      "Mask the complete text before you cut or queue it.",
+      "A second call gives the same text."
+    ],
+    "deletionTest": "Without it, each writer of the queue must know the printed formats of a key.",
+    "alternatives": [
+      {
+        "name": "Mask before each cut",
+        "rejectedBecause": "Four places cut text, and a provider can cut it before CoCode sees it."
+      },
+      {
+        "name": "Store the ranges and never mask again",
+        "rejectedBecause": "A newer rule must also cover text that an older version queued."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "maskCapturedText"
+        },
+        "modelAction": "Queue"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "rehydrateMaskedText"
+        },
+        "modelAction": "Upload"
+      }
+    ],
+    "omitted": [
+      "The model has three texts. The tests cover the printed formats.",
+      "The model does not cover pictures, attachments, Profile, hosts, colors or CI. The contract of this change links each of them to a test."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/SharedContextMasking.tla",
+    "config": ".astack/models/SharedContextMasking.cfg",
+    "dependencies": [],
+    "bounds": ["One text of three kinds, one cut, one queue entry and one upload."],
+    "fairness": [],
+    "invariants": ["NoKeyQueued", "QueuedTextUploads", "PlainTextKept"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/SharedContextMasking.tla",
+      "action": "Queue",
+      "original": "  /\\ queued' = Mask(text)",
+      "replacement": "  /\\ queued' = IF text = \"cut key\" THEN text ELSE Mask(text)",
+      "defect": "The masking needs both marker lines, so a cut key enters the queue.",
+      "expect": {
+        "kind": "invariant",
+        "name": "NoKeyQueued"
+      }
+    },
+    {
+      "file": ".astack/models/SharedContextMasking.tla",
+      "action": "Queue",
+      "original": "  /\\ queued' = Mask(text)",
+      "replacement": "  /\\ queued' = IF text = \"name before key\" THEN \"half masked\" ELSE Mask(text)",
+      "defect": "One pass leaves text that the next pass changes, so the upload does not match its digest.",
+      "expect": {
+        "kind": "invariant",
+        "name": "QueuedTextUploads"
+      }
+    }
+  ],
+  "limits": [
+    "The masking does not find PGP key blocks or a key piece with no marker line.",
+    "The Cursor tests use the types of its SDK, because no recorded session exists.",
+    "Only CI runs the Linux archives. This Mac cannot run them."
+  ]
+}

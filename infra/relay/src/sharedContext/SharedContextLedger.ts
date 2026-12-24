@@ -980,7 +980,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         ),
       );
   });
-  const checkedSourceText = Effect.fn("relay.shared_context.checked_source_text")(function* (
+  const sourceText = Effect.fn("relay.shared_context.source_text")(function* (
     accountId: AccountId,
     manifest: Sc.SourceUnitManifest,
     bytes: Uint8Array,
@@ -994,15 +994,21 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     );
     if (bytes.byteLength !== manifest.byteLength || digest !== manifest.contentDigest)
       return yield* new SharedContextUploadRejected({ accountId, reason: "integrity" });
-    const text = yield* Effect.try({
+    return yield* Effect.try({
       try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
       catch: (cause) => new SharedContextUploadRejected({ accountId, reason: "integrity", cause }),
     });
+  });
+  const requireMaskedUpload = Effect.fn("relay.shared_context.require_masked_upload")(function* (
+    accountId: AccountId,
+    manifest: Sc.SourceUnitManifest,
+    bytes: Uint8Array,
+  ) {
+    const text = yield* sourceText(accountId, manifest, bytes);
     if (masked(text) !== text)
       return yield* new SharedContextUploadRejected({ accountId, reason: "integrity" });
-    return text;
   });
-  const bodyFor = Effect.fn("relay.shared_context.body")(function* (
+  const storedBytesFor = Effect.fn("relay.shared_context.stored_bytes")(function* (
     accountId: AccountId,
     manifest: Sc.SourceUnitManifest,
   ) {
@@ -1030,8 +1036,14 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
       bytes.set(chunk.body, offset);
       offset += chunk.body.byteLength;
     }
-    if (offset !== manifest.byteLength) return null;
-    return yield* checkedSourceText(accountId, manifest, bytes);
+    return offset === manifest.byteLength ? bytes : null;
+  });
+  const bodyFor = Effect.fn("relay.shared_context.body")(function* (
+    accountId: AccountId,
+    manifest: Sc.SourceUnitManifest,
+  ) {
+    const bytes = yield* storedBytesFor(accountId, manifest);
+    return bytes === null ? null : masked(yield* sourceText(accountId, manifest, bytes));
   });
   const publishSource = Effect.fn("relay.shared_context.publish_source")(function* (
     env: BoundEnvironment,
@@ -1043,8 +1055,9 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     const existing = yield* sourceFor(env.accountId, manifest.sourceUnitId);
     if (existing?.state === "published")
       return { _tag: "duplicate", ref: { _tag: "source", sourceUnitId: manifest.sourceUnitId } };
-    const body = yield* bodyFor(env.accountId, manifest);
-    if (body === null) return { _tag: "held", reason: "incomplete-upload" };
+    const bytes = yield* storedBytesFor(env.accountId, manifest);
+    if (bytes === null) return { _tag: "held", reason: "incomplete-upload" };
+    yield* requireMaskedUpload(env.accountId, manifest, bytes);
     const usage = yield* usageFor(env.accountId);
     if (usage.limitBytes === null || usage.storedBytes + usage.stagedBytes > usage.limitBytes)
       return { _tag: "held", reason: "capacity" };
@@ -4494,7 +4507,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               whole.set(body, offset);
               offset += body.byteLength;
             }
-            yield* checkedSourceText(env.accountId, manifest, whole);
+            yield* requireMaskedUpload(env.accountId, manifest, whole);
           }
           const encoded = yield* encodeScSourceUnitManifest(manifest).pipe(
             Effect.mapError(

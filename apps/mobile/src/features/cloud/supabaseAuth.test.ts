@@ -1,3 +1,5 @@
+import * as NodeCrypto from "node:crypto";
+
 import {
   AuthRetryableFetchError,
   AuthSessionMissingError,
@@ -11,6 +13,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createSessionReader,
+  createSupabaseAuthClient,
   runGoogleSignIn,
   type AuthSessionResult,
   type AuthSessionState,
@@ -150,6 +153,39 @@ function setup(browser: AuthSessionResult | Error, exchange: AuthTokenResponse =
 }
 
 describe("signInWithGoogle", () => {
+  it("sends the SHA-256 challenge of a native random verifier and keeps the verifier on the phone", async () => {
+    using _webCrypto = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+    vi.stubGlobal("crypto", undefined);
+    const keychain = new Map<string, string>();
+    const client = createSupabaseAuthClient("https://project.supabase.co", "publishable-key", {
+      storage: {
+        getItem: (key) => keychain.get(key) ?? null,
+        setItem: (key, value) => void keychain.set(key, value),
+        removeItem: (key) => void keychain.delete(key),
+      },
+      crypto: {
+        getRandomValues: (values) => values.fill(0xab),
+        digest: async (algorithm, data) =>
+          new Uint8Array(NodeCrypto.createHash(algorithm).update(data).digest()).buffer,
+      },
+    });
+    const { runtime, openAuthSession } = setup({ type: "cancel" });
+
+    await runGoogleSignIn(client, runtime);
+
+    const [authorizeUrl = ""] = openAuthSession.mock.calls[0] ?? [];
+    const request = new URL(authorizeUrl).searchParams;
+    expect({
+      method: request.get("code_challenge_method"),
+      challenge: request.get("code_challenge"),
+      verifier: keychain.get("sb-project-auth-token-code-verifier"),
+    }).toEqual({
+      method: "s256",
+      challenge: "a7FEV6D6xqAeUMt24mZWsP1Sc8mXZV3Gr8jWp4LlIZU",
+      verifier: JSON.stringify("ab".repeat(56)),
+    });
+  });
+
   it("asks Google for the account chooser and keeps the redirect inside the auth session", async () => {
     const { client, runtime, openAuthSession } = setup({
       type: "success",

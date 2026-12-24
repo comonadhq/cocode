@@ -17,6 +17,7 @@ export function decide(
     typecheck: boolean;
     build: boolean;
     desktop_launch: boolean;
+    cli_archive: boolean;
     test: boolean;
     test_packages: string;
     test_web: boolean;

@@ -1263,6 +1263,48 @@
       ]
     },
     {
+      "criterion": "SCO-S3-CUT-KEY",
+      "controls": [
+        "sc-secret-cut-key",
+        "sc-secret-cut-key-lines",
+        "sc-secret-cut-key-last-line",
+        "sc-secret-cut-key-lone-piece",
+        "sc-secret-cut-key-field",
+        "sc-secret-cut-key-label",
+        "sc-secret-cut-key-two",
+        "sc-secret-cut-key-headers",
+        "sc-secret-cut-key-narrow",
+        "sc-secret-cut-key-name",
+        "sc-secret-cut-key-stop",
+        "sc-capture-cut-key",
+        "sc-capture-long-output",
+        "sc-memory-selected-key",
+        "sc-memory-ordinary-selection",
+        "sc-memory-rendered-credential",
+        "sc-memory-short-line",
+        "sc-memory-longer-words",
+        "sc-memory-cut-selection",
+        "sc-stored-source-masked",
+        "sc-unmasked-upload-refused"
+      ]
+    },
+    {
+      "criterion": "SCO-S3-STABLE-MASK",
+      "controls": [
+        "sc-secret-mask-stable",
+        "sc-secret-mask-stable-password",
+        "sc-secret-mask-fragments",
+        "sc-secret-mask-import-range",
+        "sc-secret-mask-speed",
+        "sc-queue-stable-mask",
+        "sc-upload-stable-mask"
+      ]
+    },
+    {
+      "criterion": "IMPORT-RANGE-MASKED",
+      "controls": ["sc-scanreplay-masked-range"]
+    },
+    {
       "criterion": "SCO-S3-HYDRATE-AUTHORITY",
       "controls": ["sco-s3-hydrate-authority", "sco-s3-hydrate-authority-service"]
     },
@@ -1440,17 +1482,7 @@
       "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
     },
     {
-      "control": "int-provider-retry-stop",
-      "kind": "shared",
-      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
-    },
-    {
       "control": "int-claude-monitor-wake",
-      "kind": "shared",
-      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
-    },
-    {
-      "control": "int-active-shell-upgrade",
       "kind": "shared",
       "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
     },
@@ -1490,21 +1522,6 @@
       "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
     },
     {
-      "control": "int-grok-foreground-boundary",
-      "kind": "shared",
-      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
-    },
-    {
-      "control": "int-native-stopped-resume",
-      "kind": "shared",
-      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
-    },
-    {
-      "control": "int-start-attempt",
-      "kind": "shared",
-      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
-    },
-    {
       "control": "relay-all-tables-rls",
       "kind": "shared",
       "reason": "Belongs to the relay hardening matrix that ADR 0027 governs."
@@ -1523,11 +1540,6 @@
       "control": "s3-issue-mcp-cross-server",
       "kind": "shared",
       "reason": "Belongs to the ADR 0029 cross-server fork matrix outside shared context."
-    },
-    {
-      "control": "issue-retry",
-      "kind": "shared",
-      "reason": "Belongs to the client issue candidate retry matrix outside shared context."
     },
     {
       "control": "prune-resume-below-boundary",
@@ -1563,6 +1575,461 @@
       "control": "b01-preview-open-guard",
       "kind": "shared",
       "reason": "Belongs to the ADR 0033 mobile preview fallback matrix outside shared context."
+    },
+    {
+      "control": "sync-fix-50632",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-50632 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-ios-undo",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-IOS-BULK in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-ios-bulk-49756-d7da05",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-IOS-BULK in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-ios-bulk-49756-56efa7",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-IOS-BULK in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-ios-access",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-IOS-BULK in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-53062-ask",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53062-ASK in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "int-mcp-scratch-workspace",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52408 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52970",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52970 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-49863",
+      "kind": "shared",
+      "reason": "SYNC-FIX-49863 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-47724",
+      "kind": "shared",
+      "reason": "SYNC-FIX-47724 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52163",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52163 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52163-verify",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52163 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52163-stop",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52163 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-49833-command0",
+      "kind": "shared",
+      "reason": "SYNC-FIX-49833 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-49833-command1",
+      "kind": "shared",
+      "reason": "SYNC-FIX-49833 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-49833-unknown",
+      "kind": "shared",
+      "reason": "SYNC-FIX-49833 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-49833-subject",
+      "kind": "shared",
+      "reason": "SYNC-FIX-49833 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51292",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51292 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50755-adapter",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50755 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50434",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50434 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-31540-claude",
+      "kind": "shared",
+      "reason": "SYNC-FIX-31540 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "int-claude-current-title",
+      "kind": "shared",
+      "reason": "INT-PROVIDER-CURRENT-TITLE in the integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50903-copy",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50903 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50823",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50823 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51141-mcp-claude",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51141-MCP-GATEWAY in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-53529",
+      "kind": "shared",
+      "reason": "SYNC-FIX-53529 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-usage-51299",
+      "kind": "shared",
+      "reason": "SYNC-USAGE in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-resume-prompt-51746",
+      "kind": "shared",
+      "reason": "SYNC-RESUME-PROMPT in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-wait-claude",
+      "kind": "shared",
+      "reason": "SYNC-WAIT in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50903",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50903 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50227",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50227 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50390",
+      "kind": "shared",
+      "reason": "SYNC-FIX-50390 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52609",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52609 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-53783",
+      "kind": "shared",
+      "reason": "SYNC-FIX-53783 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52884",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52884 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51141-mcp-codex",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51141-MCP-GATEWAY in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51195",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51195 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-wav",
+      "kind": "shared",
+      "reason": "SYNC-AUDIO in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-codex-compact",
+      "kind": "shared",
+      "reason": "SYNC-COMPACTION in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-53834",
+      "kind": "shared",
+      "reason": "SYNC-FIX-53834 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52483",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52483 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51835-root",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51835 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-51835",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51835 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52769",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52769 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52769-resume",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52769 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52509-load",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52509 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-52509",
+      "kind": "shared",
+      "reason": "SYNC-FIX-52509 in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "int-agent-awareness-read",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-5786-AWARENESS in the upstream sync 5786 matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-subagent-badge",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-5786-SUBAGENTS in the upstream sync 5786 matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52597-session",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52597 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52039",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52039 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-49762-window",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-49762 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-53953",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53953 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-wait-stamp",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-WAIT in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-cost-50372-c974bc",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-COST in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48472",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48472 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48472-queued",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48472 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48522-fork",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48522 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-53965-shell",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53965 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-cost-48467-d15339",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-COST in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-switch",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-RECALL in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-receipt",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-RECEIPT in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-reset",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-RECEIPT in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-owner-release",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-OWNER in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-caller",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-OWNER in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-cold",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-READ in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-envelope",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-RECALL in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-51520",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-51520 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-53332",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53332 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-53398",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53398 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52702",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52702 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-50152",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-50152 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-writing-50172",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-WRITING in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-browser",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-SAVE in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52078-archive",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52078 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-52078-shared",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-52078 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "project-memory-save",
+      "kind": "shared",
+      "reason": "Belongs to MEMORY-SAVE in the project memory matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-51141-mcp-permissions",
+      "kind": "shared",
+      "reason": "SYNC-FIX-51141-MCP-GATEWAY in the upstream integration matrix links this control. That matrix does not list this test file, so its check does not cover the link."
+    },
+    {
+      "control": "sync-fix-50581-merge",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-50581 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48467-ws",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48467 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-51212",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-51212 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-50818",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-COMPACT-CATALOG in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48446-pool",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48446 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48480-wire",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48480 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48506-delta",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48506 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-48486-peer",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-48486 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "b03-ws-preview-profile",
+      "kind": "shared",
+      "reason": "Belongs to B03-SERVER-MCP in the project browser profile matrix that ADR 0036 governs."
+    },
+    {
+      "control": "sync-fix-53454",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-53454 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-50027",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-50027 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-50567",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-50567 in the upstream integration matrix, which keeps its own contract."
+    },
+    {
+      "control": "sync-fix-54012",
+      "kind": "shared",
+      "reason": "Belongs to SYNC-FIX-54012 in the upstream integration matrix, which keeps its own contract."
     }
   ]
 }

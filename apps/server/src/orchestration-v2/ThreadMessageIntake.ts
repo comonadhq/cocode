@@ -2,7 +2,7 @@ import * as KeyedLock from "@cocode/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@cocode/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import { AuthProvidersManageScope } from "@cocode/contracts/auth";
-import type { CommandId } from "@cocode/contracts/baseSchemas";
+import type { CommandId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import type { OrchestrationV2Command } from "@cocode/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
@@ -65,6 +65,29 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
   yield* AttachmentClaims.releaseClaimedAttachments(
     claimedPaths.filter((path) => !retained.has(path)),
   );
+});
+
+const claimForThread = Effect.fn("ThreadMessageIntake.claimForThread")(function* (input: {
+  readonly threadId: ThreadId;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+}) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const storedIds = input.attachments
+    .filter((attachment) => !AttachmentClaims.attachmentIsPendingUpload(attachment))
+    .map((attachment) => attachment.id);
+  const foreignIds =
+    storedIds.length === 0
+      ? []
+      : yield* threads.getForeignAttachmentIds(input.threadId, storedIds).pipe(
+          Effect.mapError(
+            (cause) =>
+              new AttachmentClaims.AttachmentClaimError({
+                message: "Failed to read which thread the attachments belong to.",
+                cause,
+              }),
+          ),
+        );
+  return yield* AttachmentClaims.claimAttachments({ ...input, foreignIds });
 });
 
 /**
@@ -154,11 +177,11 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
-    const prepared = yield* Effect.gen(function* () {
+    const preparation = yield* Effect.gen(function* () {
       const attachmentsByQuestionId: import("@cocode/contracts/providerPolicy").UserInputAttachments =
         {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
-        const claimed = yield* AttachmentClaims.claimPendingAttachments({
+        const claimed = yield* claimForThread({
           threadId: command.threadId,
           attachments,
         });
@@ -197,7 +220,15 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             ),
           );
       return { answers, attachmentsByQuestionId };
-    }).pipe(Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)));
+    }).pipe(
+      Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)),
+      Effect.result,
+    );
+    if (preparation._tag === "Failure") {
+      if (yield* threads.hasReceipt(command.commandId)) return yield* threads.dispatch(command);
+      return yield* preparation.failure;
+    }
+    const prepared = preparation.success;
     return yield* threads
       .dispatch({
         ...command,
@@ -259,7 +290,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
-  const claim = yield* AttachmentClaims.claimPendingAttachments({
+  const claim = yield* claimForThread({
     threadId: command.threadId,
     attachments: command.attachments ?? [],
   }).pipe(Effect.result);
@@ -318,7 +349,7 @@ const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(function* (
   input: ThreadManagement.ThreadManagementSendInput,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const claim = yield* AttachmentClaims.claimPendingAttachments(input).pipe(Effect.result);
+  const claim = yield* claimForThread(input).pipe(Effect.result);
   if (claim._tag === "Failure") {
     // A rejected send's retry replays its rejection even after the upload is gone.
     if (yield* threads.hasReceipt(input.commandId)) return yield* threads.sendToThread(input);
@@ -365,18 +396,26 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
-  if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {
+  if (input.initialMessage === undefined || input.initialMessage.attachments.length === 0) {
     return yield* launches.launch(input);
   }
   if (input.threadId === undefined) {
     return yield* new AttachmentClaims.AttachmentClaimError({
-      message: "Uploaded attachments need a thread id at launch.",
+      message: "Attachments need a thread id at launch.",
     });
   }
-  const claimed = yield* AttachmentClaims.claimPendingAttachments({
+  const claim = yield* claimForThread({
     threadId: input.threadId,
     attachments: input.initialMessage.attachments,
-  });
+  }).pipe(Effect.result);
+  if (claim._tag === "Failure") {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    if (yield* threads.hasReceipt(ThreadLaunch.messageCommandId(input))) {
+      return yield* launches.launch(input);
+    }
+    return yield* claim.failure;
+  }
+  const claimed = claim.success;
   return yield* launches
     .launch({
       ...input,

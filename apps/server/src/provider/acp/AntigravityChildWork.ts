@@ -26,6 +26,7 @@ export { protoFields };
 import {
   boundAntigravityToolText,
   isCutAntigravityToolText,
+  localImagePath,
   sanitizeAntigravityToolPayload,
 } from "./AntigravityProtocol.ts";
 
@@ -359,6 +360,11 @@ const TranscriptLine = Schema.Struct({
     Schema.Array(Schema.Struct({ name: Schema.String, args: Schema.optional(Schema.Unknown) })),
   ),
   truncated_fields: Schema.optional(Schema.Array(Schema.String)),
+  media: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(Schema.Struct({ uri: Schema.optional(Schema.NullOr(Schema.String)) })),
+    ),
+  ),
 });
 type TranscriptStep = typeof TranscriptLine.Type;
 const decodeTranscriptLine = Schema.decodeUnknownOption(Schema.fromJsonString(TranscriptLine));
@@ -702,6 +708,10 @@ function transcriptToolCallToAcpState(input: {
   }
 
   const title = name.startsWith("mcp_") ? `Run ${name}` : (toolSummary ?? name);
+  const imagePath =
+    lower === "generate_image"
+      ? localImagePath(input.resultStep?.media?.[0]?.uri ?? undefined)
+      : undefined;
   return {
     projectedStatus,
     toolCall: {
@@ -712,6 +722,7 @@ function transcriptToolCallToAcpState(input: {
       data: {
         ...(sanitizedInput === undefined ? {} : { rawInput: sanitizedInput }),
         ...(boundedOutput === undefined ? {} : { rawOutput: boundedOutput }),
+        ...(imagePath === undefined ? {} : { imagePath }),
       },
     },
   };

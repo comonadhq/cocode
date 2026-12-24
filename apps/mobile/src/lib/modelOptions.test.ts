@@ -5,17 +5,21 @@ import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type { ServerConfig } from "@cocode/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@cocode/contracts/settings";
+import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
 
 import {
   buildModelOptions,
   describeUnavailableModelSelection,
   groupByProvider,
   isModelSelectionUnavailable,
+  modelVisibilityPatch,
+  modelVisibilityRows,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
   resolveSelectableModelSelection,
   resolveThreadModelSelection,
   type ModelOption,
+  unavailableProviders,
 } from "./modelOptions";
 
 describe("mobile model options", () => {
@@ -415,6 +419,89 @@ describe("synchronized mobile model visibility", () => {
         .filter((option) => option.providerKey === other)
         .map((option) => option.selection.model),
     ).toEqual(["hidden", "first", "second", "custom"]);
+  });
+
+  it("[control:ios-model-visibility] turns a model hidden on another client back on and hides another one", () => {
+    const { settings } = config;
+    const rows = (from: ServerSettings, query = "", choices = new Map()) =>
+      modelVisibilityRows({
+        models: config.providers[0]?.models ?? [],
+        instanceId: provider,
+        preferences: from.providerModelPreferences,
+        choices,
+        query,
+      }).map(({ model, shown }) => [model.slug, shown]);
+    expect(rows(settings)).toEqual([
+      ["hidden", false],
+      ["first", true],
+      ["second", true],
+      ["custom", true],
+    ]);
+    expect(rows(settings, " SECO")).toEqual([["second", true]]);
+
+    const saved = [
+      modelVisibilityPatch(provider, "hidden", false),
+      modelVisibilityPatch(provider, "first", true),
+    ].reduce(applyServerSettingsPatch, settings);
+    expect(rows(saved).slice(0, 2)).toEqual([
+      ["hidden", true],
+      ["first", false],
+    ]);
+    expect(
+      buildModelOptions({ ...config, settings: saved }, null, undefined, null)
+        .filter((option) => option.providerKey === provider)
+        .map((option) => option.slug),
+    ).toEqual(["second", "hidden", "custom"]);
+
+    const pressed = new Map([
+      ["second", { hidden: true, madeOn: settings.providerModelPreferences }],
+    ]);
+    expect(rows(settings, "second", pressed)).toEqual([["second", false]]);
+    expect(rows(saved, "second", pressed)).toEqual([["second", true]]);
+  });
+
+  it("names each enabled provider that offers no model and says why", () => {
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const cursor = ProviderInstanceId.make("cursor");
+    const withUnavailable: ServerConfig = {
+      ...config,
+      settings: {
+        ...config.settings,
+        providerInstances: {
+          ...config.settings.providerInstances,
+          [cursor]: { driver: ProviderDriverKind.make("cursor"), enabled: false },
+        },
+      },
+      providers: config.providers.slice(0, 1).flatMap((ready) => [
+        {
+          ...ready,
+          instanceId: claude,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          status: "error",
+          auth: { status: "unauthenticated" },
+          message: "Run claude auth login.",
+        },
+        {
+          ...ready,
+          instanceId: cursor,
+          driver: ProviderDriverKind.make("cursor"),
+          installed: false,
+          status: "error",
+          models: [],
+        },
+        ...config.providers,
+      ]),
+    };
+    const reasons = (locked: ProviderInstanceId | undefined) =>
+      unavailableProviders(withUnavailable, locked, null).map(({ providerKey, reason }) => ({
+        providerKey,
+        reason,
+      }));
+
+    expect(reasons(undefined)).toEqual([
+      { providerKey: "claudeAgent", reason: "Claude: Unavailable. Run claude auth login." },
+    ]);
+    expect(reasons(provider)).toEqual([]);
   });
 
   it("keeps a hidden model out of implicit new-thread defaults", () => {

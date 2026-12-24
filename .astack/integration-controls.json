@@ -1386,7 +1386,12 @@
     },
     {
       "criterion": "INT-ATTACHMENT-LIFETIME",
-      "controls": ["int-attachment-last-owner", "int-attachment-admission-race"]
+      "controls": [
+        "int-attachment-last-owner",
+        "int-attachment-admission-race",
+        "int-attachment-other-thread",
+        "int-attachment-shared-before"
+      ]
     },
     {
       "criterion": "INT-CURSOR-CHECKPOINT",

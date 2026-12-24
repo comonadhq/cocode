@@ -37,6 +37,7 @@ const keyboardSurfaces = [
     "ScreenScrollView",
   ],
   ["projects/AddProjectScreen.tsx", "function AddProjectShell(", "ScrollView"],
+  ["threads/McpSignInSheet.tsx", "function McpSignInSheet(", "ScrollView"],
 ];
 for (const [path, after, tag] of keyboardSurfaces) {
   NodeAssert.match(
@@ -63,4 +64,5 @@ NodeAssert.ok(
   "[control:s5-ios-comment-sheet] ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter and FitSheet.android pins stickyFooter outside ScrollView",
 );
 
-console.log(JSON.stringify({ sheetRootPinned: true, keyboardSurfaces: keyboardSurfaces.length }));
+export const sheetRootPinned = true;
+console.log(JSON.stringify({ sheetRootPinned, keyboardSurfaces: keyboardSurfaces.length }));

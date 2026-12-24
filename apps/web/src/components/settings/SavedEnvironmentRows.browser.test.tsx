@@ -17,7 +17,7 @@ import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { ServerConfig } from "@cocode/contracts/server";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
-import { GoTrueClient, type Session } from "@supabase/supabase-js";
+import { AuthRetryableFetchError, GoTrueClient, type Session } from "@supabase/supabase-js";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,7 +33,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { fakeDriver } from "../../../test/fakeEnvironment";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { environmentCatalog } from "../../connection/catalog";
 import * as ConnectionPlatform from "../../connection/platform";
@@ -95,8 +95,18 @@ const signedInSession: Session = {
   },
 };
 
-function setup() {
+type SessionResult = Awaited<ReturnType<GoTrueClient["getSession"]>>;
+
+const signedIn: SessionResult = { data: { session: signedInSession }, error: null };
+const signedOut: SessionResult = { data: { session: null }, error: null };
+const unreachable: SessionResult = {
+  data: { session: null },
+  error: new AuthRetryableFetchError("Failed to fetch", 0),
+};
+
+function setup(readSession: () => Promise<SessionResult> = async () => signedIn) {
   const stack = new DisposableStack();
+  let read = readSession;
   vi.stubEnv("VITE_COCODE_SUPABASE_URL", "https://supabase-saved-rows.test");
   vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
   vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay-saved-rows.test");
@@ -109,12 +119,7 @@ function setup() {
       data: { subscription: { id: "sub", callback: cb, unsubscribe: () => {} } },
     })),
   );
-  stack.use(
-    vi.spyOn(GoTrueClient.prototype, "getSession").mockResolvedValue({
-      data: { session: signedInSession },
-      error: null,
-    }),
-  );
+  stack.use(vi.spyOn(GoTrueClient.prototype, "getSession").mockImplementation(() => read()));
 
   const realFetch = globalThis.fetch;
   stack.use(
@@ -255,23 +260,30 @@ function setup() {
     vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => registry.refresh(atom)),
   );
 
-  return { registry, [Symbol.dispose]: () => stack.dispose() };
+  return {
+    set readSession(next: () => Promise<SessionResult>) {
+      read = next;
+    },
+    renderRow: () =>
+      render(
+        <RegistryContext.Provider value={registry}>
+          <AuthProvider>
+            <CloudLinkRow
+              environmentId={environmentId}
+              canReadRelay
+              canManageRelay
+              connectDeviceApproval={{ required: true, canManage: true }}
+            />
+          </AuthProvider>
+        </RegistryContext.Provider>,
+      ),
+    [Symbol.dispose]: () => stack.dispose(),
+  };
 }
 
 it("keeps the device approval switch inert with the reason when the policy locks it", async () => {
   using fixture = setup();
-  await using screen = await render(
-    <RegistryContext.Provider value={fixture.registry}>
-      <AuthProvider>
-        <CloudLinkRow
-          environmentId={environmentId}
-          canReadRelay
-          canManageRelay
-          connectDeviceApproval={{ required: true, canManage: true }}
-        />
-      </AuthProvider>
-    </RegistryContext.Provider>,
-  );
+  await using screen = await fixture.renderRow();
   const approval = screen.getByRole("switch", {
     name: "Require approval for new CoCode Connect devices",
   });
@@ -280,4 +292,27 @@ it("keeps the device approval switch inert with the reason when the policy locks
   expect(inert).not.toBeNull();
   await userEvent.hover(requirePresent(inert?.parentElement));
   await expect.element(page.getByText("Managed by Example Corp.")).toBeVisible();
+});
+
+it("[control:sign-in-unconfirmed] asks for a sign-in only when it knows that the person is signed out", async () => {
+  const launch = Promise.withResolvers<SessionResult>();
+  using fixture = setup(() => launch.promise);
+  await using screen = await fixture.renderRow();
+  const connect = screen.getByRole("switch", { name: "Enable CoCode Connect" });
+  const signIn = screen.getByRole("button", { name: "Sign in" });
+  const tryAgain = screen.getByRole("button", { name: "Try again" });
+  await expect.element(connect).toBeVisible();
+  await expect.element(signIn).not.toBeInTheDocument();
+
+  await act(() => launch.resolve(unreachable));
+  await expect.element(screen.getByText(/^The sign-in service did not answer\./)).toBeVisible();
+  await expect.element(signIn).not.toBeInTheDocument();
+
+  const retry = Promise.withResolvers<SessionResult>();
+  fixture.readSession = () => retry.promise;
+  await userEvent.click(tryAgain);
+  await expect.element(tryAgain).toHaveAttribute("aria-busy", "true");
+  await act(() => retry.resolve(signedOut));
+  await expect.element(signIn).toBeVisible();
+  await expect.element(tryAgain).not.toBeInTheDocument();
 });

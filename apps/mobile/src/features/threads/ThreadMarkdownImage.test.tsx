@@ -197,6 +197,7 @@ it("still renders an SVG whose stylesheet the CSS middleware cannot apply", asyn
     svg.children = [element("style", [css]), element("rect", [])];
     return (middleware ? middleware(svg) : svg) as unknown as JsxAST;
   });
+  await import("react-native-svg/css");
   const container = document.createElement("div");
   const root = createRoot(container);
   try {

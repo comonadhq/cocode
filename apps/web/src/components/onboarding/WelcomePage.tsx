@@ -1,4 +1,6 @@
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
+import { RecheckSignInButton } from "../../auth/SignInScreen";
+import { pageText } from "@cocode/client-runtime/relay";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AgentSessionProjectCandidate,
@@ -1234,8 +1236,11 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
 }
 
 function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, authConfirmed, userId, recheck } = useAuth({
+    treatPendingAsSignedOut: false,
+  });
   const gt = useGT();
+  const m = useMessages();
   const linkState = useCloudLinkState(environmentId);
   const refreshLinkState = useEffectEvent(linkState.refresh);
   // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
@@ -1259,7 +1264,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       {label}
     </Button>
   );
-  if (isSignedIn && link === null && linkState.isPending) {
+  if (!isLoaded || (isSignedIn && link === null && linkState.isPending)) {
     return (
       <p className="text-sm text-muted-foreground">
         <T>Checking CoCode Connect…</T>
@@ -1304,12 +1309,20 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       </>
     );
   }
+  if (!authConfirmed) {
+    return (
+      <>
+        <p className="text-sm text-foreground">{pageText({ kind: "unconfirmed" }, m).detail}</p>
+        <RecheckSignInButton recheck={recheck} />
+      </>
+    );
+  }
   return (
     <>
       <p className="text-sm text-foreground">
         <T>Sign in to CoCode Connect here, then in the app with the same account.</T>
       </p>
-      <Button variant="outline" size="xs" disabled={!isLoaded} onClick={requestSignInDialog}>
+      <Button variant="outline" size="xs" onClick={requestSignInDialog}>
         <T>Sign in to CoCode Connect</T>
       </Button>
     </>

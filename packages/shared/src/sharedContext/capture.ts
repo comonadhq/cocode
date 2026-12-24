@@ -10,6 +10,8 @@ import type {
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
 
+import { privateKeySpans, type TextSpan } from "./privateKeys.ts";
+
 export interface DispatchFacts {
   readonly origin?: "committed-dispatch" | "provider-import" | "unknown";
   readonly createdBy: "user" | "agent" | "system";
@@ -213,14 +215,9 @@ const credentialDetectors: ReadonlyArray<CredentialDetector> = [
     ),
   },
   {
-    name: "pem-private-key",
-    pattern:
-      /-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9]+ )?PRIVATE KEY-----/g,
-  },
-  {
     name: "credential-assignment",
     pattern: new RegExp(
-      String.raw`(?<prefix>${credentialAssignment})(?:(?!\\+(?:["'nr]|$))[^\s"'\x60;,])+`,
+      String.raw`(?<prefix>${credentialAssignment})(?:(?!(?<!\\)\\+(?:["'nr]|$))[^\s"'\x60;,])+`,
       "gi",
     ),
     preservedPrefixGroup: "prefix",
@@ -245,6 +242,107 @@ const isInsideSurrogatePair = (text: string, offset: number): boolean =>
   text.charCodeAt(offset - 1) <= 0xdbff &&
   text.charCodeAt(offset) >= 0xdc00 &&
   text.charCodeAt(offset) <= 0xdfff;
+
+const credentialsIn = (
+  text: string,
+  detectors: ReadonlyArray<CredentialDetector>,
+): ReadonlyArray<MaskedRange> => {
+  const ranges: MaskedRange[] = privateKeySpans(text).map((key) => ({
+    ...key,
+    marker: "detected",
+    detector: "pem-private-key",
+  }));
+  for (const detector of [...credentialDetectors, ...detectors]) {
+    const pattern = new RegExp(
+      detector.pattern.source,
+      detector.pattern.flags.replace(/[gy]/g, "") + "g",
+    );
+    for (const match of text.matchAll(pattern)) {
+      const prefix =
+        detector.preservedPrefixGroup === undefined
+          ? undefined
+          : match.groups?.[detector.preservedPrefixGroup];
+      const start = match.index + (prefix?.length ?? 0);
+      const end = match.index + match[0].length;
+      if (start !== end) ranges.push({ start, end, marker: "detected", detector: detector.name });
+    }
+  }
+  return ranges;
+};
+
+const mergedRanges = (
+  text: string,
+  ranges: ReadonlyArray<MaskedRange>,
+): ReadonlyArray<MaskedRange> => {
+  const merged: MaskedRange[] = [];
+  const aligned = ranges
+    .map((range) => ({
+      ...range,
+      start: isInsideSurrogatePair(text, range.start) ? range.start - 1 : range.start,
+      end: isInsideSurrogatePair(text, range.end) ? range.end + 1 : range.end,
+    }))
+    .sort((left, right) => left.start - right.start || left.end - right.end);
+  for (const range of aligned) {
+    const previous = merged.at(-1);
+    if (previous === undefined || previous.end <= range.start) {
+      merged.push(range);
+      continue;
+    }
+    merged.pop();
+    merged.push({
+      start: previous.start,
+      end: Math.max(previous.end, range.end),
+      marker: previous.marker === "marked" || range.marker === "marked" ? "marked" : "detected",
+      detector: [...new Set([...previous.detector.split(","), ...range.detector.split(",")])]
+        .sort()
+        .join(","),
+    });
+  }
+  return merged;
+};
+
+const coveredText = (text: string, ranges: ReadonlyArray<MaskedRange>): string => {
+  let covered = "";
+  let through = 0;
+  for (const range of ranges) {
+    covered += text.slice(through, range.start) + "*".repeat(range.end - range.start);
+    through = range.end;
+  }
+  return covered + text.slice(through);
+};
+
+const mostPasses = 8;
+const wholeText = (text: string): MaskedRange => ({
+  start: 0,
+  end: text.length,
+  marker: "detected",
+  detector: "unstable-text",
+});
+
+/**
+ * A mask can complete a second credential, so the detection repeats. A text that still changes after
+ * the last pass is covered whole, which bounds the time and keeps a later masking without effect.
+ */
+const maskUntilStable = (
+  source: string,
+  known: ReadonlyArray<MaskedRange>,
+  detectors: ReadonlyArray<CredentialDetector>,
+): MaskedText => {
+  let ranges = mergedRanges(source, [...known, ...credentialsIn(source, detectors)]);
+  let text = coveredText(source, ranges);
+  for (let pass = 1; ranges.length > 0; pass += 1) {
+    const next = mergedRanges(text, [...ranges, ...credentialsIn(text, detectors)]);
+    const nextText = coveredText(text, next);
+    if (nextText === text) break;
+    ranges = pass < mostPasses ? next : mergedRanges(text, [...next, wholeText(text)]);
+    text = pass < mostPasses ? nextText : "*".repeat(text.length);
+  }
+  return Object.freeze({
+    [maskedTextBrand]: true,
+    text,
+    ranges: Object.freeze(ranges.map((range) => Object.freeze(range))),
+  } satisfies MaskedText);
+};
 
 export const maskCredentials = (
   source: string | MaskedText,
@@ -275,61 +373,7 @@ export const maskCredentials = (
     }
     ranges.push({ ...mark, marker: "marked", detector: "explicit-range" });
   }
-  for (const detector of [...credentialDetectors, ...input.detectors]) {
-    const pattern = new RegExp(
-      detector.pattern.source,
-      detector.pattern.flags.replace(/[gy]/g, "") + "g",
-    );
-    for (const match of text.matchAll(pattern)) {
-      const prefix =
-        detector.preservedPrefixGroup === undefined
-          ? undefined
-          : match.groups?.[detector.preservedPrefixGroup];
-      const start = match.index + (prefix?.length ?? 0);
-      const end = match.index + match[0].length;
-      if (start === end) continue;
-      ranges.push({
-        start,
-        end,
-        marker: "detected",
-        detector: detector.name,
-      });
-    }
-  }
-  const alignedRanges = ranges.map((range) => ({
-    ...range,
-    start: isInsideSurrogatePair(text, range.start) ? range.start - 1 : range.start,
-    end: isInsideSurrogatePair(text, range.end) ? range.end + 1 : range.end,
-  }));
-  alignedRanges.sort((left, right) => left.start - right.start || left.end - right.end);
-  const merged: MaskedRange[] = [];
-  for (const range of alignedRanges) {
-    const previous = merged.at(-1);
-    if (previous === undefined || previous.end <= range.start) {
-      merged.push(range);
-      continue;
-    }
-    merged.pop();
-    merged.push({
-      start: previous.start,
-      end: Math.max(previous.end, range.end),
-      marker: previous.marker === "marked" || range.marker === "marked" ? "marked" : "detected",
-      detector: [...new Set([...previous.detector.split(","), ...range.detector.split(",")])]
-        .sort()
-        .join(","),
-    });
-  }
-  let masked = "";
-  let through = 0;
-  for (const range of merged) {
-    masked += text.slice(through, range.start) + "*".repeat(range.end - range.start);
-    through = range.end;
-  }
-  return Object.freeze({
-    [maskedTextBrand]: true,
-    text: masked + text.slice(through),
-    ranges: Object.freeze(merged.map((range) => Object.freeze(range))),
-  } satisfies MaskedText);
+  return maskUntilStable(text, ranges, input.detectors);
 };
 
 const base64FileSignatures = {
@@ -349,10 +393,10 @@ const hasBase64 = (minimumLength: number) =>
   String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})`;
 
 const longestPrintedLine = 200;
+const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
 const noHexHash = `(?![A-Za-z0-9+/]{0,${longestPrintedLine - 32}}[0-9a-f]{32})`;
 const fewestUnsignedLines = 8;
 const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
-const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
 const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
 const nextPrintedLine = `${lineBreak}${linePrefix}${noHexHash}([A-Za-z0-9+/]{1,${longestPrintedLine}}={0,2})${lineEnd}`;
 
@@ -397,11 +441,6 @@ const isCutFile = (text: string, start: number): boolean => {
   const { lines } = readEncodedFile(text, start, fewestUnsignedLines);
   return lines.length === fewestUnsignedLines && !lines.every(canBePath);
 };
-
-interface TextSpan {
-  readonly start: number;
-  readonly end: number;
-}
 
 const encodedFilesIn = (text: string) => {
   const files: TextSpan[] = [];
@@ -451,11 +490,16 @@ const withoutEncodedFiles = (source: MaskedText, files: ReadonlyArray<TextSpan>)
   } satisfies MaskedText);
 };
 
+const maskedAgain = (part: MaskedText): MaskedText => {
+  const masked = maskUntilStable(part.text, part.ranges, []);
+  return withoutEncodedFiles(masked, encodedFilesIn(masked.text));
+};
+
 export const capturedSpanMasker = (text: string) => {
   const masked = maskCredentials(text, { detectors: [], marks: [] });
   const files = encodedFilesIn(masked.text);
-  return (span: TextSpan): MaskedText =>
-    withoutEncodedFiles(
+  return (span: TextSpan): MaskedText => {
+    const part = withoutEncodedFiles(
       sliceMaskedText(masked, span.start, span.end),
       files
         .filter((file) => file.start < span.end && file.end > span.start)
@@ -464,6 +508,8 @@ export const capturedSpanMasker = (text: string) => {
           end: file.end - span.start,
         })),
     );
+    return part.text === masked.text ? part : maskedAgain(part);
+  };
 };
 
 export const maskCapturedText = (text: string): MaskedText =>
@@ -473,45 +519,11 @@ export const rehydrateMaskedText = (input: {
   readonly text: string;
   readonly ranges: ReadonlyArray<MaskedRange>;
 }): MaskedText => {
-  const fresh = maskCredentials(input.text, { detectors: [], marks: [] });
-  if (input.ranges.length === 0) return fresh;
-  const combined = [...fresh.ranges];
-  for (const range of input.ranges) {
-    const start = Math.max(0, Math.min(fresh.text.length, range.start));
-    const end = Math.max(start, Math.min(fresh.text.length, range.end));
-    if (start < end) combined.push({ ...range, start, end });
-  }
-  combined.sort((left, right) => left.start - right.start || left.end - right.end);
-  const merged: MaskedRange[] = [];
-  for (const range of combined) {
-    const previous = merged.at(-1);
-    if (previous === undefined || previous.end <= range.start) {
-      merged.push(Object.freeze(range));
-      continue;
-    }
-    merged.pop();
-    merged.push(
-      Object.freeze({
-        start: previous.start,
-        end: Math.max(previous.end, range.end),
-        marker: previous.marker === "marked" || range.marker === "marked" ? "marked" : "detected",
-        detector: [...new Set([...previous.detector.split(","), ...range.detector.split(",")])]
-          .sort()
-          .join(","),
-      }),
-    );
-  }
-  let text = "";
-  let through = 0;
-  for (const range of merged) {
-    text += fresh.text.slice(through, range.start) + "*".repeat(range.end - range.start);
-    through = range.end;
-  }
-  return Object.freeze({
-    [maskedTextBrand]: true,
-    text: text + fresh.text.slice(through),
-    ranges: Object.freeze(merged),
-  } satisfies MaskedText);
+  const within = (position: number) => Math.max(0, Math.min(input.text.length, position));
+  const known = input.ranges
+    .map((range) => ({ ...range, start: within(range.start), end: within(range.end) }))
+    .filter((range) => range.start < range.end);
+  return maskUntilStable(input.text, known, []);
 };
 
 export type TypedToolResult =
@@ -586,6 +598,10 @@ const sliceMaskedText = (source: MaskedText, start: number, end: number): Masked
     ),
   } satisfies MaskedText);
 
+/** A boundary can turn the rest of a line into a credential, so each fragment is masked by itself. */
+const maskedFragment = (source: MaskedText, start: number, end: number): MaskedText =>
+  maskedAgain(sliceMaskedText(source, start, end));
+
 /** Splits masked text at UTF-8 byte boundaries, never inside a surrogate pair, so each fragment fits one chunk. */
 export const planFragments = (
   masked: MaskedText,
@@ -615,14 +631,15 @@ export const planFragments = (
       }
     }
     if (bytes + charBytes > maxBytes && index > start) {
-      fragments.push(sliceMaskedText(masked, start, index));
+      fragments.push(maskedFragment(masked, start, index));
       start = index;
       bytes = 0;
     }
     bytes += charBytes;
     index += step;
   }
-  fragments.push(sliceMaskedText(masked, start, text.length));
+  if (start === 0) return [masked];
+  fragments.push(maskedFragment(masked, start, text.length));
   return fragments;
 };
 

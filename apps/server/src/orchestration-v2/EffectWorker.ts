@@ -709,8 +709,15 @@ export const layerExecutor: Layer.Layer<
                     })
                   : [],
               );
+              const unreferenced = request.attachmentIds.filter((id) => !referenced.has(id));
+              const shownElsewhere = new Set(
+                yield* projectionStore.getAttachmentIdsShownElsewhere(
+                  effect.threadId,
+                  unreferenced,
+                ),
+              );
               yield* resourceCleanup.cleanupAttachments(
-                request.attachmentIds.filter((id) => !referenced.has(id)),
+                unreferenced.filter((id) => !shownElsewhere.has(id)),
               );
             }).pipe(
               Effect.mapError(

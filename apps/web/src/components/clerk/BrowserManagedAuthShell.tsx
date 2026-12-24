@@ -2,7 +2,9 @@ import type { AuthCallback } from "@cocode/shared/auth";
 import type { ReactNode } from "react";
 
 import { AuthProvider, HostedSignInGate } from "../../auth/AuthProvider";
+import { requiresSignInGate } from "../../auth/signInGate";
 import { ManagedRelayAuthProvider } from "../../cloud/managedAuth";
+import { isElectron } from "../../env";
 
 export default function BrowserManagedAuthShell({
   children,
@@ -14,7 +16,11 @@ export default function BrowserManagedAuthShell({
   return (
     <AuthProvider authReturn={authReturn}>
       <ManagedRelayAuthProvider>
-        <HostedSignInGate>{children}</HostedSignInGate>
+        {requiresSignInGate(window.location.hostname, isElectron) ? (
+          <HostedSignInGate>{children}</HostedSignInGate>
+        ) : (
+          children
+        )}
       </ManagedRelayAuthProvider>
     </AuthProvider>
   );

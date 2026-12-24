@@ -209,7 +209,7 @@ function makeLinks(
   return {
     upsert: () => Effect.void,
     listDeliveryUsersForEnvironment: () => Effect.succeed([]),
-    listForUser: () => Effect.succeed([]),
+    listForUser: () => Effect.succeed({ environments: [], maxTunnels: 3 }),
     getForUser: () => Effect.succeed(link),
     getWithAllocationForUser: () => Effect.succeed({ link, allocation }),
     findActiveManagedForEnvironment: () => Effect.succeed([]),

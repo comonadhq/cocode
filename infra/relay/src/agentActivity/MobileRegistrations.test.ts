@@ -114,7 +114,7 @@ function makeEnvironmentLinks(
           liveActivitiesEnabled: true,
         },
       ]),
-    listForUser: () => Effect.succeed([]),
+    listForUser: () => Effect.succeed({ environments: [], maxTunnels: 3 }),
     getForUser: () => Effect.succeed(null),
     getWithAllocationForUser: () => Effect.succeed(null),
     findActiveManagedForEnvironment: () => Effect.succeed([]),

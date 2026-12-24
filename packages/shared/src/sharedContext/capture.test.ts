@@ -1,5 +1,7 @@
 import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { AccountRevision, ProjectLink } from "@cocode/contracts/sharedContext";
+import { it as property } from "@effect/vitest";
+import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,6 +10,7 @@ import {
   acceptsThreadCapturedUnit,
   CAPTURE_MAX_FRAGMENTS,
   captureFragments,
+  capturedSpanMasker,
   classifyDispatch,
   classifySegment,
   decideCapture,
@@ -270,6 +273,328 @@ describe("shared context capture", () => {
       `/Users/me/iVBORw0KGgo/${"packages/shared/".repeat(6)}readme`,
     ].join("\n");
     expect(maskCapturedText(kept)).toMatchObject({ text: kept, ranges: [] });
+  });
+
+  const label = "PRIVATE KEY";
+  const keyLine = "MIIFixtureOnly9+".repeat(4);
+  const keyBegin = `-----BEGIN ${label}-----`;
+  const keyEnd = `-----END ${label}-----`;
+  const keyLines = [1, 2, 3, 4].map((line) => `A${line}b7C${line}d8+/${line}f9G`.repeat(5));
+  const key = [keyBegin, ...keyLines, "Q7r8S9=", keyEnd];
+  const fourKeyCharacters = new Set(
+    key
+      .slice(1, -1)
+      .flatMap((line) => Array.from(line.slice(3), (_, at) => line.slice(at, at + 4))),
+  );
+  const numbered = (format: (line: string, number: number) => string) => (lines: string[]) =>
+    lines.map((line, index) => format(line, index + 9)).join("\n");
+  const printedKeys: ReadonlyArray<readonly [name: string, print: (lines: string[]) => string]> = [
+    ["plain lines", (lines) => lines.join("\n")],
+    ["Windows lines", (lines) => lines.join("\r\n")],
+    ["lines of cat -n", numbered((line, number) => `${String(number).padStart(6)}\t${line}`)],
+    ["lines with an arrow", numbered((line, number) => `${number}\u2192${line}`)],
+    ["lines with a tab", numbered((line) => `\t${line}`)],
+    ["context lines of grep", numbered((line, number) => `${number}-${line}`)],
+    ["lines of grep -rn", numbered((line, number) => `certs/server.pem:${number}:${line}`)],
+    ["lines with a bar", numbered((line, number) => `${number} | ${line}`)],
+    ["added lines", numbered((line) => `+${line}`)],
+    ["removed lines", numbered((line) => `-${line}`)],
+    ["numbered added lines", numbered((line, number) => `${number} +${line}`)],
+    ["lines with a space at the end", numbered((line) => `${line} `)],
+    ["a JSON list", (lines) => JSON.stringify(lines)],
+    ["a printed JSON list", (lines) => JSON.stringify(lines, null, 2)],
+    ["joined strings", numbered((line) => `  "${line}\\n" +`)],
+    ["a Python list of lines", (lines) => `[${lines.map((line) => `'${line}\\n'`).join(", ")}]`],
+    ["a JSON list of lines", (lines) => JSON.stringify(lines.map((line) => `${line}\n`))],
+    ["C strings", numbered((line) => `"${line}\\n"`)],
+    ["JSON with escaped slashes", (lines) => lines.join("\\n").replaceAll("/", "\\/")],
+    ["one line with spaces", (lines) => lines.join(" ")],
+    ["one line with percent signs", (lines) => lines.join("%0A")],
+    ["one line with Unicode escapes", (lines) => lines.join("\\u000a")],
+    ["lines of docker compose logs", numbered((line) => `web-1  | ${line}`)],
+    [
+      "log lines with a level",
+      numbered((line, number) => `[2026-12-24 10:00:${number}] INFO server: ${line}`),
+    ],
+    [
+      "lines of git blame",
+      numbered((line, number) => `a1b2c3d4 (Jane Doe 2026-12-24 10:00:00 +0000 ${number}) ${line}`),
+    ],
+    ["colored added lines", numbered((line) => `\u001b[32m+\u001b[m\u001b[32m${line}\u001b[m`)],
+    ["a Markdown table", numbered((line, number) => `| ${number} | ${line} |`)],
+    ["a list of code", numbered((line) => `- \`${line}\``)],
+    ["comma separated values", numbered((line, number) => `${number},${line},ok`)],
+    ["XML lines", numbered((line) => `<line>${line}</line>`)],
+    ["echo commands", numbered((line) => `echo "${line}" >> server.pem`)],
+    ["JSON lines", numbered((line) => JSON.stringify({ line }))],
+    [
+      "the log file of a container",
+      numbered((line) => JSON.stringify({ log: line, stream: "stdout" }).replace('",', '\\n",')),
+    ],
+  ];
+  const inJson = (output: string) => JSON.stringify({ output });
+  const inAsciiJson = (output: string) =>
+    inJson(output).replace(
+      /[^ -~]/g,
+      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+  const visibleKeyPart = (text: string) =>
+    Array.from(text.slice(3), (_, at) => text.slice(at, at + 4)).find((part) =>
+      fourKeyCharacters.has(part),
+    );
+
+  it.each(printedKeys)(
+    "[control:sc-secret-cut-key] masks a private key that was cut at any place in %s",
+    (_name, print) => {
+      const printed = print(key);
+      for (let cut = keyBegin.length + 12; cut < printed.length - keyEnd.length - 12; cut += 7) {
+        for (const text of [
+          `Key:\n${printed.slice(0, cut)}\n[90 characters removed]\nDone.`,
+          `[90 characters removed]\n${printed.slice(cut)}\nDone.`,
+          printed.slice(0, cut),
+          printed.slice(cut),
+        ]) {
+          for (const captured of [text, inJson(text), inAsciiJson(text)]) {
+            const masked = maskCapturedText(captured).text;
+            if (captured !== text) expect(() => JSON.parse(masked)).not.toThrow();
+            expect(visibleKeyPart(masked)).toBeUndefined();
+            expect(
+              Array.from(masked, (_, at) => at).every(
+                (at) => masked[at] === "*" || masked[at] === captured[at],
+              ),
+            ).toBe(true);
+            expect(maskCapturedText(masked).text).toBe(masked);
+          }
+        }
+      }
+    },
+  );
+
+  it("[control:sc-secret-cut-key-lines] hides the block from the first to the last key line", () => {
+    const block = `${keyLine}\n13\tMII9`;
+    const hidden = "*".repeat(block.length);
+    const headers = "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n";
+    expect(maskCapturedText(`Key:\n${keyBegin}\n${headers}\n12\t${block}\n[truncated]`).text).toBe(
+      `Key:\n${keyBegin}\n${headers}\n12\t${hidden}\n[truncated]`,
+    );
+    expect(maskCapturedText(`Done\n12\t${block}\n14\t${keyEnd}\nDone`).text).toBe(
+      `Done\n12\t${hidden}\n14\t${keyEnd}\nDone`,
+    );
+  });
+
+  it.each(["==", "Qabc", "Q"])(
+    "[control:sc-secret-cut-key-last-line] hides a cut key whose last line is %s",
+    (lastLine) => {
+      const block = [...keyLines, lastLine].join("\n");
+      expect(maskCapturedText(`[truncated]\n${block}\n${keyEnd}\nDone`).text).toBe(
+        `[truncated]\n${"*".repeat(block.length)}\n${keyEnd}\nDone`,
+      );
+    },
+  );
+
+  it.each(["RSA ", "EC ", "OPENSSH ", "ENCRYPTED "])(
+    "[control:sc-secret-cut-key-label] hides a cut and a complete key with the label %s",
+    (name) => {
+      const begin = `-----BEGIN ${name}${label}-----`;
+      const end = `-----END ${name}${label}-----`;
+      const body = keyLines.join("\n");
+      const hidden = "*".repeat(body.length);
+      expect(maskCapturedText(`${begin}\n${body}`).text).toBe(`${begin}\n${hidden}`);
+      expect(maskCapturedText(`${body}\n${end}`).text).toBe(`${hidden}\n${end}`);
+      const complete = `${begin}\n${body}\n${end}`;
+      expect(maskCapturedText(`a ${complete} b`).text).toBe(`a ${"*".repeat(complete.length)} b`);
+    },
+  );
+
+  it("[control:sc-secret-cut-key-two] hides two cut keys and keeps the text between them", () => {
+    const body = keyLines.join("\n");
+    const hidden = "*".repeat(body.length);
+    const text = (block: string) =>
+      `${block}\n${keyEnd}\nUse pnpm.\n${keyBegin}\n${block}\n${keyBegin}\n${block}`;
+    expect(maskCapturedText(text(body)).text).toBe(text(hidden));
+  });
+
+  it("[control:sc-secret-cut-key-headers] hides a cut key after headers with a line prefix", () => {
+    const log = (lines: ReadonlyArray<string>) =>
+      lines.map((line) => `web-1  | ${line}`).join("\n");
+    const headers = [keyBegin, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0A1B", ""];
+    const [first = "", second = ""] = keyLines;
+    expect(maskCapturedText(log([...headers, first, second])).text).toBe(
+      `${log([...headers, ""])}${"*".repeat(log([first, second]).length - "web-1  | ".length)}`,
+    );
+  });
+
+  it("[control:sc-secret-cut-key-narrow] hides a cut key with lines of 48 characters", () => {
+    const lines = Array.from({ length: 5 }, (_, line) => `A${line}b7C${line}d8`.repeat(6));
+    const body = lines.join("\n");
+    expect(maskCapturedText(`[truncated]\n${body}\n${keyEnd}`).text).toBe(
+      `[truncated]\n${"*".repeat(body.length)}\n${keyEnd}`,
+    );
+  });
+
+  it("[control:sc-secret-cut-key-lone-piece] hides a long key piece with no mark of the cut", () => {
+    const piece = "iFIYo4IYo4Iznmee2u8y6iqSa";
+    const file = (line: string) => `${keyBegin}\n${line}\nsrc/app/main.ts\n`;
+    expect(maskCapturedText(file(piece)).text).toBe(file("*".repeat(piece.length)));
+  });
+
+  it("[control:sc-secret-cut-key-field] stops a cut key at the end of its JSON string", () => {
+    const event = (output: string) =>
+      JSON.stringify({ before: `${keyLine}\nDone`, output, after: `Done\n${keyLine}` });
+    const hidden = "*".repeat(64);
+    for (const [output, expected] of [
+      [`${keyBegin}\n${keyLine}`, `${keyBegin}\n${hidden}`],
+      [`${keyLine}\n${keyEnd}`, `${hidden}\n${keyEnd}`],
+      [keyBegin, keyBegin],
+      [keyEnd, keyEnd],
+      [`%0A${keyEnd}`, `%0A${keyEnd}`],
+    ] as const) {
+      expect(maskCapturedText(event(output)).text).toBe(event(expected));
+    }
+    const list = JSON.stringify({ lines: [`${keyBegin}]}]`, 1] });
+    expect(maskCapturedText(list).text).toBe(list);
+  });
+
+  it.each([
+    ["start", [`A key file starts with ${keyBegin}`, "certs/server.pem", "Done"]],
+    ["start alone", [`grep -l "${keyBegin}" certs`, "", "Done"]],
+    ["start before a count", [`Found ${keyBegin}`, "3 files", "Done"]],
+    ["start before single words", [keyBegin, "TODO", "README", "LICENSE"]],
+    [
+      "start before paths",
+      [`grep -rl "${keyBegin}"`, "/Users/jane/Projects/MyApp2/Sources/Login.swift"],
+    ],
+    ["end after a spread", ["  ...vcsEnvironment,", keyEnd, "Done"]],
+    ["start before a short code", [keyBegin, "A1b2C3d4", "Done"]],
+    ["start before a name with numbers", [keyBegin, "parseV2OptionsFromFile3", "Done"]],
+    [
+      "start before a long name",
+      [keyBegin, "handleWorldWritableWarningNotificationChanges", "Done"],
+    ],
+    ["start before many empty lines", [`${keyBegin}${"\n".repeat(6_000_000)}`]],
+    ["end", ["The file ends with", keyEnd, "Done"]],
+    ["end after a version", ["openssl 3.2", keyEnd, "Done"]],
+    ["end after a step", ["Step 3", keyEnd, "Done"]],
+    ["end after a type name", ["Unexpected EndOfInput", keyEnd, "Done"]],
+    ["end after a long type name", ["Error:", "UnexpectedEndOfInputError", keyEnd, "Done"]],
+    ["end after a commit", [`commit ${"0123456789abcdef".repeat(2)}01234567`, keyEnd, "Done"]],
+  ])(
+    "[control:sc-secret-cut-key-name] keeps text that only names the %s of a key",
+    (_name, lines) => {
+      const text = lines.join("\n");
+      expect(maskCredentials(text, { detectors: [], marks: [] })).toMatchObject({
+        text,
+        ranges: [],
+      });
+    },
+  );
+
+  it("[control:sc-secret-cut-key-stop] keeps the words after the lines of a cut key", () => {
+    const after = ["Done", "Step 3", "TODO", `integrity: ${keyLine}`];
+    expect(maskCapturedText([keyBegin, keyLine, keyLine, ...after].join("\n")).text).toBe(
+      [keyBegin, "*".repeat(129), ...after].join("\n"),
+    );
+  });
+
+  it.each([
+    ["the word before an end", `It reads each line.\nv2\n${keyEnd}\nThen it stops.`, "v2\n", 29],
+    ["the word after a start", `First.\n${keyBegin}\nREADME2\nThen it stops.`, keyBegin, 36],
+  ])(
+    "[control:sc-secret-mask-import-range] a second masking of an import range at %s changes nothing",
+    (_name, file, from, length) => {
+      const start = file.indexOf(from);
+      const { text } = capturedSpanMasker(file)({
+        start,
+        end: Math.min(file.length, start + length),
+      });
+      expect(maskCapturedText(text).text).toBe(text);
+    },
+  );
+
+  it("[control:sc-secret-mask-fragments] masks a fragment that starts inside a line by itself", () => {
+    const fragments = planFragments(
+      maskCapturedText(`${".".repeat(64)}.Q7r8S9= ${keyEnd}`),
+      64 + 1,
+    );
+    expect(fragments.map(({ text }) => text)).toEqual([".".repeat(65), `******* ${keyEnd}`]);
+    const picture = `${".".repeat(77)}foo${"iVBORw0KGgo".padEnd(80, "Ab9+")}`;
+    for (const { text } of [...fragments, ...planFragments(maskCapturedText(picture), 80)]) {
+      expect(maskCapturedText(text).text).toBe(text);
+    }
+  });
+
+  it.each([
+    ["ends that touch key lines", `Ab9xYz01Ab9xYz01Q\n${keyEnd}`],
+    ["starts that touch key lines", `${keyBegin}\nAb9xYz01Ab9xYz01Q`],
+    ["ends on one line", `${"A".repeat(20)}${keyEnd}`],
+    ["ends after quotes", `${'"'.repeat(20)}${keyEnd}`],
+    ["starts before quotes", `${keyBegin}${'"'.repeat(20)}`],
+    ["ends after joined items", `${'", '.repeat(8)}${keyEnd}`],
+    ["ends after backslashes", `${"\\".repeat(20)}n${keyEnd}`],
+    ["passwords before keys", `password: ${keyBegin}\n${keyLine}\n${keyEnd}x`],
+    ["passwords in a chain", "pwd=a password: b;"],
+    ["quotes in quotes", `pwd='"' pwd="'" `],
+    ["words on one line after a start", " Ab9xYz01Ab9xYz01Q", keyBegin],
+    ["tabs and words after a start", "\tAb9xYz01Ab9xYz01Q", keyBegin],
+    ["words on one line before an end", "Ab9xYz01Ab9xYz01Q ", "", keyEnd],
+    ["short words before ends", `${"a1 ".repeat(200)}${keyEnd}`],
+    ["starts before short words", `${keyBegin}${" a1".repeat(200)}`],
+    ["starts before backslashes", `${keyBegin}${"\\".repeat(300)}`],
+    ["ends after many backslashes", `${"\\".repeat(300)}${keyEnd}`],
+    ["empty lines before ends", `${"\n \t".repeat(100)}x${keyEnd}`],
+    ["backslashes in a password", "\\", "password=", "x"],
+    ["starts before empty headers", `${keyBegin}${"\n%0A".repeat(20)}x-`],
+  ])(
+    "[control:sc-secret-mask-speed] masks one megabyte of %s, and once is enough",
+    (_name, unit, before = "", after = "") => {
+      const text = before + unit.repeat(Math.ceil(1_000_000 / unit.length)) + after;
+      const masked = maskCapturedText(text);
+      expect(masked.ranges.some(({ detector }) => detector.includes("unstable-text"))).toBe(false);
+      expect(maskCapturedText(masked.text).text).toBe(masked.text);
+    },
+  );
+
+  property.prop(
+    "[control:sc-secret-mask-stable] a second masking of any masked text changes nothing",
+    [
+      Arbitrary.array(
+        Arbitrary.schema(
+          Schema.Literals([
+            "password: ",
+            "pwd=",
+            'api_key="',
+            '"',
+            "'",
+            "x",
+            " ",
+            ";",
+            "\n",
+            "\\n",
+            "hunter2",
+            "AKIA1234567890ABCDEF",
+            keyBegin,
+            keyEnd,
+            keyLine,
+            `${keyBegin}\n${keyLine}\n${keyEnd}`,
+          ]),
+        ),
+        { maxLength: 14 },
+      ),
+    ],
+    ([parts]) => {
+      const masked = maskCapturedText(parts.join(""));
+      expect(maskCapturedText(masked.text).text).toBe(masked.text);
+      for (const { start, end } of masked.ranges)
+        expect(masked.text.slice(start, end)).toMatch(/^\*+$/);
+    },
+    { arbitrary: { runs: 3_000, size: 14 } },
+  );
+
+  it("[control:sc-secret-mask-stable-password] keeps a password before a key block stable", () => {
+    const key = `${keyBegin}\n${keyLine}\n${keyEnd}`;
+    const masked = maskCredentials(`password: ${key}x`, { detectors: [], marks: [] });
+    expect(masked.text).toBe(`password: ${"*".repeat(key.length + 1)}`);
+    expect(maskCredentials(masked.text, { detectors: [], marks: [] }).text).toBe(masked.text);
   });
 
   it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {

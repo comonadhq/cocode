@@ -536,16 +536,18 @@ describe("describeProfile", () => {
       ],
     ],
     [
-      "warns that a command line link comes back, only for an environment that sends activity",
+      "keeps an environment that sends activity free of remote access, and warns about older versions",
       () =>
         environmentRows({ environments: loaded(tunnel("A"), activityOnly("D")) }).map((row) =>
           deregisterText(row, mSource).body.slice(2),
         ),
       [
-        ["To add it again, turn on CoCode Connect on that computer or run cocode connect there."],
         [
-          "To add it again, turn on CoCode Connect on that computer or run cocode connect there.",
-          "If it was linked from the command line, it adds itself again when CoCode restarts there. To stop that, run cocode connect unlink on that computer.",
+          "To add it again, turn on CoCode Connect on that computer or run cocode connect link there.",
+        ],
+        [
+          "To add it again, turn on CoCode Connect on that computer or run cocode connect link --publish-only there.",
+          "If CoCode there is older than version 0.1.34, it can add itself again when it restarts. To stop that, update CoCode on that computer.",
         ],
       ],
     ],

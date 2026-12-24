@@ -11,6 +11,7 @@ import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import { msg } from "gt-i18n";
 import type { Step } from "../sharedContextFlow.ts";
 import { choice, field, type PanelForm } from "../sharedContextPanel.ts";
+import { hideMaskedParts } from "./maskedSelection.ts";
 import { projectLessonForm } from "./records.ts";
 import { formAction } from "./shared.ts";
 
@@ -48,6 +49,16 @@ const MAX_STATEMENT_CODE_POINTS = 400;
 export const maskedProjectMemory = (text: string) =>
   maskCredentials(text, { detectors: [], marks: [] }).text;
 
+const MAX_STATEMENT_UNITS = MAX_STATEMENT_CODE_POINTS * 2;
+
+function maskedRendering(text: string, masked: string, selected: string): string {
+  const ownMask = maskedProjectMemory(selected);
+  const kept = hideMaskedParts(text, masked, selected.slice(0, MAX_STATEMENT_UNITS));
+  return Array.from({ length: kept.length }, (_, at) =>
+    ownMask[at] === "*" ? "*" : kept.charAt(at),
+  ).join("");
+}
+
 export function rememberProjectMemory(
   checkout: Checkout,
   text: string,
@@ -58,10 +69,10 @@ export function rememberProjectMemory(
   const start = selected ? text.indexOf(selected) : -1;
   const excerpt = selected
     ? start === -1
-      ? maskedProjectMemory(selected)
+      ? maskedRendering(text, masked, selected)
       : masked.slice(start, start + selected.length)
     : (masked.trimStart().match(/^[^\r\n]*?(?:[.!?](?=\s)|$)/mu)?.[0] ?? "");
-  const statement = Array.from(excerpt.slice(0, MAX_STATEMENT_CODE_POINTS * 2))
+  const statement = Array.from(excerpt.slice(0, MAX_STATEMENT_UNITS))
     .slice(0, MAX_STATEMENT_CODE_POINTS)
     .join("")
     .trim();

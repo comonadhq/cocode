@@ -44,6 +44,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import type { AppBarConfirm } from "../../components/ui/AppBar.types";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListInputRow } from "../../components/ui/ListInputRow";
+import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../components/ui/useBarInset";
@@ -60,7 +61,7 @@ import {
 } from "./ProviderFields";
 import { ProviderSecretSheet, ProviderVariableSheet } from "./ProviderSecretSheets";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
-import { leaveSettingsPage } from "./settings-navigation";
+import { leaveSettingsPage, pushSettingsPage } from "./settings-navigation";
 import { ProviderAccount } from "./SettingsProviderAccountsRouteScreen";
 import { useProviderInstanceEditor } from "./useProviderInstanceEditor";
 
@@ -336,6 +337,11 @@ function ProviderDetail(props: {
     .filter(Boolean)
     .join("\n");
   const color = normalizeProviderAccentColor(instance.accentColor);
+  const hiddenModels =
+    environment.serverConfig.settings.providerModelPreferences?.[instanceId]?.hiddenModels ?? [];
+  const hiddenCount =
+    provider?.models.filter((model) => !model.isCustom && hiddenModels.includes(model.slug))
+      .length ?? 0;
 
   return (
     <>
@@ -426,6 +432,20 @@ function ProviderDetail(props: {
         </View>
         {!locked && provider && canManageProviderAccount(provider) ? (
           <ProviderAccount environment={environment} provider={provider} />
+        ) : null}
+        {provider?.models.length ? (
+          <SettingsSection>
+            <ListRow
+              label={gt`Models`}
+              detail={hiddenCount > 0 ? gt`${{ count: hiddenCount }} hidden` : undefined}
+              onPress={() =>
+                pushSettingsPage(navigation, "SettingsProviderModels", {
+                  environmentId: environment.environmentId,
+                  instanceId,
+                })
+              }
+            />
+          </SettingsSection>
         ) : null}
         <ProviderSetupSections
           description={description}

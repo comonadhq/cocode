@@ -944,7 +944,7 @@ export function makeAntigravityUpdateStepsPlans() {
   };
 }
 
-function localImagePath(imagePath: string | undefined): string | undefined {
+export function localImagePath(imagePath: string | undefined): string | undefined {
   if (!imagePath || imagePath.length > TOOL_TEXT_LIMIT) {
     return undefined;
   }

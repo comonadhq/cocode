@@ -210,6 +210,7 @@ function readSessionClerkToken(
 
 const SIGN_IN_BEFORE = {
   deregister: msg("Sign in to CoCode Connect before deregistering an environment."),
+  "remove-device": msg("Sign in to CoCode Connect before removing a phone."),
   "decide-host-request": msg("Sign in to CoCode Connect before adding or rejecting a machine."),
 };
 
@@ -345,7 +346,7 @@ export function createManagedRelayQueryManager(
     ),
   );
 
-  const environmentsAtom = Atom.family((accountId: string) => {
+  const environmentListAtom = Atom.family((accountId: string) => {
     const unlinkedAtom = unlinkedEnvironmentsAtom(accountId);
     return runtime
       .atom((get) =>
@@ -357,22 +358,25 @@ export function createManagedRelayQueryManager(
           );
           const relay = yield* ManagedRelay.ManagedRelayClient;
           const unlinksBeforeRead = get.once(unlinkedAtom).length;
-          const environments = yield* observe(
+          const response = yield* observe(
             { ...base, stage: "relay-request" },
             relay.listEnvironments({ clerkToken }),
           );
-          return { environments, unlinksBeforeRead };
+          return { response, unlinksBeforeRead };
         }).pipe(logListingFailure("environment")),
       )
       .pipe(
         Atom.transform((get, listAtom) => {
           const unlinked = get(unlinkedAtom);
-          return AsyncResult.map(get(listAtom), ({ environments, unlinksBeforeRead }) => {
-            if (unlinksBeforeRead === unlinked.length) return environments;
+          return AsyncResult.map(get(listAtom), ({ response, unlinksBeforeRead }) => {
+            if (unlinksBeforeRead === unlinked.length) return response;
             const unlinkedSinceRead = new Set(unlinked.slice(unlinksBeforeRead));
-            return environments.filter(
-              ({ environmentId }) => !unlinkedSinceRead.has(environmentId),
-            );
+            return {
+              ...response,
+              environments: response.environments.filter(
+                ({ environmentId }) => !unlinkedSinceRead.has(environmentId),
+              ),
+            };
           });
         }),
         Atom.swr({ staleTime, revalidateOnMount: true }),
@@ -380,6 +384,9 @@ export function createManagedRelayQueryManager(
         Atom.withLabel(`managed-relay:environments:${accountId}`),
       );
   });
+  const environmentsAtom = Atom.family((accountId: string) =>
+    environmentListAtom(accountId).pipe(Atom.mapResult(({ environments }) => environments)),
+  );
 
   const deregisterEnvironment = Effect.fn(
     "clientRuntime.managedRelaySession.deregisterEnvironment",
@@ -401,8 +408,16 @@ export function createManagedRelayQueryManager(
     options?.refreshDiscovery?.(registry);
   });
 
-  const devicesAtom = Atom.family((accountId: string) =>
-    runtime
+  const removedDevicesAtom = Atom.family((accountId: string) =>
+    Atom.make<ReadonlyArray<string>>([]).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`managed-relay:removed-devices:${accountId}`),
+    ),
+  );
+
+  const devicesAtom = Atom.family((accountId: string) => {
+    const removedAtom = removedDevicesAtom(accountId);
+    return runtime
       .atom((get) =>
         Effect.gen(function* () {
           const base = { operation: "devices" as const, accountId };
@@ -411,18 +426,45 @@ export function createManagedRelayQueryManager(
             requireClerkToken(get, accountId),
           );
           const relay = yield* ManagedRelay.ManagedRelayClient;
-          return yield* observe(
+          const removalsBeforeRead = get.once(removedAtom).length;
+          const devices = yield* observe(
             { ...base, stage: "relay-request" },
             relay.listDevices({ clerkToken }),
           );
+          return { devices, removalsBeforeRead };
         }).pipe(logListingFailure("device")),
       )
       .pipe(
+        Atom.transform((get, listAtom) => {
+          const removed = get(removedAtom);
+          return AsyncResult.map(get(listAtom), ({ devices, removalsBeforeRead }) => {
+            if (removalsBeforeRead === removed.length) return devices;
+            const removedSinceRead = new Set(removed.slice(removalsBeforeRead));
+            return devices.filter(({ deviceId }) => !removedSinceRead.has(deviceId));
+          });
+        }),
         Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.setIdleTTL(idleTtl),
         Atom.withLabel(`managed-relay:devices:${accountId}`),
+      );
+  });
+
+  const removeDevice = Effect.fn("clientRuntime.managedRelaySession.removeDevice")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    input: { readonly accountId: string; readonly deviceId: string },
+  ) {
+    const { accountId, deviceId } = input;
+    const clerkToken = yield* requireSessionClerkToken(registry, accountId, "remove-device");
+    const relay = yield* ManagedRelay.ManagedRelayClient;
+    yield* relay.removeDevice({ clerkToken, deviceId }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          registry.update(removedDevicesAtom(accountId), (ids) => [...ids, deviceId]),
+        ),
       ),
-  );
+      Effect.ensuring(Effect.sync(() => registry.refresh(devicesAtom(accountId)))),
+    );
+  });
 
   const rejectedRequestIdsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(
     Atom.keepAlive,
@@ -519,9 +561,11 @@ export function createManagedRelayQueryManager(
   );
 
   return {
+    environmentListAtom,
     environmentsAtom,
     deregisterEnvironment,
     devicesAtom,
+    removeDevice,
     hostRequestListAtom,
     hostRequestsAtom: Atom.family((accountId: string) =>
       hostRequestListAtom(accountId).pipe(Atom.withRefresh(HOST_REQUESTS_POLL_MS)),

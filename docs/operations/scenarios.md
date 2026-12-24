@@ -225,6 +225,16 @@ later. A web-only run leases nothing. The device reaches this machine over the t
 another run on the machine holds them. An iOS run takes two to three minutes, most of it the
 device and the first bundle. `e2e run --target web` or `--target ios` runs one side.
 
+To run without the pool, give the run a simulator on this Mac. Make one for scenarios only, because
+each run clears the app data and the whole keychain of that simulator:
+
+```sh
+xcrun simctl create "CoCode scenarios" "iPhone 18 Pro"
+cd scripts && COCODE_SCENARIO_IOS_DEVICE=<udid> pnpm exec e2e run --target ios
+```
+
+The first run builds the dev client for that simulator, which can take more than ten minutes.
+
 `scenarios:prove` works the same for an iOS scenario. Each commit gets the dev client built for
 its own native code.
 

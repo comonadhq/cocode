@@ -143,6 +143,7 @@ describe("thread settings sheet state", () => {
     const picker = {
       chosenRail: undefined,
       providerGroups: [codex, claude],
+      unavailableProviderKeys: new Set<string>(),
       favoriteKeys: favorite,
       selectedProviderKey: "claude",
       isProviderLocked: false,
@@ -151,6 +152,11 @@ describe("thread settings sheet state", () => {
     it.each([
       ["opens a locked thread on its provider", { isProviderLocked: true }, "claude"],
       ["opens other threads on Favorites", {}, FAVORITES_SECTION_KEY],
+      [
+        "opens Favorites when only another provider is signed out",
+        { unavailableProviderKeys: new Set(["cursor"]) },
+        FAVORITES_SECTION_KEY,
+      ],
       [
         "opens the thread's provider without favorites",
         { favoriteKeys: new Set<string>() },
@@ -162,6 +168,11 @@ describe("thread settings sheet state", () => {
         "codex",
       ],
       ["waits until the picker has models", { providerGroups: [] }, undefined],
+      [
+        "opens the first unavailable provider when no provider has models",
+        { providerGroups: [], unavailableProviderKeys: new Set(["cursor", "claude"]) },
+        "cursor",
+      ],
       ["keeps the chosen provider when favorites exist", { chosenRail: "claude" }, "claude"],
       [
         "keeps a tapped provider in a locked thread",
@@ -172,6 +183,11 @@ describe("thread settings sheet state", () => {
         "keeps Favorites after the last favorite goes",
         { chosenRail: FAVORITES_SECTION_KEY, favoriteKeys: new Set<string>() },
         FAVORITES_SECTION_KEY,
+      ],
+      [
+        "keeps a tapped provider that has no models, so the picker can say why",
+        { chosenRail: "cursor", unavailableProviderKeys: new Set(["cursor"]) },
+        "cursor",
       ],
       [
         "chooses again when the chosen provider leaves the picker",
@@ -188,14 +204,17 @@ describe("thread settings sheet state", () => {
       const root = createRoot(container);
       using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
       const Rail = (props: Parameters<typeof useOpeningRail>[0]) => useOpeningRail(props).rail;
-      const locked = { ...picker, isProviderLocked: true };
+      const waiting = { ...picker, providerGroups: [], isProviderLocked: true };
+      const unavailable = { ...waiting, unavailableProviderKeys: new Set(["cursor"]) };
+      const locked = { ...unavailable, providerGroups: picker.providerGroups };
+      const unlocked = { ...locked, isProviderLocked: false };
 
-      const rails = [{ ...locked, providerGroups: [] }, locked, picker].map((props) => {
+      const rails = [waiting, unavailable, locked, unlocked].map((props) => {
         act(() => root.render(createElement(Rail, props)));
         return container.textContent;
       });
 
-      expect(rails).toEqual([FAVORITES_SECTION_KEY, "claude", "claude"]);
+      expect(rails).toEqual([FAVORITES_SECTION_KEY, "cursor", "claude", "claude"]);
     });
   });
 });

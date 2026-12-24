@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ScrollView, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fitSheetBottomInset, type FitSheetProps } from "./FitSheet.types";
@@ -18,6 +18,7 @@ export function FitSheet({
   ...scrollProps
 }: FitSheetProps) {
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
   return (
     <SheetContainer avoidsKeyboard={avoidsKeyboard}>
       {header}
@@ -40,7 +41,12 @@ export function FitSheet({
             className={
               stickyFooter ? "border-t border-border bg-sheet px-5 pt-2" : "bg-sheet px-4 pt-3"
             }
-            style={{ paddingBottom: Math.max(insets.bottom, stickyFooter ? 10 : 16) }}
+            style={{
+              paddingBottom:
+                stickyFooter && keyboardVisible
+                  ? 8
+                  : Math.max(insets.bottom, stickyFooter ? 10 : 16),
+            }}
           >
             {footer}
           </View>

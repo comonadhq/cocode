@@ -15,7 +15,7 @@ import {
 } from "../attachmentStore.ts";
 import { docxFixture, docxParagraph } from "../../testkit/docxFixture.ts";
 import * as ServerConfig from "../config.ts";
-import { attachmentIsPendingUpload, claimPendingAttachments } from "./AttachmentClaims.ts";
+import { attachmentIsPendingUpload, claimAttachments } from "./AttachmentClaims.ts";
 
 const layerTest = Layer.mergeAll(NodeServices.layer).pipe(
   Layer.provideMerge(
@@ -55,8 +55,9 @@ describe("AttachmentClaims", () => {
       });
       const config = yield* ServerConfig.ServerConfig;
 
-      const claimed = yield* claimPendingAttachments({
+      const claimed = yield* claimAttachments({
         threadId: "thread-claims-1",
+        foreignIds: [],
         attachments: [pending],
       });
 
@@ -84,8 +85,9 @@ describe("AttachmentClaims", () => {
       NodeFS.writeFileSync(`${path}.txt`, "Stale");
       NodeFS.writeFileSync(`${path}-v2.txt`, "Stale");
 
-      const claimed = yield* claimPendingAttachments({
+      const claimed = yield* claimAttachments({
         threadId: "thread-claims-docx",
+        foreignIds: [],
         attachments: [
           {
             type: "file",
@@ -118,8 +120,9 @@ describe("AttachmentClaims", () => {
       const config = yield* ServerConfig.ServerConfig;
 
       const result = yield* Effect.exit(
-        claimPendingAttachments({
+        claimAttachments({
           threadId: "thread-claims-4",
+          foreignIds: [],
           attachments: [good, mismatched],
         }),
       );

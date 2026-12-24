@@ -230,13 +230,12 @@ function ThreadPopoutWindowsRow() {
   );
 }
 
-/** Signed out of CoCode Connect, the row offers to sign in instead of its switch. */
+/** Known to be signed out of CoCode Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const { isSignedIn } = useAuth();
-  // `isSignedIn` is undefined until auth loads.
-  if (isSignedIn !== false) return <GuestLinksRow />;
+  const { isSignedIn, authConfirmed } = useAuth();
+  if (isSignedIn || !authConfirmed) return <GuestLinksRow />;
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}

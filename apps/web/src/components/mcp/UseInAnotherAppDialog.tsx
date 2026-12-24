@@ -1,5 +1,7 @@
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
+import { pageText, signInPhase } from "@cocode/client-runtime/relay";
 import { requestSignInDialog, useAuth } from "~/auth/AuthProvider";
+import { RecheckSignInButton } from "~/auth/SignInScreen";
 import { useAtomValue } from "@effect/atom-react";
 import {
   managedCapabilityDenial,
@@ -236,7 +238,9 @@ function useGrantableLevels(environment: EnvironmentPresentation) {
 
 function useGate(environment: EnvironmentPresentation) {
   const environmentId = environment.environmentId;
-  const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, authConfirmed, isSignedIn, session } = useAuth({
+    treatPendingAsSignedOut: false,
+  });
   const controller = useCloudLinkController(environmentId);
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const thisMachine =
@@ -264,7 +268,7 @@ function useGate(environment: EnvironmentPresentation) {
   const relayEntry = discovery.environments.get(environmentId);
   const gate = resolveMcpGate(
     {
-      signedIn: isSignedIn,
+      signIn: signInPhase({ isLoaded, authConfirmed, user: session?.user }),
       connected,
       approvalCodes:
         serverConfig === null
@@ -376,6 +380,8 @@ function GateScreen({
 }) {
   const name = environment.label;
   const gt = useGT();
+  const m = useMessages();
+  const { recheck } = useAuth();
   const turnOnHere = useCoCodeConnectTurnOn(environment.environmentId);
   const openRegisteredEnvironments = useOpenRegisteredEnvironments();
   const retry = (onClick: () => void) => (
@@ -414,6 +420,14 @@ function GateScreen({
           </Button>
         </GateMessage>
       );
+    case "unconfirmed": {
+      const text = pageText(gate, m);
+      return (
+        <GateMessage title={text.title} lines={text.detail === null ? [] : [text.detail]}>
+          <RecheckSignInButton recheck={recheck} />
+        </GateMessage>
+      );
+    }
     case "disconnected":
       return gate.relay === null ? (
         <GateMessage title={gt`Connect to ${{ environment: name }} first.`} />

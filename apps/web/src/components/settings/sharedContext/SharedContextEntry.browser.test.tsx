@@ -117,7 +117,9 @@ function setup() {
   });
   stack.defer(() => registry.dispose());
   stack.use(vi.spyOn(realRelay, "sharedContextQuery").mockReturnValue(Effect.never));
-  stack.use(vi.spyOn(realRelay, "listEnvironments").mockReturnValue(Effect.succeed([])));
+  stack.use(
+    vi.spyOn(realRelay, "listEnvironments").mockReturnValue(Effect.succeed({ environments: [] })),
+  );
   stack.use(vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => registry.get(atom)));
   stack.use(
     vi.spyOn(appAtomRegistry, "set").mockImplementation((atom, value) => registry.set(atom, value)),

@@ -112,6 +112,35 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
   };
 }
 
+export function describeUnavailableProvider(
+  provider: ServerProvider,
+  label: string,
+  resolve: M = mSource,
+): string | undefined {
+  // An unavailable instance (a driver this build lacks or the policy leaves out) says why instead.
+  if ((!provider.enabled && isProviderAvailable(provider)) || provider.status === "disabled") {
+    return resolve(msg`${{ label }}: Disabled in settings.`);
+  }
+  if (provider.status === "ready" && isProviderAvailable(provider)) return undefined;
+  const message = provider.message?.trim();
+  if (message) {
+    return resolve(
+      provider.status === "error"
+        ? msg`${{ label }}: Unavailable. ${{ message }}`
+        : provider.status === "warning"
+          ? msg`${{ label }}: Limited. ${{ message }}`
+          : msg`${{ label }}: Not ready. ${{ message }}`,
+    );
+  }
+  return resolve(
+    provider.status === "error"
+      ? msg`${{ label }}: Unavailable.`
+      : provider.status === "warning"
+        ? msg`${{ label }}: Limited.`
+        : msg`${{ label }}: Not ready.`,
+  );
+}
+
 /** An instance's status under its effective switch, which a project override can move off the snapshot's. */
 export function getProviderInstanceSummary(
   provider: ServerProvider | undefined,

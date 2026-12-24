@@ -1133,14 +1133,14 @@ export const layerClientApi = HttpApiBuilder.group(
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const managedEndpointProvider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
     const devices = yield* Devices.Devices;
+    const registrations = yield* MobileRegistrations.MobileRegistrations;
     const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
     return handlers
       .handle(
         "listEnvironments",
         Effect.fn("relay.api.client.listEnvironments")(function* () {
           const { userId } = yield* RelayClientPrincipal;
-          const environments = yield* links.listForUser({ userId });
-          return { environments };
+          return yield* links.listForUser({ userId });
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(
@@ -1171,6 +1171,13 @@ export const layerClientApi = HttpApiBuilder.group(
           yield* appendRelayCredentialResponseHeaders;
           const { userId } = yield* RelayClientPrincipal;
           return { devices: yield* devices.listForUser({ userId }) };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "removeDevice",
+        Effect.fn("relay.api.client.removeDevice")(function* ({ params }) {
+          const { userId } = yield* RelayClientPrincipal;
+          return yield* registrations.unregisterDevice({ userId, deviceId: params.deviceId });
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(

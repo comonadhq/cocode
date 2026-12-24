@@ -1199,31 +1199,32 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               {failureItem.failure.message}
             </Text>
           ) : null}
-          {failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
-          failureItem.runId !== null ? (
-            <WorkspacePreparationRetryButton
-              environmentId={props.environmentId}
-              threadId={failureItem.threadId}
-              runId={failureItem.runId}
-            />
-          ) : null}
         </View>
       </WorkLogPressable>
     );
     const verificationUrl = failureItem.failure.verificationUrl;
-    return verificationUrl === undefined ? (
-      errorRow
-    ) : (
+    // iOS reads the row as one element, so its buttons stay outside it.
+    return (
       <View>
         {errorRow}
-        <View className="ml-7 mt-1.5 pb-1">
-          <Button
-            label={gt`Verify Google account`}
-            size="compact"
-            tone="secondary"
-            onPress={() => void tryOpenExternalUrl(verificationUrl, "provider-auth")}
+        {failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
+        failureItem.runId !== null ? (
+          <WorkspacePreparationRetryButton
+            environmentId={props.environmentId}
+            threadId={failureItem.threadId}
+            runId={failureItem.runId}
           />
-        </View>
+        ) : null}
+        {verificationUrl === undefined ? null : (
+          <View className="ml-7 mt-1.5 pb-1">
+            <Button
+              label={gt`Verify Google account`}
+              size="compact"
+              tone="secondary"
+              onPress={() => void tryOpenExternalUrl(verificationUrl, "provider-auth")}
+            />
+          </View>
+        )}
       </View>
     );
   }

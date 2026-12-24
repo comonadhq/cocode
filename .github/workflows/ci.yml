@@ -30,6 +30,7 @@ jobs:
       typecheck: ${{ steps.detect.outputs.typecheck }}
       build: ${{ steps.detect.outputs.build }}
       desktop_launch: ${{ steps.detect.outputs.desktop_launch }}
+      cli_archive: ${{ steps.detect.outputs.cli_archive }}
       test: ${{ steps.detect.outputs.test }}
       test_packages: ${{ steps.detect.outputs.test_packages }}
       test_web: ${{ steps.detect.outputs.test_web }}
@@ -172,7 +173,7 @@ jobs:
           done
           (
             set +e
-            sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config xvfb
+            sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config xvfb patchelf libatomic1
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -191,7 +192,7 @@ jobs:
         id: electron
         run: vp run --filter @cocode/desktop ensure:electron
 
-      # Runs in the background while the build runs, and reports in the last
+      # Runs in the background while the build runs, and reports in the Typecheck
       # step: neither result hides the other.
       - name: Start typecheck
         id: typecheck
@@ -221,8 +222,31 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      # The Mac package runs this hook, and no pull request gets a Mac runner. It fails when the
+      # bundler changes which server files it writes.
+      - name: Prepare the server compile cache from the built bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          package="$RUNNER_TEMP/desktop-package"
+          apps="$package/resources/app.asar/apps"
+          mkdir -p "$apps/server" "$apps/desktop"
+          cp -R apps/server/dist "$apps/server/dist"
+          cp -R apps/desktop/dist-electron "$apps/desktop/dist-electron"
+          ln -s "$PWD/apps/server/node_modules" "$apps/server/node_modules"
+          ln -s "$(node -p "require('./apps/desktop/node_modules/electron')")" "$package/electron"
+          node -e '
+            require("./scripts/prepare-server-compile-cache.cjs")({
+              appOutDir: process.argv[1],
+              electronPlatformName: "linux",
+              arch: 1,
+              packager: { appInfo: { productFilename: "CoCode" }, executableName: "electron" },
+            }).catch((error) => { console.error(error); process.exit(1); });
+          ' "$package"
+          test -s "$package/resources/server-compile-cache/manifest.json"
+
       # Release-only otherwise; build-exe rejects imports a single-executable cannot resolve.
       - name: Build CLI single-executable
+        id: cli
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           node apps/server/scripts/cli.ts build-exe
@@ -286,6 +310,58 @@ jobs:
           cat "$RUNNER_TEMP/typecheck.log"
           exit "$(cat "$RUNNER_TEMP/typecheck-status")"
 
+      # Last, so the typecheck does not slow the server start that the smoke test waits for. The
+      # Rust job builds the resource monitor, so this archive has none.
+      - name: Build and smoke-test the CLI archive
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' && needs.changes.outputs.cli_archive != 'false' }}
+        run: |
+          version=$(node -p "require('./apps/server/package.json').version")
+          mkdir "$RUNNER_TEMP/resource-monitor"
+          node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$version" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$version"
+
+  # Node writes a different program for arm64, which the x64 archive in Build does not cover.
+  cli_archive:
+    name: CLI Archive arm64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cli_archive != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/cocode-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=cocode... --filter=@cocode/web... --filter=@cocode/scripts...
+
+      - name: Build the server and web client
+        run: vp run --filter cocode build
+
+      - name: Build CLI single-executable
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install patchelf and libatomic
+        run: sudo apt-get update && sudo apt-get install -y patchelf libatomic1
+
+      - name: Build and smoke-test the CLI archive
+        run: |
+          version=$(node -p "require('./apps/server/package.json').version")
+          mkdir "$RUNNER_TEMP/resource-monitor"
+          node scripts/build-cli-archive.ts --platform linux --arch arm64 --version "$version" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$version"
+
   # Everything except `cocode` (apps/server) and the web app, which has its own job
   # below. `--parallel` drops the package dependency ordering that `vp run`
   # applies by default: these `test` tasks declare no `dependsOn` and resolve
@@ -345,6 +421,13 @@ jobs:
 
       - name: Test release checks
         run: node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/validate-stapled-app.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/pr-size.test.cjs .github/scripts/thread-transfer-report.test.cjs
+
+      # Before the parallel tests: next to them the bundle build can outlast the test timeout.
+      - name: Test that a relay isolate builds its HTTP app once
+        if: >-
+          needs.changes.outputs.test_packages == '' ||
+          contains(format(' {0} ', needs.changes.outputs.test_packages), ' cocode-relay ')
+        run: node .astack/relay-router.check.mjs
 
       - name: Finish installing browser secret helper build libraries
         timeout-minutes: 5
@@ -693,6 +776,7 @@ jobs:
         changes,
         lint,
         build,
+        cli_archive,
         test,
         test_web,
         test_server,
@@ -712,7 +796,7 @@ jobs:
           # not needed. Gates are keyed by job name, except merged Build and the
           # macOS lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
-            | {build: ["build", "typecheck", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
+            | {build: ["build", "typecheck", "desktop_launch", "cli_archive"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
                 .value.result == "success"
                 or (.value.result == "skipped"

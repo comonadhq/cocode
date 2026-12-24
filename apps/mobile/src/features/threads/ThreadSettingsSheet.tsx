@@ -63,6 +63,8 @@ import {
   serverConfigForCwd,
   type ModelOption,
   type ProviderGroup,
+  type UnavailableProvider,
+  unavailableProviders,
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { groupModelsBySubProvider } from "@cocode/client-runtime/providerSubProviders";
@@ -322,6 +324,7 @@ type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly unavailable: ReadonlyArray<UnavailableProvider>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
   readonly toggleFavorite: (option: ModelOption) => void;
@@ -421,8 +424,15 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
+  const unavailable = unavailableProviders(
+    serverConfigForCwd(config, props.cwd),
+    props.lockedProviderInstanceId,
+    props.projectId,
+    messages,
+  );
   const { rail, setRailChoice } = useOpeningRail({
     providerGroups,
+    unavailableProviderKeys: new Set(unavailable.map((provider) => provider.providerKey)),
     favoriteKeys,
     selectedProviderKey: props.selectedModel?.instanceId,
     isProviderLocked: props.lockedProviderInstanceId !== undefined,
@@ -584,6 +594,7 @@ function ThreadSettingsSessionProvider(
     environmentId,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
+    unavailable,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
@@ -642,7 +653,11 @@ function useThreadSettingsSession() {
 }
 
 type ThreadSettingsCatalogItem =
-  | { readonly kind: "header"; readonly key: string; readonly group?: ProviderGroup }
+  | {
+      readonly kind: "header";
+      readonly key: string;
+      readonly provider?: ModelOption | UnavailableProvider | undefined;
+    }
   | { readonly kind: "legacy"; readonly key: string; readonly expanded: boolean }
   | {
       readonly kind: "subProvider";
@@ -667,6 +682,7 @@ type ThreadSettingsCatalogItem =
   | {
       readonly kind: "empty";
       readonly key: "empty";
+      readonly reason?: string | undefined;
     }
   | {
       readonly kind: "options";
@@ -785,7 +801,11 @@ function buildThreadSettingsCatalogItems(
   for (const group of groups) {
     if (!searching && group.providerKey !== session.rail) continue;
     if (!searching) {
-      items.push({ kind: "header", key: `header:${group.providerKey}`, group });
+      items.push({
+        kind: "header",
+        key: `header:${group.providerKey}`,
+        provider: group.models[0],
+      });
       const key = `legacy:${group.providerKey}`;
       const expanded = session.providerExpansionOverrides.has(key);
       const models = group.models.filter(isCatalogModelVisible);
@@ -811,8 +831,18 @@ function buildThreadSettingsCatalogItems(
       if (text) items.push({ kind: "notice", key: `notice:${group.providerKey}`, text });
     }
   }
-  if (!items.some((item) => item.kind !== "header"))
-    return [...items, { kind: "empty", key: "empty" }];
+  const unavailable = searching
+    ? undefined
+    : session.unavailable.find((provider) => provider.providerKey === session.rail);
+  if (unavailable && !groups.some((group) => group.providerKey === unavailable.providerKey)) {
+    items.push({
+      kind: "header",
+      key: `header:${unavailable.providerKey}`,
+      provider: unavailable,
+    });
+  }
+  if (unavailable?.reason || !items.some((item) => item.kind !== "header"))
+    return [...items, { kind: "empty", key: "empty", reason: unavailable?.reason }];
   return items;
 }
 
@@ -972,17 +1002,31 @@ function SharedContextRow() {
 function ModelRail() {
   const gt = useGT();
   const session = useThreadSettingsSession();
+  const offered = session.providerGroups.flatMap((group) => group.models.slice(0, 1));
+  const providers = [
+    ...offered,
+    ...session.unavailable.filter(
+      ({ providerKey }) => !offered.some((model) => model.providerKey === providerKey),
+    ),
+  ];
   const choices = [
     {
       key: FAVORITES_SECTION_KEY,
       label: gt({ context: "section heading for favorite models" })`Favorites`,
-      model: undefined,
+      provider: undefined,
+      isUnavailable: false,
     },
-    ...session.providerGroups.map((group) => ({
-      key: group.providerKey,
-      label: group.providerLabel,
-      model: group.models[0],
-    })),
+    ...providers.map((provider) => {
+      const unavailable = session.unavailable.find(
+        ({ providerKey }) => providerKey === provider.providerKey,
+      );
+      return {
+        key: provider.providerKey,
+        label: unavailable?.reason ?? provider.providerLabel,
+        provider,
+        isUnavailable: unavailable !== undefined,
+      };
+    }),
   ];
   return (
     <View className="w-[58px] items-center">
@@ -994,7 +1038,7 @@ function ModelRail() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {choices.map(({ key, label, model }) => {
+        {choices.map(({ key, label, provider, isUnavailable }) => {
           const selected = session.rail === key;
           return (
             <Pressable
@@ -1008,23 +1052,23 @@ function ModelRail() {
               )}
               onPress={() => session.selectRail(key)}
             >
-              {model ? (
-                <View style={{ opacity: selected ? 1 : 0.72 }}>
-                  {model.providerBadge?.showBadge ? (
+              {provider ? (
+                <View style={{ opacity: isUnavailable ? 0.35 : selected ? 1 : 0.72 }}>
+                  {provider.providerBadge?.showBadge ? (
                     <ProviderInstanceIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
-                      displayName={model.providerLabel}
-                      accentColor={model.providerBadge?.accentColor}
-                      badgeText={model.providerBadge.initials}
+                      provider={provider.providerDriver}
+                      iconUrl={provider.providerIconUrl}
+                      displayName={provider.providerLabel}
+                      accentColor={provider.providerBadge?.accentColor}
+                      badgeText={provider.providerBadge.initials}
                       showBadge
                       surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
                       size={24}
                     />
                   ) : (
                     <ProviderIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
+                      provider={provider.providerDriver}
+                      iconUrl={provider.providerIconUrl}
                       size={24}
                     />
                   )}
@@ -1138,16 +1182,16 @@ function ThreadSettingsMainContent(props: {
   const renderCatalogItem = (itemProps: LegendListRenderItemProps<ThreadSettingsCatalogItem>) => {
     const item = itemProps.item;
     if (item.kind === "header") {
-      const model = item.group?.models[0];
+      const { provider } = item;
       return (
         <View
           accessibilityRole="header"
           className="flex-row items-center gap-[6px] px-[14px] pt-[5px] pb-[6px]"
         >
-          {model ? (
+          {provider ? (
             <ProviderIcon
-              provider={model.providerDriver}
-              iconUrl={model.providerIconUrl}
+              provider={provider.providerDriver}
+              iconUrl={provider.providerIconUrl}
               size={15}
             />
           ) : (
@@ -1162,7 +1206,7 @@ function ThreadSettingsMainContent(props: {
             className="shrink text-xs font-cocode-semibold text-foreground-muted"
             numberOfLines={1}
           >
-            {item.group?.providerLabel ??
+            {provider?.providerLabel ??
               gt({ context: "section heading for favorite models" })`Favorites`}
           </Text>
         </View>
@@ -1196,11 +1240,12 @@ function ThreadSettingsMainContent(props: {
     if (item.kind === "empty") {
       return (
         <Text className="p-4 text-[15px] text-foreground-muted">
-          {searching
-            ? gt`No matching models`
-            : session.rail === FAVORITES_SECTION_KEY
-              ? gt`No favorite models`
-              : gt`No available models`}
+          {item.reason ??
+            (searching
+              ? gt`No matching models`
+              : session.rail === FAVORITES_SECTION_KEY
+                ? gt`No favorite models`
+                : gt`No available models`)}
         </Text>
       );
     }

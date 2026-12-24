@@ -301,6 +301,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
   --color-input: var(--contrast-input);
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
+  --text-color-destructive: var(--destructive-foreground);
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
