@@ -177,7 +177,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
-    const prepared = yield* Effect.gen(function* () {
+    const preparation = yield* Effect.gen(function* () {
       const attachmentsByQuestionId: import("@cocode/contracts/providerPolicy").UserInputAttachments =
         {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
@@ -220,7 +220,15 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             ),
           );
       return { answers, attachmentsByQuestionId };
-    }).pipe(Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)));
+    }).pipe(
+      Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)),
+      Effect.result,
+    );
+    if (preparation._tag === "Failure") {
+      if (yield* threads.hasReceipt(command.commandId)) return yield* threads.dispatch(command);
+      return yield* preparation.failure;
+    }
+    const prepared = preparation.success;
     return yield* threads
       .dispatch({
         ...command,

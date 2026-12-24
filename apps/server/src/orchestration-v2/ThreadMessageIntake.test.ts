@@ -324,6 +324,29 @@ it.effect.each([
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+it.effect("an answer whose file is gone runs again only when it has a receipt", () =>
+  Effect.gen(function* () {
+    const captured: Array<OrchestrationV2ServerCommand> = [];
+    const answer = {
+      type: "runtime-request.respond" as const,
+      commandId: CommandId.make("answer-with-gone-file"),
+      threadId: ThreadId.make("thread-second"),
+      requestId: RuntimeRequestId.make("request-1"),
+      answers: {},
+      attachmentsByQuestionId: { q: [fileOfFirstThread] },
+    };
+    yield* Effect.gen(function* () {
+      expect(yield* dispatchCommand(answer).pipe(Effect.flip)).toMatchObject({
+        _tag: "AttachmentClaimError",
+      });
+      expect(captured).toEqual([]);
+      yield* acceptCommand(answer.commandId);
+      yield* dispatchCommand(answer).pipe(Effect.flip);
+      expect(captured).toEqual([answer]);
+    }).pipe(Effect.provide(makeIntakeRuntime(captured)));
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
 it.effect("retains claimed copies when dispatch failure may have been accepted", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
