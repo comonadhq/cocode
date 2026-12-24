@@ -46,13 +46,20 @@ import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { layerAssetRoute, assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  issueThreadAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import {
@@ -162,6 +169,8 @@ const stubCodexAdapter = {
   openSession: () => Effect.die("No provider process needed for asset access tests"),
 } satisfies ProviderAdapter.ProviderAdapter["Service"];
 
+const assetProjectId = ProjectId.make("project:asset-access");
+
 const layerOrchestrator = Layer.effectDiscard(
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -169,7 +178,7 @@ const layerOrchestrator = Layer.effectDiscard(
       type: "thread.create",
       commandId: CommandId.make("asset-access:create-thread"),
       threadId: screenshotItem.threadId,
-      projectId: ProjectId.make("project:asset-access"),
+      projectId: assetProjectId,
       title: "Asset Access",
       modelSelection: { instanceId: codexInstanceId, model: "gpt-5.1-codex" },
       runtimeMode: "full-access",
@@ -204,7 +213,7 @@ const layerOrchestrator = Layer.effectDiscard(
     });
   }),
 ).pipe(
-  Layer.merge(AttachmentPreview.layer),
+  Layer.merge(Layer.merge(AttachmentPreview.layer, ProjectStore.layer)),
   Layer.provideMerge(
     ProviderReplayHarness.layerWithRegistry(
       { name: "asset-access" },
@@ -238,9 +247,7 @@ const showPicture = Effect.fn("showPicture")(function* (messageId: string, image
   const eventSink = yield* EventSink.EventSinkV2;
   const reply = replyShowing(messageId, imagePath);
   yield* eventSink.write({ events: [messageUpdatedEvent(`event:${messageId}`, reply)] });
-  const resource = previewResource(requirePresent(shownImagesOf(reply)[0]).key);
-  return (workspaceRoot?: string) =>
-    issueAssetUrl({ resource, ...(workspaceRoot === undefined ? {} : { workspaceRoot }) });
+  return previewResource(requirePresent(shownImagesOf(reply)[0]).key);
 });
 
 const buildAssetServices = Effect.gen(function* () {
@@ -252,6 +259,7 @@ const buildAssetServices = Effect.gen(function* () {
         AttachmentPreview.AttachmentPreview,
         yield* AttachmentPreview.AttachmentPreview,
       ),
+      Layer.succeed(ProjectStore.ProjectStoreV2, yield* ProjectStore.ProjectStoreV2),
     ),
   );
 });
@@ -435,30 +443,32 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         );
         yield* fs.makeDirectory(path.dirname(wallpaper), { recursive: true });
         yield* fs.writeFile(wallpaper, plainPicture(960, 480, "red"));
-        const mint = yield* showPicture("reply-chart", "chart.png");
-        const mintPrivate = yield* showPicture("reply-private", wallpaper);
+        const resource = yield* showPicture("reply-chart", "chart.png");
         const colorOf = (relativeUrl: string) =>
           Effect.map(get(relativeUrl), ({ bytes }) => pictureColorAt(bytes, 10, 10));
 
-        const refused = yield* mintPrivate(workspaceRoot).pipe(Effect.flip);
+        const refused = yield* issueAssetUrl({
+          resource: yield* showPicture("reply-private", wallpaper),
+          workspaceRoot,
+        }).pipe(Effect.flip);
         expect(refused._tag).toBe("AssetWorkspaceAssetNotFoundError");
-        const withoutRoot = yield* mint().pipe(Effect.flip);
+        const withoutRoot = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
         expect(withoutRoot._tag).toBe("AssetWorkspaceContextNotFoundError");
 
-        const first = yield* mint(workspaceRoot);
+        const first = yield* issueAssetUrl({ resource, workspaceRoot });
         expect(yield* colorOf(first.relativeUrl)).toBe("red");
 
         const inTheFuture = DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01T01:00:00.000Z"));
         yield* fs.writeFile(chart, plainPicture(960, 480, "blue"));
         yield* fs.utimes(chart, inTheFuture, inTheFuture);
-        const changed = yield* mint(workspaceRoot);
+        const changed = yield* issueAssetUrl({ resource, workspaceRoot });
         expect(changed.fileRevision).not.toBe(requirePresent(first.fileRevision));
         expect(changed.relativeUrl).not.toBe(first.relativeUrl);
         expect(yield* colorOf(changed.relativeUrl)).toBe("blue");
 
         yield* fs.remove(chart);
         expect((yield* get(changed.relativeUrl)).status).toBe(200);
-        const gone = yield* mint(workspaceRoot);
+        const gone = yield* issueAssetUrl({ resource, workspaceRoot });
         expect(gone.fileRevision).toBeUndefined();
         expect(yield* colorOf(gone.relativeUrl)).toBe("blue");
       }),
@@ -466,7 +476,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
   );
 
   it.effect.skipIf(!symlinksSupported)(
-    "makes a new preview when a shown link moves to an older picture",
+    "makes a new preview when a shown link moves to an older picture, and refuses a private one",
     () =>
       withAssetRoute((get) =>
         Effect.gen(function* () {
@@ -481,9 +491,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           const secondRun = path.join(workspaceRoot, "run-2.png");
           yield* fs.writeFile(firstRun, plainPicture(960, 480, "red"));
           yield* fs.writeFile(secondRun, plainPicture(960, 480, "blue"));
-          const mint = yield* showPicture("reply-latest", "latest.png");
+          const config = yield* ServerConfig.ServerConfig;
+          const wallpapers = path.join(config.stateDir, ServerConfig.THEME_WALLPAPERS_DIRNAME);
+          const wallpaper = path.join(wallpapers, "linked.png");
+          yield* fs.makeDirectory(wallpapers, { recursive: true });
+          yield* fs.writeFile(wallpaper, plainPicture(960, 480, "green"));
+          const resource = yield* showPicture("reply-latest", "latest.png");
+          const mint = issueAssetUrl({ resource, workspaceRoot });
           const colorOfLatest = Effect.gen(function* () {
-            const { relativeUrl } = yield* mint(workspaceRoot);
+            const { relativeUrl } = yield* mint;
             return pictureColorAt((yield* get(relativeUrl)).bytes, 10, 10);
           });
 
@@ -492,8 +508,73 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           yield* fs.remove(latest);
           yield* fs.symlink(secondRun, latest);
           expect(yield* colorOfLatest).toBe("blue");
+          yield* fs.remove(latest);
+          yield* fs.symlink(wallpaper, latest);
+          expect((yield* mint.pipe(Effect.flip))._tag).toBe("AssetWorkspaceAssetNotFoundError");
         }),
       ),
+  );
+
+  it.effect("keeps the preview of a shown picture when its folder and its project are gone", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const projects = yield* ProjectStore.ProjectStoreV2;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-gone-" });
+        const workspaceRoot = path.join(directory, "worktree");
+        const shots = path.join(workspaceRoot, "shots");
+        yield* fs.makeDirectory(shots, { recursive: true });
+        yield* fs.writeFile(path.join(shots, "chart.png"), plainPicture(960, 480, "red"));
+        const at = "2026-12-01T00:00:00.000Z";
+        const projectEvent = {
+          sequence: 1,
+          eventId: EventId.make("event:asset-project"),
+          aggregateKind: "project",
+          aggregateId: assetProjectId,
+          occurredAt: at,
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+        } as const;
+        yield* projects.apply({
+          ...projectEvent,
+          type: "project.created",
+          payload: {
+            projectId: assetProjectId,
+            title: "Asset Access",
+            workspaceRoot,
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+        const resource = yield* showPicture("reply-worktree", "shots/chart.png");
+        const colorOfPreview = Effect.gen(function* () {
+          const { relativeUrl } = yield* issueThreadAssetUrl(resource);
+          return pictureColorAt((yield* get(relativeUrl)).bytes, 10, 10);
+        });
+        expect(yield* colorOfPreview).toBe("red");
+
+        yield* fs.remove(shots, { recursive: true });
+        yield* fs.writeFileString(shots, "A file took the place of the folder.");
+        expect(yield* colorOfPreview).toBe("red");
+        yield* fs.remove(workspaceRoot, { recursive: true });
+        expect(yield* colorOfPreview).toBe("red");
+        yield* projects.apply({
+          ...projectEvent,
+          type: "project.deleted",
+          payload: { projectId: assetProjectId, deletedAt: at },
+        });
+        expect(yield* colorOfPreview).toBe("red");
+
+        const neverSeen = yield* showPicture("reply-never-seen", "shots/other.png");
+        const refused = yield* issueThreadAssetUrl(neverSeen).pipe(Effect.flip);
+        expect(refused._tag).toBe("AssetWorkspaceContextNotFoundError");
+      }),
+    ),
   );
 
   it.effect("issues exact URLs for media and browser documents outside the workspace", () =>

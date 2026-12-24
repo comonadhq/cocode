@@ -10,6 +10,7 @@ import {
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceContextResolutionError,
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
@@ -53,6 +54,7 @@ import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../atta
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { expandHomePath } from "@cocode/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -235,6 +237,15 @@ type PreviewOriginal = NonNullable<PreviewClaims["original"]>;
 const AssetClaimsSchema = Schema.Union([...DirectAssetClaimsSchema.members, PreviewClaimsSchema]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
+class ServerInternalFileError extends Schema.TaggedError<ServerInternalFileError>()(
+  "ServerInternalFileError",
+  { requestedPath: Schema.String },
+) {
+  override get message(): string {
+    return "The file belongs to the server.";
+  }
+}
+
 const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
 const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
 const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
@@ -355,9 +366,7 @@ const canonicalPath = Effect.fn("AssetAccess.canonicalPath")(function* (filePath
   );
 });
 
-const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
-  filePath: string,
-) {
+const findCanonicalFile = Effect.fn("AssetAccess.findCanonicalFile")(function* (filePath: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const canonicalFile = Option.getOrNull(
     yield* ProjectFaviconResolver.optionOnNotFound(canonicalPath(filePath)),
@@ -365,7 +374,14 @@ const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(funct
   if (canonicalFile === null) return null;
 
   const info = yield* ProjectFaviconResolver.optionOnNotFound(fileSystem.stat(canonicalFile));
-  if (Option.isNone(info) || info.value.type !== "File") return null;
+  return Option.isSome(info) && info.value.type === "File" ? canonicalFile : null;
+});
+
+const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
+  filePath: string,
+) {
+  const canonicalFile = yield* findCanonicalFile(filePath);
+  if (canonicalFile === null) return null;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   return (yield* isServerInternalPath(canonicalFile)) ? null : canonicalFile;
 });
@@ -463,11 +479,15 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
-    const canonicalFile = yield* resolveCanonicalFile(requestedPath).pipe(
+    const canonicalFile = yield* findCanonicalFile(requestedPath).pipe(
       Effect.mapError(
         (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
       ),
     );
+    const isServerInternalPath = yield* makeIsServerInternalPath;
+    if (canonicalFile !== null && (yield* isServerInternalPath(canonicalFile))) {
+      return yield* new ServerInternalFileError({ requestedPath: input.requestedPath });
+    }
     // The workspace caller pins its containment-checked path; never follow a
     // replacement symlink to a different file during this second resolution.
     if (
@@ -1006,6 +1026,13 @@ const prepareDirectAsset = Effect.fn("AssetAccess.prepareDirectAsset")(function*
   return { claims, fileName, sourcePath, imageDimensions, fileRevision };
 });
 
+type UnreachableOriginalError =
+  | AssetAttachmentNotFoundError
+  | AssetWorkspaceAssetNotFoundError
+  | AssetWorkspaceAssetInspectionError
+  | AssetWorkspaceRootNormalizationError
+  | AssetWorkspaceContextNotFoundError;
+
 const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview")(function* (
   input: AssetUrlInput & { readonly resource: PreviewResource; readonly expiresAt: number },
 ) {
@@ -1017,13 +1044,15 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
   if (held === null || held.image.asset._tag === "thread-attachment-preview") {
     return yield* new AssetAttachmentNotFoundError({ resource });
   }
-  const keepStoredPreview = (
-    error: AssetAttachmentNotFoundError | AssetWorkspaceAssetNotFoundError,
-  ) => (held.hasPreview ? Effect.succeed(null) : Effect.fail(error));
+  const keepStoredPreview = (unreachable: UnreachableOriginalError) =>
+    held.hasPreview ? Effect.succeed(null) : Effect.fail(unreachable);
   const original = yield* prepareDirectAsset({ ...input, resource: held.image.asset }).pipe(
     Effect.catchTags({
       AssetAttachmentNotFoundError: keepStoredPreview,
       AssetWorkspaceAssetNotFoundError: keepStoredPreview,
+      AssetWorkspaceAssetInspectionError: keepStoredPreview,
+      AssetWorkspaceRootNormalizationError: keepStoredPreview,
+      AssetWorkspaceContextNotFoundError: keepStoredPreview,
     }),
   );
   const revision = original?.fileRevision ?? DateTime.formatIso(held.record.updatedAt);
@@ -1065,10 +1094,16 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (
   let expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
   const stableExpiresAt =
     Math.ceil(expiresAt / STABLE_URL_TOKEN_BUCKET_MS) * STABLE_URL_TOKEN_BUCKET_MS;
-  const prepared =
-    resource._tag === "thread-attachment-preview"
+  const prepared = yield* Effect.gen(function* () {
+    return resource._tag === "thread-attachment-preview"
       ? yield* prepareAttachmentPreview({ ...input, resource, expiresAt: stableExpiresAt })
       : yield* prepareDirectAsset({ ...input, resource, expiresAt });
+  }).pipe(
+    Effect.catchTags({
+      ServerInternalFileError: ({ requestedPath }) =>
+        Effect.fail(new AssetWorkspaceAssetNotFoundError({ resource, checkedPath: requestedPath })),
+    }),
+  );
   const { fileName, sourcePath, imageDimensions, fileRevision } = prepared;
   let claims: AssetClaims = prepared.claims;
   expiresAt = claims.expiresAt;
@@ -1107,6 +1142,25 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (
     ...(fileRevision !== undefined ? { fileRevision } : {}),
     ...(mcpAppDocumentProof !== undefined ? { mcpAppDocumentProof } : {}),
   };
+});
+
+export const issueThreadAssetUrl = Effect.fn("AssetAccess.issueThreadAssetUrl")(function* (
+  resource: Extract<AssetResource, { readonly threadId: ThreadId }>,
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const [thread, project] = yield* orchestrator.getThreadRecords(resource.threadId, []).pipe(
+    Effect.flatMap(({ thread }) =>
+      Effect.map(projects.get(thread.projectId), (project) => [thread, project] as const),
+    ),
+    Effect.mapError((cause) => new AssetWorkspaceContextResolutionError({ resource, cause })),
+  );
+  return yield* issueAssetUrl({
+    resource,
+    ...(Option.isSome(project)
+      ? { workspaceRoot: thread.worktreePath ?? project.value.workspaceRoot }
+      : {}),
+  });
 });
 
 const resolveDirectAsset = Effect.fn("AssetAccess.resolveDirectAsset")(function* (
