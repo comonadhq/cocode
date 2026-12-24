@@ -201,6 +201,9 @@ describe("shared context capture", () => {
     const signed = (length: number) => "iVBORw0KGgo".padEnd(length, "Ab9+");
     const cut = (length: number) => "wf2+Dq/9".repeat(length / 8);
     expect(maskCapturedText(signed(12_000_000)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(`iVBORw0KGgo${String.raw`\/`.repeat(3_000_000)}`).text).toBe(
+      "[encoded-file-removed]",
+    );
     expect(maskCapturedText(signed(60)).text).toBe("[encoded-file-removed]");
     expect(maskCapturedText(`head…${cut(512)} tail`).text).toBe("head…[encoded-file-removed] tail");
     const kept = [
