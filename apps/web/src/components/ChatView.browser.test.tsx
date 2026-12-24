@@ -2045,6 +2045,15 @@ describe("Attachments panel", () => {
     await deleteFile("second");
     await expect.element(page.getByText("No attachments yet")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "This thread" })).toHaveFocus();
+
+    server.entries = [screenshot("third.png", thread.id)];
+    await press("All linked");
+    await userEvent.click(tile("third.png"));
+    await press("Delete");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(scope).toHaveFocus();
   });
 
   it("shows a deleted file in no other filter, also before the next answer", async () => {

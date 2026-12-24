@@ -49,6 +49,7 @@ export interface ExpandedImageItem {
 export interface ExpandedImagePreview {
   images: ExpandedImageItem[];
   index: number;
+  returnFocus?: () => HTMLElement | null;
 }
 
 function storedAttachmentFileName({

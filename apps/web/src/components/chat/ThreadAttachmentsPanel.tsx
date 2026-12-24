@@ -353,6 +353,8 @@ function AttachmentList(props: {
       return left.size === 0 && current.size > 0 ? null : left;
     });
   };
+  const lastingControl = () =>
+    grid.current ?? scopeToggles.current?.querySelector<HTMLElement>("[data-pressed]") ?? null;
   const open = (entry: ThreadAttachmentEntry) => {
     if (entry.kind === "image" || entry.kind === "video") {
       const media = entries.filter((other) => other.kind === "image" || other.kind === "video");
@@ -367,6 +369,7 @@ function AttachmentList(props: {
             }),
           ),
           index: media.indexOf(entry),
+          returnFocus: lastingControl,
         },
         true,
       );
@@ -383,8 +386,6 @@ function AttachmentList(props: {
     });
     requestWorkspaceFocus({ area: "panel" });
   };
-  const lastingControl = () =>
-    grid.current ?? scopeToggles.current?.querySelector<HTMLElement>("[data-pressed]") ?? null;
   const focusPanel = () => lastingControl()?.focus({ preventScroll: true });
   const attachGrid = (element: HTMLDivElement) => {
     grid.current = element;
