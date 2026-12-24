@@ -26,6 +26,7 @@ export interface StoredAttachment {
   readonly environmentId: EnvironmentId;
   readonly entry: ThreadAttachmentEntry;
   readonly detail: string;
+  readonly isThreadDeleted?: boolean;
 }
 
 export interface ExpandedImageItem {

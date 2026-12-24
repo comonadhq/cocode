@@ -275,6 +275,9 @@ function AttachmentList(props: {
   const threads: ListThreads = list?.threads ?? last.pages?.[0].threads ?? [];
   const entries = list?.entries ?? [];
 
+  const deletedThreads = new Set(
+    threads.flatMap((thread) => (thread.deleted ? [thread.threadId] : [])),
+  );
   const asked = threads.find((thread) => thread.threadId === threadId);
   const makers = threads
     .filter((thread) => thread.threadId !== threadId)
@@ -366,6 +369,7 @@ function AttachmentList(props: {
               environmentId,
               entry: withInlineVideo(other),
               detail: detailOf(other),
+              isThreadDeleted: deletedThreads.has(other.threadId),
             }),
           ),
           index: media.indexOf(entry),

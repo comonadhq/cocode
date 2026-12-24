@@ -1654,6 +1654,7 @@ const screenshot = (
 
 interface Server {
   entries: ReadonlyArray<ThreadAttachmentEntry>;
+  deletedThreads: ReadonlySet<ThreadId>;
   remoteTasks: ThreadAttachmentsListResult["remoteTasks"];
   fails: boolean;
   pageSize: number;
@@ -1667,6 +1668,7 @@ function serveAttachments(
 ): Server & Disposable {
   const server: Server = {
     entries,
+    deletedThreads: new Set(),
     remoteTasks: [],
     fails: false,
     pageSize: 60,
@@ -1697,7 +1699,9 @@ function serveAttachments(
         threads: [
           { threadId: thread.id, title: thread.title, parentThreadId: null },
           { threadId: AGENT, title: "Subagent: web-check", parentThreadId: thread.id },
-        ],
+        ].map((listed) =>
+          server.deletedThreads.has(listed.threadId) ? { ...listed, deleted: true } : listed,
+        ),
         remoteTasks: input.scope === "tree" ? server.remoteTasks : [],
       };
       return Effect.promise(() => server.answered).pipe(Effect.as(page));
@@ -2054,6 +2058,21 @@ describe("Attachments panel", () => {
     await expect.element(page.getByText("No attachments yet")).toBeVisible();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.element(scope).toHaveFocus();
+  });
+
+  it.each([
+    { state: "live", deletedThreads: [], opens: 1 },
+    { state: "deleted", deletedThreads: [AGENT], opens: 0 },
+  ])("offers Open thread for a picture of a $state thread", async ({ deletedThreads, opens }) => {
+    const thread = threadWithHistory(`attachments-of-${opens}`, 1);
+    using server = serveAttachments(thread, [screenshot("cart.png", AGENT)]);
+    server.deletedThreads = new Set(deletedThreads);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    await userEvent.click(tile("cart.png"));
+    const viewer = page.getByRole("dialog");
+    await expect.element(viewer.getByText(/^web-check, /)).toBeVisible();
+    expect(viewer.getByRole("button", { name: "Open thread" }).elements()).toHaveLength(opens);
   });
 
   it("shows a deleted file in no other filter, also before the next answer", async () => {

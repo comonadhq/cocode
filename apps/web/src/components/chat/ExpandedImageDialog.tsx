@@ -608,7 +608,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 <SnapShotContentsButton source={item.source} expanded />
               ) : null}
               {item.onCopySnapshot && <SnapShotCopyButton onCopy={item.onCopySnapshot} expanded />}
-              {stored && openThread && stored.entry.threadId !== actions?.currentThreadId ? (
+              {stored &&
+              openThread &&
+              stored.isThreadDeleted !== true &&
+              stored.entry.threadId !== actions?.currentThreadId ? (
                 <Button
                   type="button"
                   variant="media-action"
