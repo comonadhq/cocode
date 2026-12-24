@@ -3,6 +3,10 @@ import {
   isPreviewWithoutOriginal,
 } from "@cocode/client-runtime/state/assets";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
+import {
+  showsWholePicture,
+  type TileText,
+} from "@cocode/client-runtime/state/threadAttachmentTiles";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 import { T, useGT, useMessages } from "gt-react";
@@ -21,9 +25,6 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 
 import { Badge } from "../ui/badge";
 import { PierreEntryIcon } from "./PierreEntryIcon";
-import type { TileText } from "./threadAttachmentsGrid.logic";
-
-const TALLEST_WHOLE_PICTURE = 3;
 
 function TileNotice({
   icon,
@@ -117,11 +118,7 @@ function PicturePreview(props: {
     );
   }
   if (preview.url === null) return null;
-  const size = preview.size ?? loadedSize;
-  const showsWhole =
-    size !== undefined &&
-    size.height > size.width &&
-    size.height < size.width * TALLEST_WHOLE_PICTURE;
+  const showsWhole = showsWholePicture(preview.size ?? loadedSize);
   return (
     <>
       <img

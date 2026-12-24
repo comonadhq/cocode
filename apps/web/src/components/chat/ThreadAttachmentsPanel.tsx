@@ -7,6 +7,10 @@ import {
   type ThreadAttachmentPages,
   type ThreadAttachmentsTarget,
 } from "@cocode/client-runtime/state/threadAttachments";
+import {
+  attachmentGridRows,
+  distinctTileTexts,
+} from "@cocode/client-runtime/state/threadAttachmentTiles";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import type { ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
@@ -64,13 +68,7 @@ import {
   DeleteAttachmentsDialog,
   useDeleteAttachments,
 } from "./threadAttachmentActions";
-import {
-  attachmentGridRowIndex,
-  attachmentGridRows,
-  distinctTileTexts,
-  movedTileIndex,
-  neighborKey,
-} from "./threadAttachmentsGrid.logic";
+import { attachmentGridRowIndex, movedTileIndex, neighborKey } from "./threadAttachmentsGrid.logic";
 import { ThreadAttachmentTile } from "./ThreadAttachmentTile";
 
 const KINDS = [
