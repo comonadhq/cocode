@@ -4,80 +4,84 @@
   "base": "77f3b832f951b880fb9e3f5c486b2f596b7e7d82",
   "scope": [
     {
+      "path": ".astack/linux-arm64-release-contract.md",
+      "obligation": "RELEASE-LINUX-ARM64"
+    },
+    {
+      "path": ".astack/linux-arm64-release-controls.json",
+      "obligation": "RELEASE-LINUX-ARM64"
+    },
+    {
       "path": ".astack/models/LinuxCliArchive.cfg",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": ".astack/models/LinuxCliArchive.tla",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": ".astack/proof/linux-arm64-release.json",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": ".astack/proof/profile-and-picker.json",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": ".astack/proof/shared-context-capture-text.json",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
-    },
-    {
-      "path": ".astack/upstream-sync-r9-contract.md",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
-    },
-    {
-      "path": ".astack/upstream-sync-r9-controls.json",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "apps/server/scripts/cli.test.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "apps/server/scripts/cli.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "apps/server/vite.config.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "docs/internals/glossary.md",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "docs/operations/release.md",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
+    },
+    {
+      "path": "docs/user/install.md",
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "packages/client-runtime/benchmarks/routingAndFailover.test.ts",
-      "obligation": "R9-ROUTING-SCENARIOS"
+      "obligation": "ROUTING-SCENARIOS"
     },
     {
       "path": "pnpm-lock.yaml",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "scripts/build-cli-archive.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "scripts/lib/linux-arm64-sea.test.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "scripts/lib/linux-arm64-sea.ts",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     },
     {
       "path": "scripts/package.json",
-      "obligation": "R9-RELEASE-LINUX-ARM64"
+      "obligation": "RELEASE-LINUX-ARM64"
     }
   ],
   "domain": {
@@ -109,8 +113,8 @@
       }
     ],
     "controls": {
-      "matrix": ".astack/upstream-sync-r9-controls.json",
-      "criteria": ["R9-RELEASE-LINUX-ARM64", "R9-ROUTING-SCENARIOS"]
+      "matrix": ".astack/linux-arm64-release-controls.json",
+      "criteria": ["RELEASE-LINUX-ARM64", "ROUTING-SCENARIOS"]
     }
   },
   "category": {

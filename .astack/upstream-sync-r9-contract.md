@@ -19,7 +19,3 @@ With Network access off, the server of the macOS desktop app accepts connections
 The server of a scenario runs the fake commands of that scenario before the tools of the machine, and it never uses an account of the machine. [criterion:R9-SCENARIO-MACHINE]
 
 After a refresh reads the loaded Issues pages again, a late page of the old list does not bring the old rows back. [criterion:R9-ISSUES-LATE-PAGE]
-
-Node's own builder makes the Linux arm64 program of the CLI archive, so that native packages load from it. A program that does not fit 64 KiB pages never reaches a release. [criterion:R9-RELEASE-LINUX-ARM64]
-
-Each scenario of the routing benchmark is a test with its own time limit. [criterion:R9-ROUTING-SCENARIOS]

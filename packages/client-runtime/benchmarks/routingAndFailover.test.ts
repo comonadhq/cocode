@@ -863,7 +863,7 @@ const SCENARIOS = [
 
 describe("client multi-route failover, anti-flapping & connection hygiene benchmark", () => {
   it.effect.each(SCENARIOS)(
-    "[control:r9-routing-scenario] keeps $scenario within its ceilings",
+    "[control:routing-scenario] keeps $scenario within its ceilings",
     ({ measure }) =>
       Effect.gen(function* () {
         const metrics = yield* measure;

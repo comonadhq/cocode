@@ -17,7 +17,7 @@ it.live.each([
   { name: "implicit native ARM64", target: undefined },
   { name: "explicit ARM64", target: "linux-arm64" },
 ])(
-  "[control:r9-linux-arm64-builder] builds the Linux executable with Node's own builder for $name",
+  "[control:linux-arm64-builder] builds the Linux executable with Node's own builder for $name",
   ({ target }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
