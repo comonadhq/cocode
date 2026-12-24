@@ -542,7 +542,9 @@ describe("describeProfile", () => {
           deregisterText(row, mSource).body.slice(2),
         ),
       [
-        ["To add it again, turn on CoCode Connect on that computer or run cocode connect there."],
+        [
+          "To add it again, turn on CoCode Connect on that computer or run cocode connect link there.",
+        ],
         [
           "To add it again, turn on CoCode Connect on that computer or run cocode connect link --publish-only there.",
           "If CoCode there is older than version 0.1.34, it can add itself again when it restarts. To stop that, update CoCode on that computer.",

@@ -373,7 +373,7 @@ export function phonesFooter(client: ProfileClient, resolve: M): ReadonlyArray<T
 }
 
 const JOIN_COMMAND = "cocode connect";
-const JOIN_FOR_ACTIVITY_COMMAND = "cocode connect link --publish-only";
+const LINK_COMMAND = "cocode connect link";
 const SHELL_SAFE_WORD = /^[\w.+@-]+$/u;
 
 export function joinCommand(email: string | null): string {
@@ -478,7 +478,7 @@ export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmT
       ),
       hostSpaceText(row, resolve),
       resolve(
-        msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: row.link === "activity-only" ? JOIN_FOR_ACTIVITY_COMMAND : JOIN_COMMAND }} there.`,
+        msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: row.link === "activity-only" ? `${LINK_COMMAND} --publish-only` : LINK_COMMAND }} there.`,
       ),
       ...(row.link === "activity-only"
         ? [

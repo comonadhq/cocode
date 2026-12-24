@@ -11,7 +11,7 @@ const lettersOf = (text: string): Letters => {
 const notRendered =
   /!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)|\]\([^)\n]{0,2000}\)|&#?\w{1,32};|^[ \t]*\d{1,9}[.)][ \t]/gm;
 const htmlOrReference =
-  /<(?![a-z][a-z0-9+.-]*:|[^\s>]+@)\/?[a-z][^>\n]{0,500}>|\]\[[^\]\n]{0,200}\]/gi;
+  /<(?![a-z][a-z0-9+.-]*:|[^\s<>@]{1,254}@)\/?[a-z][^>\n]{0,500}>|\]\[[^\]\n]{0,200}\]/gi;
 const blanked = (markup: string) => " ".repeat(markup.length);
 const stars = (hidden: string) => "*".repeat(hidden.length);
 
