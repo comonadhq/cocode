@@ -13,8 +13,6 @@ import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useProfileEntry } from "../settings/profile/useProfileEntry";
 import { openSettings } from "../settings/settings-navigation";
 
-// iOS shows the account in a sheet of its own: the iPhone Duo's side rail never takes the bars
-// of Clerk's navigation stack inside a native-stack screen.
 const accountSheetAtom = Atom.make<"closed" | "open" | "closing">("closed").pipe(Atom.keepAlive);
 
 export const accountSheetPresentedAtom = Atom.make((get) => get(accountSheetAtom) !== "closed");
