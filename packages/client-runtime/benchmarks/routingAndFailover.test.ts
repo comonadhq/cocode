@@ -862,18 +862,20 @@ const SCENARIOS = [
 ];
 
 describe("client multi-route failover, anti-flapping & connection hygiene benchmark", () => {
-  it.effect.each(SCENARIOS)("keeps $scenario within its ceilings", ({ measure }) =>
-    Effect.gen(function* () {
-      const metrics = yield* measure;
-      process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
+  it.effect.each(SCENARIOS)(
+    "[control:r9-routing-scenario] keeps $scenario within its ceilings",
+    ({ measure }) =>
+      Effect.gen(function* () {
+        const metrics = yield* measure;
+        process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
 
-      const violations = metrics
-        .filter((m) => m.observed > m.ceiling)
-        .map(
-          (m) =>
-            `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
-        );
-      expect(violations).toEqual([]);
-    }),
+        const violations = metrics
+          .filter((m) => m.observed > m.ceiling)
+          .map(
+            (m) =>
+              `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
+          );
+        expect(violations).toEqual([]);
+      }),
   );
 });
