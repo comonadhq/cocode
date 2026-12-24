@@ -42,6 +42,7 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -59,6 +60,7 @@ import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
+import * as ThreadAttachments from "../orchestration-v2/ThreadAttachments.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { v2PullRequestThread } from "../../testkit/PullRequestFixtures.ts";
@@ -1590,6 +1592,12 @@ it.effect("gives outside clients an upload URL on the origin their request reach
         McpHttpServer.layerAttachmentToolkit,
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(
+          ThreadAttachments.layer.pipe(
+            Layer.provide(makePersistenceLayers().layerStores),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerSessionRegistry),
         // Signs in the way an OAuth client such as a hosted ChatGPT app does.

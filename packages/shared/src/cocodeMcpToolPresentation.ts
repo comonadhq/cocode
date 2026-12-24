@@ -73,6 +73,7 @@ export type CoCodeMcpToolSummaryAction =
   | "attachment-prepare"
   | "attachment-discard"
   | "attachment-send"
+  | "attachment-list"
   | "link-pr"
   | "unlink-pr"
   | "list-prs"
@@ -524,6 +525,10 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
   cocode_thread_send_attachments: tool(
     ["Send", "Sending", "Sent", "attachments"],
     "attachment-send",
+  ),
+  cocode_thread_attachments: tool(
+    ["List", "Listing", "Listed", "thread attachments"],
+    "attachment-list",
   ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),

@@ -4,12 +4,26 @@ import {
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
 } from "@cocode/contracts/assets";
-import { MessageId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import {
+  IsoDateTime,
+  MessageId,
+  NonNegativeInt,
+  RunId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
 import { OrchestrationV2RunStatus } from "@cocode/contracts/orchestrationV2";
 import {
+  clampedPositiveInt,
   OrchestratorMcpClientRequestId,
+  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
 } from "@cocode/contracts/orchestratorMcp";
+import {
+  ThreadAttachmentEntry,
+  ThreadAttachmentKind,
+  ThreadAttachmentsListInput,
+  ThreadAttachmentsListResult,
+} from "@cocode/contracts/threadAttachments";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
@@ -19,6 +33,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as ThreadAttachments from "../../../orchestration-v2/ThreadAttachments.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -73,8 +88,57 @@ const AttachmentSendTool = Tool.make("cocode_thread_send_attachments", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+const AttachmentListTool = Tool.make("cocode_thread_attachments", {
+  ...shared,
+  dependencies: [...shared.dependencies, ThreadAttachments.ThreadAttachments],
+  description:
+    "Files and images of a thread and the threads under it, newest first: sent files, agents' screenshots, images they opened or showed, pages, recordings. Use it to find one, such as a subagent's screenshot. Older: `cursor=nextCursor`. `path`: the saved file on that machine, to read or upload. No `path`: point the user to Attachments. `remote` threads are not listed: call again with their ids. To send files: `cocode_thread_send_attachments`.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    scope: Schema.optional(ThreadAttachmentsListInput.fields.scope).annotate({
+      description: "`thread`: leave out the threads under it.",
+    }),
+    kind: Schema.optional(ThreadAttachmentKind),
+    makerThreadId: Schema.optional(ThreadId).annotate({
+      description: "Only files from this thread.",
+    }),
+    cursor: Schema.optional(Schema.String),
+    limit: Schema.optional(clampedPositiveInt(30)).annotate({ description: "Max 30." }),
+  }),
+  success: Schema.Struct({
+    attachments: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        kind: ThreadAttachmentKind,
+        maker: ThreadAttachmentEntry.fields.maker,
+        createdAt: IsoDateTime,
+        sizeBytes: Schema.optionalKey(NonNegativeInt),
+        threadId: ThreadId,
+        reverted: Schema.optionalKey(Schema.Literal(true)),
+        path: Schema.optionalKey(Schema.String),
+      }),
+    ),
+    threads: Schema.Array(
+      Schema.Struct({ threadId: ThreadId, title: Schema.String, link: Schema.String }),
+    ),
+    remote: Schema.optionalKey(
+      Schema.Struct({
+        total: NonNegativeInt,
+        threads: ThreadAttachmentsListResult.fields.remoteTasks,
+      }),
+    ),
+    total: NonNegativeInt,
+    nextCursor: ThreadAttachmentsListResult.fields.nextCursor,
+  }),
+})
+  .annotate(Tool.Title, "List a thread's attachments")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 export const AttachmentToolkit = Toolkit.make(
   AttachmentUploadTool,
   AttachmentDiscardTool,
   AttachmentSendTool,
+  AttachmentListTool,
 );

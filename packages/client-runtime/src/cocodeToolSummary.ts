@@ -2095,6 +2095,29 @@ export function summarizeCoCodeToolCalls(
       }
       break;
     }
+    case "attachment-list": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Listed attachments ${{ count }} time`,
+                other: part`Listed attachments ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to list attachments ${{ count }} time`,
+                other: part`Tried to list attachments ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "attachment-send": {
       const messages = new Map<string, (typeof selected)[number]>();
       selected.forEach((call, index) =>

@@ -1,8 +1,14 @@
 import { MessageId } from "@cocode/contracts/baseSchemas";
 import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
+import type {
+  ThreadAttachmentEntry,
+  ThreadAttachmentsListResult,
+} from "@cocode/contracts/threadAttachments";
+import { graphemePrefixByCodePoints } from "@cocode/shared/graphemes";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import * as Digest from "effect/crypto/Digest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import type * as Tool from "effect/ai/Tool";
@@ -10,7 +16,10 @@ import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as Upload from "../../../assets/AttachmentUpload.ts";
+import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
+import * as ServerConfig from "../../../config.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
+import * as ThreadAttachments from "../../../orchestration-v2/ThreadAttachments.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -70,6 +79,46 @@ export function resolveAttachmentReferences(
   });
 }
 
+const DEFAULT_LIST_LIMIT = 20;
+const LISTED_NAME_MAX_CHARS = 60;
+
+const listedName = (name: string) => {
+  const kept = graphemePrefixByCodePoints(name, LISTED_NAME_MAX_CHARS);
+  return kept === name ? name : `${kept}…`;
+};
+
+const listedAttachment = (entry: ThreadAttachmentEntry, attachmentsDir: string) => {
+  const { name, kind, maker, createdAt, sizeBytes, threadId, reverted, asset } = entry;
+  const path =
+    asset._tag === "attachment"
+      ? resolveAttachmentPathById({ attachmentsDir, attachmentId: asset.attachmentId })
+      : null;
+  return {
+    name: listedName(name),
+    kind,
+    maker,
+    createdAt: DateTime.formatIso(createdAt),
+    ...(sizeBytes === null ? {} : { sizeBytes }),
+    threadId,
+    ...(reverted ? { reverted } : {}),
+    ...(path === null ? {} : { path }),
+  };
+};
+
+const listedThreads = (
+  scope: McpInvocationContext.McpInvocationScope,
+  { entries, threads }: ThreadAttachmentsListResult,
+) => {
+  const makers = new Set(entries.map(({ threadId }) => threadId));
+  return threads
+    .filter(({ threadId }) => makers.has(threadId))
+    .map(({ threadId, title }) => ({
+      threadId,
+      title: listedName(title),
+      link: McpInvocationContext.threadLinkFor(scope, threadId),
+    }));
+};
+
 export const layer = McpToolAccess.toLayer(
   AttachmentToolkit,
   Effect.gen(function* () {
@@ -115,6 +164,45 @@ export const layer = McpToolAccess.toLayer(
             return {};
           }),
         { linkedCallers: "allowed" },
+      ),
+      cocode_thread_attachments: McpToolAccess.readsHistory((input) =>
+        Effect.gen(function* () {
+          const { projection, scope } = yield* readThread(input.threadId);
+          const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+          const threadAttachments = yield* ThreadAttachments.ThreadAttachments;
+          const { kind, makerThreadId, cursor, limit = DEFAULT_LIST_LIMIT } = input;
+          const page = yield* threadAttachments
+            .listThreadAttachments({
+              threadId: projection.thread.id,
+              scope: input.scope ?? "tree",
+              limit,
+              ...(kind === undefined ? {} : { kind }),
+              ...(makerThreadId === undefined ? {} : { makerThreadId }),
+              ...(cursor === undefined ? {} : { cursor }),
+            })
+            .pipe(
+              Effect.mapError(
+                ({ message }) =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message:
+                      cursor === undefined
+                        ? message
+                        : `${message} Pass \`nextCursor\` unchanged with the same filters, or omit \`cursor\` to start again.`,
+                  }),
+              ),
+            );
+          const { entries, remoteTasks, total, nextCursor } = page;
+          return {
+            attachments: entries.map((entry) => listedAttachment(entry, attachmentsDir)),
+            threads: listedThreads(scope, page),
+            ...(cursor === undefined && remoteTasks.length > 0
+              ? { remote: { total: remoteTasks.length, threads: remoteTasks.slice(-limit) } }
+              : {}),
+            total,
+            nextCursor,
+          };
+        }),
       ),
       cocode_thread_send_attachments: McpToolAccess.writesThreads(
         (input) => [input.threadId],

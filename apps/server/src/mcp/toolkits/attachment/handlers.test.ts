@@ -1,0 +1,468 @@
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  EventId,
+  MessageId,
+  NodeId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@cocode/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@cocode/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+
+import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import {
+  makeDynamicToolItem,
+  makeMessage,
+  makeRun,
+  makeThread,
+  messageUpdatedEvent,
+  runEvent,
+  TEST_PROVIDER_DRIVER,
+  TEST_PROVIDER_INSTANCE_ID,
+  threadCreatedEvent,
+  turnItemUpdatedEvent,
+} from "../../../../testkit/PersistenceFixtures.ts";
+import * as AssetSigner from "../../../assets/AssetSigner.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import * as QuestionnaireService from "../../../orchestration-v2/QuestionnaireService.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { AttachmentToolkit } from "./tools.ts";
+
+const environmentId = EnvironmentId.make("environment-here");
+const main = ThreadId.make("main");
+const child = ThreadId.make("child");
+const elsewhere = ThreadId.make("elsewhere");
+const deleted = ThreadId.make("deleted");
+const start = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
+const at = (minute: number) => DateTime.add(start, { minutes: minute });
+const png = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
+
+const fileId = (name: string, extension: string) =>
+  `main-${name.padEnd(8, "0")}-0000-4000-8000-000000000000-${extension}`;
+const orders = fileId("a", "csv");
+const missing = fileId("b", "pdf");
+const page = fileId("c", "html");
+
+const agent: McpInvocationContext.McpInvocationScope = {
+  environmentId,
+  requestNamespace: "agent-session",
+  thread: {
+    threadId: main,
+    providerSessionId: "agent-session",
+    providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
+  },
+  client: undefined,
+  issuedAt: 0,
+  capabilities: new Set(["orchestration"]),
+};
+const client = (linked?: true): McpInvocationContext.McpInvocationScope => ({
+  ...agent,
+  requestNamespace: "client:session",
+  thread: undefined,
+  client: {
+    sessionId: "session",
+    label: "Outside agent",
+    access: "read-only",
+    ...(linked ? { linked } : {}),
+  },
+});
+
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "attachment-toolkit", version: "1" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "attachment-toolkit", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const thread = (id: ThreadId, overrides: Partial<OrchestrationV2AppThread> = {}) =>
+  threadCreatedEvent(`event:${id}`, makeThread(id, start, { title: `${id} title`, ...overrides }));
+const underMain: Pick<OrchestrationV2AppThread, "lineage"> = {
+  lineage: { parentThreadId: main, relationshipToParent: "subagent", rootThreadId: main },
+};
+const tool = (
+  owner: ThreadId,
+  id: string,
+  minute: number,
+  fields: NonNullable<Parameters<typeof makeDynamicToolItem>[3]> = {},
+) =>
+  turnItemUpdatedEvent(
+    `event:${id}`,
+    makeDynamicToolItem(owner, TurnItemId.make(id), at(minute), {
+      output: { content: [png] },
+      ...fields,
+    }),
+  );
+
+const attachmentsOfEachSource: ReadonlyArray<OrchestrationV2DomainEvent> = [
+  thread(main),
+  thread(child, underMain),
+  runEvent(
+    "event:undone",
+    "run.created",
+    makeRun(main, RunId.make("undone"), at(1), { status: "rolled_back" }),
+  ),
+  messageUpdatedEvent(
+    "event:sent",
+    makeMessage(main, MessageId.make("sent"), at(1), {
+      role: "user",
+      runId: RunId.make("undone"),
+      attachments: [
+        { type: "file", id: orders, name: "orders.csv", mimeType: "text/csv", sizeBytes: 3 },
+        {
+          type: "file",
+          id: missing,
+          name: "missing.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 9,
+        },
+      ],
+    }),
+  ),
+  tool(main, "opened", 2, { viewedImagePath: "/tmp/agent/before.png" }),
+  tool(main, "saved", 3, {
+    toolName: "mcp__cocode__preview_snapshot",
+    output: { screenshotPath: "/data/browser-artifacts/browser-screenshot-cart.png" },
+    title: "Cart",
+  }),
+  messageUpdatedEvent(
+    "event:reply",
+    makeMessage(main, MessageId.make("reply"), at(4), {
+      mediaSizes: { "/home/user/app/chart.png": { width: 10, height: 10 } },
+    }),
+  ),
+  tool(main, "rendered", 5, {
+    toolName: "mcp__cocode__html_render",
+    output: { htmlRender: { attachmentId: page, title: "Report", height: 400 } },
+  }),
+  tool(child, "shot", 6, {
+    toolName: "mcp__cocode__preview_snapshot",
+    output: { content: [png], structuredContent: { title: "/orders" } },
+  }),
+];
+
+const layerServer = Layer.mergeAll(
+  McpHttpServer.layerAttachmentToolkit,
+  McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(QuestionnaireService.layer)),
+).pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(Layer.mergeAll(AssetSigner.layer, DocumentText.layer, FetchHttpClient.layer)),
+  Layer.provideMerge(
+    McpToolkitSupport.makeMcpTestBaseLayer({
+      prefix: "cocode-attachment-toolkit-",
+      environmentDescriptor: {
+        environmentId,
+        label: "Here",
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.0",
+        capabilities: { repositoryIdentity: false },
+      },
+    }),
+  ),
+);
+
+const seed = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+  Effect.flatMap(EventSink.EventSinkV2, (sink) => sink.write({ events }));
+
+const call = Effect.fn("callAttachmentTool")(function* (
+  name: string,
+  args: Record<string, unknown>,
+  caller = agent,
+) {
+  const server = yield* McpServer.McpServer;
+  return yield* server
+    .callTool({ name, arguments: args })
+    .pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+      Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    );
+});
+
+const decodeFailure = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ code: Schema.String, message: Schema.String })),
+);
+const failureOf = ({ content: [reply] }: McpSchema.CallToolResult) =>
+  decodeFailure(reply?.type === "text" ? reply.text : "");
+
+const decodePage = Schema.decodeUnknownEffect(
+  AttachmentToolkit.tools.cocode_thread_attachments.successSchema,
+);
+const list = (args: Record<string, unknown>) =>
+  Effect.flatMap(call("cocode_thread_attachments", args), (reply) =>
+    decodePage(reply.structuredContent),
+  );
+
+it.effect("lists the files of a thread and its subagents, with a path only for a saved file", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const pathOf = (id: string, extension: string) => path.join(attachmentsDir, id + extension);
+    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    yield* fs.writeFileString(pathOf(orders, ".csv"), "a,b");
+    yield* fs.writeFileString(pathOf(page, ".html"), "<p>Report</p>");
+    yield* seed(attachmentsOfEachSource);
+
+    const reply = yield* call("cocode_thread_attachments", {});
+    expect(reply.structuredContent).toEqual({
+      attachments: [
+        {
+          name: "/orders",
+          kind: "image",
+          maker: "agent",
+          createdAt: "2026-12-01T10:06:00.000Z",
+          sizeBytes: 8,
+          threadId: child,
+        },
+        {
+          name: "Report",
+          kind: "page",
+          maker: "agent",
+          createdAt: "2026-12-01T10:05:00.000Z",
+          threadId: main,
+          path: pathOf(page, ".html"),
+        },
+        {
+          name: "chart.png",
+          kind: "image",
+          maker: "agent",
+          createdAt: "2026-12-01T10:04:00.000Z",
+          threadId: main,
+        },
+        {
+          name: "Cart",
+          kind: "image",
+          maker: "agent",
+          createdAt: "2026-12-01T10:03:00.000Z",
+          threadId: main,
+        },
+        {
+          name: "before.png",
+          kind: "image",
+          maker: "agent",
+          createdAt: "2026-12-01T10:02:00.000Z",
+          sizeBytes: 8,
+          threadId: main,
+        },
+        {
+          name: "orders.csv",
+          kind: "file",
+          maker: "user",
+          createdAt: "2026-12-01T10:01:00.000Z",
+          sizeBytes: 3,
+          threadId: main,
+          reverted: true,
+          path: pathOf(orders, ".csv"),
+        },
+        {
+          name: "missing.pdf",
+          kind: "file",
+          maker: "user",
+          createdAt: "2026-12-01T10:01:00.000Z",
+          sizeBytes: 9,
+          threadId: main,
+          reverted: true,
+        },
+      ],
+      threads: [
+        {
+          threadId: main,
+          title: "main title",
+          link: "<cocode-thread://v2/environment-here/main>",
+        },
+        {
+          threadId: child,
+          title: "child title",
+          link: "<cocode-thread://v2/environment-here/child>",
+        },
+      ],
+      total: 7,
+      nextCursor: null,
+    });
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("filters by kind and maker and reads page by page", () =>
+  Effect.gen(function* () {
+    yield* seed(attachmentsOfEachSource);
+    const names = (args: Record<string, unknown>) =>
+      Effect.map(list(args), ({ attachments, total }) => [
+        total,
+        ...attachments.map(({ name }) => name),
+      ]);
+    expect(yield* names({ scope: "thread", kind: "image" })).toEqual([
+      3,
+      "chart.png",
+      "Cart",
+      "before.png",
+    ]);
+    expect(yield* names({ makerThreadId: child, kind: null, cursor: null })).toEqual([
+      1,
+      "/orders",
+    ]);
+
+    const first = yield* list({ limit: 5 });
+    const second = yield* list({ limit: 5, cursor: first.nextCursor });
+    expect([first, second].map(({ attachments }) => attachments.map(({ name }) => name))).toEqual([
+      ["/orders", "Report", "chart.png", "Cart", "before.png"],
+      ["orders.csv", "missing.pdf"],
+    ]);
+    expect(first.threads.map(({ threadId }) => threadId)).toEqual([main, child]);
+    expect(second.threads.map(({ threadId }) => threadId)).toEqual([main]);
+    expect(second.nextCursor).toBeNull();
+
+    const refused = yield* call("cocode_thread_attachments", { cursor: "page-2" });
+    expect(yield* failureOf(refused)).toEqual({
+      code: "orchestration_error",
+      message:
+        "Failed to read the thread's attachments. Pass `nextCursor` unchanged with the same filters, or omit `cursor` to start again.",
+    });
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("the longest page stays under the size that Claude Code shows to its agent", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    const longName = "x".repeat(255);
+    const agents = Array.from({ length: 40 }, (_, index) => {
+      const suffix = String(index).padStart(12, "0");
+      return {
+        id: ThreadId.make(
+          `thread:delegated-task:command%3Amcp%3A${"a".repeat(36)}%3Adelegate%3A${"b".repeat(24)}${suffix}`,
+        ),
+        fileId: `${"a".repeat(80)}-00000000-0000-4000-8000-${suffix}-pdf`,
+        minute: index,
+      };
+    });
+    yield* Effect.forEach(agents, (sent) =>
+      fs.writeFileString(path.join(attachmentsDir, `${sent.fileId}.pdf`), "pdf"),
+    );
+    yield* seed([
+      thread(main),
+      ...agents.flatMap((sent) => [
+        thread(sent.id, { ...underMain, title: longName }),
+        messageUpdatedEvent(
+          `event:${sent.fileId}`,
+          makeMessage(sent.id, MessageId.make(sent.fileId), at(sent.minute), {
+            role: "user",
+            attachments: [
+              {
+                type: "file",
+                id: sent.fileId,
+                name: longName,
+                mimeType: "application/pdf",
+                sizeBytes: 1_234_567,
+              },
+            ],
+          }),
+        ),
+      ]),
+    ]);
+    const reply = yield* call("cocode_thread_attachments", { limit: 1000 });
+    const { attachments, threads, total } = yield* decodePage(reply.structuredContent);
+    expect([attachments.length, threads.length, total]).toEqual([30, 30, 40]);
+    expect(attachments[0]).toMatchObject({
+      name: `${"x".repeat(60)}…`,
+      path: path.join(attachmentsDir, `${agents.at(-1)?.fileId}.pdf`),
+    });
+    expect(Buffer.byteLength(JSON.stringify(reply.structuredContent))).toBeLessThan(30_000);
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("says which agents on linked environments it does not list", () =>
+  Effect.gen(function* () {
+    const box = EnvironmentId.make("environment-box");
+    const remoteThread = ThreadId.make("on-box");
+    yield* seed([
+      ...attachmentsOfEachSource,
+      {
+        id: EventId.make("event:remote-task"),
+        type: "subagent.updated",
+        threadId: main,
+        occurredAt: at(7),
+        payload: {
+          id: NodeId.make("remote-task"),
+          threadId: main,
+          runId: null,
+          parentNodeId: NodeId.make("node"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: TEST_PROVIDER_DRIVER,
+          providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
+          providerThreadId: null,
+          childThreadId: null,
+          remoteChild: { environmentId: box, threadId: remoteThread, label: "Box" },
+          nativeTaskRef: null,
+          prompt: "Check the orders page",
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: at(7),
+          completedAt: null,
+          updatedAt: at(7),
+        },
+      },
+    ]);
+    const first = yield* list({ limit: 5 });
+    expect(first.remote).toEqual({
+      total: 1,
+      threads: [{ environmentId: box, environmentLabel: "Box", threadId: remoteThread }],
+    });
+    expect((yield* list({ limit: 5, cursor: first.nextCursor })).remote).toBeUndefined();
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("answers each caller as cocode_thread_read does", () =>
+  Effect.gen(function* () {
+    yield* seed([thread(main), thread(elsewhere), thread(deleted, { deletedAt: at(1) })]);
+    const noThreadControl = { ...agent, capabilities: new Set(["preview"] as const) };
+    for (const [caller, args, code] of [
+      [agent, { threadId: main }, undefined],
+      [agent, { threadId: elsewhere }, undefined],
+      [client(), { threadId: elsewhere }, undefined],
+      [client(true), { threadId: elsewhere }, undefined],
+      [noThreadControl, { threadId: main }, "capability_denied"],
+      [agent, { threadId: deleted }, "thread_not_found"],
+      [client(true), { threadId: "unknown" }, "thread_not_found"],
+      [agent, { threadId: main, environmentId: "environment-unlinked" }, "invalid_request"],
+      [
+        { ...agent, linkedEnvironments: false },
+        { threadId: main, environmentId: "environment-unlinked" },
+        "capability_denied",
+      ],
+    ] as const) {
+      for (const name of ["cocode_thread_read", "cocode_thread_attachments"]) {
+        const reply = yield* call(name, args, caller);
+        const refusal = reply.isError ? (yield* failureOf(reply)).code : undefined;
+        expect(refusal, `${name} ${JSON.stringify(args)}`).toBe(code);
+      }
+    }
+    const unnamed = yield* call("cocode_thread_attachments", {}, client());
+    expect(yield* failureOf(unnamed)).toMatchObject({ code: "target_required" });
+  }).pipe(Effect.provide(layerServer)),
+);
