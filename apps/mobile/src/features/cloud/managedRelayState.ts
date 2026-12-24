@@ -1,7 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
   managedRelaySessionAtom,
+  type ProfileSources,
   readManagedRelaySnapshotState,
 } from "@cocode/client-runtime/relay";
 import {
@@ -10,11 +11,7 @@ import {
   runAtomCommand,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
-import type {
-  RelayClientDeviceRecord,
-  RelayClientEnvironmentRecord,
-  RelayHostRequest,
-} from "@cocode/contracts/relay";
+import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -53,21 +50,33 @@ export const decideManagedRelayHostRequestCommand = createRuntimeCommand(managed
     managedRelayQueryManager.decideHostRequest(registry, input),
 });
 
-const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
-  AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
-).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:host-requests:null"));
+const NOT_READ_ATOM = Atom.make(AsyncResult.initial<never>()).pipe(
+  Atom.withLabel("managed-relay:mobile:not-read"),
+);
 
-export function useManagedRelayHostRequests({ poll = true }: { readonly poll?: boolean } = {}) {
+export function useManagedRelayHostRequests({ poll }: { readonly poll: boolean }) {
+  const { hostRequestListAtom, hostRequestsAtom } = managedRelayQueryManager;
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
-  const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
-  const atom = accountId
-    ? (poll ? hostRequestsAtom : hostRequestListAtom)(accountId)
-    : EMPTY_HOST_REQUESTS_ATOM;
+  const atom =
+    accountId === null ? NOT_READ_ATOM : (poll ? hostRequestsAtom : hostRequestListAtom)(accountId);
   const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  const refresh = () => {
-    if (accountId) managedRelayQueryManager.refreshHostRequests(appAtomRegistry, accountId);
+  return { ...snapshot, accountId, refresh: useAtomRefresh(atom) };
+}
+
+export function useManagedRelayLists({
+  read,
+}: {
+  readonly read: boolean;
+}): Pick<ProfileSources, "relayAccountId" | "requests" | "environments" | "phones"> {
+  const { devicesAtom, environmentsAtom, hostRequestListAtom } = managedRelayQueryManager;
+  const relayAccountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const accountId = read ? relayAccountId : null;
+  return {
+    relayAccountId,
+    requests: useAtomValue(accountId === null ? NOT_READ_ATOM : hostRequestListAtom(accountId)),
+    environments: useAtomValue(accountId === null ? NOT_READ_ATOM : environmentsAtom(accountId)),
+    phones: useAtomValue(accountId === null ? NOT_READ_ATOM : devicesAtom(accountId)),
   };
-  return { ...snapshot, accountId, refresh };
 }
 
 const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
@@ -80,33 +89,7 @@ export function useManagedRelayEnvironments() {
   const atom = accountId
     ? managedRelayQueryManager.environmentsAtom(accountId)
     : EMPTY_ENVIRONMENTS_ATOM;
-  const result = useAtomValue(atom);
-  const snapshot = readManagedRelaySnapshotState(result);
-  const refresh = () => {
-    if (accountId) {
-      managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
-    }
-  };
-
-  return {
-    ...snapshot,
-    accountId,
-    refresh,
-  };
-}
-
-const EMPTY_DEVICES_ATOM = Atom.make(
-  AsyncResult.success<ReadonlyArray<RelayClientDeviceRecord>>([]),
-).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:devices:null"));
-
-export function useManagedRelayDevices() {
-  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
-  const atom = accountId ? managedRelayQueryManager.devicesAtom(accountId) : EMPTY_DEVICES_ATOM;
-  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  const refresh = () => {
-    if (accountId) managedRelayQueryManager.refreshDevices(appAtomRegistry, accountId);
-  };
-  return { ...snapshot, accountId, refresh };
+  return readManagedRelaySnapshotState(useAtomValue(atom));
 }
 
 export function refreshManagedRelayEnvironments(): void {
@@ -114,6 +97,19 @@ export function refreshManagedRelayEnvironments(): void {
   if (session) {
     managedRelayQueryManager.refreshEnvironments(appAtomRegistry, session.accountId);
   }
+}
+
+export function refreshManagedRelayPhones(): void {
+  const session = appAtomRegistry.get(managedRelaySessionAtom);
+  if (session) managedRelayQueryManager.refreshDevices(appAtomRegistry, session.accountId);
+}
+
+export function refreshManagedRelayLists(): void {
+  const session = appAtomRegistry.get(managedRelaySessionAtom);
+  if (!session) return;
+  managedRelayQueryManager.refreshHostRequests(appAtomRegistry, session.accountId);
+  managedRelayQueryManager.refreshEnvironments(appAtomRegistry, session.accountId);
+  managedRelayQueryManager.refreshDevices(appAtomRegistry, session.accountId);
 }
 
 export function readManagedRelayLinkedAtByEnvironment(): ReadonlyMap<EnvironmentId, string> {

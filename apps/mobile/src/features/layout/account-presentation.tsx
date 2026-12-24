@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { cloudAccountStateAtom } from "@cocode/client-runtime/relay";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -6,9 +7,11 @@ import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
 import * as Atom from "effect/reactivity/Atom";
 
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AccountView } from "../cloud/AccountView";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { openSettings } from "../settings/settings-navigation";
 
 // iOS shows the account in a sheet of its own: the iPhone Duo's side rail never takes the bars
 // of Clerk's navigation stack inside a native-stack screen.
@@ -16,9 +19,14 @@ const accountSheetAtom = Atom.make<"closed" | "open" | "closing">("closed").pipe
 
 export const accountSheetPresentedAtom = Atom.make((get) => get(accountSheetAtom) !== "closed");
 
-/** Opens sign-in, or the account profile when signed in. */
+/** Opens sign-in, or the Profile page when signed in. */
 export function openAccount() {
-  appAtomRegistry.set(accountSheetAtom, "open");
+  const isSignedIn = "accountId" in appAtomRegistry.get(cloudAccountStateAtom);
+  if (isSignedIn) {
+    openSettings(rootNavigationRef, "SettingsProfile");
+  } else {
+    appAtomRegistry.set(accountSheetAtom, "open");
+  }
 }
 
 function closeAccount() {
