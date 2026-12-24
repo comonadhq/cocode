@@ -11,6 +11,7 @@ import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import { msg } from "gt-i18n";
 import type { Step } from "../sharedContextFlow.ts";
 import { choice, field, type PanelForm } from "../sharedContextPanel.ts";
+import { hideMaskedParts } from "./maskedSelection.ts";
 import { projectLessonForm } from "./records.ts";
 import { formAction } from "./shared.ts";
 
@@ -48,28 +49,14 @@ const MAX_STATEMENT_CODE_POINTS = 400;
 export const maskedProjectMemory = (text: string) =>
   maskCredentials(text, { detectors: [], marks: [] }).text;
 
-const SHARED_RUN = 6;
+const MAX_STATEMENT_UNITS = MAX_STATEMENT_CODE_POINTS * 2;
 
-function hideRunsOf(hidden: ReadonlyArray<string>, selected: string): string {
-  const spaced = (text: string) => text.replace(/\s/g, " ");
-  const runs = new Set(
-    hidden
-      .map(spaced)
-      .flatMap((text) =>
-        Array.from({ length: Math.max(1, text.length - SHARED_RUN + 1) }, (_, start) =>
-          text.slice(start, start + SHARED_RUN),
-        ),
-      ),
-  );
-  const text = spaced(selected);
-  let shown = "";
-  let hiddenThrough = 0;
-  for (let start = 0; start < text.length; start += 1) {
-    for (let end = start + 1; end <= Math.min(text.length, start + SHARED_RUN); end += 1)
-      if (runs.has(text.slice(start, end))) hiddenThrough = Math.max(hiddenThrough, end);
-    shown += start < hiddenThrough ? "*" : selected[start];
-  }
-  return shown;
+function maskedRendering(text: string, masked: string, selected: string): string {
+  const ownMask = maskedProjectMemory(selected);
+  const kept = hideMaskedParts(text, masked, selected.slice(0, MAX_STATEMENT_UNITS));
+  return Array.from({ length: kept.length }, (_, at) =>
+    ownMask[at] === "*" ? "*" : kept.charAt(at),
+  ).join("");
 }
 
 export function rememberProjectMemory(
@@ -78,19 +65,14 @@ export function rememberProjectMemory(
   selection?: string,
 ): RememberProjectMemory {
   const selected = selection?.trim();
-  const { text: masked, ranges } = maskCredentials(text, { detectors: [], marks: [] });
+  const masked = maskedProjectMemory(text);
   const start = selected ? text.indexOf(selected) : -1;
   const excerpt = selected
     ? start === -1
-      ? maskedProjectMemory(
-          hideRunsOf(
-            ranges.map((range) => text.slice(range.start, range.end)),
-            selected,
-          ),
-        )
+      ? maskedRendering(text, masked, selected)
       : masked.slice(start, start + selected.length)
     : (masked.trimStart().match(/^[^\r\n]*?(?:[.!?](?=\s)|$)/mu)?.[0] ?? "");
-  const statement = Array.from(excerpt.slice(0, MAX_STATEMENT_CODE_POINTS * 2))
+  const statement = Array.from(excerpt.slice(0, MAX_STATEMENT_UNITS))
     .slice(0, MAX_STATEMENT_CODE_POINTS)
     .join("")
     .trim();

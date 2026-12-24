@@ -4409,18 +4409,65 @@ describe("project memory in a thread", () => {
     const label = "PRIVATE KEY";
     const lines = ["MIIFixtureOnly9+first", "MIIFixtureOnly9+second", "MIIFix9="];
     const key = [`-----BEGIN ${label}-----`, ...lines, `-----END ${label}-----`].join("\n");
-    const text = `Use this key for tests:\n\n${key}\n\nLeave the chat private.`;
+    const text = `Use **this key** for [tests](https://example.test):\n\n${key}\n\nLeave the chat private.`;
     const statement = (selection: string) =>
       Page.rememberProjectMemory(thread, text, selection).statement;
 
     expect(statement(lines.join("\n"))).toMatch(/^\*+$/);
-    expect(statement(lines.join(" "))).toMatch(/^[* ]+$/);
-    expect(statement(`${lines[1]}\r\n${lines[2]}`)).toMatch(/^[*\r\n]+$/);
-    expect(statement(`Only9+second ${lines[2]} Leave the chat private.`)).toMatch(
-      /^\*+Leave the chat private\.$/,
+    expect(statement(lines.join(" "))).toBe(
+      "********************* ********************** ********",
     );
-    expect(statement("Use this key  for tests:")).toBe("Use this key  for tests:");
+    expect(statement(`${lines[1]}\r\n${lines[2]}`)).toBe("**********************\r\n********");
+    expect(statement(`Only9+second ${lines[2]} Leave the chat private.`)).toBe(
+      "************ ******** Leave the chat private.",
+    );
+    expect(statement(`for tests: ${lines[1]}`)).toBe("for tests: **********************");
+    expect(statement("Use this key for tests:")).toBe("Use this key for tests:");
   });
+
+  it.each([
+    [
+      "password: a",
+      "Always run a **database migration** after a schema change.",
+      "Always run a database migration after a schema change.",
+    ],
+    [
+      "password=test",
+      "Run the *tests* before you push the latest build.",
+      "Run the tests before you push the latest build.",
+    ],
+    [
+      "apiKey = process.env.OPENAI_API_KEY",
+      "Read `process.env` **once** at the start.",
+      "Read process.env once at the start.",
+    ],
+    [
+      "password=hunter2!",
+      "See [the guide](https://example.test) and run it.",
+      "See the guide and run it.",
+    ],
+  ])(
+    "keeps a rendered selection beside the credential %s [control:sc-memory-ordinary-selection]",
+    (credential, sentence, selection) => {
+      expect(
+        Page.rememberProjectMemory(thread, `${credential}\n\n${sentence}`, selection).statement,
+      ).toBe(selection);
+    },
+  );
+
+  it.each([
+    ["hunter2!?", "hunter2!? for", "********* for"],
+    ["hunter2!?", "Use password=hunter2!? for", "Use password=********* for"],
+    ["hunter2!?", "hunter2!? for the test server.", "********* for the test server."],
+    ["abcd", "abcd for", "**** for"],
+    ["correcthorse", "correcthorse for the test server.", "************ for the test server."],
+  ])(
+    "hides the credential %s in the rendered selection %s [control:sc-memory-rendered-credential]",
+    (credential, selection, expected) => {
+      const text = `Use \`password=${credential}\` for [the test](https://example.test) server.`;
+      expect(Page.rememberProjectMemory(thread, text, selection).statement).toBe(expected);
+    },
+  );
 
   it("copies a prior project claim into an independent correction without changing its source", () => {
     const original = decodeRecord({
