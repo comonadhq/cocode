@@ -5,51 +5,67 @@
   "scope": [
     {
       "path": ".astack/proof/desktop-network-access-off.json",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": ".astack/proof/shared-context-capture-text.json",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": ".astack/models/SharedContextCaptureText.tla",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": ".astack/models/SharedContextCaptureText.cfg",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": ".astack/shared-context-controls.json",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "docs/user/shared-context.md",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "packages/shared/src/sharedContext/capture.ts",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "packages/shared/src/sharedContext/capture.test.ts",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextCapture.ts",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
-      "obligation": "SCO-S3-NO-ENCODED-FILES"
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-contract.md",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-controls.json",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
     }
   ],
   "domain": {
@@ -77,8 +93,8 @@
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
-      "criteria": ["SCO-S3-NO-ENCODED-FILES"]
+      "matrix": ".astack/shared-context-capture-text-controls.json",
+      "criteria": ["CAPTURE-NO-ENCODED-FILES"]
     }
   },
   "category": {
@@ -162,7 +178,7 @@
   "abstraction": {
     "hides": "One function knows how an encoded file looks inside captured text.",
     "callersKnow": [
-      "Captured text goes through maskCapturedText before the pending table and the upload queue."
+      "Captured and imported text goes through maskCapturedText before the pending table and the upload queue."
     ],
     "deletionTest": "Without the function, a screenshot in a tool result reaches the account archive, and each provider adapter needs its own rule.",
     "alternatives": [
@@ -248,8 +264,8 @@
     }
   ],
   "limits": [
-    "A base64 run with no signature and fewer than 4,096 characters stays.",
+    "A base64 run with no signature and fewer than 512 characters stays.",
     "Pieces that the archive already holds are out of scope. The owner removes them with the delete flow.",
-    "A piece that an old server queued before the update still uploads."
+    "A piece that an old server queued, or a pending row that it stored, before the update still uploads."
   ]
 }

@@ -338,26 +338,38 @@ const base64FileSignatures = {
   gif: "R0lGOD",
   riff: "UklGR",
   heif: "AAAA[A-Za-z0-9+/]{2}Z0eX",
-  tiffLittleEndian: "SUkqA",
-  tiffBigEndian: "TU0AK",
+  tiff: "SUkqA",
   pdf: "JVBERi0",
+  zip: "UEsDB",
+  gzip: "H4sI",
 } as const;
 const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt]))`;
 const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
-const encodedFileBody = new RegExp(
-  [
-    "(?<=;base64,)[A-Za-z0-9+/]{64,}={0,2}",
-    `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})[A-Za-z0-9+/]{64,}={0,2}`,
-    `${base64Start}${mixedBase64}[A-Za-z0-9+/]{4096,}={0,2}`,
-  ].join("|"),
-  "g",
-);
+const base64Run = (minimumLength: number) =>
+  `(?=[A-Za-z0-9+/]{${minimumLength}})[A-Za-z0-9+/]*={0,2}`;
+const encodedFileStart = [
+  `(?<=;base64,)${base64Run(64)}`,
+  `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})${base64Run(64)}`,
+  `${base64Start}${mixedBase64}${base64Run(512)}`,
+].join("|");
+const wrappedBase64Line = String.raw`(?:\\+r|\r)?(?:\\+n|\n)[A-Za-z0-9+/]{60,76}(?![A-Za-z0-9+/])={0,2}`;
+
+const withoutEncodedFiles = (text: string): string => {
+  const wrappedLine = new RegExp(wrappedBase64Line, "y");
+  let kept = "";
+  let through = 0;
+  for (const match of text.matchAll(new RegExp(encodedFileStart, "g"))) {
+    if (match.index < through) continue;
+    kept += `${text.slice(through, match.index)}[encoded-file-removed]`;
+    through = match.index + match[0].length;
+    wrappedLine.lastIndex = through;
+    while (wrappedLine.test(text)) through = wrappedLine.lastIndex;
+  }
+  return kept + text.slice(through);
+};
 
 export const maskCapturedText = (text: string): MaskedText =>
-  maskCredentials(text.replace(encodedFileBody, "[encoded data removed]"), {
-    detectors: [],
-    marks: [],
-  });
+  maskCredentials(withoutEncodedFiles(text), { detectors: [], marks: [] });
 
 export const rehydrateMaskedText = (input: {
   readonly text: string;

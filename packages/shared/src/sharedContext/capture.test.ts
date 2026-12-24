@@ -127,12 +127,14 @@ describe("shared context capture", () => {
     ["HEIC", "AAAAGGZ0eXBo"],
     ["TIFF", "SUkqA"],
     ["PDF", "JVBERi0"],
+    ["ZIP", "UEsDB"],
+    ["gzip", "H4sI"],
   ])(
     "[control:sc-capture-media-bodies] drops a %s body at each encoding depth and keeps the text around it",
     (_name, signature) => {
       const body = `${signature}${"Ab9+/x7Z".repeat(64)}==`;
       let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} api_key=secret`;
-      let expected = `before\n[encoded data removed]\nafter {"type":"base64","data":"[encoded data removed]"} api_key=******`;
+      let expected = `before\n[encoded-file-removed]\nafter {"type":"base64","data":"[encoded-file-removed]"} api_key=******`;
       for (let depth = 0; depth < 3; depth += 1) {
         expect(maskCapturedText(source).text).toBe(expected);
         source = JSON.stringify({ output: source });
@@ -141,22 +143,38 @@ describe("shared context capture", () => {
     },
   );
 
-  it("[control:sc-capture-media-data-url] drops the body of a data URL or of a cut picture and keeps ordinary long text", () => {
+  it("[control:sc-capture-media-data-url] drops the body of a data URL of any type", () => {
     const text = `data:image/avif;base64,${"QUJD".repeat(64)} data:audio/mpeg;base64,${"SUQz".repeat(64)}=`;
     expect(maskCapturedText(text).text).toBe(
-      "data:image/avif;base64,[encoded data removed] data:audio/mpeg;base64,[encoded data removed]",
+      "data:image/avif;base64,[encoded-file-removed] data:audio/mpeg;base64,[encoded-file-removed]",
     );
-    const cutPicture = "wf2+Dq/9".repeat(1_024);
-    expect(maskCapturedText(JSON.stringify(`head…${cutPicture}\n${cutPicture}\nend`)).text).toBe(
-      JSON.stringify("head…[encoded data removed]\n[encoded data removed]\nend"),
+  });
+
+  it("[control:sc-capture-media-wrapped] drops a picture that a command prints in lines", () => {
+    const lines = [`iVBORw0KGgo${"A".repeat(65)}`, "Ab9+".repeat(19), "Zz8/".repeat(19)];
+    const output = JSON.stringify({ output: `${lines.join("\n")}\nDone.` });
+    expect(maskCapturedText(output).text).toBe(
+      JSON.stringify({ output: "[encoded-file-removed]\nDone." }),
     );
-    const ordinary = [
+    expect(maskCapturedText(`${lines.join("\r\n")}\r\nDone.`).text).toBe(
+      "[encoded-file-removed]\r\nDone.",
+    );
+  });
+
+  it("[control:sc-capture-media-limits] drops a picture of any size and an unmarked run from 512 characters, and keeps shorter or ordinary text", () => {
+    const signed = (length: number) => "iVBORw0KGgo".padEnd(length, "Ab9+");
+    const cut = (length: number) => "wf2+Dq/9".repeat(length / 8);
+    expect(maskCapturedText(signed(12_000_000)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(signed(64)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(`head…${cut(512)} tail`).text).toBe("head…[encoded-file-removed] tail");
+    const kept = [
+      signed(63),
+      cut(504),
       "a".repeat(5_000),
       "0123456789abcdef".repeat(8),
       "/Users/me/Projects/app/src/iVBORw0KGgo/readme",
-      "import {iVBORw0KGgo} from './magic'",
     ].join("\n");
-    expect(maskCapturedText(ordinary)).toMatchObject({ text: ordinary, ranges: [] });
+    expect(maskCapturedText(kept)).toMatchObject({ text: kept, ranges: [] });
   });
 
   it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {

@@ -1246,7 +1246,13 @@
     },
     {
       "criterion": "SCO-S3-NO-ENCODED-FILES",
-      "controls": ["sc-capture-media-bodies", "sc-capture-media-data-url", "sc-capture-no-pictures"]
+      "controls": [
+        "sc-capture-media-bodies",
+        "sc-capture-media-data-url",
+        "sc-capture-media-wrapped",
+        "sc-capture-media-limits",
+        "sc-capture-no-pictures"
+      ]
     },
     {
       "criterion": "SCO-S3-HYDRATE-AUTHORITY",

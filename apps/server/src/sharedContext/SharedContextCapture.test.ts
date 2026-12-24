@@ -591,7 +591,7 @@ it.effect(
 );
 
 it.effect(
-  "queues no picture bytes from committed, native or interrupted tool output [control:sc-capture-no-pictures]",
+  "queues no picture bytes from committed, native, interrupted or notification text [control:sc-capture-no-pictures]",
   () =>
     Effect.gen(function* () {
       const store = yield* initialize;
@@ -665,6 +665,32 @@ it.effect(
           },
           screenshot("committed", "completed"),
           screenshot("interrupted", "running"),
+          {
+            id: EventId.make("picture-notification"),
+            type: "message.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("picture-notification"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "",
+              notification: {
+                source: { kind: "system" },
+                outcome: "updated",
+                summary: "notification caption",
+                detail: `data:image/png;base64,${picture}`,
+              },
+              createdBy: "user",
+              creationSource: "web",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
         ],
       });
       yield* sealPendingCaptures({ threadId, runId, scope: "same-run" });
@@ -687,10 +713,15 @@ it.effect(
       const archived = (yield* store.pendingUploads({ accountId, limit: 20 })).map(
         decodePendingText,
       );
-      for (const caption of ["committed caption", "interrupted caption", "native caption"]) {
+      for (const caption of [
+        "committed caption",
+        "interrupted caption",
+        "native caption",
+        "notification caption",
+      ]) {
         const kept = archived.filter((text) => text.includes(caption));
         expect(kept).toHaveLength(1);
-        expect(kept[0]).toContain("[encoded data removed]");
+        expect(kept[0]).toContain("[encoded-file-removed]");
       }
       expect(archived.filter((text) => text.includes("iVBORw0KGgo"))).toEqual([]);
     }).pipe(Effect.provide(testLayer)),

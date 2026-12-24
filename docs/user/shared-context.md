@@ -14,7 +14,7 @@ Shared context carries selected memories, accepted plans, and recent work across
 3. Check the destination and edit the text. Include the file name, command, or subject that a future request will mention. Choose **Save memory**.
 
 CoCode shares the approved text across the linked project. You can keep the rest of the conversation private with capture off.
-With capture on, CoCode leaves out pictures and other encoded files that agents see, such as screenshots. The text around them is saved.
+With capture on, CoCode leaves out the pictures and other encoded files that it recognizes, such as screenshots. It saves the text around them.
 For example, save "Run the integration suite with pnpm test:integration" in Claude Code. Ask Codex to check the integration suite in a new thread.
 
 Updated servers match words and paths locally. They send up to three matching project memories without an extra model call.
