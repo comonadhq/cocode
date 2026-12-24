@@ -556,6 +556,7 @@ const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 85, 86, 89, 90, 92, 96, 97, 98, 101, 132, 134, 138, 143, 153, 157,
   165, 167, 169, 172, 186, 187,
 ]);
+const READ_AHEAD_MIGRATION_IDS: ReadonlySet<number> = new Set([143, 153, 157, 187]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
 // a large database. Under one, a remote update refuses a large database with it pending. Move this
@@ -748,7 +749,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 143 || id === 153 || id === 157)
+      latestRecordedId > 0 && pending.some(([id]) => READ_AHEAD_MIGRATION_IDS.has(id))
         ? yield* migrationPrefetch()
         : undefined;
     for (const [index, [id, name]] of pending.entries()) {
