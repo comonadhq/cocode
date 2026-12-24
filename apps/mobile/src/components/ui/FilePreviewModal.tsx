@@ -217,7 +217,7 @@ export function FilePreviewModal(props: FilePreviewModalProps) {
     <FilePreviewSession
       {...props}
       progressiveGallery
-      asksForEachImage={supportsImagePreviewActions}
+      viewerRequestsEachImage={supportsImagePreviewActions}
       Viewer={NativeFilePreview}
     />
   );

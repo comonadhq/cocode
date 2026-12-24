@@ -154,7 +154,6 @@ export function useAddFilesToThreadChat(ref: ScopedThreadRef) {
   };
 }
 
-/** A drawing exists only in its copy, so the copy stays until it is in the draft or a person discards it. */
 export function useAddDrawingToThreadChat(ref: ScopedThreadRef) {
   const gt = useGT();
   const addToDraft = useAddFilesToDraft(ref);
