@@ -332,6 +332,124 @@ export const maskCredentials = (
   } satisfies MaskedText);
 };
 
+const base64FileSignatures = {
+  png: "iVBORw0KGgo",
+  jpeg: String.raw`\\*/9j\\*/`,
+  gif: "R0lGOD",
+  riff: "UklGR",
+  heif: "AAAA[A-Za-z0-9+/]{2}Z0eX",
+  tiff: "SUkqA",
+  pdf: "JVBERi0",
+  zip: "UEsDB",
+  gzip: "H4sI",
+} as const;
+const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))`;
+const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
+const hasBase64 = (minimumLength: number) =>
+  String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})`;
+
+const longestPrintedLine = 200;
+const noHexHash = `(?![A-Za-z0-9+/]{0,${longestPrintedLine - 32}}[0-9a-f]{32})`;
+const fewestUnsignedLines = 8;
+const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
+const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
+const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
+const nextPrintedLine = `${lineBreak}${linePrefix}${noHexHash}([A-Za-z0-9+/]{1,${longestPrintedLine}}={0,2})${lineEnd}`;
+
+const encodedFileStart = [
+  `(?<=;base64,)${hasBase64(60)}`,
+  String.raw`${base64Start}(?=\+{0,2}(?:${Object.values(base64FileSignatures).join("|")}))${hasBase64(60)}`,
+  `${base64Start}${mixedBase64}${hasBase64(512)}`,
+  `(?<unsignedLine>${base64Start}${mixedBase64}(?=[A-Za-z0-9+/]{60,${longestPrintedLine}}${lineBreak}))`,
+].join("|");
+
+const endOfBase64 = (text: string, start: number): number => {
+  const piece = /(?:[A-Za-z0-9+/]|\\+\/){1,4096}/y;
+  const padding = /={0,2}/y;
+  piece.lastIndex = start;
+  while (piece.test(text)) padding.lastIndex = piece.lastIndex;
+  padding.test(text);
+  return padding.lastIndex;
+};
+
+const readEncodedFile = (text: string, start: number, mostLines = Infinity) => {
+  let end = endOfBase64(text, start);
+  const lines = [text.slice(start, end)];
+  const width = end - start;
+  if (width > longestPrintedLine || text[end - 1] === "=") return { end, lines };
+  const nextLine = new RegExp(nextPrintedLine, "y");
+  nextLine.lastIndex = end;
+  while (lines.length < mostLines) {
+    const line = nextLine.exec(text)?.[1];
+    if (line?.length !== width) break;
+    end = nextLine.lastIndex;
+    lines.push(line);
+    if (line.endsWith("=")) break;
+  }
+  return { end, lines };
+};
+
+const longestDiffSign = 2;
+const canBePath = (line: string): boolean =>
+  line.includes("/") && !line.includes("+", longestDiffSign);
+
+const isCutFile = (text: string, start: number): boolean => {
+  const { lines } = readEncodedFile(text, start, fewestUnsignedLines);
+  return lines.length === fewestUnsignedLines && !lines.every(canBePath);
+};
+
+const encodedFilesIn = (text: string) => {
+  const files: Array<{ readonly start: number; readonly end: number }> = [];
+  const fileStart = new RegExp(encodedFileStart, "g");
+  for (let match = fileStart.exec(text); match !== null; match = fileStart.exec(text)) {
+    if (match.groups?.["unsignedLine"] !== undefined && !isCutFile(text, match.index)) {
+      fileStart.lastIndex = match.index + 1;
+      continue;
+    }
+    const { end } = readEncodedFile(text, match.index);
+    files.push({ start: match.index, end });
+    fileStart.lastIndex = end;
+  }
+  return files;
+};
+
+const encodedFileMark = "[encoded-file-removed]";
+
+const withoutEncodedFiles = (source: MaskedText): MaskedText => {
+  const files = encodedFilesIn(source.text);
+  let text = "";
+  let through = 0;
+  for (const file of files) {
+    text += `${source.text.slice(through, file.start)}${encodedFileMark}`;
+    through = file.end;
+  }
+  let fileIndex = 0;
+  let removedLength = 0;
+  const ranges = source.ranges.map((range) => {
+    for (
+      let file = files[fileIndex];
+      file !== undefined && file.end <= range.start;
+      file = files[fileIndex]
+    ) {
+      removedLength += file.end - file.start - encodedFileMark.length;
+      fileIndex += 1;
+    }
+    return Object.freeze({
+      ...range,
+      start: range.start - removedLength,
+      end: range.end - removedLength,
+    });
+  });
+  return Object.freeze({
+    [maskedTextBrand]: true,
+    text: text + source.text.slice(through),
+    ranges: Object.freeze(ranges),
+  } satisfies MaskedText);
+};
+
+export const maskCapturedText = (text: string): MaskedText =>
+  withoutEncodedFiles(maskCredentials(text, { detectors: [], marks: [] }));
+
 export const rehydrateMaskedText = (input: {
   readonly text: string;
   readonly ranges: ReadonlyArray<MaskedRange>;
