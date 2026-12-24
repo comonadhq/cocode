@@ -118,12 +118,11 @@ final class CoCodeNativeImageViewer: NSObject {
   }
 
   private func markUp(_ index: Int) {
-    guard !finished, markup == nil, let file = file(at: index), let controller,
+    guard !finished, let file = file(at: index), let controller,
       controller.presentedViewController == nil
     else { return }
     let markup = CoCodeNativeImageMarkup(file: file, title: titles[index]) { [weak self] copy in
-      self?.markup = nil
-      if let copy { self?.onAction(index, .markedUp(copy)) }
+      self?.onAction(index, .markedUp(copy))
     }
     self.markup = markup
     markup.present(from: controller)

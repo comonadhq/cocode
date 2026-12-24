@@ -229,42 +229,71 @@ func marksUpOnlyProvenTypes() {
   }
 }
 
+final class MarkupProbe {
+  let quickLook = QLPreviewController()
+  let original = pictureFile("a.png", type: .png)
+  var copies: [CoCodeMarkedImage] = []
+  private(set) lazy var markup = CoCodeNativeImageMarkup(file: original, title: "Sign in.png") { [weak self] copy in
+    self?.copies.append(copy)
+  }
+
+  func save(_ file: URL) {
+    markup.previewController(quickLook, didSaveEditedCopyOf: FilePreviewItem(), at: file)
+  }
+
+  var copyBytes: [Data?] { copies.map { bytes(of: $0.file) } }
+}
+
+func bytes(of file: URL) -> Data? { FileManager.default.contents(atPath: file.path) }
+
 @MainActor
 func givesTheLastCopyOnce() {
-  let quickLook = QLPreviewController()
-  let item = FilePreviewItem()
-  let original = pictureFile("a.png", type: .png)
-  let bytes = FileManager.default.contents(atPath: original.path)
-
-  var copies: [CoCodeMarkedImage?] = []
-  let markup = CoCodeNativeImageMarkup(file: original, title: "Sign in.png") { copies.append($0) }
-  check(markup.previewController(quickLook, editingModeFor: item), .createCopy, "Quick Look edits a copy")
-  let first = pictureFile("first.png", type: .png, color: .blue)
+  let twice = MarkupProbe()
+  let originalBytes = bytes(of: twice.original)
+  check(twice.markup.previewController(twice.quickLook, editingModeFor: FilePreviewItem()), .createCopy,
+        "Quick Look edits a copy")
   let second = pictureFile("second.png", type: .jpeg, color: .green)
-  let secondBytes = FileManager.default.contents(atPath: second.path)
-  markup.previewController(quickLook, didSaveEditedCopyOf: item, at: first)
-  markup.previewController(quickLook, didSaveEditedCopyOf: item, at: second)
-  check(copies.count, 0, "no copy leaves before Quick Look closes")
-  markup.previewControllerDidDismiss(quickLook)
-  markup.previewControllerDidDismiss(quickLook)
-  check(copies.count, 1, "two saves give one copy")
-  guard let copy = copies[0] else { fatalError("The copy is missing") }
-  check(FileManager.default.contents(atPath: copy.file.path), secondBytes, "the last save wins")
-  check(copy.name, "Sign in.jpeg", "the name follows the type of the bytes")
-  check(copy.mimeType, "image/jpeg", "the type comes from the bytes and not from the name")
-  check(copy.sizeBytes, secondBytes?.count, "the size is the size of the copy")
-  check(FileManager.default.contents(atPath: original.path), bytes, "the original keeps its bytes")
+  let secondBytes = bytes(of: second)
+  twice.save(pictureFile("first.png", type: .png, color: .blue))
+  twice.save(second)
+  check(twice.copies.count, 0, "no copy leaves before Quick Look closes")
+  twice.markup.didClose()
+  check(twice.copyBytes, [secondBytes], "two saves give the last copy, once")
+  check(twice.copies.map(\.name), ["Sign in.jpeg"], "the name follows the type of the bytes")
+  check(twice.copies.map(\.mimeType), ["image/jpeg"], "the type comes from the bytes and not from the name")
+  check(twice.copies.map(\.sizeBytes), [secondBytes?.count], "the size is the size of the copy")
+  check(bytes(of: twice.original), originalBytes, "the original keeps its bytes")
 
-  var closed: [CoCodeMarkedImage?] = []
-  CoCodeNativeImageMarkup(file: original, title: "a.png") { closed.append($0) }.previewControllerDidDismiss(quickLook)
-  check(closed, [nil], "no drawing gives no copy")
+  let untouched = MarkupProbe()
+  untouched.markup.didClose()
+  check(untouched.copies, [], "no drawing gives no copy")
 
-  var cancelled: [CoCodeMarkedImage?] = []
-  let left = CoCodeNativeImageMarkup(file: original, title: "a.png") { cancelled.append($0) }
-  left.previewController(quickLook, didSaveEditedCopyOf: item, at: pictureFile("late.png", type: .png))
-  left.cancel()
-  left.previewControllerDidDismiss(quickLook)
-  check(cancelled, [], "a viewer that JavaScript closed gives no copy")
+  let late = MarkupProbe()
+  let lateFile = pictureFile("late.png", type: .png, color: .green)
+  let lateBytes = bytes(of: lateFile)
+  late.markup.didClose()
+  late.save(lateFile)
+  late.save(pictureFile("again.png", type: .png, color: .green))
+  check(late.copyBytes, [lateBytes], "a save that comes after the close still gives one copy")
+
+  for closesFirst in [true, false] {
+    let unfinished = MarkupProbe()
+    let written = file("written.png", holding: Data())
+    if closesFirst { unfinished.markup.didClose() }
+    unfinished.save(written)
+    check(unfinished.copies, [], "a file that Quick Look still writes gives no copy")
+    guard FileManager.default.createFile(atPath: written.path, contents: secondBytes) else { fatalError("No disk") }
+    unfinished.save(written)
+    unfinished.markup.didClose()
+    check(unfinished.copyBytes, [secondBytes], "the written file gives one copy")
+  }
+
+  let cancelled = MarkupProbe()
+  cancelled.save(pictureFile("lost.png", type: .png))
+  cancelled.markup.cancel()
+  cancelled.markup.didClose()
+  cancelled.save(pictureFile("lost.png", type: .png))
+  check(cancelled.copies, [], "a viewer that JavaScript closed gives no copy")
 }
 
 @MainActor

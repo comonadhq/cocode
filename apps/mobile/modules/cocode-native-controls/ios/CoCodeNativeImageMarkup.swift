@@ -23,22 +23,22 @@ struct CoCodeMarkedImage: Equatable {
     self.mimeType = mimeType
     self.sizeBytes = sizeBytes
   }
-
-  func remove() { try? FileManager.default.removeItem(at: file) }
 }
 
 final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+  private enum Stage { case open, closed, ended }
+
   private let item = FilePreviewItem()
   private let title: String
-  private let onClose: (CoCodeMarkedImage?) -> Void
-  private var lastCopy: CoCodeMarkedImage?
-  private var closed = false
+  private let onMarkedUp: (CoCodeMarkedImage) -> Void
+  private var lastSave: URL?
+  private var stage = Stage.open
 
-  init(file: URL, title: String, onClose: @escaping (CoCodeMarkedImage?) -> Void) {
+  init(file: URL, title: String, onMarkedUp: @escaping (CoCodeMarkedImage) -> Void) {
     item.previewItemURL = file
     item.previewItemTitle = title
     self.title = title
-    self.onClose = onClose
+    self.onMarkedUp = onMarkedUp
     super.init()
   }
 
@@ -54,14 +54,29 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
     let preview = QLPreviewController()
     preview.dataSource = self
     preview.delegate = self
-    preview.overrideUserInterfaceStyle = .dark
-    presenter.present(preview, animated: !UIAccessibility.isReduceMotionEnabled)
+    // Presented on its own, Quick Look opens an image with its bars and the Markup button hidden (iOS 27).
+    let navigation = UINavigationController(rootViewController: preview)
+    navigation.modalPresentationStyle = .fullScreen
+    navigation.overrideUserInterfaceStyle = .dark
+    preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
+      systemItem: .done, primaryAction: UIAction { [weak self, weak navigation] _ in
+        navigation?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { self?.didClose() }
+      })
+    presenter.present(navigation, animated: !UIAccessibility.isReduceMotionEnabled)
   }
 
-  func cancel() {
-    closed = true
-    lastCopy?.remove()
-    lastCopy = nil
+  func didClose() {
+    guard stage == .open else { return }
+    stage = .closed
+    deliverLastSave()
+  }
+
+  func cancel() { stage = .ended }
+
+  private func deliverLastSave() {
+    guard let lastSave, let copy = CoCodeMarkedImage(movingCopyFrom: lastSave, title: title) else { return }
+    stage = .ended
+    onMarkedUp(copy)
   }
 
   func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
@@ -71,16 +86,10 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   func previewController(_ controller: QLPreviewController,
                          editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode { .createCopy }
 
+  // Quick Look calls this again when a file that was still empty is written, and can call it after its screen closed.
   func previewController(_ controller: QLPreviewController, didSaveEditedCopyOf previewItem: QLPreviewItem,
                          at modifiedContentsURL: URL) {
-    guard !closed, let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
-    lastCopy?.remove()
-    lastCopy = copy
-  }
-
-  func previewControllerDidDismiss(_ controller: QLPreviewController) {
-    guard !closed else { return }
-    closed = true
-    onClose(lastCopy)
+    lastSave = modifiedContentsURL
+    if stage == .closed { deliverLastSave() }
   }
 }
