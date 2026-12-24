@@ -66,6 +66,7 @@ export const ThreadAttachmentsListResult = Schema.Struct({
       threadId: ThreadId,
       title: Schema.String,
       parentThreadId: Schema.NullOr(ThreadId),
+      deleted: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   remoteTasks: Schema.Array(

@@ -100,7 +100,12 @@ interface ListedAttachment extends AttachmentHolder {
 const Cursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(
     Schema.fromJsonString(
-      Schema.Struct({ time: Schema.String, recordId: Schema.String, key: Schema.String }),
+      Schema.Struct({
+        threadId: ThreadId,
+        time: Schema.String,
+        recordId: Schema.String,
+        key: Schema.String,
+      }),
     ),
   ),
 );
@@ -151,10 +156,11 @@ function threadsToName(
       next = next.parentThreadId === null ? undefined : shown.get(next.parentThreadId)?.thread;
     }
   }
-  return [...named].map(({ threadId, title, parentThreadId }) => ({
+  return [...named].map(({ threadId, title, parentThreadId, deletedAt }) => ({
     threadId,
     title,
     parentThreadId,
+    ...(deletedAt === null ? {} : { deleted: true as const }),
   }));
 }
 
@@ -408,6 +414,9 @@ const make = Effect.gen(function* () {
   )(
     function* (input: ThreadAttachmentsListInput) {
       const cursor = input.cursor === undefined ? null : yield* decodeCursor(input.cursor);
+      if (cursor !== null && cursor.threadId !== input.threadId) {
+        return yield* Effect.fail("The cursor belongs to another thread.");
+      }
       const [asked] = yield* readThreads(sql`thread.thread_id = ${input.threadId}`);
       if (asked === undefined || asked.deletedAt !== null) {
         return yield* new ProjectionStore.ProjectionStoreThreadNotFoundError({
@@ -458,7 +467,12 @@ const make = Effect.gen(function* () {
         nextCursor:
           last === undefined || lastKey === undefined || left.length === page.length
             ? null
-            : yield* encodeCursor({ time: last.time, recordId: last.recordId, key: lastKey }),
+            : yield* encodeCursor({
+                threadId: input.threadId,
+                time: last.time,
+                recordId: last.recordId,
+                key: lastKey,
+              }),
         total: matching.length,
         threads: threadsToName(asked, shown, listed),
         remoteTasks:

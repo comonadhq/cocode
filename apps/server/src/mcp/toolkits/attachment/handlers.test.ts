@@ -199,6 +199,35 @@ const call = Effect.fn("callAttachmentTool")(function* (
     );
 });
 
+const remoteTask = (threadId: ThreadId, label: string): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`event:remote:${threadId}`),
+  type: "subagent.updated",
+  threadId: main,
+  occurredAt: at(7),
+  payload: {
+    id: NodeId.make(`remote:${threadId}`),
+    threadId: main,
+    runId: null,
+    parentNodeId: NodeId.make("node"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: TEST_PROVIDER_DRIVER,
+    providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
+    providerThreadId: null,
+    childThreadId: null,
+    remoteChild: { environmentId: EnvironmentId.make("environment-box"), threadId, label },
+    nativeTaskRef: null,
+    prompt: "Check the orders page",
+    title: null,
+    model: null,
+    status: "running",
+    result: null,
+    startedAt: at(7),
+    completedAt: null,
+    updatedAt: at(7),
+  },
+});
+
 const decodeFailure = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ code: Schema.String, message: Schema.String })),
 );
@@ -303,7 +332,7 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
   }).pipe(Effect.provide(layerServer)),
 );
 
-it.effect("filters by kind and maker and reads page by page", () =>
+it.effect("filters by kind and thread and reads page by page", () =>
   Effect.gen(function* () {
     yield* seed(attachmentsOfEachSource);
     const names = (args: Record<string, unknown>) =>
@@ -317,10 +346,7 @@ it.effect("filters by kind and maker and reads page by page", () =>
       "Cart",
       "before.png",
     ]);
-    expect(yield* names({ makerThreadId: child, kind: null, cursor: null })).toEqual([
-      1,
-      "/orders",
-    ]);
+    expect(yield* names({ threadId: child, kind: null, cursor: null })).toEqual([1, "/orders"]);
 
     const first = yield* list({ limit: 5 });
     const second = yield* list({ limit: 5, cursor: first.nextCursor });
@@ -332,12 +358,14 @@ it.effect("filters by kind and maker and reads page by page", () =>
     expect(second.threads.map(({ threadId }) => threadId)).toEqual([main]);
     expect(second.nextCursor).toBeNull();
 
-    const refused = yield* call("cocode_thread_attachments", { cursor: "page-2" });
-    expect(yield* failureOf(refused)).toEqual({
-      code: "orchestration_error",
-      message:
-        "Failed to read the thread's attachments. Pass `nextCursor` unchanged with the same filters, or omit `cursor` to start again.",
-    });
+    for (const args of [{ cursor: "page-2" }, { threadId: child, cursor: first.nextCursor }]) {
+      const refused = yield* call("cocode_thread_attachments", args);
+      expect(yield* failureOf(refused)).toEqual({
+        code: "orchestration_error",
+        message:
+          "Failed to read the thread's attachments. Pass `nextCursor` unchanged with the same thread and filters, or omit `cursor` to start again.",
+      });
+    }
   }).pipe(Effect.provide(layerServer)),
 );
 
@@ -347,7 +375,7 @@ it.effect("the longest page stays under the size that Claude Code shows to its a
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.makeDirectory(attachmentsDir, { recursive: true });
-    const longName = "x".repeat(255);
+    const longName = "名".repeat(255);
     const agents = Array.from({ length: 40 }, (_, index) => {
       const suffix = String(index).padStart(12, "0");
       return {
@@ -363,6 +391,7 @@ it.effect("the longest page stays under the size that Claude Code shows to its a
     );
     yield* seed([
       thread(main),
+      ...agents.map(({ id }) => remoteTask(id, longName)),
       ...agents.flatMap((sent) => [
         thread(sent.id, { ...underMain, title: longName }),
         messageUpdatedEvent(
@@ -383,13 +412,45 @@ it.effect("the longest page stays under the size that Claude Code shows to its a
       ]),
     ]);
     const reply = yield* call("cocode_thread_attachments", { limit: 1000 });
-    const { attachments, threads, total } = yield* decodePage(reply.structuredContent);
-    expect([attachments.length, threads.length, total]).toEqual([30, 30, 40]);
+    const { attachments, threads, remote, total } = yield* decodePage(reply.structuredContent);
+    expect([attachments.length, threads.length, total]).toEqual([20, 20, 40]);
+    expect([remote?.threads.length, remote?.total]).toEqual([10, 40]);
     expect(attachments[0]).toMatchObject({
-      name: `${"x".repeat(60)}…`,
+      name: `${"名".repeat(40)}…`,
       path: path.join(attachmentsDir, `${agents.at(-1)?.fileId}.pdf`),
     });
     expect(Buffer.byteLength(JSON.stringify(reply.structuredContent))).toBeLessThan(30_000);
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("gives no link to a deleted thread whose files a fork still shows", () =>
+  Effect.gen(function* () {
+    const runId = RunId.make("run");
+    yield* seed([
+      thread(main),
+      runEvent("event:run", "run.created", makeRun(main, runId, at(1))),
+      messageUpdatedEvent(
+        "event:sent",
+        makeMessage(main, MessageId.make("sent"), at(1), {
+          role: "user",
+          runId,
+          attachments: [
+            { type: "file", id: "kept", name: "notes.txt", mimeType: "text/plain", sizeBytes: 3 },
+          ],
+        }),
+      ),
+      thread(elsewhere, {
+        lineage: { parentThreadId: main, relationshipToParent: "fork", rootThreadId: main },
+        forkedFrom: { type: "run", threadId: main, runId },
+      }),
+      { ...thread(main, { deletedAt: at(2) }), id: EventId.make("event:main-deleted") },
+    ]);
+    const reply = yield* call("cocode_thread_attachments", { threadId: elsewhere }, client());
+    const { attachments, threads } = yield* decodePage(reply.structuredContent);
+    expect(attachments.map(({ name, threadId }) => [name, threadId])).toEqual([
+      ["notes.txt", main],
+    ]);
+    expect(threads).toEqual([{ threadId: main, title: "main title" }]);
   }).pipe(Effect.provide(layerServer)),
 );
 
@@ -397,37 +458,7 @@ it.effect("says which agents on linked environments it does not list", () =>
   Effect.gen(function* () {
     const box = EnvironmentId.make("environment-box");
     const remoteThread = ThreadId.make("on-box");
-    yield* seed([
-      ...attachmentsOfEachSource,
-      {
-        id: EventId.make("event:remote-task"),
-        type: "subagent.updated",
-        threadId: main,
-        occurredAt: at(7),
-        payload: {
-          id: NodeId.make("remote-task"),
-          threadId: main,
-          runId: null,
-          parentNodeId: NodeId.make("node"),
-          origin: "app_owned",
-          createdBy: "agent",
-          driver: TEST_PROVIDER_DRIVER,
-          providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
-          providerThreadId: null,
-          childThreadId: null,
-          remoteChild: { environmentId: box, threadId: remoteThread, label: "Box" },
-          nativeTaskRef: null,
-          prompt: "Check the orders page",
-          title: null,
-          model: null,
-          status: "running",
-          result: null,
-          startedAt: at(7),
-          completedAt: null,
-          updatedAt: at(7),
-        },
-      },
-    ]);
+    yield* seed([...attachmentsOfEachSource, remoteTask(remoteThread, "Box")]);
     const first = yield* list({ limit: 5 });
     expect(first.remote).toEqual({
       total: 1,

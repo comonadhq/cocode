@@ -88,11 +88,12 @@ const AttachmentSendTool = Tool.make("cocode_thread_send_attachments", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+export const LISTED_ATTACHMENTS_MAX = 20;
 const AttachmentListTool = Tool.make("cocode_thread_attachments", {
   ...shared,
   dependencies: [...shared.dependencies, ThreadAttachments.ThreadAttachments],
   description:
-    "Files and images of a thread and the threads under it, newest first: sent files, agents' screenshots, images they opened or showed, pages, recordings. Use it to find one, such as a subagent's screenshot. Older: `cursor=nextCursor`. `path`: the saved file on that machine, to read or upload. No `path`: point the user to Attachments. `remote` threads are not listed: call again with their ids. To send files: `cocode_thread_send_attachments`.",
+    "Files and images of a thread and the threads under it, newest first: sent files, agents' screenshots, images they showed or opened outside the project, pages, recordings. Use it to find one, such as a subagent's screenshot. Older: `cursor=nextCursor`. `path`: the saved file on that machine, to read or upload. No `path`: point the user to Attachments. `remote` threads are not listed: call again with their ids. To send files: `cocode_thread_send_attachments`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -100,11 +101,10 @@ const AttachmentListTool = Tool.make("cocode_thread_attachments", {
       description: "`thread`: leave out the threads under it.",
     }),
     kind: Schema.optional(ThreadAttachmentKind),
-    makerThreadId: Schema.optional(ThreadId).annotate({
-      description: "Only files from this thread.",
-    }),
     cursor: Schema.optional(Schema.String),
-    limit: Schema.optional(clampedPositiveInt(30)).annotate({ description: "Max 30." }),
+    limit: Schema.optional(clampedPositiveInt(LISTED_ATTACHMENTS_MAX)).annotate({
+      description: `Max ${LISTED_ATTACHMENTS_MAX}.`,
+    }),
   }),
   success: Schema.Struct({
     attachments: Schema.Array(
@@ -120,7 +120,11 @@ const AttachmentListTool = Tool.make("cocode_thread_attachments", {
       }),
     ),
     threads: Schema.Array(
-      Schema.Struct({ threadId: ThreadId, title: Schema.String, link: Schema.String }),
+      Schema.Struct({
+        threadId: ThreadId,
+        title: Schema.String,
+        link: Schema.optionalKey(Schema.String),
+      }),
     ),
     remote: Schema.optionalKey(
       Schema.Struct({

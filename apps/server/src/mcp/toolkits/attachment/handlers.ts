@@ -34,7 +34,7 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
-import { AttachmentToolkit } from "./tools.ts";
+import { AttachmentToolkit, LISTED_ATTACHMENTS_MAX } from "./tools.ts";
 
 const attachmentSendIds = Effect.fn("mcp.attachmentSendIds")(function* (
   scope: McpInvocationContext.McpInvocationScope,
@@ -79,8 +79,8 @@ export function resolveAttachmentReferences(
   });
 }
 
-const DEFAULT_LIST_LIMIT = 20;
-const LISTED_NAME_MAX_CHARS = 60;
+const LISTED_REMOTE_THREADS = 10;
+const LISTED_NAME_MAX_CHARS = 40;
 
 const listedName = (name: string) => {
   const kept = graphemePrefixByCodePoints(name, LISTED_NAME_MAX_CHARS);
@@ -112,10 +112,10 @@ const listedThreads = (
   const makers = new Set(entries.map(({ threadId }) => threadId));
   return threads
     .filter(({ threadId }) => makers.has(threadId))
-    .map(({ threadId, title }) => ({
+    .map(({ threadId, title, deleted }) => ({
       threadId,
       title: listedName(title),
-      link: McpInvocationContext.threadLinkFor(scope, threadId),
+      ...(deleted ? {} : { link: McpInvocationContext.threadLinkFor(scope, threadId) }),
     }));
 };
 
@@ -170,14 +170,13 @@ export const layer = McpToolAccess.toLayer(
           const { projection, scope } = yield* readThread(input.threadId);
           const { attachmentsDir } = yield* ServerConfig.ServerConfig;
           const threadAttachments = yield* ThreadAttachments.ThreadAttachments;
-          const { kind, makerThreadId, cursor, limit = DEFAULT_LIST_LIMIT } = input;
+          const { kind, cursor, limit = LISTED_ATTACHMENTS_MAX } = input;
           const page = yield* threadAttachments
             .listThreadAttachments({
               threadId: projection.thread.id,
               scope: input.scope ?? "tree",
               limit,
               ...(kind === undefined ? {} : { kind }),
-              ...(makerThreadId === undefined ? {} : { makerThreadId }),
               ...(cursor === undefined ? {} : { cursor }),
             })
             .pipe(
@@ -188,7 +187,7 @@ export const layer = McpToolAccess.toLayer(
                     message:
                       cursor === undefined
                         ? message
-                        : `${message} Pass \`nextCursor\` unchanged with the same filters, or omit \`cursor\` to start again.`,
+                        : `${message} Pass \`nextCursor\` unchanged with the same thread and filters, or omit \`cursor\` to start again.`,
                   }),
               ),
             );
@@ -197,7 +196,15 @@ export const layer = McpToolAccess.toLayer(
             attachments: entries.map((entry) => listedAttachment(entry, attachmentsDir)),
             threads: listedThreads(scope, page),
             ...(cursor === undefined && remoteTasks.length > 0
-              ? { remote: { total: remoteTasks.length, threads: remoteTasks.slice(-limit) } }
+              ? {
+                  remote: {
+                    total: remoteTasks.length,
+                    threads: remoteTasks.slice(-LISTED_REMOTE_THREADS).map((task) => ({
+                      ...task,
+                      environmentLabel: listedName(task.environmentLabel),
+                    })),
+                  },
+                }
               : {}),
             total,
             nextCursor,
