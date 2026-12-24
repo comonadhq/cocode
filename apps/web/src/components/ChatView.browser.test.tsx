@@ -2205,6 +2205,75 @@ describe("Attachments panel", () => {
     await expect.element(tile("file-69.txt")).toBeVisible();
   });
 
+  it("starts at the newest file after a change of thread, maker or kind", async () => {
+    const thread = threadWithHistory("attachments-top", 1);
+    using _server = serveAttachments(
+      thread,
+      Array.from({ length: 120 }, (_, index) =>
+        index % 2 === 0
+          ? attachment(`file-${index}.txt`, index % 4 === 0 ? thread.id : AGENT)
+          : screenshot(`picture-${index}.png`, index % 4 === 1 ? thread.id : AGENT),
+      ),
+    );
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread, { width: 390 });
+    await expect.element(tile("file-0.txt")).toBeVisible();
+    const active = () =>
+      document.getElementById(grid().element().getAttribute("aria-activedescendant") ?? "");
+    const leaveTheTop = async () => {
+      await act(() => grid().element().focus());
+      await userEvent.keyboard("{End}");
+      await vi.waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(1000));
+    };
+    const scroller = () => {
+      const list = grid().element().firstElementChild;
+      if (list === null) throw new Error("Expected the list");
+      return list;
+    };
+    const startsWith = async (name: string) => {
+      await expect.element(tile(name)).toBeInViewport();
+      expect([scroller().scrollTop, active()?.textContent]).toEqual([
+        0,
+        expect.stringContaining(name),
+      ]);
+    };
+
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await startsWith("picture-1.png");
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("combobox", { name: "Made by" }));
+    await userEvent.click(page.getByRole("option", { name: "web-check" }));
+    await startsWith("picture-3.png");
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    await startsWith("picture-1.png");
+  });
+
+  it("loads pages until they fill a wide panel, also after a change of kind", async () => {
+    const thread = threadWithHistory("attachments-wide", 1);
+    using server = serveAttachments(thread, [
+      ...Array.from({ length: 60 }, (_, index) => attachment(`file-${index}.txt`, thread.id)),
+      ...Array.from({ length: 200 }, (_, index) => screenshot(`picture-${index}.png`, thread.id)),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread, { width: 2400 });
+    await act(() =>
+      useRightPanelStore.getState().setMaximized(scopeThreadRef(ENVIRONMENT_ID, thread.id), true),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Documents", exact: true }));
+    await expect.element(page.getByText("60 attachments")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await vi.waitFor(() =>
+      expect(server.asked).toContainEqual({
+        threadId: thread.id,
+        scope: "tree",
+        kind: "image",
+        cursor: "60",
+      }),
+    );
+  });
+
   it.each([
     { viewport: 319, width: 280 },
     { viewport: 360, width: 316 },

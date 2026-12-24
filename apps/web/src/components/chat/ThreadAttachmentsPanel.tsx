@@ -521,6 +521,7 @@ function AttachmentList(props: {
         onKeyDown={handleGridKey}
       >
         <LegendList
+          key={JSON.stringify(target.input)}
           ref={listRef}
           data={rows}
           keyExtractor={(row) => row.key}
@@ -528,7 +529,7 @@ function AttachmentList(props: {
           estimatedItemSize={136}
           recycleItems={false}
           {...(activeRow < 0 ? {} : { alwaysRender: { indices: [activeRow] } })}
-          onEndReached={() => threadAttachments.loadMore(registry, target)}
+          onEndReached={isCurrent ? () => threadAttachments.loadMore(registry, target) : null}
           tabIndex={-1}
           onFocus={(event) => {
             if (event.target === event.currentTarget) grid.current?.focus({ preventScroll: true });
@@ -562,7 +563,9 @@ function AttachmentList(props: {
             aria-label={gt`Threads to list`}
             value={[scope]}
             onValueChange={([value]) => {
-              if (value === "thread" || value === "tree") setScope(value);
+              if (value !== "thread" && value !== "tree") return;
+              setScope(value);
+              setActiveKey(null);
             }}
           >
             <Toggle value="thread">
@@ -576,11 +579,12 @@ function AttachmentList(props: {
             {scope === "tree" && makers.length > 0 ? (
               <Select
                 value={makerThreadId ?? EVERYONE}
-                onValueChange={(value) =>
+                onValueChange={(value) => {
                   setMakerThreadId(
                     makers.find((maker) => maker.threadId === value)?.threadId ?? null,
-                  )
-                }
+                  );
+                  setActiveKey(null);
+                }}
               >
                 <SelectTrigger
                   size="xs"
@@ -627,7 +631,9 @@ function AttachmentList(props: {
           value={[kind ?? "all"]}
           onValueChange={([value]) => {
             const chosen = KINDS.find((option) => option.value === value)?.value;
-            if (chosen) setKind(chosen === "all" ? null : chosen);
+            if (chosen === undefined) return;
+            setKind(chosen === "all" ? null : chosen);
+            setActiveKey(null);
           }}
         >
           {KINDS.map(({ value, label }) => (
