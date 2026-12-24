@@ -35,6 +35,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
 
+const BrowserScreenshotName = Schema.String.check(
+  Schema.isPattern(/^browser-screenshot-[a-z0-9-]+\.png$/),
+);
+
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
@@ -130,6 +134,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
+    browserScreenshots: Schema.optional(Schema.Array(BrowserScreenshotName)),
     skipReferenced: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
@@ -787,10 +792,17 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             status = 'pending',
             lease_owner = NULL,
             available_at = ${now},
+            completed_at = NULL,
             updated_at = ${now},
             last_error = 'Requeued after the previous server process ended.'
-          WHERE status = 'running'
-            AND effect_type IN ${sql.in(REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS)}
+          WHERE (
+              status = 'running'
+              AND effect_type IN ${sql.in(REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS)}
+            )
+            OR (
+              status = 'failed' AND effect_type = 'attachment.cleanup'
+              AND json_extract(payload_json, '$.skipReferenced') = 1
+            )
           RETURNING effect_id
         `;
         if (requeuedRows.length > 0 || cancelledRows.length > 0) {

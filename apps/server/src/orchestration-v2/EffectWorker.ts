@@ -718,6 +718,7 @@ export const layerExecutor: Layer.Layer<
               );
               yield* resourceCleanup.cleanupAttachments(
                 unreferenced.filter((id) => !shownElsewhere.has(id)),
+                request.browserScreenshots,
               );
             }).pipe(
               Effect.mapError(
