@@ -56,6 +56,21 @@ export const attachmentGridRowIndex = (rows: ReadonlyArray<AttachmentGridRow>, i
     (row) => row.kind === "tiles" && index >= row.start && index < row.start + row.length,
   );
 
+export function neighborKey(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+  key: string | null,
+): string | null {
+  const left = new Set(after);
+  if (key === null || left.has(key)) return key;
+  const at = before.indexOf(key);
+  return (
+    before.slice(at + 1).find((other) => left.has(other)) ??
+    before.slice(0, at).findLast((other) => left.has(other)) ??
+    null
+  );
+}
+
 export function movedTileIndex(
   rows: ReadonlyArray<AttachmentGridRow>,
   index: number,

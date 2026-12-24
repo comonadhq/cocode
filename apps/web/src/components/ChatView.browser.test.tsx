@@ -1949,6 +1949,31 @@ describe("Attachments panel", () => {
       .toBeVisible();
   });
 
+  it("goes to the neighbor of a deleted file, also when new files came in", async () => {
+    const thread = threadWithHistory("attachments-neighbor", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second", "third", "fourth", "fifth"].map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set());
+    const active = () =>
+      document.getElementById(grid().element().getAttribute("aria-activedescendant") ?? "");
+    await expect.element(tile("first")).toBeVisible();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{ArrowRight} {ArrowRight} ");
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+
+    server.entries = [
+      ...["newest", "newer"].map((name) => attachment(name, thread.id)),
+      ...server.entries,
+    ];
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(tile("newest")).toBeVisible();
+    expect(active()?.textContent).toMatch(/fourth/);
+  });
+
   it("adds the selected files to the message, and keeps those that fail selected", async () => {
     const thread = threadWithHistory("attachments-add", 1);
     using _server = serveAttachments(thread, [

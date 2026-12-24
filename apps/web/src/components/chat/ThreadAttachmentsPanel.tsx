@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environm
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import {
   loadedThreadAttachments,
+  type ThreadAttachmentPages,
   type ThreadAttachmentsTarget,
 } from "@cocode/client-runtime/state/threadAttachments";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
@@ -67,6 +68,7 @@ import {
   attachmentGridRows,
   distinctTileTexts,
   movedTileIndex,
+  neighborKey,
 } from "./threadAttachmentsGrid.logic";
 import { ThreadAttachmentTile } from "./ThreadAttachmentTile";
 
@@ -85,6 +87,9 @@ const PLACEHOLDERS = Array.from({ length: 6 }, (_, index) => index);
 
 type ListThreads = ThreadAttachmentsListResult["threads"];
 type RemoteTask = ThreadAttachmentsListResult["remoteTasks"][number];
+
+const entryKeys = (pages: ThreadAttachmentPages) =>
+  loadedThreadAttachments(pages).entries.map((entry) => entry.key);
 
 const withInlineVideo = (entry: ThreadAttachmentEntry): ThreadAttachmentEntry =>
   entry.kind === "video" && entry.asset._tag === "attachment"
@@ -221,10 +226,7 @@ function AttachmentList(props: {
   const [kind, setKind] = useState<ThreadAttachmentKind | null>(null);
   const [makerThreadId, setMakerThreadId] = useState<ThreadId | null>(null);
   const [panelColumns, setPanelColumns] = useState(PHONE_COLUMNS);
-  const [active, setActive] = useState<{ key: string | null; index: number }>({
-    key: null,
-    index: 0,
-  });
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string> | null>(null);
   const [pending, setPending] = useState<"add" | "delete" | null>(null);
   const [deleting, setDeleting] = useState<{
@@ -250,7 +252,12 @@ function AttachmentList(props: {
     intervalMs: null,
   });
   const [lastPages, setLastPages] = useState(query.data);
-  if (query.data !== null && query.data !== lastPages) setLastPages(query.data);
+  if (query.data !== null && query.data !== lastPages) {
+    setLastPages(query.data);
+    if (lastPages !== null) {
+      setActiveKey(neighborKey(entryKeys(lastPages), entryKeys(query.data), activeKey));
+    }
+  }
   const isCurrent = query.data !== null;
   const waits = !isCurrent && query.error === null;
   const pages = query.data ?? (waits ? lastPages : null);
@@ -306,8 +313,10 @@ function AttachmentList(props: {
     entries.map((entry) => formatDayHeading(DateTime.formatIso(entry.createdAt), nowMs, m)),
     columns,
   );
-  const foundIndex = entries.findIndex((entry) => entry.key === active.key);
-  const activeIndex = foundIndex >= 0 ? foundIndex : Math.min(active.index, entries.length - 1);
+  const activeIndex = Math.max(
+    0,
+    entries.findIndex((entry) => entry.key === activeKey),
+  );
   const activeEntry = entries[activeIndex];
   const activeRow = attachmentGridRowIndex(rows, activeIndex);
   const selecting = selectedKeys !== null;
@@ -319,7 +328,7 @@ function AttachmentList(props: {
 
   const activate = (index: number) => {
     const entry = entries[index];
-    if (entry) setActive({ key: entry.key, index });
+    if (entry) setActiveKey(entry.key);
   };
   const toggle = (entry: ThreadAttachmentEntry) => {
     const next = new Set(selectedKeys);

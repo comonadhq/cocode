@@ -4,6 +4,7 @@ import {
   attachmentGridRows,
   distinctTileTexts,
   movedTileIndex,
+  neighborKey,
 } from "./threadAttachmentsGrid.logic";
 
 describe("distinctTileTexts", () => {
@@ -48,5 +49,17 @@ describe("movedTileIndex over the rows 0-2 and 3 of one day and 4-5 of another",
     ["a", 1, null],
   ])("%s from tile %i goes to %s", (key, from, to) => {
     expect(movedTileIndex(rows, from, key)).toBe(to);
+  });
+});
+
+describe("neighborKey after a list a-e changed", () => {
+  it.each([
+    ["stays on a file that is still there", "c", ["new", "a", "b", "c"], "c"],
+    ["goes to the next file that is left", "b", ["new", "a", "e"], "e"],
+    ["goes back after the end", "d", ["new", "a", "b"], "b"],
+    ["has no place in an empty list", "c", [], null],
+    ["has no place before the first move", null, ["a", "b"], null],
+  ])("%s", (_, key, next, expected) => {
+    expect(neighborKey(["a", "b", "c", "d", "e"], next, key)).toBe(expected);
   });
 });
