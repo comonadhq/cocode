@@ -13,6 +13,7 @@ import { chromium, type Browser } from "playwright-core";
 // A snapshot from an older build on purpose: the packaged server must migrate it forward, as it
 // does for every upgrading user. It holds one project and two threads, nothing else.
 const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/statev2.sqlite");
+const PREVIEW_SMOKE_SCRIPT = NodePath.join(import.meta.dirname, "lib/attachment-preview-smoke.ts");
 const THREAD_TITLE = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
@@ -31,6 +32,10 @@ if (!executable)
     "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>]",
   );
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
+
+const serverEntry = values.app
+  ? NodePath.resolve(values.app, "../server/dist/bin.mjs")
+  : NodePath.resolve(executable, "../../Resources/app.asar/apps/server/dist/bin.mjs");
 
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-launch-"));
 const cocodeHome = NodePath.join(home, "cocode");
@@ -124,7 +129,17 @@ try {
     }
     throw error;
   }
-  console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
+  step = "making an attachment preview";
+  // Node and Electron clone messages in different V8 formats, so the app runs both ends.
+  const preview = NodeChildProcess.spawnSync(
+    executable,
+    [PREVIEW_SMOKE_SCRIPT, executable, serverEntry],
+    { cwd: home, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8" },
+  );
+  if (preview.status !== 0) throw new Error(preview.stderr);
+  console.log(
+    "Desktop launch check passed: the app opened, showed the seeded thread and made a preview.",
+  );
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
   console.error(error instanceof Error ? error.message : error);
