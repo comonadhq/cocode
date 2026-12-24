@@ -865,6 +865,41 @@ describe("ExpandedImageDialog", () => {
     expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
   });
 
+  it("keeps the marks when the link of the drawn picture goes", async () => {
+    const link = Atom.make<AssetResult>(signed("original.png"));
+    const registry = AtomRegistry.make();
+    const preview = Atom.make<AssetResult>(signed("preview.png", { fileRevision: "1" }));
+    using _environment = connectEnvironment({ original: link, preview });
+    await using _assets = await serveAssets();
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const copies: File[] = [];
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <ExpandedImageDialog
+          preview={{ images: [storedAttachmentItem(storedPicture("one"))], index: 0 }}
+          onClose={vi.fn()}
+          actions={{
+            currentThreadId: OPEN_THREAD,
+            canDrawOnCopy: true,
+            addToChat: async (readFile) => copies.push(await readFile()) > 0,
+          }}
+        />
+      </RegistryContext>,
+      { router: false },
+    );
+    const draw = page.getByRole("button", { name: "Draw on image" });
+    await expect.element(draw).toBeEnabled();
+    await userEvent.click(draw);
+    await drawStroke();
+    await act(() => registry.set(link, notReadable));
+    await expect.element(page.getByRole("img", { name: /^Draw on / })).toBeVisible();
+    await act(() => registry.set(link, signed("original.png")));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
   it("keeps the marks when the link of an earlier picture fails late", async () => {
     const { relativeUrl, expiresAt } = signed("broken.png").value;
     const secondLink = Deferred.makeUnsafe<AssetCreateUrlResult, Error>();

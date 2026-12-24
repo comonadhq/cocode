@@ -190,7 +190,7 @@ function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
 
 interface OriginalProblem {
   readonly reason: string;
-  readonly fileExists: boolean;
+  readonly file: "exists" | "gone" | "unknown";
 }
 
 type ShownPicture =
@@ -240,7 +240,7 @@ function usePicture(item: ExpandedImageItem | undefined) {
             _tag: "Unavailable",
             problem: {
               reason: gt`Image unavailable. The file may have been moved or deleted.`,
-              fileExists: false,
+              file: "unknown",
             },
           }
         : { _tag: "Shown", src };
@@ -269,21 +269,21 @@ function usePicture(item: ExpandedImageItem | undefined) {
     if (original._tag === "Failure" && original.reason === "missing-file-access") {
       return {
         reason: gt`This connection cannot read host files. Pair again with a new link to view it.`,
-        fileExists: false,
+        file: "unknown",
       };
     }
     if (!connected) {
       return {
         reason: gt`Reconnect to this environment and open the media again.`,
-        fileExists: false,
+        file: "unknown",
       };
     }
     const isGone =
       (original._tag === "Failure" && original.reason === "not-found") ||
       isPreviewWithoutOriginal(preview);
     return isGone
-      ? { reason: gt`The file is no longer on the disk`, fileExists: false }
-      : { reason: gt`This image could not be loaded.`, fileExists: true };
+      ? { reason: gt`The file is no longer on the disk`, file: "gone" }
+      : { reason: gt`This image could not be loaded.`, file: "exists" };
   };
 
   const reportFailure = (src: string | null) => {
@@ -316,7 +316,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
   const [drawing, setDrawing] = useState<{
-    readonly pictureKey: string;
+    readonly itemKey: string;
+    readonly picture: ShownPicture;
     readonly target: ImageAnnotationTarget;
   } | null>(null);
   const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
@@ -386,13 +387,17 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         },
       }
     : source;
-  const { picture, reportFailure } = usePicture(item);
+  const { picture: livePicture, reportFailure } = usePicture(item);
+  const itemKey = JSON.stringify([index, item?.src, item?.actionsSource?.asset]);
+  const editing =
+    drawing !== null && drawing.itemKey === itemKey && livePicture.problem?.file !== "gone";
+  if (drawing !== null && !editing) setDrawing(null);
+  const showsOriginal = livePicture._tag === "Shown" && livePicture.problem === undefined;
+  const picture = editing && !showsOriginal ? drawing.picture : livePicture;
   const pictureKey =
     picture._tag === "Shown"
       ? `${index}:${item?.src ?? picture.problem?.reason ?? "asset"}`
       : undefined;
-  const editing = drawing !== null && drawing.pictureKey === pictureKey;
-  if (drawing !== null && !editing) setDrawing(null);
   const media = useMediaActions(actionsSource);
   const stored = item?.stored;
   const deletion = useStoredAttachmentDelete(stored, actions?.currentThreadId, (gone) => {
@@ -422,9 +427,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   };
 
   const startEdit = (target: ImageAnnotationTarget) => {
-    if (pictureKey === undefined) return;
     setEditStatus({ dirty: false, saving: false });
-    setDrawing({ pictureKey, target });
+    setDrawing({ itemKey, picture, target });
   };
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
@@ -472,7 +476,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     !media.canReadMedia ||
     (isVideo
       ? item.src === null && actionsSource.asset === undefined
-      : !originalShows && picture.problem?.fileExists !== true);
+      : !originalShows && picture.problem?.file !== "exists");
   const canDrawCopy = actions?.canDrawOnCopy === true && canDrawOn(item);
   const drawTarget: ImageAnnotationTarget | undefined =
     item.edit ??
