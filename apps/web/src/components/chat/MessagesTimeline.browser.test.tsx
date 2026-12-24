@@ -1268,6 +1268,7 @@ describe("MessagesTimeline messages", () => {
     const popup = await vi.waitFor(() => {
       const id = button.getAttribute("aria-describedby");
       const element = requirePresent(id ? document.getElementById(id) : null);
+      expect(getComputedStyle(element).opacity).toBe("1");
       expect(element.getAnimations({ subtree: true })).toHaveLength(0);
       return element;
     });
