@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 async function readAlongBook() {
   const sampleRate = 8_000;
@@ -52,9 +53,7 @@ test(
     const thread = await cocode.thread({ project, title: "Read a book", messages: ["Start"] });
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("read-along.epub");
-    await screen.getByRole("option", "read-along.epub", { exact: false }).tap();
+    await openProjectFile(browser, screen, "read-along.epub");
     const read = screen.getByRole("button", "Read aloud");
     // Cold dev servers can reload while optimizing the EPUB worker.
     await read.waitFor({ timeout: 120_000 });

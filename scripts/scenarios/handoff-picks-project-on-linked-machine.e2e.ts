@@ -1,16 +1,10 @@
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { COCODE_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
-
-const decodePairing = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ credential: Schema.String })),
-);
 
 const repository = {
   ".git/config": '[remote "origin"]\nurl = https://example.com/team/repo.git\n',
@@ -28,19 +22,8 @@ test(
       const remote = makeState(SECOND_HOME);
       await remote.state.project("First checkout", repository);
       const second = await remote.state.project("Second checkout", repository);
-      await runPromise(
-        Effect.gen(function* () {
-          yield* run("git", ["fetch", "-u", source, "+main:main"], { cwd: second });
-          const primary = yield* rpcClient(COCODE_HOME, origin);
-          const pairing = yield* remote.cli(["auth", "pairing", "create", "--json"]);
-          const { credential } = yield* decodePairing(pairing.stdout);
-          yield* primary["peerLinks.link"]({
-            url: host,
-            pairingCode: credential,
-            access: "full-access",
-          });
-        }).pipe(Effect.scoped),
-      );
+      await runPromise(run("git", ["fetch", "-u", source, "+main:main"], { cwd: second }));
+      await server.link({ access: "full-access" });
 
       const thread = await cocode.thread({
         project: source,

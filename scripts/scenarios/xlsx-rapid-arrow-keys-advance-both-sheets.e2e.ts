@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const SHEETS = ["Overview", "Actuals", "Forecast"];
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -55,9 +56,7 @@ test(
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
+    await openProjectFile(browser, screen, "budget.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("budget.xlsx", { exact: true })
@@ -91,9 +90,7 @@ test(
       )
       .toBe("Forecast");
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("wraparound.xlsx");
-    await screen.getByRole("option", "wraparound.xlsx", { exact: false }).tap();
+    await openProjectFile(browser, screen, "wraparound.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("wraparound.xlsx", { exact: true })
@@ -103,8 +100,9 @@ test(
 
     const { ok: showSucceeded, selectedAtSecondPress } = await browser.evaluate(async () => {
       const first = document.querySelector<HTMLButtonElement>(
-        '[role="tablist"] [role="tab"][aria-selected="true"]',
-      )!;
+        '[role="tablist"] [role="tab"][aria-selected="true"]:not([inert] *)',
+      );
+      if (!first) throw new Error("The open workbook has no selected sheet");
       const pressRight = () =>
         document.activeElement?.dispatchEvent(
           new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),

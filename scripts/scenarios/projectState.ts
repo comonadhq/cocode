@@ -1,4 +1,4 @@
-import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
 import { CommandId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
 import type { ProjectMutation } from "@cocode/contracts/project";
@@ -54,6 +54,8 @@ export function makeScenarioProjects<R>(home: string, cli: ScenarioCli<R>) {
       "--label",
       "scenario",
       "--scope",
+      AuthOrchestrationReadScope,
+      "--scope",
       AuthOrchestrationOperateScope,
       "--ttl",
       "1h",
@@ -69,26 +71,27 @@ export function makeScenarioProjects<R>(home: string, cli: ScenarioCli<R>) {
     return connection;
   }, connectionLock.withPermits(1));
 
-  const mutate = Effect.fn("scenario.mutateProject")(function* (payload: ProjectMutation) {
+  const connected = Effect.gen(function* () {
     const path = yield* Path.Path;
     const runtime = yield* readLiveServerRuntimeState(
       path.join(home, "userdata", "server-runtime.json"),
     );
-    if (Option.isNone(runtime)) return Option.none();
+    if (Option.isNone(runtime)) return undefined;
     const origin = yield* decodeOrigin(runtime.value.origin).pipe(Effect.option);
     if (
       Option.isNone(origin) ||
       origin.value.protocol !== "http:" ||
       !isLocalLoopbackHost(origin.value.hostname)
     ) {
-      return Option.none();
+      return undefined;
     }
     const { pid, startedAt } = runtime.value;
-    const current = yield* connect(
-      `${pid}\n${origin.value.origin}\n${startedAt}`,
-      origin.value.origin,
-    );
-    if (current.api === null) return Option.none();
+    return yield* connect(`${pid}\n${origin.value.origin}\n${startedAt}`, origin.value.origin);
+  });
+
+  const mutate = Effect.fn("scenario.mutateProject")(function* (payload: ProjectMutation) {
+    const current = yield* connected;
+    if (current === undefined || current.api === null) return Option.none();
     return yield* current.api.client.projects
       .mutate({ headers: current.api.headers, payload })
       .pipe(
@@ -143,11 +146,27 @@ export function makeScenarioProjects<R>(home: string, cli: ScenarioCli<R>) {
     yield* cli(["project", "remove", identifier, "--force"]);
   });
 
+  /** The app can create a project too, and the next scenario must not see it. */
+  const removeUntracked = Effect.gen(function* () {
+    const current = yield* connected;
+    if (current === undefined || current.api === null) return;
+    const { client, headers } = current.api;
+    const left = yield* client.projects.snapshot({ headers }).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+      Effect.mapError((cause) => new ScenarioError({ message: `project list: ${cause._tag}` })),
+    );
+    for (const { id, deletedAt } of left.projects) {
+      if (deletedAt === null) yield* remove({ via: "api", id });
+    }
+  });
+
   return {
     add,
     track: (id: ProjectId) => {
       projects.push({ via: "api", id });
     },
-    cleanup: Effect.suspend(() => Effect.forEach(projects, remove, { discard: true })),
+    cleanup: Effect.suspend(() => Effect.forEach(projects, remove, { discard: true })).pipe(
+      Effect.andThen(removeUntracked),
+    ),
   };
 }

@@ -983,6 +983,22 @@ function isInCode(view: EditorView): boolean {
   return Boolean(units[at - 1]?.includes("code") || units[at]?.includes("code"));
 }
 
+// Browsers report a native caret move in a later selectionchange event, so a key can arrive first.
+// ProseMirror's own listener for that event also undoes the caret reset some browsers do on focus.
+function readPendingNativeSelection(view: EditorView) {
+  const { ownerDocument } = view.dom;
+  const native = ownerDocument.getSelection();
+  if (!native?.anchorNode || !native.focusNode) return;
+  if (!view.dom.contains(native.anchorNode) || !view.dom.contains(native.focusNode)) return;
+  const { anchor, head } = view.state.selection;
+  if (
+    view.posAtDOM(native.anchorNode, native.anchorOffset) !== anchor ||
+    view.posAtDOM(native.focusNode, native.focusOffset) !== head
+  ) {
+    ownerDocument.dispatchEvent(new Event("selectionchange"));
+  }
+}
+
 function isComposingSelectAll(view: EditorView, event: KeyboardEvent) {
   if (!view.editable || !view.composing || event.defaultPrevented || event.repeat) return false;
   if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
@@ -1744,6 +1760,9 @@ function ComposerPromptEditorTiptapInner(
           // Composer commands keep precedence; otherwise true skips the editor's keymaps without
           // preventDefault, so a bound app command still runs.
           keydown: (view, event) => {
+            if (!view.composing && !event.isComposing && event.keyCode !== 229) {
+              readPendingNativeSelection(view);
+            }
             lastKeydownRef.current = {
               code: event.code,
               shiftKey: event.key === "Enter" && event.shiftKey,

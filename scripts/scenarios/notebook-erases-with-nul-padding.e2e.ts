@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "A notebook stream erases the old status when the erase sequence contains NUL padding",
@@ -30,12 +31,7 @@ test(
     await cocode.project("demo", { "results.ipynb": JSON.stringify(notebook) });
     await cocode.open();
     await screen.getByTestId("composer-editor").waitFor();
-    await browser.keyboard.press("ControlOrMeta+p");
-    const readme = screen.getByRole("option", /^README\.md/);
-    await readme.waitFor();
-    await screen.getByPlaceholder("Search files…").fill("results.ipynb");
-    await readme.waitFor({ state: "detached" });
-    await screen.getByRole("option", "results.ipynb", { exact: false }).tap();
+    await openProjectFile(browser, screen, "results.ipynb");
 
     const output = screen.getByText(/Done/);
     await output.waitFor();

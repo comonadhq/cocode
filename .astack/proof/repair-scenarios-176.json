@@ -1,0 +1,242 @@
+{
+  "version": 1,
+  "change": "repair-scenarios-176",
+  "base": "77f3b832f951b880fb9e3f5c486b2f596b7e7d82",
+  "scope": [
+    {
+      "path": ".astack/proof/profile-and-picker.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/proof/shared-context-capture-text.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/proof/repair-scenarios-176.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/models/ScenarioSharedServer.tla",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/models/ScenarioSharedServer.cfg",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-contract.md",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-controls.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "docs/operations/scenarios.md",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "scripts/scenarios/*",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+      "obligation": "R9-COMPOSER-CARET"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+      "obligation": "R9-COMPOSER-CARET"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.test.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.test.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "scripts/scenarios/cocode.ts",
+      "symbol": "test"
+    },
+    "terms": ["Selected snapshot"],
+    "invariants": [
+      {
+        "name": "The shared server holds nothing of a scenario after it ends.",
+        "modelRef": "CleanBetween"
+      },
+      {
+        "name": "Each scenario starts on a clean server.",
+        "modelRef": "StartsClean"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D36"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-r9-controls.json",
+      "criteria": ["R9-SCENARIO-CLEAN-END", "R9-COMPOSER-CARET", "R9-PROMPT-RECALL-SYNC"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "Each repaired scenario keeps the assertion that states its behavior."
+    },
+    "objects": [
+      {
+        "name": "Scenario home",
+        "link": {
+          "path": "scripts/scenarios/cocode.ts",
+          "symbol": "makeState"
+        }
+      },
+      {
+        "name": "Scenario projects",
+        "link": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "makeScenarioProjects",
+        "from": "Scenario home",
+        "to": "Scenario projects",
+        "link": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        },
+        "effects": ["network"]
+      }
+    ],
+    "composites": [],
+    "equality": "Two runs agree if each scenario has the same result.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      }
+    ],
+    "typedWitness": "scripts/scenarios/projectState.test.ts"
+  },
+  "abstraction": {
+    "hides": "The fixture deletes each project and puts back the settings and fake commands when a scenario ends, also after a failure.",
+    "callersKnow": [
+      "State outside the projects, the settings and the command folder is for the scenario to remove."
+    ],
+    "deletionTest": "Without the clean end, the message of a failed clone covers buttons in each later scenario.",
+    "alternatives": [
+      {
+        "name": "Start a new server for each scenario",
+        "rejectedBecause": "A start takes about six seconds, and a full run has more than 300 scenarios."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/scenarios/cocode.ts",
+          "symbol": "makeState"
+        },
+        "modelAction": "Begin"
+      },
+      {
+        "concrete": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        },
+        "modelAction": "End"
+      }
+    ],
+    "omitted": ["The recorded scenario runs check each repaired behavior."]
+  },
+  "model": {
+    "module": ".astack/models/ScenarioSharedServer.tla",
+    "config": ".astack/models/ScenarioSharedServer.cfg",
+    "dependencies": [],
+    "bounds": [
+      "One server and any number of scenarios in sequence. Each one can leave four kinds of state."
+    ],
+    "fairness": [],
+    "invariants": ["CleanBetween", "StartsClean"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/ScenarioSharedServer.tla",
+      "action": "End",
+      "original": "  /\\ left' = {}",
+      "replacement": "  /\\ left' = left \\ {\"project\"}",
+      "defect": "The fixture removes only projects.",
+      "expect": {
+        "kind": "invariant",
+        "name": "CleanBetween"
+      }
+    }
+  ],
+  "limits": [
+    "The model covers four kinds of state. Two full runs with equal results check for others.",
+    "Two scenarios need Linux or tmux. They did not run.",
+    "The two composer fixes have browser and unit tests and a forced run of their scenarios. The model does not cover them."
+  ]
+}

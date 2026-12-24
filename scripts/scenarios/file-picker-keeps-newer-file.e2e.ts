@@ -7,6 +7,7 @@ import type * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const CITED = "cited-note.txt";
 const PICKED = "picker-note.txt";
@@ -73,7 +74,7 @@ test(
     }, CITED);
 
     const activeTab = browser.locator('[data-active-tab="true"]');
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await screen.getByRole("button", /^Agent See/).tap();
     await screen.getByRole("link", /^cited-note\.txt/).tap();
     await browser.evaluate(async () => {
@@ -81,9 +82,7 @@ test(
       return null;
     });
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill(PICKED);
-    await screen.getByRole("option", PICKED, { exact: false }).tap();
+    await openProjectFile(browser, screen, PICKED);
     await activeTab.getByText(PICKED, { exact: true }).waitFor();
 
     await browser.evaluate(async () => {

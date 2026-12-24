@@ -1,10 +1,10 @@
 import { expect } from "e2e";
-import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import JSZip from "jszip";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 async function repeatedTableOdt() {
   const cell =
@@ -33,10 +33,7 @@ test(
     await cocode.open(thread);
     await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
 
-    const modifier = HostProcess.Platform.defaultValue() === "darwin" ? "Meta" : "Control";
-    await browser.keyboard.press(`${modifier}+p`);
-    await screen.getByPlaceholder("Search files…").fill("decisions.odt");
-    await screen.getByRole("option", "decisions.odt", { exact: false }).tap();
+    await openProjectFile(browser, screen, "decisions.odt");
 
     await expect(screen.getByText("1 page", { exact: false })).toBeVisible({ timeout: 120_000 });
     const document = browser.frameLocator('iframe[title^="decisions.odt"]');

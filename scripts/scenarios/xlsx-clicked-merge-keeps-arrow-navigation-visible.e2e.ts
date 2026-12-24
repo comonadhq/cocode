@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 async function workbook() {
   const ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -36,9 +37,7 @@ test(
     const thread = await cocode.thread({ project, title: "Review budget", messages: ["Start"] });
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
+    await openProjectFile(browser, screen, "budget.xlsx");
     const grid = screen.getByRole("grid", "Budget");
     // Cold dev servers can reload while optimizing the Office workers.
     await grid.waitFor({ timeout: 120_000 });

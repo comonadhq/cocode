@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openAddProject } from "./add-project.ts";
 
 test(
   "A repository lookup stays dismissed after going Back",
@@ -69,10 +70,8 @@ test(
       return null;
     });
 
-    await browser.keyboard.press("ControlOrMeta+k");
     const palette = screen.getByRole("dialog", "Command palette");
-    await palette.getByRole("combobox").fill("> Add project");
-    await palette.getByText("Add project", { exact: true }).tap();
+    await openAddProject(screen);
     await palette.getByRole("option", /^GitHub repository/).tap();
     await palette.getByRole("combobox").fill("example/slow");
     await screen.getByRole("button", "Lookup (Enter)").tap();

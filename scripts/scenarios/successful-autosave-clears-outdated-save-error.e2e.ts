@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import * as FileSystem from "effect/FileSystem";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "An older autosave error clears when the editor saves the current draft",
@@ -45,9 +46,7 @@ test(
     await screen
       .getByRole("button", "Fork from this response", { exact: true })
       .waitFor({ state: "attached" });
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("notes.txt");
-    await screen.getByRole("option", "notes.txt", { exact: false }).tap();
+    await openProjectFile(browser, screen, "notes.txt");
     const editor = screen.getByRole("textbox", "notes.txt", { exact: true });
     await editor.waitFor({ state: "visible", timeout: 30_000 });
     await editor.tap();
