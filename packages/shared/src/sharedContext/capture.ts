@@ -10,6 +10,8 @@ import type {
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
 
+import { privateKeySpans, type TextSpan } from "./privateKeys.ts";
+
 export interface DispatchFacts {
   readonly origin?: "committed-dispatch" | "provider-import" | "unknown";
   readonly createdBy: "user" | "agent" | "system";
@@ -241,109 +243,15 @@ const isInsideSurrogatePair = (text: string, offset: number): boolean =>
   text.charCodeAt(offset) >= 0xdc00 &&
   text.charCodeAt(offset) <= 0xdfff;
 
-interface TextSpan {
-  readonly start: number;
-  readonly end: number;
-}
-
-const keyMarker = (edge: "BEGIN" | "END") =>
-  new RegExp(`-----${edge} (?:[A-Z0-9]+ )?PRIVATE KEY-----`, "g");
-const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
-const lineBreaks = String.raw`(?:(?:\\+[nr]|[\r\n])${linePrefix}){1,8}`;
-const lineStartBefore = new RegExp(String.raw`(?:[\r\n]|\\[nr])(${linePrefix})$`);
-const longestLinePrefix = 80;
-const keyHeader = `(?:${lineBreaks}[A-Za-z-]+: [^\\r\\n"\\\\]*){0,8}`;
-const plainWord = /^[A-Za-z]?[a-z]*$/;
-const longKeyPart = 16;
-
-const endOfCutKey = (text: string, afterMarker: number): number => {
-  const header = new RegExp(keyHeader, "y");
-  header.lastIndex = afterMarker;
-  header.test(text);
-  const keyLine = new RegExp(
-    String.raw`${lineBreaks}((?=[A-Za-z0-9+/=]{${longKeyPart}})[A-Za-z0-9+/=]+(?![A-Za-z0-9+/=.\-_:,(])|[A-Za-z0-9+/=]+(?=[\\"\r\n\u2026[]|$))`,
-    "y",
-  );
-  let end = afterMarker;
-  keyLine.lastIndex = header.lastIndex;
-  for (let line = keyLine.exec(text); line !== null; line = keyLine.exec(text)) {
-    if (plainWord.test(line[1] ?? "")) break;
-    end = keyLine.lastIndex;
-  }
-  return end;
-};
-
-const startOfLineBreaks = (text: string, end: number): number => {
-  let start = end;
-  while (text[start - 1] === " " || text[start - 1] === "\t") start -= 1;
-  for (;;) {
-    const previous = text[start - 1];
-    if (previous === "\n" || previous === "\r") start -= 1;
-    else if ((previous === "n" || previous === "r") && text[start - 2] === "\\") {
-      start -= 2;
-      while (text[start - 1] === "\\") start -= 1;
-    } else return start;
-  }
-};
-
-const startOfPrintedLine = (text: string, end: number): number | undefined => {
-  const from = Math.max(0, end - longestLinePrefix);
-  const prefix = lineStartBefore.exec((from === 0 ? "\n" : "") + text.slice(from, end))?.[1];
-  return prefix === undefined ? undefined : end - prefix.length;
-};
-
-const startOfCutKey = (text: string, marker: number): number => {
-  let start = marker;
-  let nextLine = startOfPrintedLine(text, marker) ?? marker;
-  for (;;) {
-    const lineEnd = startOfLineBreaks(text, nextLine);
-    let lineStart = lineEnd;
-    while (/[A-Za-z0-9+/=]/.test(text[lineStart - 1] ?? "")) lineStart -= 1;
-    if (text[lineStart - 1] === "\\" && /[nr]/.test(text[lineStart] ?? "")) lineStart += 1;
-    const keyPart = text.slice(lineStart, lineEnd);
-    const before = text[lineStart - 1] ?? "\n";
-    const printedLine = startOfPrintedLine(text, lineStart);
-    const isKeyPart =
-      printedLine !== undefined ||
-      (keyPart.length < longKeyPart ? /["\u2026\]]/ : /[^.\-_:,(]/).test(before);
-    if (!isKeyPart || plainWord.test(keyPart)) return start;
-    start = printedLine ?? lineStart;
-    nextLine = start;
-  }
-};
-
-const privateKeysIn = (text: string): ReadonlyArray<MaskedRange> => {
-  const spans = (edge: "BEGIN" | "END") =>
-    [...text.matchAll(keyMarker(edge))].map((match) => ({
-      start: match.index,
-      end: match.index + match[0].length,
-    }));
-  const ends = spans("END");
-  const wholeKeyEnds = new Set<TextSpan>();
-  const keys: TextSpan[] = [];
-  let endIndex = 0;
-  let through = 0;
-  for (const begin of spans("BEGIN")) {
-    if (begin.start < through) continue;
-    while ((ends[endIndex]?.start ?? Infinity) < begin.end) endIndex += 1;
-    const wholeKeyEnd = ends[endIndex];
-    if (wholeKeyEnd !== undefined) wholeKeyEnds.add(wholeKeyEnd);
-    through = wholeKeyEnd?.end ?? endOfCutKey(text, begin.end);
-    if (through > begin.end) keys.push({ start: begin.start, end: through });
-  }
-  for (const end of ends) {
-    if (wholeKeyEnds.has(end)) continue;
-    const start = startOfCutKey(text, end.start);
-    if (start < end.start) keys.push({ start, end: end.end });
-  }
-  return keys.map((key) => ({ ...key, marker: "detected", detector: "pem-private-key" }));
-};
-
 const credentialsIn = (
   text: string,
   detectors: ReadonlyArray<CredentialDetector>,
 ): ReadonlyArray<MaskedRange> => {
-  const ranges: MaskedRange[] = [...privateKeysIn(text)];
+  const ranges: MaskedRange[] = privateKeySpans(text).map((key) => ({
+    ...key,
+    marker: "detected",
+    detector: "pem-private-key",
+  }));
   for (const detector of [...credentialDetectors, ...detectors]) {
     const pattern = new RegExp(
       detector.pattern.source,
@@ -403,6 +311,18 @@ const coveredText = (text: string, ranges: ReadonlyArray<MaskedRange>): string =
   return covered + text.slice(through);
 };
 
+const mostPasses = 8;
+const wholeText = (text: string): MaskedRange => ({
+  start: 0,
+  end: text.length,
+  marker: "detected",
+  detector: "unstable-text",
+});
+
+/**
+ * A mask can complete a second credential, so the detection repeats. A text that still changes after
+ * the last pass is covered whole, which bounds the time and keeps a later masking without effect.
+ */
 const maskUntilStable = (
   source: string,
   known: ReadonlyArray<MaskedRange>,
@@ -410,12 +330,12 @@ const maskUntilStable = (
 ): MaskedText => {
   let ranges = mergedRanges(source, [...known, ...credentialsIn(source, detectors)]);
   let text = coveredText(source, ranges);
-  while (ranges.length > 0) {
+  for (let pass = 1; ranges.length > 0; pass += 1) {
     const next = mergedRanges(text, [...ranges, ...credentialsIn(text, detectors)]);
     const nextText = coveredText(text, next);
     if (nextText === text) break;
-    ranges = next;
-    text = nextText;
+    ranges = pass < mostPasses ? next : mergedRanges(text, [...next, wholeText(text)]);
+    text = pass < mostPasses ? nextText : "*".repeat(text.length);
   }
   return Object.freeze({
     [maskedTextBrand]: true,
@@ -473,6 +393,7 @@ const hasBase64 = (minimumLength: number) =>
   String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})`;
 
 const longestPrintedLine = 200;
+const linePrefix = String.raw`(?:\\+t|[ \t<>|-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
 const noHexHash = `(?![A-Za-z0-9+/]{0,${longestPrintedLine - 32}}[0-9a-f]{32})`;
 const fewestUnsignedLines = 8;
 const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
@@ -670,6 +591,12 @@ const sliceMaskedText = (source: MaskedText, start: number, end: number): Masked
     ),
   } satisfies MaskedText);
 
+/** A boundary can turn the rest of a line into a credential, so each fragment is masked by itself. */
+const maskedFragment = (source: MaskedText, start: number, end: number): MaskedText => {
+  const { text, ranges } = sliceMaskedText(source, start, end);
+  return maskUntilStable(text, ranges, []);
+};
+
 /** Splits masked text at UTF-8 byte boundaries, never inside a surrogate pair, so each fragment fits one chunk. */
 export const planFragments = (
   masked: MaskedText,
@@ -699,14 +626,15 @@ export const planFragments = (
       }
     }
     if (bytes + charBytes > maxBytes && index > start) {
-      fragments.push(sliceMaskedText(masked, start, index));
+      fragments.push(maskedFragment(masked, start, index));
       start = index;
       bytes = 0;
     }
     bytes += charBytes;
     index += step;
   }
-  fragments.push(sliceMaskedText(masked, start, text.length));
+  if (start === 0) return [masked];
+  fragments.push(maskedFragment(masked, start, text.length));
   return fragments;
 };
 

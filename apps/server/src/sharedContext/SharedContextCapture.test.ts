@@ -735,15 +735,16 @@ it.effect(
 
 const keyLabel = "PRIVATE KEY";
 const keyPart = "FixtureKeyLine9+";
-const shortKey = [
+const keyLines = [
   `-----BEGIN ${keyLabel}-----`,
-  ...Array.from({ length: 3 }, () => keyPart.repeat(4)),
+  ...Array.from({ length: 7 }, () => keyPart.repeat(4)),
   `-----END ${keyLabel}-----`,
-].join("\n");
-const middleOfKey = shortKey.indexOf(keyPart) + 100;
+];
+const shortKey = keyLines.join("\n");
+const numberedKey = keyLines.map((line, index) => `${index + 20}\t${line}`).join("\n");
 const logText = (length: number) => "log line\n".repeat(length).slice(-length);
-const keyCutAt = (cut: number, length: number) =>
-  `${logText(cut - middleOfKey)}${shortKey}\n${logText(length)}`.slice(0, length);
+const keyCutAt = (cut: number, length: number, key = shortKey) =>
+  `${logText(cut - Math.floor(key.length / 2))}${key}\n${logText(length)}`.slice(0, length);
 const longOutput = 200_000;
 const keptEnd = (128 * 1024 - 64) / 2;
 const toolItem = (now: DateTime.Utc) => ({
@@ -775,6 +776,11 @@ const cutTexts: ReadonlyArray<
 > = [
   ["the first part of a command output", commandItem(keyCutAt(keptEnd, longOutput))],
   ["the last part of a command output", commandItem(keyCutAt(longOutput - keptEnd, longOutput))],
+  ["the first part of numbered lines", commandItem(keyCutAt(keptEnd, longOutput, numberedKey))],
+  [
+    "the last part of numbered lines",
+    commandItem(keyCutAt(longOutput - keptEnd, longOutput, numberedKey)),
+  ],
   [
     "an Antigravity tool result",
     (now) => ({
@@ -783,6 +789,18 @@ const cutTexts: ReadonlyArray<
       toolName: "view_file",
       input: {},
       output: { text: boundAntigravityToolText(keyCutAt(longOutput - 8_000, longOutput)) },
+    }),
+  ],
+  [
+    "an Antigravity result with numbered lines",
+    (now) => ({
+      ...toolItem(now),
+      type: "dynamic_tool",
+      toolName: "view_file",
+      input: {},
+      output: {
+        text: boundAntigravityToolText(keyCutAt(longOutput - 8_000, longOutput, numberedKey)),
+      },
     }),
   ],
   [

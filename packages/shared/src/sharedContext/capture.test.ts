@@ -278,64 +278,86 @@ describe("shared context capture", () => {
   const keyLine = "MIIFixtureOnly9+".repeat(4);
   const keyBegin = `-----BEGIN ${label}-----`;
   const keyEnd = `-----END ${label}-----`;
+  const keyLines = [1, 2, 3, 4].map((line) => `A${line}b7C${line}d8+E${line}f9G`.repeat(5));
+  const key = [keyBegin, ...keyLines, "Q7r8S9=", keyEnd];
+  const fourKeyCharacters = new Set(
+    key
+      .slice(1, -1)
+      .flatMap((line) => Array.from(line.slice(3), (_, at) => line.slice(at, at + 4))),
+  );
+  const numbered = (format: (line: string, number: number) => string) => (lines: string[]) =>
+    lines.map((line, index) => format(line, index + 9)).join("\n");
+  const printedKeys: ReadonlyArray<readonly [name: string, print: (lines: string[]) => string]> = [
+    ["plain lines", (lines) => lines.join("\n")],
+    ["Windows lines", (lines) => lines.join("\r\n")],
+    ["lines of cat -n", numbered((line, number) => `${String(number).padStart(6)}\t${line}`)],
+    ["lines with an arrow", numbered((line, number) => `${number}\u2192${line}`)],
+    ["lines with a tab", numbered((line) => `\t${line}`)],
+    ["context lines of grep", numbered((line, number) => `${number}-${line}`)],
+    ["lines of grep -rn", numbered((line, number) => `certs/server.pem:${number}:${line}`)],
+    ["lines with a bar", numbered((line, number) => `${number} | ${line}`)],
+    ["added lines", numbered((line) => `+${line}`)],
+    ["removed lines", numbered((line) => `-${line}`)],
+    ["numbered added lines", numbered((line, number) => `${number} +${line}`)],
+    ["lines with a space at the end", numbered((line) => `${line} `)],
+    ["a JSON list", (lines) => JSON.stringify(lines)],
+    ["a printed JSON list", (lines) => JSON.stringify(lines, null, 2)],
+    ["joined strings", numbered((line) => `  "${line}\\n" +`)],
+  ];
+  const visibleKeyPart = (text: string) =>
+    Array.from(text.slice(3), (_, at) => text.slice(at, at + 4)).find((part) =>
+      fourKeyCharacters.has(part),
+    );
 
-  it.each([
-    [
-      "its end is cut",
-      `${keyBegin}\n${keyLine}\n${keyLine}\nMIIFix9`,
-      "\n[90 characters removed]\nDone.",
-    ],
-    ["its end is cut in a line", `${keyBegin}\n${keyLine}\nMIIFixtureOn`, "\u2026 [truncated]"],
-    [
-      "its header and end",
-      `${keyBegin}\nDEK-Info: AES-128-CBC,0A1B\n\n${keyLine}\nMII9`,
-      "\n[cut]",
-    ],
-    ["only its first line stays", `${keyBegin}\n${keyLine}`, ""],
-    ["its end is cut in a removed file", `${keyBegin}\n-${keyLine}\n-MIIFix9`, "\n\n[truncated]"],
-    [
-      "its end is cut in numbered lines",
-      `${keyBegin}\n12\t${keyLine}\n13\tMIIFix9`,
-      "\n[truncated]",
-    ],
-  ])("[control:sc-secret-cut-key-end] masks a private key when %s", (_name, key, after) => {
-    let text = `Key:\n${key}${after}`;
-    let expected = `Key:\n${"*".repeat(key.length)}${after}`;
-    for (let depth = 0; depth < 3; depth += 1) {
-      expect(maskCapturedText(text).text.replace(/\*+/g, "*")).toBe(expected.replace(/\*+/g, "*"));
-      text = JSON.stringify({ output: text });
-      expected = JSON.stringify({ output: expected });
-    }
-  });
+  it.each(printedKeys)(
+    "[control:sc-secret-cut-key] masks a private key that was cut at any place in %s",
+    (_name, print) => {
+      const printed = print(key);
+      for (let cut = keyBegin.length + 12; cut < printed.length - keyEnd.length - 12; cut += 7) {
+        for (const text of [
+          `Key:\n${printed.slice(0, cut)}\n[90 characters removed]\nDone.`,
+          `[90 characters removed]\n${printed.slice(cut)}\nDone.`,
+          printed.slice(0, cut),
+          printed.slice(cut),
+        ]) {
+          for (const captured of [text, JSON.stringify({ output: text })]) {
+            const masked = maskCapturedText(captured).text;
+            expect(visibleKeyPart(masked)).toBeUndefined();
+            expect(
+              Array.from(masked, (_, at) => at).every(
+                (at) => masked[at] === "*" || masked[at] === captured[at],
+              ),
+            ).toBe(true);
+            expect(maskCapturedText(masked).text).toBe(masked);
+          }
+        }
+      }
+    },
+  );
 
-  it.each([
-    ["its start is cut", "[90 characters removed]\n", `Only9+MII\n${keyLine}\n${keyEnd}`],
-    ["its start is cut in a line", "[truncated]", `tureOnly9+\n${keyLine}\nMII=\n${keyEnd}`],
-    ["only its last line stays", "Done\n", `${keyLine}\n${keyEnd}`],
-    ["its start is cut in a removed file", "[truncated]\n", `-${keyLine}\n-MIIFix9\n-${keyEnd}`],
-    [
-      "its start is cut in numbered lines",
-      "[truncated]\n",
-      `12\u2192${keyLine}\n13\u2192MIIFix9\n14\u2192${keyEnd}`,
-    ],
-  ])("[control:sc-secret-cut-key-start] masks a private key when %s", (_name, before, key) => {
-    let text = `${before}${key}\nDone.`;
-    let expected = `${before}${"*".repeat(key.length)}\nDone.`;
-    for (let depth = 0; depth < 3; depth += 1) {
-      expect(maskCapturedText(text).text.replace(/\*+/g, "*")).toBe(expected.replace(/\*+/g, "*"));
-      text = JSON.stringify({ output: text });
-      expected = JSON.stringify({ output: expected });
-    }
+  it("[control:sc-secret-cut-key-lines] hides only the key on each line", () => {
+    expect(
+      maskCapturedText(
+        `Key:\n${keyBegin}\nDEK-Info: AES-128-CBC,0A1B\n\n12\t${keyLine}\n13\tMII9\n[truncated]`,
+      ).text,
+    ).toBe(
+      `Key:\n${keyBegin}\nDEK-Info: AES-128-CBC,0A1B\n\n12\t${"*".repeat(64)}\n13\t****\n[truncated]`,
+    );
+    expect(maskCapturedText(`Done\n12\t${keyLine}\n13\tMII9\n14\t${keyEnd}\nDone`).text).toBe(
+      `Done\n12\t${"*".repeat(64)}\n13\t****\n14\t${keyEnd}\nDone`,
+    );
   });
 
   it.each([
     ["start", [`A key file starts with ${keyBegin}`, "certs/server.pem", "Done"]],
     ["start alone", [`grep -l "${keyBegin}" certs`, "", "Done"]],
     ["start before a count", [`Found ${keyBegin}`, "3 files", "Done"]],
+    ["start before single words", [keyBegin, "TODO", "README", "LICENSE"]],
     ["start before many empty lines", [`${keyBegin}${"\n".repeat(6_000_000)}`]],
     ["end", ["The file ends with", keyEnd, "Done"]],
     ["end after a version", ["openssl 3.2", keyEnd, "Done"]],
     ["end after a step", ["Step 3", keyEnd, "Done"]],
+    ["end after a type name", ["Unexpected EndOfInput", keyEnd, "Done"]],
   ])(
     "[control:sc-secret-cut-key-name] keeps text that only names the %s of a key",
     (_name, lines) => {
@@ -344,6 +366,43 @@ describe("shared context capture", () => {
         text,
         ranges: [],
       });
+    },
+  );
+
+  it("[control:sc-secret-cut-key-stop] keeps the words after the lines of a cut key", () => {
+    const text = [keyBegin, keyLine, keyLine, "Done", "Step 3", "TODO"].join("\n");
+    expect(maskCapturedText(text).text).toBe(
+      [keyBegin, "*".repeat(64), "*".repeat(64), "Done", "Step 3", "TODO"].join("\n"),
+    );
+  });
+
+  it("[control:sc-secret-mask-fragments] masks a fragment that starts inside a line by itself", () => {
+    const fragments = planFragments(
+      maskCapturedText(`${".".repeat(64)}.Q7r8S9= ${keyEnd}`),
+      64 + 1,
+    );
+    expect(fragments.map(({ text }) => text)).toEqual([".".repeat(65), `******* ${keyEnd}`]);
+    for (const { text } of fragments) expect(maskCapturedText(text).text).toBe(text);
+  });
+
+  it.each([
+    ["ends that touch key lines", `Ab9xYz01Ab9xYz01Q\n${keyEnd}`],
+    ["starts that touch key lines", `${keyBegin}\nAb9xYz01Ab9xYz01Q`],
+    ["ends on one line", `${"A".repeat(20)}${keyEnd}`],
+    ["ends after quotes", `${'"'.repeat(20)}${keyEnd}`],
+    ["starts before quotes", `${keyBegin}${'"'.repeat(20)}`],
+    ["ends after joined items", `${'", '.repeat(8)}${keyEnd}`],
+    ["ends after backslashes", `${"\\".repeat(20)}n${keyEnd}`],
+    ["passwords before keys", `password: ${keyBegin}\n${keyLine}\n${keyEnd}x`],
+    ["passwords in a chain", "pwd=a password: b;"],
+    ["quotes in quotes", `pwd='"' pwd="'" `],
+  ])(
+    "[control:sc-secret-mask-speed] masks one megabyte of %s, and once is enough",
+    (_name, unit) => {
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      const masked = maskCapturedText(text);
+      expect(masked.ranges.some(({ detector }) => detector.includes("unstable-text"))).toBe(false);
+      expect(maskCapturedText(masked.text).text).toBe(masked.text);
     },
   );
 
