@@ -144,7 +144,7 @@ describe("ProviderEventIngestor plan updates", () => {
 });
 
 describe("ProviderEventIngestor browser screenshots", () => {
-  const saved = "/data/browser-artifacts/browser-screenshot-orders-1.png";
+  const saved = "/data/userdata/browser-artifacts/browser-screenshot-orders-1.png";
   const result = JSON.stringify({
     url: "https://shop.test/",
     title: "Orders",

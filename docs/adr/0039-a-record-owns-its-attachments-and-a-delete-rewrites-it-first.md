@@ -29,7 +29,7 @@ A column beside the payload holds the count of each record, and partial indexes 
 `thread.attachments.remove` removes each named attachment from every record of the thread that holds it, in one commit.
 The same commit queues the cleanup of the files. The cleanup keeps a file while another live thread, or a live fork, still shows it.
 A saved browser screenshot also leaves the replies and tool rows of other threads that show it, because its file goes.
-A reply that shows the screenshot of a thread below lists the row that saved it. When that row is gone, the entry of the reply removes the file.
+A reply that shows the screenshot of another live thread lists the row that saved it. When that row is gone, the entry of the reply removes the file.
 A cleanup that fails five times runs again at the next server start.
 A repeated command changes nothing, and the server stores no refusal, so the same command can pass later.
 

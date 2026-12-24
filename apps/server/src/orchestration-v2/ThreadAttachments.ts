@@ -44,6 +44,7 @@ import {
   ITEM_IMAGE_PATH,
   ITEM_TOOL_NAME,
   LOCAL_LAUNCHING_THREAD,
+  sharedStart,
 } from "./attachmentCount.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "./remoteDelegatedTask.ts";
@@ -269,13 +270,13 @@ const make = Effect.gen(function* () {
     return new Map(items.map((item) => [String(item.id), byKey(attachmentsOf(item))]));
   });
 
-  const readItemRows = (threadIds: ReadonlyArray<ThreadId>) => sql<ItemRow>`
+  const readItemRows = (condition: Statement.Fragment) => sql<ItemRow>`
     SELECT thread_id AS "threadId", turn_item_id AS "itemId", run_id AS "runId", type,
       ${sql.literal(ITEM_ATTACHMENT_TIME)} AS time, attachment_count AS count,
       ${sql.literal(ITEM_TOOL_NAME)} AS "toolName", ${sql.literal(ITEM_IMAGE_PATH)} AS "imagePath"
     FROM orchestration_v2_projection_turn_items
       INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
-    WHERE attachment_count > 0 AND thread_id ${isOneOf(threadIds)}
+    WHERE attachment_count > 0 AND ${condition}
   `;
 
   const readListed = Effect.fn("ThreadAttachments.readListed")(function* (
@@ -284,7 +285,7 @@ const make = Effect.gen(function* () {
     cursor: typeof Cursor.Type | null,
   ) {
     const isShownThread = isOneOf([...shown.keys()]);
-    const itemRows = yield* readItemRows([...shown.keys()]);
+    const itemRows = yield* readItemRows(sql`thread_id ${isShownThread}`);
     const messageRows = yield* sql<{ readonly payload: string }>`
       SELECT payload_json AS payload
       FROM orchestration_v2_projection_messages
@@ -397,21 +398,24 @@ const make = Effect.gen(function* () {
     ];
   });
 
-  /** A reply can show a screenshot that a thread below saved. That row owns the file, so it is listed. */
   const withScreenshotOwners = Effect.fn("ThreadAttachments.withScreenshotOwners")(function* (
-    asked: ThreadRow,
     shown: ReadonlyMap<ThreadId, ShownThread>,
     listed: ReadonlyArray<ListedAttachment>,
   ) {
     const fileOf = ({ attachment }: ListedAttachment) =>
       attachment === null ? undefined : screenshotFileOf(attachment.key);
-    if (listed.every((entry) => fileOf(entry) === undefined)) return { shown, listed };
-    const below = (yield* readTreeWithDeleted(asked)).filter(
-      (thread) => thread.deletedAt === null && !shown.has(thread.threadId),
+    const files = listed.flatMap((entry) => fileOf(entry) ?? []);
+    if (files.length === 0) return { shown, listed };
+    const rows = yield* readItemRows(
+      sql`instr(${sql.literal(ITEM_IMAGE_PATH)}, ${sharedStart(files)}) > 0`,
     );
-    const rows = yield* readItemRows(below.map((thread) => thread.threadId));
+    const saving = yield* readThreads(
+      sql`thread.deleted_at IS NULL AND thread.thread_id ${isOneOf(rows.map((row) => row.threadId))}`,
+    );
+    const isLive = new Set(saving.map((thread) => thread.threadId));
     const owners = new Map(
       rows.flatMap((row) => {
+        if (!isLive.has(row.threadId)) return [];
         const file =
           typeof row.imagePath === "string" &&
           resolveCoCodeMcpToolId(row.toolName) === "preview_snapshot"
@@ -425,8 +429,8 @@ const make = Effect.gen(function* () {
     return {
       shown: new Map([
         ...shown,
-        ...below
-          .filter((thread) => ownerThreads.has(thread.threadId))
+        ...saving
+          .filter((thread) => ownerThreads.has(thread.threadId) && !shown.has(thread.threadId))
           .map((thread) => [thread.threadId, { thread, runIds: "all" as const }] as const),
       ]),
       listed: listed.map((entry): ListedAttachment => {
@@ -483,7 +487,7 @@ const make = Effect.gen(function* () {
           : (yield* readTreeWithDeleted(asked)).filter((thread) => thread.deletedAt === null);
       const reachable = yield* readShownThreads(live);
       const read = yield* readListed(reachable, input, cursor);
-      const { shown, listed: owned } = yield* withScreenshotOwners(asked, reachable, read);
+      const { shown, listed: owned } = yield* withScreenshotOwners(reachable, read);
       const listed = oncePerKey(owned);
       const matching = listed.filter(
         (entry) =>

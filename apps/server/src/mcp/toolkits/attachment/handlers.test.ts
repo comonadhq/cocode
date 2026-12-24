@@ -143,7 +143,7 @@ const attachmentsOfEachSource: ReadonlyArray<OrchestrationV2DomainEvent> = [
   tool(main, "opened", 2, { viewedImagePath: "/tmp/agent/before.png" }),
   tool(main, "saved", 3, {
     toolName: "mcp__cocode__preview_snapshot",
-    output: { screenshotPath: "/data/browser-artifacts/browser-screenshot-cart.png" },
+    output: { screenshotPath: "/data/userdata/browser-artifacts/browser-screenshot-cart.png" },
     title: "Cart",
   }),
   messageUpdatedEvent(

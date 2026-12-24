@@ -135,7 +135,7 @@ const answer: Array<OrchestrationV2DomainEvent> = [
 ];
 
 const screenshot = "browser-screenshot-orders-1-abcdef12.png";
-const screenshotPath = `/data/browser-artifacts/${screenshot}`;
+const screenshotPath = `/data/userdata/browser-artifacts/${screenshot}`;
 const tool = (toolName: string, output: unknown): Array<OrchestrationV2DomainEvent> => [
   thread(holder),
   turnItemUpdatedEvent(

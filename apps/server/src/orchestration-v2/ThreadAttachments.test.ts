@@ -158,7 +158,7 @@ const oneOfEach = [
   }),
   tool(threadId, "saved", 8, {
     toolName: "mcp__cocode__preview_snapshot",
-    output: { screenshotPath: "/data/browser-artifacts/browser-screenshot-orders.png" },
+    output: { screenshotPath: "/data/userdata/browser-artifacts/browser-screenshot-orders.png" },
   }),
   tool(threadId, "same-time-b", 9, { output: { content: [png, png] } }),
   tool(threadId, "same-time-a", 9, { output: { content: [png, png] } }),
@@ -677,7 +677,7 @@ it.effect("a filter keeps the entries of one kind or one maker", () =>
 it.effect("a reply image drops out when a tool row lists the same file", () =>
   Effect.gen(function* () {
     const size = { width: 1, height: 1 };
-    const screenshotPath = "/data/browser-artifacts/browser-screenshot-orders.png";
+    const screenshotPath = "/data/userdata/browser-artifacts/browser-screenshot-orders.png";
     const reply = (id: string, minute: number, ...paths: ReadonlyArray<string>) =>
       message(threadId, id, minute, {
         mediaSizes: Object.fromEntries(paths.map((path) => [path, size])),
@@ -731,51 +731,72 @@ it.effect("a reply image drops out when a tool row lists the same file", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("a reply that shows a screenshot of an agent below lists the row that saved it", () =>
+it.effect("a reply that shows a screenshot of another thread lists the row that saved it", () =>
   Effect.gen(function* () {
     const agent = ThreadId.make("agent");
-    const pathOf = (name: string) => `/data/browser-artifacts/browser-screenshot-${name}.png`;
-    const shot = (name: string, minute: number, fields: Parameters<typeof tool>[3]) =>
-      tool(agent, name, minute, { output: { screenshotPath: pathOf(name) }, ...fields });
-    const saves = { toolName: "mcp__cocode__preview_snapshot" };
+    const [deleted, stranger] = [ThreadId.make("deleted"), ThreadId.make("stranger")];
+    const pathOf = (name: string) =>
+      `/data/userdata/browser-artifacts/browser-screenshot-${name}.png`;
+    const shot = (owner: ThreadId, name: string, minute: number) =>
+      tool(owner, name, minute, {
+        toolName: "mcp__cocode__preview_snapshot",
+        output: { screenshotPath: pathOf(name) },
+      });
+    const reply = (owner: ThreadId, name: string, minute: number, runId?: RunId) =>
+      message(owner, `${owner}-shows-${name}`, minute, {
+        ...(runId === undefined ? {} : { runId }),
+        mediaSizes: { [pathOf(name)]: { width: 1, height: 1 } },
+      });
     yield* apply([
+      ...turnWithFile(threadId, "first", 1),
       thread(threadId),
       thread(agent, under(threadId, threadId)),
-      shot("orders", 1, saves),
-      shot("opened", 2, {
+      thread(stranger),
+      thread(deleted, { deletedAt: at(9) }),
+      thread(fork, forkOf(threadId, "first")),
+      shot(agent, "below", 1),
+      shot(threadId, "above", 2),
+      shot(stranger, "elsewhere", 3),
+      shot(deleted, "row-is-gone", 4),
+      tool(agent, "opened", 5, {
         toolName: "Read",
-        viewedImagePath: pathOf("opened"),
+        viewedImagePath: pathOf("only-opened"),
         output: { content: [png] },
       }),
-      message(threadId, "reply", 3, {
-        mediaSizes: Object.fromEntries(
-          ["orders", "opened", "row-is-gone"].map((name) => [
-            pathOf(name),
-            { width: 1, height: 1 },
-          ]),
+      reply(threadId, "below", 6, RunId.make("first")),
+      reply(threadId, "elsewhere", 7),
+      reply(threadId, "row-is-gone", 8),
+      reply(threadId, "only-opened", 9),
+      reply(agent, "above", 10),
+    ]);
+    const screenshotsOf = (input: Partial<ThreadAttachmentsListInput>) =>
+      Effect.map(list(input), ({ entries }) =>
+        entries.flatMap(({ key, threadId: holder, userFilePath }) =>
+          key.startsWith("saved-screenshot:") ? [[key, holder, userFilePath]] : [],
         ),
-      }),
-    ]);
+      );
+    const rowOf = (name: string, owner: ThreadId) => [`saved-screenshot:${name}`, owner, undefined];
+    const fileOf = (name: string) => rowOf(`browser-screenshot-${name}.png`, threadId);
 
-    const own = yield* list({ scope: "thread" });
-    assert.deepEqual(
-      own.entries.map(({ key, threadId: holder, userFilePath }) => [key, holder, userFilePath]),
-      [
-        ["saved-screenshot:browser-screenshot-opened.png", threadId, undefined],
-        ["saved-screenshot:browser-screenshot-row-is-gone.png", threadId, undefined],
-        ["saved-screenshot:orders", agent, undefined],
-      ],
-    );
-    assert.equal(own.total, 3);
-    assert.deepEqual(
-      own.threads.map((named) => named.threadId),
-      [threadId, agent],
-    );
-    assert.deepEqual(keysOf((yield* list({ scope: "tree" })).entries), [
-      "saved-screenshot:browser-screenshot-row-is-gone.png",
-      "tool-image:0:opened",
-      "saved-screenshot:orders",
+    const own = yield* list();
+    assert.deepEqual(yield* screenshotsOf({}), [
+      fileOf("only-opened"),
+      fileOf("row-is-gone"),
+      rowOf("elsewhere", stranger),
+      rowOf("above", threadId),
+      rowOf("below", agent),
     ]);
+    assert.sameMembers(
+      own.threads.map((named) => named.threadId),
+      [threadId, agent, stranger],
+    );
+    assert.deepEqual(
+      yield* screenshotsOf({ threadId: agent }),
+      [rowOf("above", threadId)].concat([rowOf("below", agent)]),
+    );
+    for (const scope of ["thread", "tree"] as const) {
+      assert.deepEqual(yield* screenshotsOf({ threadId: fork, scope }), [rowOf("below", agent)]);
+    }
   }).pipe(Effect.provide(layerTest)),
 );
 

@@ -1152,7 +1152,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         const screenshot = "browser-screenshot-orders-1-abcdef12.png";
         const opened = path.join(userDisk, "opened.png");
         const shown = path.join(userDisk, "shown.png");
-        const outside = path.join(userDisk, "browser-artifacts", screenshot);
+        const outside = path.join(userDisk, "userdata", "browser-artifacts", screenshot);
         const saved = path.join(config.browserArtifactsDir, screenshot);
         const neighbor = path.join(config.browserArtifactsDir, "browser-screenshot-other-2.png");
         for (const directory of [path.dirname(outside), config.browserArtifactsDir]) {
@@ -1506,7 +1506,11 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         ...replyEvents(threadId, MessageId.make(`${name}:reply`), {
           runId: run.id,
           text: `![Orders](${saved})`,
-          mediaSizes: { [saved]: size, "docs/flow.png": size },
+          mediaSizes: {
+            [saved]: size,
+            [`../home/userdata/browser-artifacts/${file}`]: size,
+            "docs/flow.png": size,
+          },
         }),
       );
       if (hasRow) {

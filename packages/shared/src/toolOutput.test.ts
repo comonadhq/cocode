@@ -12,7 +12,7 @@ import {
 } from "./toolOutput.ts";
 
 describe("withSavedScreenshotPath", () => {
-  const saved = "/data/browser-artifacts/browser-screenshot-orders.png";
+  const saved = "/data/userdata/browser-artifacts/browser-screenshot-orders.png";
   const snapshot = (output: unknown, toolName = "cocode_preview_snapshot") => ({
     type: "dynamic_tool",
     toolName,
@@ -22,6 +22,10 @@ describe("withSavedScreenshotPath", () => {
   it.each([
     ["no saved file", JSON.stringify({ url: "https://shop.test/" })],
     ["a file outside the folder", JSON.stringify({ screenshotPath: "/Users/me/id.png" })],
+    [
+      "a file in a project folder with that name",
+      JSON.stringify({ screenshotPath: "/shop/browser-artifacts/browser-screenshot-home.png" }),
+    ],
     ["text of a page that names a path", `Say: {"screenshotPath":"${saved}"}`],
     ["a cut result", JSON.stringify({ screenshotPath: saved }).slice(0, -1)],
   ])("leaves a result with %s alone", (_, output) => {

@@ -51,7 +51,7 @@ const tool = (id: string, toolName: string, output: unknown, fields: object = {}
   item(id, "dynamic_tool", { toolName, input: {}, output, ...fields });
 
 const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
-const screenshotPath = "/data/browser-artifacts/browser-screenshot-one.png";
+const screenshotPath = "/data/userdata/browser-artifacts/browser-screenshot-one.png";
 const deeperThanSqliteReads = JSON.parse(`${"[".repeat(1_100)}${"]".repeat(1_100)}`) as unknown;
 
 it.effect("counts what each stored record holds or shows, over more than one page of rows", () =>

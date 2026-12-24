@@ -2293,7 +2293,7 @@ describe("MessagesTimeline attachments", () => {
 
   it("says which attachments a person deleted and asks for none of them", async () => {
     using _assets = stubAssets();
-    const savedScreenshot = "/data/browser-artifacts/browser-screenshot-orders.png";
+    const savedScreenshot = "/data/userdata/browser-artifacts/browser-screenshot-orders.png";
     const at = { updatedAt: DateTime.makeUnsafe(CREATED_AT), runId: null };
     const screenshot = {
       ...at,
