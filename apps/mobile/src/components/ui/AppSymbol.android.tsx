@@ -112,6 +112,7 @@ import IconNetwork from "@tabler/icons-react-native/IconNetwork";
 import IconPalette from "@tabler/icons-react-native/IconPalette";
 import IconPencil from "@tabler/icons-react-native/IconPencil";
 import IconPlug from "@tabler/icons-react-native/IconPlug";
+import IconPaperclip from "@tabler/icons-react-native/IconPaperclip";
 import IconPhoto from "@tabler/icons-react-native/IconPhoto";
 import IconPin from "@tabler/icons-react-native/IconPin";
 import IconPinnedOff from "@tabler/icons-react-native/IconPinnedOff";
@@ -278,6 +279,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "person.fill.xmark": IconUserX,
   "person.badge.clock": IconUserQuestion,
   "person.badge.plus": IconUserPlus,
+  paperclip: IconPaperclip,
   photo: IconPhoto,
   pin: IconPin,
   "pin.slash": IconPinnedOff,
