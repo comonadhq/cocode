@@ -1,5 +1,7 @@
 import { ThreadId } from "@cocode/contracts/baseSchemas";
 import { AccountRevision, ProjectLink } from "@cocode/contracts/sharedContext";
+import { it as property } from "@effect/vitest";
+import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -270,6 +272,54 @@ describe("shared context capture", () => {
       `/Users/me/iVBORw0KGgo/${"packages/shared/".repeat(6)}readme`,
     ].join("\n");
     expect(maskCapturedText(kept)).toMatchObject({ text: kept, ranges: [] });
+  });
+
+  const label = "PRIVATE KEY";
+  const keyLine = "MIIFixtureOnly9+".repeat(4);
+  const keyBegin = `-----BEGIN ${label}-----`;
+  const keyEnd = `-----END ${label}-----`;
+
+  property.prop(
+    "[control:sc-secret-mask-stable] a second masking of any masked text changes nothing",
+    [
+      Arbitrary.array(
+        Arbitrary.schema(
+          Schema.Literals([
+            "password: ",
+            "pwd=",
+            'api_key="',
+            '"',
+            "'",
+            "x",
+            " ",
+            ";",
+            "\n",
+            "\\n",
+            "hunter2",
+            "AKIA1234567890ABCDEF",
+            keyBegin,
+            keyEnd,
+            keyLine,
+            `${keyBegin}\n${keyLine}\n${keyEnd}`,
+          ]),
+        ),
+        { maxLength: 14 },
+      ),
+    ],
+    ([parts]) => {
+      const masked = maskCapturedText(parts.join(""));
+      expect(maskCapturedText(masked.text).text).toBe(masked.text);
+      for (const { start, end } of masked.ranges)
+        expect(masked.text.slice(start, end)).toMatch(/^\*+$/);
+    },
+    { arbitrary: { runs: 3_000, size: 14 } },
+  );
+
+  it("[control:sc-secret-mask-stable-password] keeps a password before a key block stable", () => {
+    const key = `${keyBegin}\n${keyLine}\n${keyEnd}`;
+    const masked = maskCredentials(`password: ${key}x`, { detectors: [], marks: [] });
+    expect(masked.text).toBe(`password: ${"*".repeat(key.length + 1)}`);
+    expect(maskCredentials(masked.text, { detectors: [], marks: [] }).text).toBe(masked.text);
   });
 
   it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {

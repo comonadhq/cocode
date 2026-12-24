@@ -1267,11 +1267,14 @@ export const uploadOnce: Effect.Effect<
           expected.index !== chunk.index ||
           expected.byteLength !== chunk.bytes.length ||
           expected.digest !== Hex.encode(digest)
-        )
-          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
-            operation: "uploadOnce",
-            failure: "integrity",
+        ) {
+          stageRejections.push({
+            itemId: item.itemId,
+            result: { _tag: "rejected", reason: "integrity-mismatch" },
           });
+          itemRejected = true;
+          break;
+        }
         const staged = yield* relay
           .stageChunk(
             {

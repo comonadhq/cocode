@@ -101,9 +101,9 @@ const memory = (changedAt: number, claim: string, project = "project-one"): Cach
   }),
 });
 
-const capturedUnit = Effect.gen(function* () {
+const capturedText = Effect.fn("test.capturedText")(function* (text: string) {
   const digests = yield* Digest.Digest;
-  const body = maskCredentials("visible output\npassword=secret\n", { detectors: [], marks: [] });
+  const body = maskCredentials(text, { detectors: [], marks: [] });
   const bytes = new TextEncoder().encode(body.text);
   const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   return {
@@ -132,6 +132,7 @@ const capturedUnit = Effect.gen(function* () {
     }),
   };
 });
+const capturedUnit = capturedText("visible output\npassword=secret\n");
 const makePreview = Effect.fn("test.makeSharedContextPreview")(function* (
   text: string,
   account: AccountId,
@@ -208,6 +209,49 @@ it.effect(
 
       assert.deepStrictEqual(reopened, states);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "queues the bytes of a password before a private key that its manifest names [control:sc-queue-stable-mask]",
+  () =>
+    Effect.gen(function* () {
+      const digests = yield* Digest.Digest;
+      const store = yield* SharedContextStore.SharedContextStore;
+      const label = "PRIVATE KEY";
+      const unit = yield* capturedText(
+        `password: -----BEGIN ${label}-----\nMIIFixtureOnly9+\n-----END ${label}-----x`,
+      );
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          epoch: epoch(1),
+          cursor: revision(1),
+          lastChangeId: changeId("change-one"),
+          mode: "current",
+        },
+      ]);
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      const queued = yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 });
+      const chunks = yield* Effect.forEach(
+        queued.flatMap((upload) => upload.chunks),
+        ({ index, bytes }) =>
+          Effect.map(digests.digest(Digest.sha256, bytes), (digest) => ({
+            index,
+            digest: Hex.encode(digest),
+            byteLength: bytes.length,
+          })),
+      );
+      expect(chunks).toEqual(unit.manifest.chunks);
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provide(Sqlite.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
 );
 
 it.effect(
