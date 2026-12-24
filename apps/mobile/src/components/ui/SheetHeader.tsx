@@ -63,7 +63,8 @@ function NativeSheetHeader(props: SheetHeaderProps) {
       />
       <Toolbar placement="left">
         <Toolbar.Button
-          icon="xmark"
+          icon={props.iosDismissText ? undefined : "xmark"}
+          label={props.iosDismissText}
           accessibilityLabel={dismissLabel}
           onPress={onDismiss}
           disabled={props.dismissDisabled}
@@ -74,7 +75,15 @@ function NativeSheetHeader(props: SheetHeaderProps) {
           {props.actions?.map((action) => (
             <Toolbar.Button
               key={action.accessibilityLabel}
-              icon={typeof action.icon === "string" ? action.icon : action.icon.ios}
+              icon={
+                action.iosText
+                  ? undefined
+                  : typeof action.icon === "string"
+                    ? action.icon
+                    : action.icon.ios
+              }
+              label={action.iosText}
+              separateBackground={action.separateBackground}
               accessibilityLabel={action.accessibilityLabel}
               disabled={action.disabled || action.loading}
               tintColor={action.tintColor}

@@ -17,6 +17,7 @@ export type SheetHeaderProps = SheetDismissAction & {
   readonly title: string;
   readonly subtitle?: string;
   readonly accessibilityLabel?: string;
+  readonly iosDismissText?: string;
   readonly dismissDisabled?: boolean;
   readonly confirm?: SheetConfirmation;
   readonly presentation?: "native" | "inline";
