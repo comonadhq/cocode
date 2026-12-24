@@ -398,13 +398,7 @@ it("says that a failed sign-out keeps the person signed in", async () => {
   const button = screen.getByRole("button", { name: "Sign out on this device" });
   await userEvent.click(button);
   const dialog = page.getByRole("alertdialog", { name: "Sign out on this device?" });
-  await expect
-    .element(
-      dialog.getByText(
-        "Command line tools that you approved from this browser can be signed out too.",
-      ),
-    )
-    .toBeVisible();
+  await expect.element(dialog).toBeVisible();
   expect(signOut).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole("button", { name: "Sign out" }));
 
@@ -415,6 +409,24 @@ it("says that a failed sign-out keeps the person signed in", async () => {
   await expect.element(button).toHaveFocus();
   expect(signOut.mock.calls).toEqual([[{ scope: "local" }]]);
 });
+
+it.each([
+  ["a local page", "", 0],
+  ["the hosted app", "latest", 1],
+])(
+  "warns about command line tools only where a person approves them: %s",
+  async (_page, channel, warnings) => {
+    using profile = setup({ environments: [] });
+    vi.stubEnv("VITE_HOSTED_APP_CHANNEL", channel);
+    await using screen = await profile.open();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out other devices" }));
+    const dialog = page.getByRole("alertdialog", { name: "Sign out other devices?" });
+
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByText(/^Command line tools/).elements()).toHaveLength(warnings);
+  },
+);
 
 it("shows a refused account once and keeps the way out", async () => {
   using profile = setup({ environments: [], refused: true });

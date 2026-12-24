@@ -26,6 +26,7 @@ import {
   environmentFacts,
   joinCommand,
   linkText,
+  otherDevicesDoneText,
   phoneAlerts,
   phonesFooter,
   phoneSystem,
@@ -623,7 +624,6 @@ describe("profile text", () => {
     const trust = (["phone", "browser", "desktop"] as const).map((client) => [
       phonesFooter(client, mSource),
       linkText("access", client, mSource).detail,
-      signOutText("this-device", client, mSource).body[1],
     ]);
     const accessFooter = [
       { text: "This list is for notifications only. Trusted devices are in ", link: null },
@@ -640,18 +640,42 @@ describe("profile text", () => {
           },
         ],
         "Pairing links and the clients each environment lets in",
-        "Unsent drafts come back when you sign in again.",
       ],
-      [
-        accessFooter,
-        "Pairing links, clients and trusted devices",
-        "Command line tools that you approved from this browser can be signed out too.",
-      ],
-      [
-        accessFooter,
-        "Pairing links, clients and trusted devices",
-        "CoCode cannot download updates while you are signed out.",
-      ],
+      [accessFooter, "Pairing links, clients and trusted devices"],
+      [accessFooter, "Pairing links, clients and trusted devices"],
+    ]);
+  });
+
+  it("says only where a person approves command line tools that they share the sign-in", () => {
+    const everyDevice =
+      "Each one loses CoCode Connect when its current session ends. Devices that you paired directly keep access. Remove those in Sharing & access. This does not stop notifications on your registered phones.";
+    const everySignIn = "Other sign-ins ended. Each device stops when its current session ends.";
+    const texts = (["phone", "browser", "hosted-browser", "desktop"] as const).map((client) => ({
+      thisDevice: signOutText("this-device", client, mSource).body[1],
+      otherDevices: signOutText("other-devices", client, mSource).body,
+      done: otherDevicesDoneText(client, mSource),
+    }));
+
+    expect(texts).toEqual([
+      {
+        thisDevice: "Unsent drafts come back when you sign in again.",
+        otherDevices: [everyDevice],
+        done: everySignIn,
+      },
+      { thisDevice: undefined, otherDevices: [everyDevice], done: everySignIn },
+      {
+        thisDevice: "Command line tools that you approved from this browser can be signed out too.",
+        otherDevices: [
+          everyDevice,
+          "Command line tools that you approved from this browser stay signed in. To end them, use Sign out on this device.",
+        ],
+        done: "Other sign-ins ended, except command line tools that you approved from this browser. Each device stops when its current session ends.",
+      },
+      {
+        thisDevice: "CoCode cannot download updates while you are signed out.",
+        otherDevices: [everyDevice],
+        done: everySignIn,
+      },
     ]);
   });
 

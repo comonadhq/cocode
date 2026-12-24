@@ -23,7 +23,7 @@ import type {
 import { relayOfflineReasonMessage } from "./errorPresentation.ts";
 import { hostRequestObservedLabel } from "./managedRelayState.ts";
 
-export type ProfileClient = "phone" | "browser" | "desktop";
+export type ProfileClient = "phone" | "browser" | "hosted-browser" | "desktop";
 
 export interface TitledText {
   readonly title: string;
@@ -95,7 +95,6 @@ export const PROFILE_LABELS = {
     title: msg("Sign out"),
     thisDevice: msg("Sign out on this device"),
     otherDevices: msg("Sign out other devices"),
-    otherDevicesDone: msg("Other sign-ins ended. Each device stops when its current session ends."),
   },
 } as const;
 
@@ -453,14 +452,18 @@ export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmT
 
 const CLIENT_SIGN_OUT_TEXT = {
   phone: msg("Unsent drafts come back when you sign in again."),
-  browser: msg("Command line tools that you approved from this browser can be signed out too."),
+  browser: null,
+  "hosted-browser": msg(
+    "Command line tools that you approved from this browser can be signed out too.",
+  ),
   desktop: msg("CoCode cannot download updates while you are signed out."),
-} as const satisfies Record<ProfileClient, string>;
+} as const satisfies Record<ProfileClient, string | null>;
 
 export function signOutText(reach: SignOutReach, client: ProfileClient, resolve: M): ConfirmText {
   const confirm = resolve(PROFILE_LABELS.signOut.title);
   switch (reach) {
-    case "this-device":
+    case "this-device": {
+      const clientText = CLIENT_SIGN_OUT_TEXT[client];
       return {
         title: resolve(msg("Sign out on this device?")),
         body: [
@@ -469,23 +472,43 @@ export function signOutText(reach: SignOutReach, client: ProfileClient, resolve:
               "Environments that this device reaches only through CoCode Connect leave it. They keep running and stay on your account. Environments with another connection stay here.",
             ),
           ),
-          resolve(CLIENT_SIGN_OUT_TEXT[client]),
+          ...(clientText === null ? [] : [resolve(clientText)]),
         ],
         confirm,
       };
+    }
     case "other-devices":
       return {
         title: resolve(msg("Sign out other devices?")),
         body: [
           resolve(
             msg(
-              "Each one loses CoCode Connect when its current session ends. Devices that you paired directly keep access. Remove those in Sharing & access. This does not stop notifications on the phones listed above.",
+              "Each one loses CoCode Connect when its current session ends. Devices that you paired directly keep access. Remove those in Sharing & access. This does not stop notifications on your registered phones.",
             ),
           ),
+          ...(client === "hosted-browser"
+            ? [
+                resolve(
+                  msg(
+                    "Command line tools that you approved from this browser stay signed in. To end them, use Sign out on this device.",
+                  ),
+                ),
+              ]
+            : []),
         ],
         confirm,
       };
   }
+}
+
+export function otherDevicesDoneText(client: ProfileClient, resolve: M): string {
+  return resolve(
+    client === "hosted-browser"
+      ? msg(
+          "Other sign-ins ended, except command line tools that you approved from this browser. Each device stops when its current session ends.",
+        )
+      : msg("Other sign-ins ended. Each device stops when its current session ends."),
+  );
 }
 
 const STILL_SIGNED_IN = {

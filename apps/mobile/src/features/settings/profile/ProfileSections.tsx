@@ -12,6 +12,7 @@ import {
   joinCommand,
   linkText,
   type Listing,
+  otherDevicesDoneText,
   phoneAlerts,
   type PhoneRow,
   phonesFooter,
@@ -586,7 +587,8 @@ export function RelatedSettingsSection(props: { readonly sharedContext: SharedCo
 export function SignOutSection() {
   const m = useMessages();
   const client = useSupabaseAuthClient();
-  const { thisDevice, otherDevices, otherDevicesDone } = PROFILE_LABELS.signOut;
+  const { thisDevice, otherDevices } = PROFILE_LABELS.signOut;
+  const otherDevicesDone = otherDevicesDoneText("phone", m);
   const { step, ask } = useSignOut({
     confirm: (reach, onConfirm) => {
       const { title, body, confirm } = signOutText(reach, "phone", m);
@@ -602,7 +604,7 @@ export function SignOutSection() {
       if (client === null) return { kind: "failed", reason: "other" };
       const result = await endSession(client, reach);
       if (reach === "other-devices" && result.kind === "done") {
-        AccessibilityInfo.announceForAccessibility(m(otherDevicesDone));
+        AccessibilityInfo.announceForAccessibility(otherDevicesDone);
       }
       return result;
     },
@@ -623,7 +625,7 @@ export function SignOutSection() {
       }
       footer={
         settled?.reach === "other-devices" && settled.result.kind === "done"
-          ? m(otherDevicesDone)
+          ? otherDevicesDone
           : undefined
       }
     >

@@ -8,6 +8,7 @@ import {
   joinCommand,
   type Listing,
   linkText,
+  otherDevicesDoneText,
   phoneAlerts,
   type PhoneRow,
   phonesFooter,
@@ -44,6 +45,7 @@ import {
 import { Fragment, type ReactNode, useState } from "react";
 
 import { useAuth } from "../../../auth/AuthProvider";
+import { connectCliAuthRoutesEnabled } from "../../../cloud/connectCliAuth";
 import { deregisterManagedRelayEnvironmentCommand } from "../../../cloud/managedRelayState";
 import { relayFailureReason } from "../../../cloud/relayFailureReason";
 import { isElectron } from "../../../env";
@@ -102,7 +104,10 @@ function settledSectionId(
   return isGrowing ? undefined : SECTION_IDS[section];
 }
 
-const CLIENT: ProfileClient = isElectron ? "desktop" : "browser";
+function profileClient(): ProfileClient {
+  if (isElectron) return "desktop";
+  return connectCliAuthRoutesEnabled() ? "hosted-browser" : "browser";
+}
 
 const LINK_TARGETS = {
   environments: "/settings/connections",
@@ -517,7 +522,7 @@ export function PhonesSection({
         </ListingRows>
       </SettingsSection>
       <SectionFooter>
-        <LinkedText parts={phonesFooter(CLIENT, m)} />
+        <LinkedText parts={phonesFooter(profileClient(), m)} />
       </SectionFooter>
     </div>
   );
@@ -529,10 +534,11 @@ export function RelatedSettingsSection({
   readonly sharedContext: SharedContextHint;
 }) {
   const m = useMessages();
+  const client = profileClient();
   return (
     <SettingsSection title={m(PROFILE_LABELS.links.title)}>
       {LINKS.map((link) => {
-        const { label, detail } = linkText(link, CLIENT, m);
+        const { label, detail } = linkText(link, client, m);
         const value = link === "shared-context" ? sharedContextText(sharedContext, m) : null;
         return (
           <Link
@@ -577,7 +583,7 @@ function SignOutOutcomeLine({ reach, result }: SignOutOutcome) {
   }
   return reach === "this-device" ? null : (
     <p role="status" className="text-xs text-muted-foreground">
-      {m(PROFILE_LABELS.signOut.otherDevicesDone)}
+      {otherDevicesDoneText(profileClient(), m)}
     </p>
   );
 }
@@ -634,7 +640,7 @@ export function SignOutSection({ connect }: { readonly connect: ConnectView }) {
         })}
       </SettingsSection>
       <ProfileConfirmDialog
-        text={asked === null ? null : signOutText(asked, CLIENT, m)}
+        text={asked === null ? null : signOutText(asked, profileClient(), m)}
         returnFocus={origin.returnFocus}
         onConfirm={() => void confirm()}
         onCancel={() => setAsked(null)}
