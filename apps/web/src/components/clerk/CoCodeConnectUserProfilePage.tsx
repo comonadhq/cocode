@@ -1,4 +1,5 @@
 import { findErrorTraceId } from "@cocode/client-runtime/errors";
+import { describeProfile } from "@cocode/client-runtime/relay";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -19,6 +20,7 @@ import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { CoCodeConnectHostRequests } from "../cloud/HostRequests";
 import { TunnelUsageMeter } from "../cloud/TunnelUsage";
+import { useProfileSources } from "../settings/profile/useProfileSources";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
@@ -133,6 +135,13 @@ function CoCodeConnectTunnelUsage() {
   );
 }
 
+function WaitingMachines() {
+  const view = describeProfile(useProfileSources());
+  if (view.kind !== "signed-in" || view.connect.kind !== "open") return null;
+  const { requests, deviceOffline } = view.connect;
+  return <CoCodeConnectHostRequests requests={requests} offline={deviceOffline} />;
+}
+
 export function CoCodeConnectUserProfilePage() {
   const gt = useGT();
   const m = useMessages();
@@ -220,7 +229,7 @@ export function CoCodeConnectUserProfilePage() {
       }
     >
       <div>
-        <CoCodeConnectHostRequests />
+        <WaitingMachines />
         <CoCodeConnectTunnelUsage />
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">

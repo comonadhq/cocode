@@ -1,9 +1,7 @@
 import type { RelayClientDeviceRecord } from "@cocode/contracts/relay";
-import type { TimestampFormat } from "@cocode/contracts/settings";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
-import { resolveHour12 } from "~/timestampFormat";
 
 const NOTIFICATION_PREFERENCES = [
   ["notifyOnApproval", msg("approvals")],
@@ -38,24 +36,4 @@ export function mobileClientNotificationDetail(
   return enabledPreferences.length > 0
     ? resolve(msg`Alerts enabled for ${{ alerts: enabledPreferences.join(", ") }}.`)
     : resolve(msg("Push notifications are enabled, but no alert types are selected."));
-}
-
-export function mobileClientUpdatedAtLabel(
-  updatedAt: string,
-  locale: string | undefined,
-  timestampFormat: TimestampFormat,
-  resolve: MessageResolver = mSource,
-): string {
-  const date = new Date(updatedAt);
-  return Number.isNaN(date.getTime())
-    ? resolve(msg("Update time unavailable"))
-    : resolve(
-        msg`Updated ${{
-          time: new Intl.DateTimeFormat(locale, {
-            dateStyle: "medium",
-            timeStyle: "short",
-            hour12: resolveHour12(timestampFormat),
-          }).format(date),
-        }}`,
-      );
 }

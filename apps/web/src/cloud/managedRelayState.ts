@@ -207,6 +207,29 @@ export function useManagedRelayDevices() {
   };
 }
 
+export function useManagedRelayAccountLists() {
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const { hostRequestListAtom, environmentsAtom, devicesAtom } = managedRelayQueryManager;
+  return {
+    accountId,
+    requests: useAtomValue(accountId ? hostRequestListAtom(accountId) : EMPTY_HOST_REQUESTS_ATOM),
+    environments: useAtomValue(accountId ? environmentsAtom(accountId) : EMPTY_ENVIRONMENTS_ATOM),
+    phones: useAtomValue(accountId ? devicesAtom(accountId) : EMPTY_DEVICES_ATOM),
+  };
+}
+
+export function refreshManagedRelayAccountLists(
+  accountId: string,
+  lists: ReadonlyArray<"requests" | "environments" | "phones">,
+) {
+  const refresh = {
+    requests: managedRelayQueryManager.refreshHostRequests,
+    environments: managedRelayQueryManager.refreshEnvironments,
+    phones: managedRelayQueryManager.refreshDevices,
+  };
+  for (const list of lists) refresh[list](appAtomRegistry, accountId);
+}
+
 export function refreshManagedTunnelUsage() {
   const accountId = appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
   if (!accountId) return;

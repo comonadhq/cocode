@@ -73,6 +73,7 @@ export const PROFILE_LABELS = {
     empty: msg("No environments yet"),
     runCommand: msg("Run this on the computer"),
     deregister: msg("Deregister"),
+    deregistered: msg("Environment deregistered"),
     deregisterFailed: msg("Could not finish deregistering this environment"),
   },
   phones: {
@@ -80,6 +81,8 @@ export const PROFILE_LABELS = {
     loading: msg("Loading your phones"),
     empty: msg("No phones yet. Install CoCode on your iPhone and sign in."),
     thisPhone: msg("This iPhone"),
+    pushOn: msg("Push on"),
+    pushOff: msg("Push off"),
     liveActivitiesOn: msg("Live Activities on"),
     liveActivitiesOff: msg("Live Activities off"),
     registering: msg("Registering this iPhone"),
@@ -330,7 +333,7 @@ export function phoneAlerts({ alerts }: PhoneRow, resolve: M): string {
 }
 
 export function phoneUpdated(
-  phone: PhoneRow,
+  phone: Pick<PhoneRow, "updatedAt">,
   formatDate: (iso: string) => string | null,
   resolve: M,
 ): string {

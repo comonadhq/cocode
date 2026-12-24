@@ -269,6 +269,23 @@ function listing<Source, Row>(
   }
 }
 
+/** A refresh empties discovery first. The last check of an environment stays until a new one answers. */
+export function keepLastChecks(
+  last: RelayEnvironmentDiscoveryState,
+  current: RelayEnvironmentDiscoveryState,
+): RelayEnvironmentDiscoveryState {
+  const environments = new Map(current.environments);
+  for (const [environmentId, known] of last.environments) {
+    const next = environments.get(environmentId);
+    if (next === undefined ? !current.listed : next.availability === "checking") {
+      environments.set(environmentId, known);
+    } else if (next !== undefined && Option.isNone(next.status)) {
+      environments.set(environmentId, { ...next, status: known.status });
+    }
+  }
+  return { ...current, environments };
+}
+
 function tunnelPresence(
   discovered: RelayDiscoveredEnvironment | undefined,
   refreshing: boolean,

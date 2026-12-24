@@ -16,6 +16,7 @@ import { ConnectionTransientError } from "../connection/model.ts";
 import {
   accountIdentity,
   describeProfile,
+  keepLastChecks,
   type ProfileSources,
   signInPhase,
 } from "./accountProfile.ts";
@@ -335,6 +336,34 @@ describe("describeProfile", () => {
       [
         ["Studio Mac: Checking", "Travel laptop: Checking"],
         ["Studio Mac: Unknown", "Travel laptop: Unknown"],
+      ],
+    ],
+    [
+      "keeps the last check until a new one answers",
+      () => {
+        const last = discovery([
+          answered(studio, { status: "online", descriptor }),
+          answered(laptop, { status: "offline" }),
+        ]);
+        return [
+          { ...EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE, refreshing: true },
+          { ...EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE, offline: true },
+          discovery([checking(studio), checking(laptop)], true),
+          discovery([checkFailed(studio), checking(laptop)], true),
+          discovery([answered(studio, { status: "offline" })]),
+        ].map((current) =>
+          words({
+            environments: loaded(studio, laptop),
+            discovery: keepLastChecks(last, current),
+          }),
+        );
+      },
+      [
+        ["Studio Mac (live): Online", "Travel laptop: Offline"],
+        ["Studio Mac (live): Online", "Travel laptop: Offline"],
+        ["Studio Mac (live): Online", "Travel laptop: Offline"],
+        ["Studio Mac (live): Unknown", "Travel laptop: Offline"],
+        ["Studio Mac: Offline", "Travel laptop: Unknown"],
       ],
     ],
     [

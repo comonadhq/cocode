@@ -5,6 +5,7 @@ import { SmartphoneIcon } from "lucide-react";
 import { useManagedRelayDevices } from "../../cloud/managedRelayState";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { phoneUpdatedAt } from "../settings/profile/phoneUpdatedAt";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
@@ -12,7 +13,6 @@ import { Skeleton } from "../ui/skeleton";
 import {
   mobileClientNotificationDetail,
   mobileClientPlatformLabel,
-  mobileClientUpdatedAtLabel,
 } from "./MobileClientsUserProfilePage.logic";
 import {
   ClerkUserProfilePage,
@@ -54,7 +54,7 @@ function MobileClientRow({ device }: { readonly device: RelayClientDeviceRecord 
           </p>
         </div>
         <p className="shrink-0 text-2xs leading-4 text-muted-foreground/75">
-          {mobileClientUpdatedAtLabel(device.updatedAt, locale, timestampFormat, m)}
+          {phoneUpdatedAt(device, locale, timestampFormat, m)}
         </p>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">

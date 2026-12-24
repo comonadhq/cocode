@@ -2,6 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import {
   hostRequestObservedLabel,
+  type Listing,
+  PROFILE_LABELS,
+  requestFacts,
+  staleListText,
   verifiedHostRequestCode,
   type HostRequestDecision,
   managedRelaySessionAtom,
@@ -13,7 +17,7 @@ import {
 import type { RelayHostRequest } from "@cocode/contracts/relay";
 import { MonitorSmartphoneIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState, useSyncExternalStore } from "react";
 
 import {
   decideManagedRelayHostRequestCommand,
@@ -23,10 +27,16 @@ import {
 import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "@cocode/client-runtime/relative-time";
-import { ClerkUserProfileRow } from "../clerk/ClerkUserProfilePage";
 import { DialogWindow } from "../DialogWindow";
+import {
+  LoadFailureRow,
+  ProblemRow,
+  ProfileRow,
+  useFailedUntilAnswered,
+} from "../settings/profile/ProfileRow";
+import { SettingsSection } from "../settings/settingsLayout";
 import {
   AlertDialog,
   AlertDialogDescription,
@@ -39,7 +49,6 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
 function useHostRequestDecision(accountId: string | null) {
-  const gt = useGT();
   const m = useMessages();
   const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
   const [busy, setBusy] = useState(false);
@@ -53,9 +62,15 @@ function useHostRequestDecision(accountId: string | null) {
     const cause = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
+      title: m(
+        decision === "approve"
+          ? PROFILE_LABELS.requests.addFailed
+          : PROFILE_LABELS.requests.rejectFailed,
+      ),
       description:
-        relayFailureReason(cause, m) ?? thrownErrorMessage(cause, m) ?? gt`Try again in a moment.`,
+        relayFailureReason(cause, m) ??
+        thrownErrorMessage(cause, m) ??
+        m(PROFILE_LABELS.page.tryLater),
     });
   };
 
@@ -196,83 +211,124 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
 }
 
 /** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
-export function CoCodeConnectHostRequests() {
+export function CoCodeConnectHostRequests({
+  requests,
+  offline,
+}: {
+  readonly requests: Listing<RelayHostRequest>;
+  readonly offline: boolean;
+}) {
   const m = useMessages();
-  const now = Date.parse(`${useNowMinute()}:00.000Z`);
-  const requests = useManagedRelayHostRequests();
-  const { busy, run } = useHostRequestDecision(requests.accountId);
-  const list = requests.data ?? [];
-  if (list.length === 0 && !requests.error) return null;
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
+  const isVisible = useSyncExternalStore(
+    subscribeDocumentActivity,
+    () => getDocumentActivity().visible,
+  );
+  const { accountId, refresh } = useManagedRelayHostRequests({ poll: isVisible });
+  const { busy, run } = useHostRequestDecision(accountId);
+  const refreshKind = requests.kind === "loaded" ? requests.refresh.kind : "idle";
+  const isStale = useFailedUntilAnswered(refreshKind);
+  const rows = requests.kind === "loaded" ? requests.rows : [];
+  if (requests.kind !== "failed" && rows.length === 0) return null;
+  const title = m(PROFILE_LABELS.requests.title);
   return (
-    <section className="border-t py-4" aria-labelledby="cocode-connect-host-requests">
-      <h3 id="cocode-connect-host-requests" className="text-sm font-medium text-foreground">
-        <T>Machines waiting to join</T>
-      </h3>
-      {requests.error ? (
-        <div className="mt-2 flex items-start justify-between gap-4 text-xs" role="alert">
-          <p className="min-w-0 text-destructive-foreground">{requests.error}</p>
-          <Button type="button" size="sm" variant="outline" onClick={requests.refresh}>
-            <T>Retry</T>
-          </Button>
-        </div>
+    <SettingsSection id="cocode-connect-host-requests" aria-label={title} title={title}>
+      {requests.kind === "failed" ? (
+        <LoadFailureRow
+          failure={requests.failure}
+          busy={requests.retrying}
+          disabled={offline}
+          onRetry={refresh}
+        />
       ) : null}
-      <ul className="mt-2">
-        {list.map((request) => {
-          const code = verifiedHostRequestCode(request);
-          const { hostName } = request.reported;
-          return (
-            <ClerkUserProfileRow
-              key={request.requestId}
-              icon={<MonitorSmartphoneIcon className="size-4" />}
+      {requests.kind === "loaded" && isStale ? (
+        <ProblemRow
+          title={staleListText(requests.loadedAt, nowMs, m)}
+          busy={refreshKind === "running"}
+          disabled={offline}
+          onRetry={refresh}
+        />
+      ) : null}
+      {rows.map((request) => (
+        <HostRequestRow
+          key={request.requestId}
+          request={request}
+          facts={requestFacts(request, nowMs, m)}
+          busy={busy}
+          offline={offline}
+          onDecide={(decision) => void run(request, decision)}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function HostRequestRow({
+  request,
+  facts,
+  busy,
+  offline,
+  onDecide,
+}: {
+  readonly request: RelayHostRequest;
+  readonly facts: ReadonlyArray<string>;
+  readonly busy: boolean;
+  readonly offline: boolean;
+  readonly onDecide: (decision: HostRequestDecision) => void;
+}) {
+  const m = useMessages();
+  const titleId = useId();
+  const labels = PROFILE_LABELS.requests;
+  const code = verifiedHostRequestCode(request);
+  const isPending = request.status === "pending";
+  return (
+    <ProfileRow
+      icon={<MonitorSmartphoneIcon />}
+      title={request.reported.hostName}
+      titleId={titleId}
+      side={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="xs"
+            variant="outline"
+            aria-describedby={titleId}
+            disabled={offline}
+            aria-disabled={busy || undefined}
+            onClick={() => onDecide("reject")}
+          >
+            {m(labels.reject)}
+          </Button>
+          {isPending && code ? (
+            <Button
+              size="xs"
+              aria-describedby={titleId}
+              disabled={offline}
+              aria-disabled={busy || undefined}
+              onClick={() => onDecide("approve")}
             >
-              <div className="flex items-start gap-4">
-                <div className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
-                  <h4 className="truncate text-sm font-medium text-foreground">{hostName}</h4>
-                  <div className="mt-1">
-                    <HostRequestDetails request={request} />
-                  </div>
-                  <p>
-                    <T>
-                      Requested <Var>{formatRelativeTimeLabel(request.createdAt, m, now)}</Var>
-                    </T>
-                  </p>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => void run(request, "reject")}
-                  >
-                    <T>Reject</T>
-                  </Button>
-                  {request.status === "pending" && code ? (
-                    <Button size="sm" disabled={busy} onClick={() => void run(request, "approve")}>
-                      <T>Add machine</T>
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-              {code ? (
-                <p className="mt-2 font-mono text-sm text-foreground">{code}</p>
-              ) : (
-                <p className="mt-2 text-xs text-destructive-foreground" role="alert">
-                  <T>This request's key does not match. Reject it.</T>
-                </p>
-              )}
-              {code ? (
-                <p className="text-xs text-muted-foreground" role="status">
-                  {request.status === "pending" ? (
-                    <T>Add it only if the machine shows this code.</T>
-                  ) : (
-                    <T>Waiting for the machine to connect</T>
-                  )}
-                </p>
-              ) : null}
-            </ClerkUserProfileRow>
-          );
-        })}
-      </ul>
-    </section>
+              {m(labels.add)}
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
+      <div>
+        {facts.map((fact) => (
+          <p key={fact}>{fact}</p>
+        ))}
+      </div>
+      {code ? (
+        <>
+          <p dir="ltr" className="font-mono text-sm font-medium text-foreground">
+            {code}
+          </p>
+          <p role="status">{m(isPending ? labels.compareCode : labels.approved)}</p>
+        </>
+      ) : (
+        <p role="alert" className="text-destructive-foreground">
+          {m(labels.keyMismatch)}
+        </p>
+      )}
+    </ProfileRow>
   );
 }
