@@ -27,7 +27,7 @@ const savedTunnel = {
 } as const;
 
 const open = {
-  signedIn: true,
+  signIn: "signed-in",
   connected: true,
   approvalCodes: true,
   canReadRelay: true,
@@ -92,7 +92,9 @@ describe("resolveMcpGate", () => {
   });
 
   it.each([
-    ["no CoCode Connect sign-in", { ...open, signedIn: false }, "sign-in"],
+    ["no CoCode Connect sign-in", { ...open, signIn: "signed-out" }, "sign-in"],
+    ["a sign-in still being read", { ...open, signIn: "checking" }, "checking"],
+    ["a sign-in service that did not answer", { ...open, signIn: "unconfirmed" }, "unconfirmed"],
     ["no tunnel", { ...open, linkState: { ...tunnel, managedTunnelActive: false } }, "turn-on"],
     [
       "an offline tunnel",

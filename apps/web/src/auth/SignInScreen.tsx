@@ -1,7 +1,9 @@
+import { pageText } from "@cocode/client-runtime/relay";
 import { BRAND_HOST, BRAND_HOSTED_APP_URL } from "@cocode/shared/brand";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
+import { RetryButton } from "../components/settings/profile/ProfileRow";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button, InlineButton } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
@@ -113,4 +115,41 @@ export function SignInScreen({ method, variant }: SignInScreenProps) {
   const content = signInContent(method);
   if (variant === "card") return <div className="p-6">{content}</div>;
   return <StandalonePage>{content}</StandalonePage>;
+}
+
+export function SignInCheckingPage() {
+  const text = pageText({ kind: "checking" }, useMessages());
+  return (
+    <div className="h-full transition-opacity delay-1000 starting:opacity-0">
+      <StandalonePage>
+        <StandalonePageHeader title={text.title} description={text.detail} />
+      </StandalonePage>
+    </div>
+  );
+}
+
+export function RecheckSignInButton({ recheck }: { readonly recheck: () => Promise<void> }) {
+  const [rechecking, setRechecking] = useState(false);
+  return (
+    <RetryButton
+      size="sm"
+      busy={rechecking}
+      onRetry={() => {
+        setRechecking(true);
+        void recheck().then(() => setRechecking(false));
+      }}
+    />
+  );
+}
+
+export function SignInUnconfirmedPage({ recheck }: { readonly recheck: () => Promise<void> }) {
+  const text = pageText({ kind: "unconfirmed" }, useMessages());
+  return (
+    <StandalonePage>
+      <StandalonePageHeader title={text.title} description={text.detail} />
+      <div className="mt-6">
+        <RecheckSignInButton recheck={recheck} />
+      </div>
+    </StandalonePage>
+  );
 }

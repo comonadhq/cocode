@@ -2,7 +2,7 @@ import type {
   EnvironmentCloudLinkStateResult,
   EnvironmentConnectReachability,
 } from "@cocode/contracts/environmentHttp";
-import type { Discovery } from "@cocode/client-runtime/relay";
+import type { Discovery, SignInPhase } from "@cocode/client-runtime/relay";
 import type { RelayManagedEndpoint } from "@cocode/contracts/relay";
 
 import { mSource, msg } from "gt-react";
@@ -19,6 +19,7 @@ type Unreachable = Extract<EnvironmentConnectReachability, { readonly status: "u
 export type McpGate =
   | { readonly kind: "checking" }
   | { readonly kind: "sign-in" }
+  | { readonly kind: "unconfirmed" }
   /**
    * `relay`: CoCode Connect reports the saved machine offline, or its list could not be read; both
    * keep a retry. Null when that list shows nothing wrong, so the user should reconnect.
@@ -33,8 +34,7 @@ export type McpGate =
 
 export function resolveMcpGate(
   input: {
-    /** Undefined until CoCode Connect sign-in has loaded. */
-    readonly signedIn: boolean | undefined;
+    readonly signIn: SignInPhase;
     readonly connected: boolean;
     /** The environment's `mcpApprovalCodes` capability; undefined until its config loads. */
     readonly approvalCodes: boolean | undefined;
@@ -56,8 +56,8 @@ export function resolveMcpGate(
   },
   resolve: MessageResolver = mSource,
 ): McpGate {
-  if (input.signedIn === undefined) return { kind: "checking" };
-  if (!input.signedIn) return { kind: "sign-in" };
+  if (input.signIn === "signed-out") return { kind: "sign-in" };
+  if (input.signIn !== "signed-in") return { kind: input.signIn };
   const { relay } = input;
   if (!input.connected) {
     if (input.thisMachine) return { kind: "disconnected", relay: null };

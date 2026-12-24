@@ -67,8 +67,8 @@ function SignedOutGate({
   readonly onSkip: () => void;
   readonly children: ReactNode;
 }) {
-  const { isLoaded, isSignedIn } = useAuth();
-  if (isSignedIn) return children;
+  const { isLoaded, isSignedIn, authConfirmed } = useAuth();
+  if (isSignedIn || (isLoaded && !authConfirmed)) return children;
   return <DesktopSignInScreen ready={isLoaded} onSkip={onSkip} />;
 }
 

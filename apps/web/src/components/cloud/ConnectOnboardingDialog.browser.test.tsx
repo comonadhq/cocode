@@ -20,7 +20,12 @@ import { ManagedRelay } from "@cocode/client-runtime/relay";
 import { RelayEnvironmentLinkLimitExceededError } from "@cocode/contracts/relay";
 import { ServerConfig } from "@cocode/contracts/server";
 import { RegistryContext } from "@effect/atom-react";
-import { GoTrueClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
+import {
+  AuthRetryableFetchError,
+  GoTrueClient,
+  type AuthChangeEvent,
+  type Session,
+} from "@supabase/supabase-js";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -125,6 +130,7 @@ function setup(input: {
   advertisesApproval: boolean;
   saveOutcomes: Array<SaveOutcome>;
   lockedSettings?: Array<string>;
+  authUnreachable?: boolean;
 }) {
   const stack = new DisposableStack();
   const events: Array<string> = [];
@@ -149,13 +155,15 @@ function setup(input: {
     }),
   );
   stack.use(
-    vi
-      .spyOn(GoTrueClient.prototype, "getSession")
-      .mockImplementation(async () =>
-        currentSession
-          ? { data: { session: currentSession }, error: null }
-          : { data: { session: null }, error: null },
-      ),
+    vi.spyOn(GoTrueClient.prototype, "getSession").mockImplementation(async () => {
+      if (currentSession) return { data: { session: currentSession }, error: null };
+      return input.authUnreachable
+        ? {
+            data: { session: null },
+            error: new AuthRetryableFetchError("Failed to fetch", 0),
+          }
+        : { data: { session: null }, error: null };
+    }),
   );
 
   const realFetch = globalThis.fetch;
@@ -340,11 +348,15 @@ function setup(input: {
     vi.spyOn(relayEnvironmentDiscovery.refresh, "run").mockReturnValue(Effect.void),
   );
 
+  const emitAuthChange = (event: AuthChangeEvent, session: Session | null) =>
+    act(() => authListener?.(event, session));
+
   return {
     events,
     link,
     saveSettings,
     refreshDiscovery,
+    emitAuthChange,
     async renderAfterSignIn() {
       const screen = await render(
         <RegistryContext.Provider value={registry}>
@@ -355,7 +367,7 @@ function setup(input: {
       );
       await vi.waitFor(() => expect(authListener).not.toBeNull());
       currentSession = signedInSession;
-      await act(() => authListener?.("SIGNED_IN", signedInSession));
+      await emitAuthChange("SIGNED_IN", signedInSession);
       return screen;
     },
     [Symbol.dispose]: () => stack.dispose(),
@@ -363,6 +375,16 @@ function setup(input: {
 }
 
 describe("ConnectOnboardingDialog", () => {
+  it("opens after a new sign-in, not when an unconfirmed session comes back", async () => {
+    using fixture = setup({ advertisesApproval: false, saveOutcomes: [], authUnreachable: true });
+    await using _screen = await fixture.renderAfterSignIn();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await fixture.emitAuthChange("SIGNED_OUT", null);
+    await fixture.emitAuthChange("SIGNED_IN", signedInSession);
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+  });
+
   it("[control:auth-connect-onboarding-approval] saves device approval before it publishes, and a failed save publishes nothing", async () => {
     using fixture = setup({ advertisesApproval: true, saveOutcomes: ["failed", "saved"] });
     await using _screen = await fixture.renderAfterSignIn();

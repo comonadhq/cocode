@@ -4,6 +4,8 @@ import type { AgentSessionProjectCandidate } from "@cocode/contracts/agentSessio
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -50,7 +52,12 @@ const state = vi.hoisted(() => {
     refreshScan: vi.fn(),
     waitForProject: vi.fn(),
     cloud: false,
-    auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
+    auth: {
+      isLoaded: true,
+      isSignedIn: false,
+      authConfirmed: true,
+      userId: null as string | null,
+    },
     linkState: null as unknown,
     linkError: null as string | null,
     refreshLinkState: vi.fn(),
@@ -348,7 +355,7 @@ function setup() {
   state.refreshScan.mockReset();
   state.waitForProject.mockReset().mockImplementation(waitForRecordedProject);
   state.cloud = false;
-  state.auth = { isLoaded: true, isSignedIn: false, userId: null };
+  state.auth = { isLoaded: true, isSignedIn: false, authConfirmed: true, userId: null };
   state.linkState = Atom.make<EnvironmentCloudLinkStateResult | null>(null).pipe(Atom.keepAlive);
   state.linkError = null;
   state.refreshLinkState.mockReset();
@@ -646,4 +653,37 @@ it("passes vertical scrolling over the import list on to the Welcome page", asyn
   const list = document.querySelector("fieldset [data-slot=scroll-area-viewport]");
   if (!(list instanceof HTMLElement)) throw new Error("Missing import list");
   expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
+});
+
+it.each([
+  {
+    knows: "that the session is still being read",
+    auth: { isLoaded: false, authConfirmed: false },
+    says: "Checking CoCode Connect…",
+  },
+  {
+    knows: "that the sign-in service did not answer",
+    auth: { isLoaded: true, authConfirmed: false },
+    says: "The sign-in service did not answer.",
+  },
+  {
+    knows: "that the person is signed out",
+    auth: { isLoaded: true, authConfirmed: true },
+    says: "Sign in to CoCode Connect here, then in the app with the same account.",
+  },
+])("tells the phone section $knows", async ({ auth, says }) => {
+  using _now = setup();
+  state.cloud = true;
+  state.auth = { ...auth, isSignedIn: false, userId: null };
+  state.sessions.set(
+    primaryId,
+    Atom.make<SessionResult>(
+      AsyncResult.success(
+        session([AuthOrchestrationOperateScope, AuthRelayReadScope, AuthRelayWriteScope]),
+      ),
+    ).pipe(Atom.keepAlive),
+  );
+  await using _screen = await mountWelcome();
+  await click("Set up");
+  await vi.waitFor(() => expect(pageText()).toContain(says));
 });

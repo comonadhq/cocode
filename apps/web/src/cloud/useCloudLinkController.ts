@@ -54,7 +54,7 @@ function tunnelLimitFromLinkFailure(cause: unknown): number | null {
 
 export function useCloudLinkController(environmentId: EnvironmentId | null) {
   const m = useMessages();
-  const { getToken, isSignedIn } = useAuth();
+  const { getToken } = useAuth();
   const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
@@ -255,7 +255,6 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
   };
 
   return {
-    isSignedIn,
     linkState: cloudLinkState,
     linked,
     linkRevoked,

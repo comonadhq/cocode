@@ -8,9 +8,10 @@ import {
 } from "@cocode/client-runtime/relay";
 import { useMessages } from "gt-react";
 import { CircleUserIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { requestSignInDialog, useAuth } from "../../../auth/AuthProvider";
+import { RecheckSignInButton } from "../../../auth/SignInScreen";
 import { retryCloudAccountActivation } from "../../../cloud/managedAuth";
 import { refreshManagedRelayAccountLists } from "../../../cloud/managedRelayState";
 import { relayEnvironmentDiscovery } from "../../../state/relay";
@@ -29,7 +30,7 @@ import { Spinner } from "../../ui/spinner";
 import { SettingsGroup } from "../SettingsGroup";
 import { SettingsPageContainer, SettingsSection } from "../settingsLayout";
 import { useFocusFallback } from "../sharedContext/useFocusFallback";
-import { ProblemRow, ProfileRow, RetryButton } from "./ProfileRow";
+import { ProblemRow, ProfileRow } from "./ProfileRow";
 import {
   EnvironmentsSection,
   IdentityRow,
@@ -102,7 +103,6 @@ function PageState({ view }: { readonly view: PageView }) {
 function PageAction({ view }: { readonly view: PageView }): ReactNode {
   const m = useMessages();
   const { recheck } = useAuth();
-  const [rechecking, setRechecking] = useState(false);
   switch (view.kind) {
     case "unavailable":
     case "checking":
@@ -110,14 +110,7 @@ function PageAction({ view }: { readonly view: PageView }): ReactNode {
     case "unconfirmed":
       return (
         <EmptyContent>
-          <RetryButton
-            size="sm"
-            busy={rechecking}
-            onRetry={() => {
-              setRechecking(true);
-              void recheck().then(() => setRechecking(false));
-            }}
-          />
+          <RecheckSignInButton recheck={recheck} />
         </EmptyContent>
       );
     case "signed-out":
@@ -244,6 +237,7 @@ function AccountLists({
         onRetry={() => refreshManagedRelayAccountLists(identity.userId, ["environments"])}
       />
       <PhonesSection
+        accountId={identity.userId}
         view={connect}
         onRetry={() => refreshManagedRelayAccountLists(identity.userId, ["phones"])}
       />

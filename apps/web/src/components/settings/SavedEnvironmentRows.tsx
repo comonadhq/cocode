@@ -28,6 +28,7 @@ import {
   localEnvironmentMcpUrl,
   type ConnectionCatalogEntry,
 } from "@cocode/client-runtime/connection";
+import { pageText } from "@cocode/client-runtime/relay";
 import * as Option from "effect/Option";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
@@ -80,7 +81,8 @@ import {
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
-import { requestSignInDialog } from "../../auth/AuthProvider";
+import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
+import { RecheckSignInButton } from "../../auth/SignInScreen";
 import { useOpenRegisteredEnvironments } from "./profile/useOpenRegisteredEnvironments";
 import { SharedContextEnvironmentSummary } from "./sharedContext/SharedContextEnvironmentSummary";
 
@@ -666,8 +668,8 @@ function ConfiguredCloudLinkRow({
   const setting = useSearchableSetting();
   const gt = useGT();
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
+  const { isLoaded, isSignedIn, authConfirmed, recheck } = useAuth();
   const {
-    isSignedIn,
     linkState: cloudLinkState,
     linkRevoked,
     managedTunnelActive,
@@ -713,14 +715,18 @@ function ConfiguredCloudLinkRow({
     managedTunnel: managedTunnelActive,
     publish: !publishAgentActivity,
   });
-  // `isSignedIn` is undefined until auth loads. Signed out, one row shows a
-  // sign-in button instead of its switch; the onboarding dialog that opens after
-  // a fresh sign-in offers both linking and publishing.
-  const signedOut = isSignedIn === false;
-  const signInButton = (
+  // Without a confirmed session, one row shows a button instead of its switch; the
+  // onboarding dialog that opens after a fresh sign-in offers both linking and publishing.
+  const needsSignIn = isLoaded && !isSignedIn;
+  const unconfirmedDetail = authConfirmed
+    ? null
+    : pageText({ kind: "unconfirmed" }, messages).detail;
+  const signInButton = authConfirmed ? (
     <Button size="sm" variant="outline" onClick={requestSignInDialog}>
       <T>Sign in</T>
     </Button>
+  ) : (
+    <RecheckSignInButton recheck={recheck} />
   );
   const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
   // The onboarding dialog keeps this atom mounted from app start, so its revalidate-on-mount never
@@ -821,8 +827,9 @@ function ConfiguredCloudLinkRow({
           description={
             connectDenial !== undefined && !managedTunnelActive
               ? connectDenial
-              : signedOut
-                ? gt`Sign in to make this environment available to your other devices through CoCode Connect.`
+              : needsSignIn
+                ? (unconfirmedDetail ??
+                  gt`Sign in to make this environment available to your other devices through CoCode Connect.`)
                 : linkRevoked
                   ? gt`This environment was removed from CoCode Connect. Turn it on to link it again.`
                   : managedTunnelActive
@@ -838,7 +845,7 @@ function ConfiguredCloudLinkRow({
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
           control={
-            signedOut ? (
+            needsSignIn ? (
               signInButton
             ) : (
               <CloudLinkSwitch
@@ -850,14 +857,14 @@ function ConfiguredCloudLinkRow({
             )
           }
         >
-          {signedOut || connectDenial !== undefined ? null : (
+          {needsSignIn || connectDenial !== undefined ? null : (
             <CoCodeConnectTunnelUsage tunnelLimit={tunnelLimit} />
           )}
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow
           title={setting("cocode-connect").title}
-          description={gt`This environment was removed from CoCode Connect. Run \`cocode connect link\` on the host to link it again.`}
+          description={gt`This environment was removed from CoCode Connect. To link it again, run \`cocode connect link\` on the host. Add \`--publish-only\` to send only agent activity.`}
         />
       ) : (
         <SettingsRow
@@ -865,17 +872,18 @@ function ConfiguredCloudLinkRow({
           description={gt`Run \`cocode connect link\` on the host, then restart CoCode there.`}
         />
       )}
-      {signedOut && showSwitch ? null : (
+      {needsSignIn && showSwitch ? null : (
         <SettingsRow
           title={setting("publish-agent-activity").title}
           description={
-            signedOut
-              ? gt`Sign in to send activity to mobile notifications and Live Activities.`
+            needsSignIn
+              ? (unconfirmedDetail ??
+                gt`Sign in to send activity to mobile notifications and Live Activities.`)
               : gt`Send activity to mobile notifications and Live Activities without CoCode Connect.`
           }
           managed={connectDenial}
           control={
-            signedOut ? (
+            needsSignIn ? (
               signInButton
             ) : (
               <CloudLinkSwitch
@@ -889,7 +897,7 @@ function ConfiguredCloudLinkRow({
           }
         />
       )}
-      {managedTunnelActive && !signedOut ? (
+      {managedTunnelActive && !needsSignIn ? (
         <SettingsRow
           title={setting("hold-webhooks-while-offline").title}
           description={gt`Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: CoCode Connect only forwards requests and stores nothing.`}
