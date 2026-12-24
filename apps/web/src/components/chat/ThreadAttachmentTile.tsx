@@ -129,7 +129,10 @@ function PicturePreview(props: {
         alt=""
         draggable={false}
         decoding="sync"
-        className={cn("size-full", showsWhole ? "object-contain py-1" : "object-cover object-top")}
+        className={cn(
+          "size-full",
+          showsWhole ? "object-contain py-1" : "object-cover object-top-left",
+        )}
         onError={preview.onError}
         onLoad={({ currentTarget }) =>
           setLoadedSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
