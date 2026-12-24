@@ -5,12 +5,15 @@ import {
   EventId,
   MessageId,
   NodeId,
+  ProviderThreadId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts/baseSchemas";
 import type {
+  ChatFileAttachment,
   ChatImageAttachment,
   StoredThreadAttachmentKey,
 } from "@cocode/contracts/chatAttachment";
@@ -18,6 +21,7 @@ import { ComposerContextId } from "@cocode/contracts/composerContext";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
 } from "@cocode/contracts/orchestrationV2";
 import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
@@ -104,11 +108,11 @@ const picture = (threadId: ThreadId, digit: number): ChatImageAttachment => ({
   mimeType: "image/png",
   sizeBytes: 5,
 });
-const keyOf = (file: ChatImageAttachment) => `attachment:${file.id}` as const;
+const keyOf = (file: { readonly id: string }) => `attachment:${file.id}` as const;
 
 const userTurn = (input: {
   readonly run: OrchestrationV2Run;
-  readonly files: ReadonlyArray<ChatImageAttachment>;
+  readonly files: ReadonlyArray<ChatImageAttachment | ChatFileAttachment>;
   readonly text?: string;
 }): ReadonlyArray<OrchestrationV2DomainEvent> => {
   const { run, files, text = "See the files." } = input;
@@ -136,6 +140,31 @@ const userTurn = (input: {
     ),
   ];
 };
+
+const attemptEvent = (
+  run: OrchestrationV2Run,
+  overrides: Partial<OrchestrationV2RunAttempt> = {},
+): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`event:${run.id}:attempt`),
+  type: "run-attempt.created",
+  threadId: run.threadId,
+  runId: run.id,
+  occurredAt: start,
+  payload: {
+    id: RunAttemptId.make(`${run.id}:attempt`),
+    runId: run.id,
+    attemptOrdinal: 1,
+    rootNodeId: NodeId.make(`${run.id}:root`),
+    providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
+    providerThreadId: ProviderThreadId.make(`${run.id}:provider-thread`),
+    providerTurnId: null,
+    reason: "initial",
+    status: "running",
+    startedAt: start,
+    completedAt: null,
+    ...overrides,
+  },
+});
 
 const openThread = Effect.fn("test.openThread")(function* (
   threadId: ThreadId,
@@ -366,6 +395,44 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         assert.deepEqual(
           (yield* thread.projection).messages.map((message) => message.attachments),
           [result === "refused" ? [file] : []],
+        );
+      }),
+  );
+
+  it.effect(
+    "a running turn uses the files that it got from a failed turn, but not the pictures",
+    () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("handed-files");
+        const [image, unsent] = [picture(threadId, 1), picture(threadId, 2)];
+        const recording: ChatFileAttachment = {
+          type: "file",
+          id: picture(threadId, 3).id,
+          name: "recording.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 5,
+        };
+        const failed = makeRun(threadId, RunId.make("handed-files:failed"), start, {
+          status: "failed",
+        });
+        const running = makeRun(threadId, RunId.make("handed-files:running"), start, {
+          ordinal: 2,
+          status: "running",
+        });
+        const thread = yield* openThread(
+          threadId,
+          ...userTurn({ run: failed, files: [image, unsent, recording] }),
+          runEvent("event:handed-files:running", "run.created", running),
+          attemptEvent(running, { replayedAttachmentIds: [image.id, recording.id] }),
+        );
+        const refusal = yield* thread
+          .remove("all", keyOf(image), keyOf(unsent), keyOf(recording))
+          .pipe(Effect.flip);
+        assert.deepEqual("keys" in refusal && refusal.keys, [keyOf(recording)]);
+        yield* thread.remove("pictures", keyOf(image), keyOf(unsent));
+        assert.deepEqual(
+          (yield* thread.projection).messages.map((message) => message.attachments),
+          [[recording]],
         );
       }),
   );

@@ -29,7 +29,7 @@ describe("Spec: Attachment Removal", () => {
   const key = `attachment:${recording.id}` as const;
 
   it.effect(
-    "a starting turn keeps the file of a failed turn, and the next turn starts without it",
+    "a turn that got the file of a failed turn keeps it, and the next turn starts without it",
     () => {
       const t1 = Thread.ref("removed-after-limit");
       return story(
@@ -56,6 +56,8 @@ describe("Spec: Attachment Removal", () => {
         }),
         Story.succeed(claude.startTurn),
         Story.emit(Provider.turnRunning(t1)),
+        Story.when(Thread.removeAttachment(t1, key)),
+        Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
         Story.emit(Provider.turnInterrupted(t1, { promptDropped: true })),
 
         Story.when(Thread.removeAttachment(t1, key)),

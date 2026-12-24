@@ -3155,8 +3155,15 @@ export const layer: Layer.Layer<
         status: "running",
         startedAt: run.startedAt ?? now,
       };
+      const replayedAttachments = [
+        ...(slashCommand ? [] : pendingAttachments(retryHandoff)),
+        ...(unsentResumeMessage?.attachments ?? []),
+      ];
       const runningAttempt: OrchestrationV2RunAttempt = {
         ...attempt,
+        ...(replayedAttachments.length === 0
+          ? {}
+          : { replayedAttachmentIds: replayedAttachments.map((attachment) => attachment.id) }),
         ...(runningProviderThread.nativeThreadRef?.nativeId == null
           ? {}
           : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),

@@ -130,7 +130,18 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
   const [runless] = yield* sql<{ readonly works: number }>`
     SELECT ${worksWithoutRun(sql, sql`${threadId}`)} AS works
   `.pipe(NodeSqliteClient.readOnly);
-  return { runs, worksWithoutRun: runless?.works === 1 };
+  const handedFiles = yield* sql<{ readonly attachment_id: string }>`
+    SELECT file.value AS attachment_id
+    FROM json_each(${encodeIds(runs.filter(isActiveRun).map((run) => run.id))}) AS active
+    CROSS JOIN orchestration_v2_projection_run_attempts AS attempt
+      ON attempt.run_id = active.value,
+      json_each(attempt.payload_json, '$.replayedAttachmentIds') AS file
+  `.pipe(NodeSqliteClient.readOnly);
+  return {
+    runs,
+    worksWithoutRun: runless?.works === 1,
+    handedFiles: new Set(handedFiles.map((file) => file.attachment_id)),
+  };
 });
 
 const becomesAnotherPrompt = (record: AttachmentRecord, keys: Keys) => {
@@ -160,16 +171,26 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   const events: Array<OrchestrationV2DomainEvent> = [];
   const effects: Array<PendingOrchestrationEffectV2> = [];
   const requested = new Set(command.keys);
-  const heldKeys = (record: AttachmentRecord) =>
-    attachmentsOf(record).flatMap(({ key }) => (requested.has(key) ? [key] : []));
+  const heldBy = (record: AttachmentRecord) =>
+    attachmentsOf(record).filter(({ key }) => requested.has(key));
   const records = (yield* readRecords(threadId, requested)).filter(
-    (record) => heldKeys(record).length > 0,
+    (record) => heldBy(record).length > 0,
   );
   if (records.length === 0) return { events, effects };
 
   const work = yield* readWork(threadId);
   const keysInUse = new Set(
-    records.filter((record) => isInUse(record, requested, work)).flatMap(heldKeys),
+    records.flatMap((record) =>
+      (isInUse(record, requested, work)
+        ? heldBy(record)
+        : heldBy(record).filter(
+            ({ kind, asset }) =>
+              kind !== "image" &&
+              asset._tag === "attachment" &&
+              work.handedFiles.has(asset.attachmentId),
+          )
+      ).map(({ key }) => key),
+    ),
   );
   if (keysInUse.size > 0) {
     return yield* new OrchestratorAttachmentInUseError({
@@ -209,7 +230,7 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     );
   }
 
-  const attachmentIds = idsIn(new Set(records.flatMap(heldKeys)), FILE_KEY);
+  const attachmentIds = idsIn(new Set(records.flatMap(heldBy).map(({ key }) => key)), FILE_KEY);
   if (attachmentIds.length > 0 || browserScreenshots.length > 0) {
     effects.push({
       id: `effect:${commandId}:attachment.cleanup`,
