@@ -4573,7 +4573,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       return <ThreadMarkdownImageUnavailable alt={image.alt} />;
     }
     const deleted = deletedScreenshotAt(media.source.resource.path, removedAttachments);
-    if (deleted) return null;
+    if (deleted) return <></>;
     return (
       <ThreadMarkdownImage
         environmentId={media.source.environmentId}
