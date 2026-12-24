@@ -16,6 +16,7 @@ import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadDetailsAttachments } from "./ThreadDetailsAttachments";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -333,6 +334,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 showLineage={visible.lineage}
                 showSideChats={visible.sideChats}
+              />
+            ) : null,
+          attachments:
+            density === "full" && props.isServerThread && !props.draftId && visible.attachments ? (
+              <ThreadDetailsAttachments
+                environmentId={props.environmentId}
+                threadId={props.threadId}
               />
             ) : null,
           sharedContext:

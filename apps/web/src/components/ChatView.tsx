@@ -502,6 +502,7 @@ import {
 } from "./chat/useSystemComposerBanners";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
+import { useAddAttachmentsToChat } from "./chat/threadAttachmentActions";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
 import {
   isCompactCommandMessage,
@@ -2483,6 +2484,7 @@ export default function ChatView(props: ChatViewProps) {
         shells: childSubagentShells,
         childShellsComplete: subagentChildShellsComplete,
       }));
+  const attachmentsSupported = serverConfig?.environment.capabilities.threadAttachments === true;
   // Built only from hook outputs that keep their identity, so the compiler reuses the map and
   // timeline rows skip a render each time this view does.
   let subagentRequests: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
@@ -2936,6 +2938,7 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const {
     activateRightPanelSurfaceStable,
+    addAttachmentsSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
@@ -2976,6 +2979,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
+    attachmentsSurfaceAvailable: attachmentsSupported && isServerThread,
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
@@ -3839,6 +3843,13 @@ export default function ChatView(props: ChatViewProps) {
     supportsAttachmentUploads &&
     !isProviderSubagent &&
     activeThreadRef !== null;
+  const addAttachmentsToChat = useAddAttachmentsToChat({
+    environmentId,
+    routeThreadKey,
+    currentRouteThreadKeyRef,
+    composerRef,
+    enabled: canAttachPreviewFile,
+  });
   const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
     const composer = composerRef.current;
     if (!canAttachPreviewFile || !composer?.acceptsNewAttachments) return false;
@@ -4196,6 +4207,10 @@ export default function ChatView(props: ChatViewProps) {
             : undefined,
       }}
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      attachments={{
+        supported: serverConfig === null || attachmentsSupported,
+        onAddToChat: canAttachPreviewFile ? addAttachmentsToChat : undefined,
+      }}
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
@@ -5072,6 +5087,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          onAddAttachments={attachmentsSupported ? addAttachmentsSurfaceStable : undefined}
+          attachmentsAvailable={isServerThread}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

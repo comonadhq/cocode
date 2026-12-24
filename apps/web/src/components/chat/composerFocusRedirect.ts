@@ -19,6 +19,7 @@ const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
   '[role="application"]',
   '[role="button"]',
   '[role="checkbox"]',
+  '[role="listbox"]',
   '[role="menuitem"]',
   '[role="option"]',
   '[role="radio"]',

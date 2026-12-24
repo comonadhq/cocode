@@ -77,6 +77,7 @@ import {
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  PaperclipIcon,
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
@@ -1879,6 +1880,23 @@ function OpenCommandPaletteDialog(props: {
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+  }
+
+  if (
+    activeThread !== null &&
+    activeThreadServerConfig?.environment.capabilities.threadAttachments === true
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-attachments",
+      searchTerms: ["attachments", "files", "images", "pictures", "screenshots", "panel"],
+      title: gt`Show attachments`,
+      icon: <PaperclipIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "attachments");
       },
     });
   }
