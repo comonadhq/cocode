@@ -4,6 +4,7 @@ import {
   resolveProviderInstanceInitials,
   shouldShowInstanceBadge,
 } from "@cocode/client-runtime/state/provider-instance-display";
+import { describeUnavailableProvider } from "@cocode/client-runtime/provider-status";
 import { msg, type M, mSource } from "gt-react-native";
 
 import type { ProjectId } from "@cocode/contracts/baseSchemas";
@@ -13,8 +14,13 @@ import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import { isProviderDriverKind } from "@cocode/contracts/providerInstance";
 import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import type { ServerConfig as CoCodeServerConfig } from "@cocode/contracts/server";
-import { resolveReportedProviderEnabled } from "@cocode/contracts/settings";
+import {
+  resolveReportedProviderEnabled,
+  type ServerSettings,
+  type ServerSettingsPatch,
+} from "@cocode/contracts/settings";
 import { normalizeSelectionOptions } from "@cocode/shared/model";
+import { foldSearchText } from "@cocode/shared/path";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@cocode/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@cocode/client-runtime/state/unstarted-thread-model";
@@ -67,6 +73,47 @@ export type ProviderGroup = {
   readonly updateRequired?: ProviderUpdateRequired;
   readonly subProviders?: ModelOption["providerSubProviders"];
 };
+
+export type UnavailableProvider = Pick<
+  ModelOption,
+  "providerKey" | "providerLabel" | "providerDriver" | "providerIconUrl" | "providerBadge"
+> & { readonly reason: string | undefined };
+
+type ModelPreferences = ServerSettings["providerModelPreferences"] | undefined;
+
+export type ModelVisibilityChoice = {
+  readonly hidden: boolean;
+  readonly madeOn: ModelPreferences;
+};
+
+export function modelVisibilityRows(input: {
+  readonly models: CoCodeServerConfig["providers"][number]["models"];
+  readonly instanceId: ModelSelection["instanceId"];
+  readonly preferences: ModelPreferences;
+  readonly choices: ReadonlyMap<string, ModelVisibilityChoice>;
+  readonly query: string;
+}) {
+  const savedHidden = new Set(input.preferences?.[input.instanceId]?.hiddenModels);
+  const needle = foldSearchText(input.query.trim());
+  return input.models
+    .filter((model) =>
+      foldSearchText(`${model.name} ${model.slug} ${model.subProvider ?? ""}`).includes(needle),
+    )
+    .map((model) => {
+      const choice = input.choices.get(model.slug);
+      const hidden =
+        choice && choice.madeOn === input.preferences ? choice.hidden : savedHidden.has(model.slug);
+      return { model, shown: model.isCustom || !hidden };
+    });
+}
+
+export function modelVisibilityPatch(
+  provider: ModelSelection["instanceId"],
+  model: string,
+  hidden: boolean,
+): ServerSettingsPatch {
+  return { setModelsHidden: [{ provider, model, hidden }] };
+}
 
 function providerDisplayLabel(provider: {
   readonly displayName?: string | undefined;
@@ -404,24 +451,23 @@ export function buildModelOptions(
   return options;
 }
 
-function computeModelOptions(
+function lockedProviderMatcher(
   config: CoCodeServerConfig | null | undefined,
-  fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
-  projectId: ProjectId | null,
-  includeHidden: boolean,
-): ReadonlyArray<ModelOption> {
-  const options = new Map<string, ModelOption>();
+) {
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
   );
-  const matchesLockedProvider = (provider: CoCodeServerConfig["providers"][number]) => {
+  return (provider: CoCodeServerConfig["providers"][number]) => {
     if (providerInstanceId === undefined || provider.instanceId === providerInstanceId) return true;
     if (!lockedProvider || provider.driver !== lockedProvider.driver) return false;
     const groupKey = lockedProvider.continuation?.groupKey;
     if (groupKey) return provider.continuation?.groupKey === groupKey;
     return provider.driver !== "antigravity";
   };
+}
+
+function providerBadgeResolver(config: CoCodeServerConfig | null | undefined) {
   const registryAgentId = (instanceId: ModelSelection["instanceId"]) => {
     const configValue = config?.settings?.providerInstances[instanceId]?.config;
     if (configValue === null || typeof configValue !== "object") return undefined;
@@ -439,7 +485,7 @@ function computeModelOptions(
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
   }));
-  const providerBadgeFor = (instanceId: ModelSelection["instanceId"]) => {
+  return (instanceId: ModelSelection["instanceId"]) => {
     const snapshot = config?.providers.find((provider) => provider.instanceId === instanceId);
     const instance = config?.settings?.providerInstances[instanceId];
     const driver = snapshot?.driver ?? instance?.driver;
@@ -465,6 +511,52 @@ function computeModelOptions(
       initials: resolveProviderInstanceInitials(entry, badgeEntries),
     };
   };
+}
+
+export function unavailableProviders(
+  config: CoCodeServerConfig | null | undefined,
+  providerInstanceId: ModelSelection["instanceId"] | undefined,
+  projectId: ProjectId | null,
+  m: M = mSource,
+): ReadonlyArray<UnavailableProvider> {
+  if (!config) return [];
+  const offered = new Set(
+    buildModelOptions(config, null, providerInstanceId, projectId).map(
+      (option) => option.providerKey,
+    ),
+  );
+  const matchesLockedProvider = lockedProviderMatcher(config, providerInstanceId);
+  const providerBadgeFor = providerBadgeResolver(config);
+  return config.providers
+    .filter(
+      (provider) =>
+        matchesLockedProvider(provider) &&
+        isProviderEnabledForProject(config, provider, projectId) &&
+        !offered.has(provider.instanceId),
+    )
+    .map((provider) => {
+      const providerLabel = resolveProviderInstanceDisplayName(provider);
+      return {
+        providerKey: provider.instanceId,
+        providerLabel,
+        providerDriver: provider.driver,
+        providerIconUrl: provider.iconUrl,
+        providerBadge: providerBadgeFor(provider.instanceId),
+        reason: describeUnavailableProvider({ ...provider, enabled: true }, providerLabel, m),
+      };
+    });
+}
+
+function computeModelOptions(
+  config: CoCodeServerConfig | null | undefined,
+  fallbackModelSelection: ModelSelection | null,
+  providerInstanceId: ModelSelection["instanceId"] | undefined,
+  projectId: ProjectId | null,
+  includeHidden: boolean,
+): ReadonlyArray<ModelOption> {
+  const options = new Map<string, ModelOption>();
+  const matchesLockedProvider = lockedProviderMatcher(config, providerInstanceId);
+  const providerBadgeFor = providerBadgeResolver(config);
 
   for (const provider of config?.providers ?? []) {
     if (

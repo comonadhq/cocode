@@ -115,6 +115,7 @@ import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsCl
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsProviderEnvironmentsRouteScreen } from "./features/settings/SettingsProviderEnvironmentsRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
+import { SettingsProviderModelsRouteScreen } from "./features/settings/SettingsProviderModelsRouteScreen";
 import { SettingsProviderRouteScreen } from "./features/settings/SettingsProviderRouteScreen";
 import { AccountRouteScreen, AccountSheetHost } from "./features/layout/account-presentation";
 import { SettingsConnectDevicesRouteScreen } from "./features/settings/SettingsConnectDevicesRouteScreen";
@@ -210,6 +211,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProviderAccounts: msg("Providers"),
   SettingsProviderEnvironments: msg("Account"),
   SettingsProvider: msg({ context: "settings page of one coding agent provider" })`Provider`,
+  SettingsProviderModels: msg("Models"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
@@ -360,6 +362,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProvider: createNativeStackScreen({
     screen: SettingsProviderRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderModels: createNativeStackScreen({
+    screen: SettingsProviderModelsRouteScreen,
     options: settingsPage(),
   }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({

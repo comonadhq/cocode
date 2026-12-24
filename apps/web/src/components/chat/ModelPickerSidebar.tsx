@@ -1,4 +1,5 @@
 import { Toolbar } from "@base-ui/react/toolbar";
+import { describeUnavailableProvider } from "@cocode/client-runtime/provider-status";
 import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
@@ -12,37 +13,6 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-
-function describeUnavailableInstance(
-  entry: ProviderInstanceEntry,
-  resolve: MessageResolver,
-): string {
-  const label = entry.displayName;
-  // An unavailable instance (a driver this build lacks or the policy leaves out) says why instead.
-  if ((!entry.enabled && entry.isAvailable) || entry.status === "disabled") {
-    return resolve(msg`${{ label }}: Disabled in settings.`);
-  }
-  if (entry.status === "ready" && entry.isAvailable) {
-    return label;
-  }
-  const message = entry.snapshot.message?.trim();
-  if (message) {
-    return resolve(
-      entry.status === "error"
-        ? msg`${{ label }}: Unavailable. ${{ message }}`
-        : entry.status === "warning"
-          ? msg`${{ label }}: Limited. ${{ message }}`
-          : msg`${{ label }}: Not ready. ${{ message }}`,
-    );
-  }
-  return resolve(
-    entry.status === "error"
-      ? msg`${{ label }}: Unavailable.`
-      : entry.status === "warning"
-        ? msg`${{ label }}: Limited.`
-        : msg`${{ label }}: Not ready.`,
-  );
-}
 
 const PICKER_TOOLTIP_SIDE = "left" as const;
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
@@ -69,7 +39,11 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
   const tooltip = isUnavailable
-    ? describeUnavailableInstance(props.entry, props.messageResolver)
+    ? (describeUnavailableProvider(
+        { ...props.entry.snapshot, enabled: props.entry.enabled, status: props.entry.status },
+        props.entry.displayName,
+        props.messageResolver,
+      ) ?? props.entry.displayName)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
       : props.entry.displayName;
