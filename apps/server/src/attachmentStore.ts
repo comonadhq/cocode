@@ -131,6 +131,7 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   return match[1]?.toLowerCase() ?? null;
 }
 
+/** Long thread ids share a segment, so this does not prove that the thread holds the file. */
 export function isThreadAttachmentId(threadId: string, attachmentId: string): boolean {
   const segment = toSafeThreadAttachmentSegment(threadId);
   return segment !== null && parseThreadSegmentFromAttachmentId(attachmentId) === segment;
@@ -243,9 +244,6 @@ export function planAttachmentClaim(input: {
 
   if (!toSafeThreadAttachmentSegment(input.threadId)) {
     return { ok: false, reason: "invalid thread id" };
-  }
-  if (isThreadAttachmentId(input.threadId, input.attachmentId)) {
-    return { ok: false, reason: "attachment already belongs to this thread" };
   }
 
   const currentPath = resolveAttachmentPathById({

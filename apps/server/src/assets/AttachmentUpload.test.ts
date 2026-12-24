@@ -104,6 +104,7 @@ describe("AttachmentUpload", () => {
         expect(yield* fileSystem.readFileString(sidecar)).toContain("Violet crates: 19");
         const claimed = yield* claimAttachments({
           threadId: "document-thread",
+          foreignIds: [],
           attachments: [
             {
               type: "file",

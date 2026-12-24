@@ -15,7 +15,8 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@cocode/contracts/baseSchemas";
-import { ChatAttachmentId, type ChatAttachment } from "@cocode/contracts/chatAttachment";
+import { ChatAttachmentId } from "@cocode/contracts/chatAttachment";
+import { OrchestrationMessageContext } from "@cocode/contracts/composerContext";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ServerCommand,
@@ -24,6 +25,7 @@ import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import {
   createAttachmentId,
@@ -52,6 +54,8 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const dispatchCommand = (command: OrchestrationV2Command, sender = { managesProviders: true }) =>
   ThreadMessageIntake.dispatchCommand(command, sender);
+
+const decodeMessageContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
 
 const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
   prefix: "cocode-question-intake-",
@@ -135,23 +139,89 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+const fileOfFirstThread = {
+  type: "image" as const,
+  id: ChatAttachmentId.make("thread-first-00000000-0000-4000-8000-000000000001"),
+  name: "screen.png",
+  mimeType: "image/png",
+  sizeBytes: 3,
+};
+const storedFile = Effect.gen(function* () {
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const pathOf = (id: string | undefined) => NodePath.join(attachmentsDir, `${id}.png`);
+  NodeFS.writeFileSync(pathOf(fileOfFirstThread.id), new Uint8Array([1, 2, 3]));
+  return pathOf;
+});
+
+it.effect("an answer takes its own copy of a file from another thread", () =>
+  Effect.gen(function* () {
+    const pathOf = yield* storedFile;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread-second");
+    const captured: Array<OrchestrationV2ServerCommand> = [];
+    yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [threadCreatedEvent("intake:copy:thread", makeThread(threadId, now), now)],
+      });
+      yield* dispatchCommand({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-with-foreign-file"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-1"),
+        answers: {},
+        attachmentsByQuestionId: { q: [fileOfFirstThread] },
+      }).pipe(Effect.result);
+    }).pipe(Effect.provide(makeIntakeRuntime(captured)));
+
+    const files = captured.flatMap((command) =>
+      command.type === "runtime-request.respond" ? (command.attachmentsByQuestionId?.q ?? []) : [],
+    );
+    expect(files).toEqual([{ ...fileOfFirstThread, id: expect.stringMatching(/^thread-second-/) }]);
+    expect(NodeFS.readFileSync(pathOf(files[0]?.id))).toEqual(Buffer.from([1, 2, 3]));
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("refuses a message when the file of the other thread is gone", () =>
+  Effect.gen(function* () {
+    const pathOf = yield* storedFile;
+    NodeFS.rmSync(pathOf(fileOfFirstThread.id));
+    const captured: Array<OrchestrationV2ServerCommand> = [];
+    const refused = yield* dispatchCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make("message-with-gone-file"),
+      threadId: ThreadId.make("thread-second"),
+      messageId: MessageId.make("message-with-gone-file"),
+      text: "See the file.",
+      attachments: [fileOfFirstThread],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip, Effect.provide(makeIntakeRuntime(captured)));
+    expect(refused).toMatchObject({
+      _tag: "AttachmentClaimError",
+      message: "Attachment 'screen.png' cannot be sent: attachment not found (removed or expired).",
+    });
+    expect(captured).toEqual([]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
 it.effect("launches a thread with its own copy of a file from another thread", () =>
   Effect.gen(function* () {
-    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-    const file = {
-      type: "image" as const,
-      id: ChatAttachmentId.make("thread-first-00000000-0000-4000-8000-000000000001"),
-      name: "screen.png",
-      mimeType: "image/png",
-      sizeBytes: 3,
+    const pathOf = yield* storedFile;
+    const imageContext = {
+      kind: "image",
+      version: 1,
+      contextId: "context-1",
+      label: "screen.png",
+      attachmentId: fileOfFirstThread.id,
+      name: fileOfFirstThread.name,
+      mimeType: fileOfFirstThread.mimeType,
+      sizeBytes: fileOfFirstThread.sizeBytes,
     };
-    NodeFS.writeFileSync(
-      NodePath.join(attachmentsDir, `${file.id}.png`),
-      new Uint8Array([1, 2, 3]),
-    );
     const projectId = ProjectId.make("project-launch");
     const commandId = CommandId.make("launch-with-file");
-    const launched: Array<ChatAttachment> = [];
+    const launched: Array<ThreadLaunchService.ThreadLaunchInitialMessage | undefined> = [];
     const stopAfterIntake = new ThreadLaunchService.ThreadLaunchError({
       operation: "release-run",
       commandId,
@@ -160,7 +230,7 @@ it.effect("launches a thread with its own copy of a file from another thread", (
     });
     const launches = ThreadLaunchService.ThreadLaunchService.of({
       launch: (input) => {
-        launched.push(...(input.initialMessage?.attachments ?? []));
+        launched.push(input.initialMessage);
         return Effect.fail(stopAfterIntake);
       },
       retryPreparation: () => Effect.die("The launch does not retry"),
@@ -179,16 +249,28 @@ it.effect("launches a thread with its own copy of a file from another thread", (
       runtimeMode: "full-access",
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
-      initialMessage: { text: "See the file.", attachments: [file] },
+      initialMessage: {
+        text: "See the file.",
+        attachments: [fileOfFirstThread],
+        context: decodeMessageContext({ version: 1, records: [imageContext] }),
+      },
       createdBy: "user",
       creationSource: "web",
-    }).pipe(Effect.provideService(ThreadLaunchService.ThreadLaunchService, launches), Effect.flip);
-
-    NodeFS.rmSync(NodePath.join(attachmentsDir, `${file.id}.png`));
-    expect(launched).toEqual([{ ...file, id: expect.stringMatching(/^thread-second-/) }]);
-    expect(NodeFS.readFileSync(NodePath.join(attachmentsDir, `${launched[0]?.id}.png`))).toEqual(
-      Buffer.from([1, 2, 3]),
+    }).pipe(
+      Effect.provideService(ThreadLaunchService.ThreadLaunchService, launches),
+      Effect.provide(makeIntakeRuntime([])),
+      Effect.flip,
     );
+
+    const copiedId = launched[0]?.attachments[0]?.id;
+    expect(copiedId).toMatch(/^thread-second-/);
+    expect(launched).toMatchObject([
+      {
+        attachments: [{ ...fileOfFirstThread, id: copiedId }],
+        context: { records: [{ ...imageContext, attachmentId: copiedId }] },
+      },
+    ]);
+    expect(NodeFS.readFileSync(pathOf(copiedId))).toEqual(Buffer.from([1, 2, 3]));
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 

@@ -57,6 +57,7 @@ describe("AttachmentClaims", () => {
 
       const claimed = yield* claimAttachments({
         threadId: "thread-claims-1",
+        foreignIds: [],
         attachments: [pending],
       });
 
@@ -86,6 +87,7 @@ describe("AttachmentClaims", () => {
 
       const claimed = yield* claimAttachments({
         threadId: "thread-claims-docx",
+        foreignIds: [],
         attachments: [
           {
             type: "file",
@@ -120,6 +122,7 @@ describe("AttachmentClaims", () => {
       const result = yield* Effect.exit(
         claimAttachments({
           threadId: "thread-claims-4",
+          foreignIds: [],
           attachments: [good, mismatched],
         }),
       );

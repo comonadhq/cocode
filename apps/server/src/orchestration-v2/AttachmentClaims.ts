@@ -10,7 +10,6 @@ import { isSvgAttachment } from "@cocode/shared/image";
 
 import { attachmentStoragePaths, extractedTextPath } from "../attachmentPaths.ts";
 import {
-  isThreadAttachmentId,
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
   planAttachmentClaim,
@@ -63,6 +62,7 @@ export const releaseClaimedAttachments = Effect.fn("AttachmentClaims.releaseClai
 export const claimAttachments = Effect.fn("AttachmentClaims.claimAttachments")(function* (input: {
   readonly threadId: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly foreignIds: ReadonlyArray<string>;
 }) {
   yield* validateAttachmentLimits(input.attachments);
   if (
@@ -80,7 +80,9 @@ export const claimAttachments = Effect.fn("AttachmentClaims.claimAttachments")(f
     input.attachments,
     (attachment) =>
       Effect.gen(function* () {
-        if (isThreadAttachmentId(input.threadId, attachment.id)) return attachment;
+        if (!attachmentIsPendingUpload(attachment) && !input.foreignIds.includes(attachment.id)) {
+          return attachment;
+        }
         const claim = planAttachmentClaim({
           attachmentsDir: serverConfig.attachmentsDir,
           threadId: input.threadId,
