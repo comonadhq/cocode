@@ -4431,6 +4431,7 @@ describe("project memory in a thread", () => {
       "Always run a **database migration** after a schema change.",
       "Always run a database migration after a schema change.",
     ],
+    ["password: a", "Read [a guide](https://example.test/b) now.", "Read a guide now."],
     [
       "password=test",
       "Run the *tests* before you push the latest build.",
@@ -4459,12 +4460,24 @@ describe("project memory in a thread", () => {
     ["hunter2!?", "hunter2!? for", "********* for"],
     ["hunter2!?", "Use password=hunter2!? for", "Use password=********* for"],
     ["hunter2!?", "hunter2!? for the test server.", "********* for the test server."],
-    ["abcd", "abcd for", "**** for"],
-    ["correcthorse", "correcthorse for the test server.", "************ for the test server."],
+    ["abcd", "abcd for the test server.", "**** for the test server."],
+    ["correcthorse", "horse for the test server.", "***** for the test server."],
+    [
+      "abcd",
+      "abcd for the test server. Never share it, not even once",
+      "**** for the test server. Never share it, not even once",
+    ],
+    ["correcthorse", "horse for a server that I renamed", "***** for a server that I renamed"],
+    [
+      "correcthorse",
+      "It is correcthorse on a renamed server",
+      "It is ************ on a renamed server",
+    ],
+    ["correct9horse", "It is correct9h on a renamed server", "It is ********* on a renamed server"],
   ])(
     "hides the credential %s in the rendered selection %s [control:sc-memory-rendered-credential]",
     (credential, selection, expected) => {
-      const text = `Use \`password=${credential}\` for [the test](https://example.test) server.`;
+      const text = `1. Use \`password=${credential}\` for [the test](https://example.test/a) server.\n2. Never share it, not even&nbsp;once.`;
       expect(Page.rememberProjectMemory(thread, text, selection).statement).toBe(expected);
     },
   );

@@ -8,6 +8,11 @@ const lettersOf = (text: string): Letters => {
   return { text: at.map((index) => text[index]).join(""), at };
 };
 
+const notRendered =
+  /!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)|\]\([^)\n]{0,2000}\)|&#?\w{1,32};|^[ \t]*\d{1,9}[.)][ \t]/gm;
+const renderedLettersOf = (message: string): Letters =>
+  lettersOf(message.replace(notRendered, (markup) => " ".repeat(markup.length)));
+
 const occurrences = (text: string, part: string): ReadonlyArray<number> => {
   const found: number[] = [];
   for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) found.push(at);
@@ -58,19 +63,23 @@ const hideKnownWords = (text: string, masked: string, selected: string): string 
     text.slice(index, index + stars.length).split(/\s+/),
   )
     .flat()
-    .filter((hidden) => hidden.length >= 6);
-  return selected.replace(/\S+/g, (word) => {
-    const known = hiddenWords.find((hidden) => word.includes(hidden));
+    .filter((hidden) => hidden !== "");
+  return selected.replace(/\S+/g, (word, offset: number) => {
+    const known = hiddenWords.find(
+      (hidden) => word === hidden || (hidden.length >= 4 && word.includes(hidden)),
+    );
     if (known !== undefined) return word.replaceAll(known, "*".repeat(known.length));
+    const isAtEdge = offset === 0 || offset + word.length === selected.length;
     const isCutCredential =
-      word.length >= 8 && /\d/.test(word) && hiddenWords.some((hidden) => hidden.includes(word));
+      (isAtEdge || (word.length >= 8 && /\d/.test(word))) &&
+      hiddenWords.some((hidden) => hidden.includes(word));
     return isCutCredential ? "*".repeat(word.length) : word;
   });
 };
 
 /** Hides in a rendered selection what the masked message hides, and nothing else. */
 export function hideMaskedParts(text: string, masked: string, selected: string): string {
-  const raw = lettersOf(text);
+  const raw = renderedLettersOf(text);
   return (
     hideWhereFound(text, masked, selected, raw) ??
     selected
