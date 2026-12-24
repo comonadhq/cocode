@@ -1,7 +1,6 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
-  deregisterManagedRelayEnvironment,
   HOST_REQUEST_MUTE_MS,
   hostRequestNotice,
   hostRequestPollMs,
@@ -50,7 +49,7 @@ const managedRelayAtomRuntime = Atom.runtime(
 );
 
 const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime, {
-  onHostLinked: (registry) =>
+  refreshDiscovery: (registry) =>
     void runAtomCommand(registry, relayEnvironmentDiscovery.refreshAfterMutation, undefined),
 });
 
@@ -66,7 +65,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
       key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
         input.accountId,
     },
-    execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
+    execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),
   },
 );
 

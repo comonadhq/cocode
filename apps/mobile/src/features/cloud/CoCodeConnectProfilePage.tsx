@@ -19,7 +19,6 @@ import { Menu } from "../../components/ui/Menu";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { HostRequestsSection } from "./HostRequestsSection";
 import {
@@ -73,17 +72,9 @@ export function CoCodeConnectProfilePage() {
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
     reportFailure: false,
   });
-  const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refreshAfterMutation, {
-    reportFailure: false,
-  });
   const [deregisteringEnvironmentId, setDeregisteringEnvironmentId] =
     useState<EnvironmentId | null>(null);
   const mutationPendingRef = useRef(false);
-  // Hide cached rows by linkedAt until refresh; re-linking changes linkedAt and restores visibility.
-  const [removedEnvironments, setRemovedEnvironments] = useState<{
-    readonly accountId: string | null;
-    readonly linkedAtById: ReadonlyMap<EnvironmentId, string>;
-  }>({ accountId: null, linkedAtById: new Map() });
 
   const handleDeregister = async (environment: RelayClientEnvironmentRecord) => {
     const accountId = environmentsState.accountId;
@@ -98,17 +89,7 @@ export function CoCodeConnectProfilePage() {
     mutationPendingRef.current = false;
     setDeregisteringEnvironmentId(null);
 
-    if (result._tag === "Success") {
-      setRemovedEnvironments((current) => {
-        const linkedAtById = new Map(current.accountId === accountId ? current.linkedAtById : []);
-        linkedAtById.set(environment.environmentId, environment.linkedAt);
-        return { accountId, linkedAtById };
-      });
-      environmentsState.refresh();
-      void refreshRelayEnvironments();
-      return;
-    }
-    if (isAtomCommandInterrupted(result)) return;
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
 
     const cause = squashAtomCommandFailure(result);
     const message =
@@ -141,14 +122,7 @@ Trace ID: ${{ traceId }}`
     );
   };
 
-  const removedEnvironmentLinkedAt =
-    removedEnvironments.accountId === environmentsState.accountId
-      ? removedEnvironments.linkedAtById
-      : new Map<EnvironmentId, string>();
-  const environments = (environmentsState.data ?? []).filter(
-    (environment) =>
-      removedEnvironmentLinkedAt.get(environment.environmentId) !== environment.linkedAt,
-  );
+  const environments = environmentsState.data ?? [];
   const isInitialLoad =
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
   const errorTraceId = environmentsState.errorTraceId;

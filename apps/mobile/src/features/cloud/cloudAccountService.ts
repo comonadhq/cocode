@@ -1,4 +1,5 @@
 import {
+  cloudAccountStateAtom,
   createCloudAccountService,
   type CloudAccountSource,
   ManagedRelay,
@@ -109,6 +110,7 @@ export const cloudAccountService = createCloudAccountService<SupabaseAccountSour
     releaseAgentAwarenessRelayTokenProvider();
     setManagedRelaySession(appAtomRegistry, null);
   },
+  onStateChange: (state) => appAtomRegistry.set(cloudAccountStateAtom, state),
   // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
   cleanUp: ({ source, accountId, wasActive }) => cleanUpCloudAccount(source, accountId, wasActive),

@@ -225,17 +225,6 @@ function requireSessionClerkToken(
   return readSessionClerkToken(session);
 }
 
-export const deregisterManagedRelayEnvironment = Effect.fn(
-  "clientRuntime.managedRelaySession.deregisterEnvironment",
-)(function* (
-  registry: AtomRegistry.AtomRegistry,
-  input: { readonly accountId: string; readonly environmentId: EnvironmentId },
-) {
-  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "deregister");
-  const relay = yield* ManagedRelay.ManagedRelayClient;
-  yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
-});
-
 export type HostRequestDecision = "approve" | "reject";
 
 /**
@@ -319,8 +308,8 @@ export function createManagedRelayQueryManager(
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly onQueryEvent?: (event: ManagedRelayQueryEvent) => void;
-    /** Refresh discovery when a machine may have joined. */
-    readonly onHostLinked?: (registry: AtomRegistry.AtomRegistry) => void;
+    /** Runs when a machine may have joined the account and after one left it. */
+    readonly refreshDiscovery?: (registry: AtomRegistry.AtomRegistry) => void;
   },
 ) {
   const staleTime = options?.staleTimeMs ?? DEFAULT_STALE_TIME_MS;
@@ -349,8 +338,16 @@ export function createManagedRelayQueryManager(
     );
   });
 
-  const environmentsAtom = Atom.family((accountId: string) =>
-    runtime
+  const unlinkedEnvironmentsAtom = Atom.family((accountId: string) =>
+    Atom.make<ReadonlyArray<EnvironmentId>>([]).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`managed-relay:unlinked-environments:${accountId}`),
+    ),
+  );
+
+  const environmentsAtom = Atom.family((accountId: string) => {
+    const unlinkedAtom = unlinkedEnvironmentsAtom(accountId);
+    return runtime
       .atom((get) =>
         Effect.gen(function* () {
           const base = { operation: "environments" as const, accountId };
@@ -359,18 +356,50 @@ export function createManagedRelayQueryManager(
             requireClerkToken(get, accountId),
           );
           const relay = yield* ManagedRelay.ManagedRelayClient;
-          return yield* observe(
+          const unlinksBeforeRead = get.once(unlinkedAtom).length;
+          const environments = yield* observe(
             { ...base, stage: "relay-request" },
             relay.listEnvironments({ clerkToken }),
           );
+          return { environments, unlinksBeforeRead };
         }).pipe(logListingFailure("environment")),
       )
       .pipe(
+        Atom.transform((get, listAtom) => {
+          const unlinked = get(unlinkedAtom);
+          return AsyncResult.map(get(listAtom), ({ environments, unlinksBeforeRead }) => {
+            if (unlinksBeforeRead === unlinked.length) return environments;
+            const unlinkedSinceRead = new Set(unlinked.slice(unlinksBeforeRead));
+            return environments.filter(
+              ({ environmentId }) => !unlinkedSinceRead.has(environmentId),
+            );
+          });
+        }),
         Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.setIdleTTL(idleTtl),
         Atom.withLabel(`managed-relay:environments:${accountId}`),
+      );
+  });
+
+  const deregisterEnvironment = Effect.fn(
+    "clientRuntime.managedRelaySession.deregisterEnvironment",
+  )(function* (
+    registry: AtomRegistry.AtomRegistry,
+    input: { readonly accountId: string; readonly environmentId: EnvironmentId },
+  ) {
+    const { accountId, environmentId } = input;
+    const clerkToken = yield* requireSessionClerkToken(registry, accountId, "deregister");
+    const relay = yield* ManagedRelay.ManagedRelayClient;
+    yield* relay.unlinkEnvironment({ clerkToken, environmentId }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          registry.update(unlinkedEnvironmentsAtom(accountId), (ids) => [...ids, environmentId]),
+        ),
       ),
-  );
+      Effect.ensuring(Effect.sync(() => registry.refresh(environmentsAtom(accountId)))),
+    );
+    options?.refreshDiscovery?.(registry);
+  });
 
   const devicesAtom = Atom.family((accountId: string) =>
     runtime
@@ -432,7 +461,7 @@ export function createManagedRelayQueryManager(
               }
             }
             get.registry.refresh(environments);
-            options?.onHostLinked?.(get.registry);
+            options?.refreshDiscovery?.(get.registry);
           }
           return requests;
         }).pipe(logListingFailure("host request")),
@@ -481,6 +510,7 @@ export function createManagedRelayQueryManager(
 
   return {
     environmentsAtom,
+    deregisterEnvironment,
     devicesAtom,
     hostRequestListAtom,
     hostRequestsAtom: Atom.family((accountId: string) =>

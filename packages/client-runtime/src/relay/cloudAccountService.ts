@@ -1,3 +1,5 @@
+import * as Atom from "effect/reactivity/Atom";
+
 import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
 
 /**
@@ -90,6 +92,8 @@ export interface CloudAccountHandlers<S extends CloudAccountSource> {
   readonly onSignOutTransition?: () => void;
   /** Releases credentials when the service stops observing a Clerk instance. */
   readonly detach: () => void;
+  /** Runs on every state change. Each client writes the state to `cloudAccountStateAtom`. */
+  readonly onStateChange: (state: CloudAccountState) => void;
 }
 
 export type CloudAccountState =
@@ -109,6 +113,13 @@ export type CloudAccountState =
       readonly wasActive: boolean;
     };
 
+const unobserved: CloudAccountState = { _tag: "Unobserved" };
+
+export const cloudAccountStateAtom = Atom.make<CloudAccountState>(unobserved).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("cloud-account:state"),
+);
+
 export interface CloudAccountService<S extends CloudAccountSource> {
   /**
    * Observes `source` until the returned function runs. Attaching while another
@@ -116,16 +127,23 @@ export interface CloudAccountService<S extends CloudAccountSource> {
    */
   readonly attach: (source: S) => () => void;
   readonly getState: () => CloudAccountState;
+  /** Runs the failed activation again. Does nothing in any other state. */
+  readonly retry: () => void;
 }
 
 export function createCloudAccountService<S extends CloudAccountSource>(
   handlers: CloudAccountHandlers<S>,
 ): CloudAccountService<S> {
   let attached: { readonly source: S; readonly unsubscribe: () => void } | null = null;
-  let state: CloudAccountState = { _tag: "Unobserved" };
+  let state: CloudAccountState = unobserved;
   // Bumped on every account change so a superseded activation never applies.
   let generation = 0;
   let tail: Promise<void> = Promise.resolve();
+
+  const changeState = (next: CloudAccountState) => {
+    state = next;
+    handlers.onStateChange(next);
+  };
 
   const enqueue = (label: string, operation: () => Promise<void>) => {
     const run = tail.then(operation, operation);
@@ -150,7 +168,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
   const activate = (source: S, step: CloudAccountSignIn, wasActive: boolean) => {
     const activation = generation;
     const isCurrent = () => activation === generation;
-    state = { _tag: "Activating", accountId: step.accountId };
+    changeState({ _tag: "Activating", accountId: step.accountId });
     if (step.switchFromAccountId !== null) handlers.deactivate();
     enqueue("cloud account activation", async () => {
       try {
@@ -160,11 +178,13 @@ export function createCloudAccountService<S extends CloudAccountSource>(
         if (!isCurrent()) return;
         await handlers.prepare?.({ source, accountId: step.accountId, isCurrent });
       } catch (error) {
-        if (isCurrent()) state = { _tag: "Failed", accountId: step.accountId, step, wasActive };
+        if (isCurrent()) {
+          changeState({ _tag: "Failed", accountId: step.accountId, step, wasActive });
+        }
         throw error;
       }
       if (!isCurrent()) return;
-      state = { _tag: "Active", accountId: step.accountId };
+      changeState({ _tag: "Active", accountId: step.accountId });
       handlers.activate({
         source,
         accountId: step.accountId,
@@ -173,11 +193,16 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     });
   };
 
+  const retry = () => {
+    if (attached === null || state._tag !== "Failed") return;
+    generation += 1;
+    activate(attached.source, state.step, state.wasActive);
+  };
+
   const observe = (source: S, next: string | null) => {
     const previousState = state;
     if (previousState._tag === "Failed" && previousState.accountId === next) {
-      generation += 1;
-      activate(source, previousState.step, previousState.wasActive);
+      retry();
       return;
     }
     const step = planCloudAccountStep(observedAccount(), next);
@@ -186,7 +211,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     const wasActive = previousState._tag === "Active";
 
     if (step._tag === "SignOut") {
-      state = { _tag: "SignedOut" };
+      changeState({ _tag: "SignedOut" });
       if (step.isAccountTransition) handlers.onSignOutTransition?.();
       handlers.deactivate();
       enqueue("cloud account cleanup", () =>
@@ -203,7 +228,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     attached.unsubscribe();
     attached = null;
     generation += 1;
-    state = { _tag: "Unobserved" };
+    changeState(unobserved);
     handlers.detach();
   };
 
@@ -235,5 +260,6 @@ export function createCloudAccountService<S extends CloudAccountSource>(
       };
     },
     getState: () => state,
+    retry,
   };
 }

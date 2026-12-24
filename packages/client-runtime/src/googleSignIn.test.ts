@@ -227,6 +227,7 @@ async function signedInAccount(
   const activated = Promise.withResolvers<void>();
   const cleanedUp = Promise.withResolvers<void>();
   const account = createCloudAccountService<CloudAccountSource>({
+    onStateChange: () => {},
     deactivate: () => {},
     detach: () => {},
     activate: () => activated.resolve(),

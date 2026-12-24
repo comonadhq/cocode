@@ -1,5 +1,6 @@
 import {
   type CloudAccountSource,
+  cloudAccountStateAtom,
   createCloudAccountService,
   ManagedRelay,
   setManagedRelaySession,
@@ -76,10 +77,13 @@ const managedRelayAccountService = createCloudAccountService<
 >({
   deactivate: deactivateManagedRelayAuthentication,
   detach: deactivateManagedRelayAuthentication,
+  onStateChange: (state) => appAtomRegistry.set(cloudAccountStateAtom, state),
   cleanUp: cleanUpManagedRelayAccount,
   activate: ({ source, accountId }) =>
     activateManagedRelayAuthentication(accountId, source.readToken),
 });
+
+export const retryCloudAccountActivation = managedRelayAccountService.retry;
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
   const { authConfirmed, getToken, isLoaded, session } = useAuth({

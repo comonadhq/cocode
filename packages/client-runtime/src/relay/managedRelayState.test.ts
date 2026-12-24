@@ -7,15 +7,18 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, vi } from "vite-plus/test";
 
 import { hostRequestNotice, hostRequestPollMs } from "./hostRequestNotice.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import {
+  createManagedRelayQueryManager,
   createManagedRelaySession,
-  deregisterManagedRelayEnvironment,
   ManagedRelaySessionError,
   managedRelaySessionAtom,
   setManagedRelaySession,
@@ -88,9 +91,9 @@ function createClient(overrides?: Partial<ManagedRelay.ManagedRelayClient["Servi
   });
 }
 
-function setSession() {
+function setSession(accountId = "account-1") {
   setManagedRelaySession(registry, {
-    accountId: "account-1",
+    accountId,
     readClerkToken: () => Promise.resolve("clerk-token"),
   });
 }
@@ -157,24 +160,6 @@ describe("hostRequestNotice", () => {
 
 describe("createManagedRelayQueryManager", () => {
   afterEach(resetRegistry);
-
-  it.effect("rejects deregistration after the account changes", () =>
-    Effect.gen(function* () {
-      const unlinkEnvironment = vi.fn(() => Effect.succeed({ ok: true }));
-      setSession();
-
-      const error = yield* deregisterManagedRelayEnvironment(registry, {
-        accountId: "previous-account",
-        environmentId: environment.environmentId,
-      }).pipe(
-        Effect.provideService(ManagedRelay.ManagedRelayClient, createClient({ unlinkEnvironment })),
-        Effect.flip,
-      );
-
-      expect(error).toBeInstanceOf(ManagedRelaySessionError);
-      expect(unlinkEnvironment).not.toHaveBeenCalled();
-    }),
-  );
 
   it.effect("deduplicates concurrent Clerk token reads and reuses the token until JWT expiry", () =>
     Effect.gen(function* () {
@@ -246,6 +231,141 @@ describe("createManagedRelayQueryManager", () => {
       expect(yield* firstSession!.readClerkToken()).toBe("refreshed-token");
       expect(firstRead).toHaveBeenCalledTimes(1);
       expect(secondRead).toHaveBeenCalledTimes(1);
+    }),
+  );
+});
+
+describe("deregisterEnvironment", () => {
+  afterEach(resetRegistry);
+
+  const other = {
+    ...environment,
+    environmentId: EnvironmentId.make("environment-2"),
+  } satisfies RelayClientEnvironmentRecord;
+  const bothRows = [environment.environmentId, other.environmentId];
+  const refused = Effect.fail(
+    new ManagedRelay.ManagedRelayRequestFailedError({
+      action: "list relay-managed environments",
+      cause: "refused",
+      status: 500,
+    }),
+  );
+  const listed = Effect.succeed([environment, other]);
+  const unlinked = Effect.succeed({ ok: true });
+
+  type Client = ManagedRelay.ManagedRelayClient["Service"];
+
+  function setup(answers: {
+    readonly lists: ReadonlyArray<ReturnType<Client["listEnvironments"]>>;
+    readonly unlinks?: ReadonlyArray<ReturnType<Client["unlinkEnvironment"]>>;
+  }) {
+    const effects: string[] = [];
+    const lists = answers.lists.values();
+    const unlinks = (answers.unlinks ?? []).values();
+    const client = createClient({
+      listEnvironments: () =>
+        Effect.suspend(() => lists.next().value ?? Effect.die("unexpected list read")),
+      unlinkEnvironment: ({ environmentId }) =>
+        Effect.suspend(() => {
+          effects.push(`unlink ${environmentId}`);
+          return unlinks.next().value ?? Effect.die("unexpected unlink");
+        }),
+    });
+    const manager = createManagedRelayQueryManager(
+      Atom.runtime(Layer.succeed(ManagedRelay.ManagedRelayClient, client)),
+      {
+        onQueryEvent: ({ stage, phase }) => {
+          if (stage === "clerk-token" && phase === "start") effects.push("list environments");
+        },
+        refreshDiscovery: () => effects.push("refresh discovery"),
+      },
+    );
+    return {
+      effects,
+      refresh: () => manager.refreshEnvironments(registry, "account-1"),
+      deregister: (environmentId = environment.environmentId, accountId = "account-1") =>
+        manager
+          .deregisterEnvironment(registry, { accountId, environmentId })
+          .pipe(Effect.provideService(ManagedRelay.ManagedRelayClient, client)),
+      settledRows: (accountId = "account-1") => {
+        const atom = manager.environmentsAtom(accountId);
+        return Effect.gen(function* () {
+          yield* AtomRegistry.mount(registry, atom);
+          yield* Effect.exit(AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }));
+          const rows = AsyncResult.getOrElse(registry.get(atom), () => []);
+          return rows.map((row) => row.environmentId);
+        });
+      },
+    };
+  }
+
+  it.effect(
+    "[control:profile-deregister-failure] hides a row after its unlink succeeds, until a later list read decides",
+    () =>
+      Effect.gen(function* () {
+        const { deregister, effects, refresh, settledRows } = setup({
+          lists: [listed, refused, refused, listed, refused],
+          unlinks: [refused, unlinked, unlinked],
+        });
+        setSession();
+        expect(yield* settledRows()).toEqual(bothRows);
+
+        expect(yield* Effect.flip(deregister())).toBeInstanceOf(
+          ManagedRelay.ManagedRelayRequestFailedError,
+        );
+        expect(yield* settledRows()).toEqual(bothRows);
+
+        yield* deregister();
+        expect(yield* settledRows()).toEqual([other.environmentId]);
+
+        refresh();
+        expect(yield* settledRows()).toEqual(bothRows);
+
+        yield* deregister(other.environmentId);
+        expect(yield* settledRows()).toEqual([environment.environmentId]);
+        expect(effects).toEqual([
+          "list environments",
+          "unlink environment-1",
+          "list environments",
+          "unlink environment-1",
+          "list environments",
+          "refresh discovery",
+          "list environments",
+          "unlink environment-2",
+          "list environments",
+          "refresh discovery",
+        ]);
+      }),
+  );
+
+  it.effect("keeps the same environment in the loaded list of another account", () =>
+    Effect.gen(function* () {
+      const { deregister, settledRows } = setup({
+        lists: [listed, listed, refused, refused],
+        unlinks: [unlinked],
+      });
+      setSession("account-2");
+      expect(yield* settledRows("account-2")).toEqual(bothRows);
+
+      setSession();
+      expect(yield* settledRows()).toEqual(bothRows);
+      yield* deregister();
+      expect(yield* settledRows()).toEqual([other.environmentId]);
+
+      setSession("account-2");
+      expect(yield* settledRows("account-2")).toEqual(bothRows);
+    }),
+  );
+
+  it.effect("sends nothing after the account changes", () =>
+    Effect.gen(function* () {
+      const { deregister, effects } = setup({ lists: [] });
+      setSession();
+
+      expect(yield* Effect.flip(deregister(undefined, "previous-account"))).toBeInstanceOf(
+        ManagedRelaySessionError,
+      );
+      expect(effects).toEqual([]);
     }),
   );
 });

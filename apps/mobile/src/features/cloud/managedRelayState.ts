@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
-  deregisterManagedRelayEnvironment,
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
 } from "@cocode/client-runtime/relay";
@@ -22,7 +21,7 @@ import { relayEnvironmentDiscovery } from "../../state/relay";
 const managedRelayAtomRuntime = Atom.runtime(Runtime.layer);
 
 const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime, {
-  onHostLinked: (registry) =>
+  refreshDiscovery: (registry) =>
     void runAtomCommand(registry, relayEnvironmentDiscovery.refreshAfterMutation, undefined),
 });
 
@@ -38,7 +37,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
       key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
         input.accountId,
     },
-    execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
+    execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),
   },
 );
 

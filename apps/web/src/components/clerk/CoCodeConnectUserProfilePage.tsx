@@ -16,7 +16,6 @@ import {
   useManagedTunnelUsage,
 } from "../../cloud/managedRelayState";
 import { relayFailureReason } from "../../cloud/relayFailureReason";
-import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { CoCodeConnectHostRequests } from "../cloud/HostRequests";
 import { TunnelUsageMeter } from "../cloud/TunnelUsage";
@@ -142,19 +141,12 @@ export function CoCodeConnectUserProfilePage() {
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
     reportFailure: false,
   });
-  const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refreshAfterMutation, {
-    reportFailure: false,
-  });
   const [deregisteringEnvironmentId, setDeregisteringEnvironmentId] =
     useState<EnvironmentId | null>(null);
   const [confirmingEnvironmentId, setConfirmingEnvironmentId] = useState<EnvironmentId | null>(
     null,
   );
   const mutationPendingRef = useRef(false);
-  const [removedEnvironments, setRemovedEnvironments] = useState<{
-    readonly accountId: string | null;
-    readonly linkedAtById: ReadonlyMap<EnvironmentId, string>;
-  }>({ accountId: null, linkedAtById: new Map() });
 
   const handleDeregister = async (environment: RelayClientEnvironmentRecord) => {
     const accountId = environmentsState.accountId;
@@ -171,13 +163,6 @@ export function CoCodeConnectUserProfilePage() {
     setConfirmingEnvironmentId(null);
 
     if (result._tag === "Success") {
-      setRemovedEnvironments((current) => {
-        const linkedAtById = new Map(current.accountId === accountId ? current.linkedAtById : []);
-        linkedAtById.set(environment.environmentId, environment.linkedAt);
-        return { accountId, linkedAtById };
-      });
-      environmentsState.refresh();
-      void refreshRelayEnvironments();
       toastManager.add({
         type: "success",
         title: gt`Server deregistered`,
@@ -187,8 +172,6 @@ export function CoCodeConnectUserProfilePage() {
     }
     if (isAtomCommandInterrupted(result)) return;
 
-    // The relay may have removed it before failing.
-    environmentsState.refresh();
     const cause = squashAtomCommandFailure(result);
     const message = cause instanceof Error ? cause.message : gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
@@ -217,14 +200,7 @@ export function CoCodeConnectUserProfilePage() {
     );
   };
 
-  const removedEnvironmentLinkedAt =
-    removedEnvironments.accountId === environmentsState.accountId
-      ? removedEnvironments.linkedAtById
-      : new Map<EnvironmentId, string>();
-  const environments = (environmentsState.data ?? []).filter(
-    (environment) =>
-      removedEnvironmentLinkedAt.get(environment.environmentId) !== environment.linkedAt,
-  );
+  const environments = environmentsState.data ?? [];
   const isInitialLoad =
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
 

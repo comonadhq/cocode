@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type CloudAccountSource, createCloudAccountService } from "./cloudAccountService.ts";
+import {
+  type CloudAccountSource,
+  type CloudAccountState,
+  createCloudAccountService,
+} from "./cloudAccountService.ts";
 
 type Emit = (user: { readonly id: string } | null | undefined, clientId?: string) => void;
 
@@ -27,7 +31,9 @@ function makeService() {
     string,
     { readonly started: PromiseWithResolvers<void>; readonly release: PromiseWithResolvers<void> }
   >();
+  const states: CloudAccountState["_tag"][] = [];
   const service = createCloudAccountService<CloudAccountSource>({
+    onStateChange: (state) => states.push(state._tag),
     deactivate: () => log.push("deactivate"),
     detach: () => log.push("detach"),
     onSignOutTransition: () => log.push("signOutTransition"),
@@ -64,7 +70,7 @@ function makeService() {
     gates.set(accountId, deferred);
     return deferred;
   };
-  return { service, log, nextActivation, nextCleanUp, gate };
+  return { service, log, states, nextActivation, nextCleanUp, gate };
 }
 
 describe("createCloudAccountService", () => {
@@ -168,12 +174,17 @@ describe("createCloudAccountService", () => {
     expect(log).toEqual(["prepare:a", "signOutTransition", "deactivate", "cleanUp:a:false"]);
   });
 
-  it("retries a rejected activation on the next emission for the same account", async () => {
+  it.each([
+    ["the next emission for the same account", "emit"],
+    ["a retry", "retry"],
+  ] as const)("runs a rejected activation again on %s", async (_, trigger) => {
     const log: string[] = [];
+    const states: CloudAccountState["_tag"][] = [];
     const failed = Promise.withResolvers<void>();
     const activated = Promise.withResolvers<void>();
     let attempts = 0;
     const service = createCloudAccountService<CloudAccountSource>({
+      onStateChange: (state) => states.push(state._tag),
       deactivate: () => log.push("deactivate"),
       detach: () => log.push("detach"),
       cleanUp: async ({ accountId, wasActive }) => {
@@ -201,16 +212,47 @@ describe("createCloudAccountService", () => {
     await failed.promise;
     expect(service.getState()).toMatchObject({ _tag: "Failed", accountId: "a" });
 
-    emit({ id: "a" });
+    if (trigger === "retry") service.retry();
+    else emit({ id: "a" });
     await activated.promise;
 
     expect(service.getState()).toEqual({ _tag: "Active", accountId: "a" });
+    expect(states).toEqual(["SignedOut", "Activating", "Failed", "Activating", "Active"]);
     expect(log).toEqual([
       "deactivate",
       "cleanUp:null:false",
       "prepare:a",
       "prepare:a",
       "activate:a:true",
+    ]);
+  });
+
+  it("ignores a retry unless the activation failed", async () => {
+    const { service, log, states, gate, nextActivation, nextCleanUp } = makeService();
+    const { source, emit } = makeSource();
+    service.retry();
+    const detach = service.attach(source);
+    const cleanUp = nextCleanUp();
+    emit(null);
+    service.retry();
+    await cleanUp;
+    const prepared = gate("a");
+    const activation = nextActivation();
+    emit({ id: "a" });
+    service.retry();
+    prepared.release.resolve();
+    await activation;
+    service.retry();
+    detach();
+    service.retry();
+
+    expect(states).toEqual(["SignedOut", "Activating", "Active", "Unobserved"]);
+    expect(log).toEqual([
+      "deactivate",
+      "cleanUp:null:false",
+      "prepare:a",
+      "activate:a:true",
+      "detach",
     ]);
   });
 
