@@ -2890,7 +2890,13 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           screenshotPath: "/data/userdata/browser-artifacts/browser-screenshot-orders-1.png",
           title: "Orders",
         };
-        yield* mcp.recordToolResult(threadId, "preview_snapshot", snapshot, saved);
+        const savedAgain = {
+          ...saved,
+          screenshotPath: saved.screenshotPath.replace("orders-1", "orders-2"),
+        };
+        yield* Effect.forEach([saved, savedAgain], (output) =>
+          mcp.recordToolResult(threadId, "preview_snapshot", snapshot, output),
+        );
         const td = (content: string, status: string) => ({ content, status });
         const tc = (tool: string, input: Record<string, unknown>) => ({
           tool,
@@ -2953,6 +2959,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 tc("search", { query: "html" }),
                 tc(`${server}.html_preview`, { html: pages[0]!.html, width: 728 }),
                 tc(`${server}.preview_snapshot`, { url: snapshot.url }),
+                tc(`${server}.preview_snapshot`, snapshot),
                 tc(`${server}.preview_snapshot`, snapshot),
                 tc(`${server}.html_render`, pages[0]!),
                 tc("cocode-thread_other.html_render", pages[1]!),
@@ -3070,7 +3077,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         );
         assert.deepEqual(
           dyn.flatMap((i) => (i.toolName === "cocode.preview_snapshot" ? [i.output] : [])),
-          [saved],
+          [saved, savedAgain],
         );
         const execSend = dyn.findLast((i) => i.toolName === "execute");
         assert.deepEqual(toolOutputImages(execSend?.output), [

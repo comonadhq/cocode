@@ -1736,14 +1736,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         const screenshotId = `${nativeId}:preview_snapshot:${index}`;
         if (turn.takenScreenshots.has(screenshotId)) continue;
         turn.takenScreenshots.add(screenshotId);
-        const output = yield* mcpSessions.takeToolResult(
-          mcpOwnerThreadId,
-          "preview_snapshot",
-          input,
+        const saved = yield* mcpSessions.takeSavedScreenshots(mcpOwnerThreadId, input);
+        recoveredItems.push(
+          ...saved.map((output, position) => ({
+            index,
+            id: `${screenshotId}:${position}`,
+            toolName: "cocode.preview_snapshot",
+            input,
+            output,
+          })),
         );
-        if (output === undefined) continue;
-        const toolName = "cocode.preview_snapshot";
-        recoveredItems.push({ index, id: screenshotId, toolName, input, output });
       }
       recoveredItems.sort((left, right) => left.index - right.index);
       for (const item of recoveredItems) {
