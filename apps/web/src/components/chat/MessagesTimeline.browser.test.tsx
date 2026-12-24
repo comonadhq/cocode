@@ -1,6 +1,7 @@
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
+import type { AssetResource } from "@cocode/contracts/assets";
 import {
   CheckpointId,
   CheckpointRef,
@@ -127,19 +128,35 @@ vi.mock(import("~/state/query"), async (original) => ({
   })) as never,
 }));
 
-const stubbedAsset = vi.hoisted(() => ({ url: "", failed: false }));
+interface StubbedAsset {
+  url: string;
+  failed: boolean;
+  goneFromDisk: "before the link" | "after the link" | null;
+  requested: AssetResource[];
+}
+const stubbedAsset = vi.hoisted((): StubbedAsset => ({
+  url: "",
+  failed: false,
+  goneFromDisk: null,
+  requested: [],
+}));
 vi.mock(import("~/assets/assetUrls"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    useAssetUrlState: ((...args: Parameters<typeof actual.useAssetUrlState>) =>
-      args[1] === null
-        ? { _tag: "Loading" }
-        : stubbedAsset.failed
-          ? { _tag: "Failure" }
+    useAssetUrlState: ((...args: Parameters<typeof actual.useAssetUrlState>) => {
+      const resource = args[1];
+      if (resource === null) return { _tag: "Loading" };
+      stubbedAsset.requested.push(resource);
+      const isGone = resource._tag === "media-file" ? stubbedAsset.goneFromDisk : null;
+      return stubbedAsset.failed || isGone === "before the link"
+        ? { _tag: "Failure" }
+        : isGone === "after the link"
+          ? { _tag: "Success", url: "data:image/png;base64,AAAA" }
           : stubbedAsset.url
             ? { _tag: "Success", url: stubbedAsset.url }
-            : actual.useAssetUrlState(...args)) as typeof actual.useAssetUrlState,
+            : actual.useAssetUrlState(...args);
+    }) as typeof actual.useAssetUrlState,
     useAssetUrls: ((...args: Parameters<typeof actual.useAssetUrls>) =>
       stubbedAsset.url
         ? args[1].map(() => stubbedAsset.url)
@@ -2088,6 +2105,7 @@ describe("MessagesTimeline attachments", () => {
               path,
               pending: false,
             })),
+            deleted: [],
           }}
         />
       </TimelineRowCtx>,
@@ -2101,6 +2119,132 @@ describe("MessagesTimeline attachments", () => {
         ),
       }),
     );
+  });
+
+  const dot =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  function stubAssets(goneFromDisk: StubbedAsset["goneFromDisk"] = null): Disposable {
+    Object.assign(stubbedAsset, { url: dot, goneFromDisk, requested: [] });
+    return {
+      [Symbol.dispose]: () =>
+        void Object.assign(stubbedAsset, { url: "", goneFromDisk: null, requested: [] }),
+    };
+  }
+  const openedImage = (fields: Record<string, unknown>) =>
+    v2Item("dynamic_tool", {
+      id: "opened",
+      runId: null,
+      toolName: "Read",
+      input: { file_path: "/tmp/shot.png" },
+      outputOmitted: true,
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      ...fields,
+    });
+
+  it.each(["before the link", "after the link"] as const)(
+    "opens the stored copy of an image whose file went away %s",
+    async (gone) => {
+      setup();
+      using _assets = stubAssets(gone);
+      const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
+      await using screen = await renderTimeline(
+        deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [openedImage({ viewedImagePath: "/tmp/shot.png" })],
+          optimisticMessages: [],
+        }),
+        { workspaceRoot: "/repo", onImageExpand },
+      );
+      await screen.getByRole("button", { name: "Preview shot.png" }).click();
+      expect(onImageExpand).toHaveBeenCalledExactlyOnceWith({
+        index: 0,
+        images: [
+          {
+            src: dot,
+            name: "shot.png",
+            actionsSource: {
+              kind: "image",
+              name: "shot.png",
+              src: dot,
+              asset: {
+                environmentId: ENVIRONMENT_ID,
+                resource: {
+                  _tag: "tool-output-image",
+                  threadId: "thread-1",
+                  itemId: "opened",
+                  index: 0,
+                },
+              },
+            },
+          },
+        ],
+      });
+    },
+  );
+
+  it("says which attachments a person deleted and asks for none of them", async () => {
+    using _assets = stubAssets();
+    const at = { updatedAt: DateTime.makeUnsafe(CREATED_AT), runId: null };
+    const screenshot = {
+      ...at,
+      id: "snapshot",
+      toolName: "mcp__browser__snapshot",
+      input: { page: "/orders" },
+      output: [{ type: "image", mimeType: "image/png" }],
+      removedAttachments: [
+        { key: "attachment:clip", kind: "video" },
+        { key: "tool-image:0:snapshot", kind: "image" },
+      ],
+    };
+    setup();
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          v2Item("user_message", {
+            ...at,
+            id: "question",
+            messageId: "question",
+            text: "",
+            attachments: [],
+            inputIntent: "turn_start",
+            createdBy: "user",
+            creationSource: "web",
+            removedAttachments: [
+              { key: "attachment:brief", kind: "file" },
+              { key: "attachment:photo", kind: "image" },
+            ],
+          }),
+          openedImage({ removedAttachments: [{ key: "tool-image:0:opened", kind: "image" }] }),
+          v2Item("dynamic_tool", screenshot),
+        ],
+        optimisticMessages: [],
+      }),
+      { workspaceRoot: "/repo" },
+    );
+    const tiles = () =>
+      [...screen.container.querySelectorAll("[data-deleted-attachment]")].map(
+        (tile) => tile.textContent,
+      );
+    await click(screen.button(/^Worked for/));
+    await vi.waitFor(() =>
+      expect(tiles()).toEqual(["File deleted", "Image deleted", "Image deleted"]),
+    );
+    expect(
+      screen.container.querySelector("[data-user-message-bubble]")?.getBoundingClientRect().height,
+    ).toBe(0);
+
+    await click(screen.button("Read 1 file and used 1 tool"));
+    await screen.getByRole("button", { name: /snapshot/i }).click();
+    await vi.waitFor(() =>
+      expect(tiles()).toEqual([
+        "File deleted",
+        "Image deleted",
+        "File deleted",
+        "Image deleted",
+        "Image deleted",
+      ]),
+    );
+    expect(screen.text()).not.toContain("No output.");
+    expect(stubbedAsset.requested).toEqual([]);
   });
 
   it("opens a file reference whose attachment also previews as an image", async () => {

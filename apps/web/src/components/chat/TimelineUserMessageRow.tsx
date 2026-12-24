@@ -70,6 +70,7 @@ import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
+import { DeletedAttachments } from "./DeletedAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
@@ -815,6 +816,12 @@ function UserTimelineRow({
         ? ""
         : reference.label,
     ).trim() === "";
+  const removedAttachments = row.message.removedAttachments ?? [];
+  const deletedAbove = !folded && removedAttachments.length > 0;
+  const onlyDeleted =
+    deletedAbove &&
+    resolvedContext.text.trim() === "" &&
+    regularImages.length + userFiles.length + unknownAttachments.length === 0;
   // Files sent with words sit above the bubble as cards, as media does; the words keep their names.
   const filesAboveText =
     !folded &&
@@ -1131,6 +1138,15 @@ function UserTimelineRow({
       </div>
     </div>
   );
+  const authorHeading = (
+    <MessageAuthorHeading>
+      {folded
+        ? senderLabel
+        : userMessage.guestName === undefined
+          ? author
+          : gt`${{ name: userMessage.guestName }} (guest)`}
+    </MessageAuthorHeading>
+  );
   const footerActions =
     !folded || expanded ? (
       <div
@@ -1167,7 +1183,7 @@ function UserTimelineRow({
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
-          <MessageAuthorHeading>{author}</MessageAuthorHeading>
+          {authorHeading}
           {mediaBlock}
         </div>
       ) : null}
@@ -1176,12 +1192,18 @@ function UserTimelineRow({
           className="flex max-w-[80%] flex-col items-end gap-1"
           onCopyCapture={onBodyCopyCapture}
         >
-          {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
+          {mediaAboveText ? null : authorHeading}
           <UserFileCards
             files={otherUserFiles}
             copyMarkdownFor={fileCopyMarkdown}
             lastCardClassName="rounded-br-md"
           />
+        </div>
+      ) : null}
+      {deletedAbove ? (
+        <div className="flex max-w-[80%] justify-end">
+          {mediaAboveText || filesAboveText ? null : authorHeading}
+          <DeletedAttachments removed={removedAttachments} />
         </div>
       ) : null}
       <div
@@ -1190,24 +1212,18 @@ function UserTimelineRow({
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
-          userMessage.attribution === "guest"
-            ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
-          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+          onlyDeleted
+            ? undefined
+            : userMessage.attribution === "guest"
+              ? guestBubbleClassName(false)
+              : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && !onlyDeleted && "p-3",
           folded && expanded && "w-full",
         )}
         data-user-message-bubble=""
       >
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
-        {mediaAboveText || filesAboveText ? null : (
-          <MessageAuthorHeading>
-            {folded
-              ? senderLabel
-              : userMessage.guestName === undefined
-                ? author
-                : gt`${{ name: userMessage.guestName }} (guest)`}
-          </MessageAuthorHeading>
-        )}
+        {mediaAboveText || filesAboveText || deletedAbove ? null : authorHeading}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1235,6 +1251,11 @@ function UserTimelineRow({
                 folded && !ctx.findActive && "max-h-96 overflow-auto",
               )}
             >
+              {folded && removedAttachments.length > 0 ? (
+                <div className="mb-2">
+                  <DeletedAttachments removed={removedAttachments} />
+                </div>
+              ) : null}
               {!mediaAboveText && mediaBlock}
               {userAudio.length > 0 ? (
                 <div className={cn("flex max-w-full flex-col gap-1", !audioOnly && "mb-2")}>
@@ -1356,7 +1377,7 @@ function UserTimelineRow({
                   ))}
                 </div>
               ) : null}
-              {fileCardsOnly || audioOnly ? null : (
+              {fileCardsOnly || audioOnly || onlyDeleted ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
                   <CollapsibleUserMessageBody
                     text={body.text}

@@ -14,7 +14,7 @@ import {
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
-  workEntriesDeletedImages,
+  workEntriesDeletedAttachments,
   workEntriesViewedImages,
 } from "./presentation.js";
 
@@ -263,8 +263,12 @@ describe("workEntriesViewedImages", () => {
   });
 
   it("asks for no deleted image, also when the row still names its path", () => {
-    const removed = { key: "tool-image:0:shot", kind: "image" };
-    const deleted: WorkLogPresentationEntry = {
+    const image = { key: "tool-image:0:shot", kind: "image" };
+    const page = { key: "attachment:page", kind: "page" };
+    const deleted = (
+      toolName: string,
+      removedAttachments: ReadonlyArray<typeof image>,
+    ): WorkLogPresentationEntry => ({
       id: "shot",
       createdAt: "2026-01-01T00:00:00.000Z",
       label: "Read",
@@ -288,15 +292,20 @@ describe("workEntriesViewedImages", () => {
         completedAt: null,
         updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
         type: "dynamic_tool",
-        toolName: "Read",
+        toolName,
         input: { file_path: "/tmp/shot.png" },
-        removedAttachments: [removed],
+        removedAttachments,
       },
-    };
+    });
+    const entries = [
+      deleted("Read", [image]),
+      deleted("html_render", [page]),
+      deleted("mcp__browser__snapshot", [image]),
+    ];
     expect({
-      images: workEntriesViewedImages([deleted]),
-      deleted: workEntriesDeletedImages([read("kept", "/repo/a.png", "completed"), deleted]),
-    }).toEqual({ images: [], deleted: [removed] });
+      images: workEntriesViewedImages(entries),
+      deleted: workEntriesDeletedAttachments(entries),
+    }).toEqual({ images: [], deleted: [image, page] });
   });
 });
 

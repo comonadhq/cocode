@@ -12,6 +12,7 @@ import {
   type OrchestrationV2ThreadReference,
   type OrchestrationV2TurnItem,
 } from "@cocode/contracts/orchestrationV2";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { splitThreadNames } from "@cocode/client-runtime/thread-origin";
 import { useSyncLayout } from "@legendapp/list/react";
@@ -21,6 +22,7 @@ import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
+  workEntryStoredImage,
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
 } from "@cocode/client-runtime/work-log/presentation";
@@ -41,6 +43,7 @@ import {
 } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
+import { DeletedAttachments } from "./DeletedAttachments";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
@@ -382,7 +385,7 @@ export function ViewedImagesTimelineRow({
   if (!threadRef) return null;
   return (
     <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
-      {row.images.map(({ path, pending, dimensions }) => {
+      {row.images.map(({ path, pending, dimensions, stored }) => {
         const image = resolveViewedImageAsset(path, {
           threadId: threadRef.threadId,
           workspaceRoot,
@@ -392,6 +395,7 @@ export function ViewedImagesTimelineRow({
             key={path}
             environmentId={threadRef.environmentId}
             resource={image.resource}
+            storedCopy={stored}
             pending={pending}
             alt={image.alt}
             srcFragment={image.srcFragment}
@@ -402,6 +406,7 @@ export function ViewedImagesTimelineRow({
           />
         ) : null;
       })}
+      <DeletedAttachments removed={row.deleted} />
     </div>
   );
 }
@@ -923,6 +928,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <ChatMarkdownAssetImage
             environmentId={threadRef.environmentId}
             resource={viewedImage.resource}
+            storedCopy={workEntryStoredImage(workEntry)}
             alt={viewedImage.alt}
             srcFragment={viewedImage.srcFragment}
             knownSize={workEntryViewedImageDimensions(workEntry)}
@@ -935,6 +941,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       {(expanded || ctx.findActive) && workEntry.questionAnswer ? (
         <QuestionAnswerHistory
           answer={workEntry.questionAnswer}
+          removed={payload?.type === "user_input_request" ? payload.removedAttachments : undefined}
           questions={userInputRequestQuestions(workEntry.structuredPayload)}
           hidden={!expanded}
           revealRef={findRevealRef(() => {
@@ -986,11 +993,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
 
 function QuestionAnswerHistory({
   answer,
+  removed,
   questions,
   hidden,
   revealRef,
 }: {
   answer: import("@cocode/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
+  removed: ReadonlyArray<RemovedThreadAttachment> | undefined;
   questions: ReturnType<typeof userInputRequestQuestions>;
   hidden: boolean;
   revealRef: ReturnType<typeof findRevealRef>;
@@ -1050,6 +1059,7 @@ function QuestionAnswerHistory({
           </div>
         );
       })}
+      <DeletedAttachments removed={removed} />
     </div>
   );
 }

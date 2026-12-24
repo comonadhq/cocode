@@ -83,6 +83,9 @@ export interface ChatMessage {
   readonly role: "user" | "assistant" | "system";
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly removedAttachments?:
+    | ReadonlyArray<import("@cocode/contracts/threadAttachments").RemovedThreadAttachment>
+    | undefined;
   readonly mediaSizes?:
     | import("@cocode/contracts/orchestrationV2").OrchestrationV2MessageMediaSizes
     | undefined;

@@ -675,25 +675,28 @@ export function workEntryViewedImageDimensions(
   return item?.type === "dynamic_tool" ? item.viewedImageDimensions : undefined;
 }
 
-function deletedImagesOf(entry: WorkLogPresentationEntry): ReadonlyArray<RemovedThreadAttachment> {
-  const item = entry.structuredPayload;
-  return item?.type === "dynamic_tool"
-    ? (item.removedAttachments ?? []).filter(({ kind }) => kind === "image")
+const removedAttachmentsOf = (
+  entry: WorkLogPresentationEntry,
+): ReadonlyArray<RemovedThreadAttachment> =>
+  entry.structuredPayload?.type === "dynamic_tool"
+    ? (entry.structuredPayload.removedAttachments ?? [])
     : [];
-}
 
-export function workEntriesDeletedImages(
+export function workEntriesDeletedAttachments(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): ReadonlyArray<RemovedThreadAttachment> {
   return entries.flatMap((entry) =>
-    toolGroupAction(entry) === "read" ? deletedImagesOf(entry) : [],
+    removedAttachmentsOf(entry).filter(
+      ({ kind }) => kind === "page" || (kind === "image" && toolGroupAction(entry) === "read"),
+    ),
   );
 }
 
 function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
   const viewed = viewedImagePreviewPath(entry.viewedImagePath);
   if (viewed !== undefined) return viewed;
-  if (toolGroupAction(entry) !== "read" || deletedImagesOf(entry).length > 0) return null;
+  if (toolGroupAction(entry) !== "read") return null;
+  if (removedAttachmentsOf(entry).some(({ kind }) => kind === "image")) return null;
   return viewedImagePreviewPath(entry.detail) ?? null;
 }
 
@@ -707,13 +710,6 @@ export function workEntryStoredImage(entry: WorkLogPresentationEntry): StoredIma
     : undefined;
 }
 
-/** Distinct images the agent opened across a tool group, in viewing order. */
-export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
-): string[] {
-  return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
-}
-
 export interface ViewedImage {
   readonly path: string;
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
@@ -722,7 +718,7 @@ export interface ViewedImage {
   readonly stored?: StoredImage;
 }
 
-/** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
+/** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImages(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): ViewedImage[] {

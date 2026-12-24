@@ -10,7 +10,7 @@ import type { WorktreeSetupSnapshot } from "@cocode/contracts/worktreeSetup";
 import {
   liveThoughtLine,
   resolveViewedImageAsset,
-  workEntriesViewedImagePaths,
+  workEntriesViewedImages,
 } from "@cocode/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@cocode/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
@@ -146,12 +146,12 @@ function useWorkGroupViewedImages(
   const gt = useGT();
   const fallbackName = gt({ context: "fallback name of an image without alt text" })`image`;
   const viewed = threadRef
-    ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
+    ? workEntriesViewedImages(groupedEntries).flatMap(({ path, pending, stored }) => {
         const asset = resolveViewedImageAsset(path, {
           threadId: threadRef.threadId,
           workspaceRoot,
         });
-        return asset ? [{ path, asset }] : [];
+        return asset && !pending ? [{ path, asset, stored }] : [];
       })
     : [];
   const environmentId = threadRef?.environmentId ?? activeThreadEnvironmentId;
@@ -159,11 +159,27 @@ function useWorkGroupViewedImages(
     environmentId,
     viewed.map(({ asset }) => asset.resource),
   );
-  return viewed.map(({ path, asset }, index) => {
+  return viewed.map(({ path, asset, stored }, index) => {
     const url = urls[index];
-    if (!url) return { path, item: null };
-    const src = url + asset.srcFragment;
     const name = asset.alt.trim() || fallbackName;
+    if (!url) {
+      return {
+        path,
+        item: stored
+          ? {
+              src: null,
+              name,
+              actionsSource: {
+                kind: "image",
+                name,
+                src: null,
+                asset: { environmentId, resource: stored },
+              },
+            }
+          : null,
+      };
+    }
+    const src = url + asset.srcFragment;
     return {
       path,
       item: {
