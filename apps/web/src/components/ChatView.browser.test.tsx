@@ -2079,7 +2079,7 @@ describe("Attachments panel", () => {
     );
   });
 
-  it("loads the next page at the end of the scroll, in two columns on a phone browser", async () => {
+  it("loads the next page of each filter at the end of the scroll, in two columns on a phone browser", async () => {
     const thread = threadWithHistory("attachments-pages", 1);
     const names = Array.from({ length: 70 }, (_, index) => `file-${index}.txt`);
     using server = serveAttachments(
@@ -2096,7 +2096,18 @@ describe("Attachments panel", () => {
 
     await act(() => grid().element().focus());
     await userEvent.keyboard("{End}");
-    await vi.waitFor(() => expect(server.asked.at(-1)?.cursor).toBe("60"));
+    const laterPages = () => server.asked.filter(({ cursor }) => cursor !== undefined);
+    const page2 = { threadId: thread.id, scope: "tree", cursor: "60" };
+    await vi.waitFor(() => expect(laterPages()).toEqual([page2]));
+    await userEvent.keyboard("{End}");
+    await expect.element(tile("file-69.txt")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    await vi.waitFor(() => expect(server.asked.at(-1)?.scope).toBe("thread"));
+    await expect.element(grid()).toHaveAttribute("aria-busy", "false");
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Home}{End}");
+    await vi.waitFor(() => expect(laterPages()).toEqual([page2, { ...page2, scope: "thread" }]));
     await userEvent.keyboard("{End}");
     await expect.element(tile("file-69.txt")).toBeVisible();
   });

@@ -414,6 +414,41 @@ describe("thread attachments", () => {
         expect(asked).toEqual([input, input]);
       }),
   );
+
+  it.effect("a list asks once for its next page, and never after the last one", () =>
+    Effect.gen(function* () {
+      const asked: ThreadAttachmentsListInput[] = [];
+      const h = yield* makeHarness({
+        listAttachments: (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return {
+              entries: [],
+              nextCursor: input.cursor === undefined ? "page-2" : null,
+              total: 0,
+              threads: [],
+              remoteTasks: [],
+            };
+          }),
+      });
+      const input = { threadId: THREAD_ID, scope: "tree" } as const;
+      const target = { environmentId: ENVIRONMENT_ID, input };
+      const lists = createThreadAttachmentAtoms(h.runtime, () => Atom.make([]));
+      const pages = lists.pages(target);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      h.registry.mount(pages);
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      expect(asked).toEqual([input]);
+
+      lists.loadMore(h.registry, target);
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      expect(asked).toEqual([input, input, { ...input, cursor: "page-2" }]);
+    }),
+  );
 });
 
 describe("interrupt turn", () => {

@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -180,41 +181,45 @@ export function createThreadAttachmentAtoms<R, E>(
       previous,
     });
   });
-  return {
-    pages: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:orchestration:thread-attachments",
-      staleTimeMs: 0,
-      idleTtlMs: CLOSED_LIST_TTL_MS,
-      refreshTrigger: (target: ThreadAttachmentsTarget) => {
-        const shells = threadShells(target.environmentId);
-        const listed = listedThreads(keyOf(target));
-        const count = pageCount(keyOf(target));
-        const activity = Atom.make((get) =>
-          threadTreeActivity(get(shells), target.input.threadId, get(listed)),
-        );
-        const running = Atom.make((get) => get(activity).running);
-        const ticks = everyTenSecondsWhile(running);
-        return Atom.make((get) =>
-          JSON.stringify([
-            get(count),
-            get(ticks),
-            get(running),
-            get(activity).signature,
-            get(attachmentDeletesAtom(target.environmentId)),
-          ]),
-        );
-      },
-      onAnswer: (target, [first], registry) =>
-        Effect.sync(() =>
-          registry.set(
-            listedThreads(keyOf(target)),
-            first.threads.map((thread) => thread.threadId),
-          ),
+  const pages = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:orchestration:thread-attachments",
+    staleTimeMs: 0,
+    idleTtlMs: CLOSED_LIST_TTL_MS,
+    refreshTrigger: (target: ThreadAttachmentsTarget) => {
+      const shells = threadShells(target.environmentId);
+      const listed = listedThreads(keyOf(target));
+      const count = pageCount(keyOf(target));
+      const activity = Atom.make((get) =>
+        threadTreeActivity(get(shells), target.input.threadId, get(listed)),
+      );
+      const running = Atom.make((get) => get(activity).running);
+      const ticks = everyTenSecondsWhile(running);
+      return Atom.make((get) =>
+        JSON.stringify([
+          get(count),
+          get(ticks),
+          get(running),
+          get(activity).signature,
+          get(attachmentDeletesAtom(target.environmentId)),
+        ]),
+      );
+    },
+    onAnswer: (target, [first], registry) =>
+      Effect.sync(() =>
+        registry.set(
+          listedThreads(keyOf(target)),
+          first.threads.map((thread) => thread.threadId),
         ),
-      execute: listPages,
-    }),
-    loadMore: (registry: AtomRegistry.AtomRegistry, target: ThreadAttachmentsTarget) =>
-      registry.update(pageCount(keyOf(target)), (count) => count + 1),
+      ),
+    execute: listPages,
+  });
+  return {
+    pages,
+    loadMore: (registry: AtomRegistry.AtomRegistry, target: ThreadAttachmentsTarget) => {
+      const loaded = Option.getOrNull(AsyncResult.value(registry.get(pages(target))));
+      if (loaded === null || Arr.lastNonEmpty(loaded).nextCursor === null) return;
+      registry.set(pageCount(keyOf(target)), loaded.length + 1);
+    },
   };
 }
 

@@ -231,7 +231,6 @@ function AttachmentList(props: {
     readonly request: AttachmentDeleteRequest;
     readonly open: boolean;
   } | null>(null);
-  const [requestedCursor, setRequestedCursor] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const listRef = useRef<LegendListRef>(null);
   const gridId = useId();
@@ -419,11 +418,6 @@ function AttachmentList(props: {
     return observeResize(element, ([entry]) => entry && fit(entry.contentRect.width));
   };
 
-  const loadMore = () => {
-    if (list === null || list.nextCursor === null || list.nextCursor === requestedCursor) return;
-    setRequestedCursor(list.nextCursor);
-    threadAttachments.loadMore(registry, target);
-  };
   const renderTile = (index: number) => {
     const entry = entries[index];
     const text = texts[index];
@@ -520,7 +514,7 @@ function AttachmentList(props: {
           estimatedItemSize={136}
           recycleItems={false}
           {...(activeRow < 0 ? {} : { alwaysRender: { indices: [activeRow] } })}
-          onEndReached={loadMore}
+          onEndReached={() => threadAttachments.loadMore(registry, target)}
           tabIndex={-1}
           onFocus={(event) => {
             if (event.target === event.currentTarget) grid.current?.focus({ preventScroll: true });
