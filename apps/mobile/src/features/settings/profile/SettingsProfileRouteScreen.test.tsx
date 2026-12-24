@@ -530,9 +530,11 @@ it("says nothing to VoiceOver while it is covered", async () => {
   );
 });
 
-it("moves the VoiceOver focus to a section that stays after each Reject", async () => {
+it("moves the VoiceOver focus to a section that stays after each Reject, with no new list", async () => {
   await using page = await profilePage({ requests: [BUILD_07, BUILD_08] });
+  page.lose(HOST_REQUESTS);
   await page.press("Reject");
+  expect(page.text()).toContain("Could not refresh. This list is from less than a minute ago.");
   await page.press("Reject");
   expect(page.text()).not.toContain("Machines waiting to join");
   expect(page.focusedText()).toEqual([

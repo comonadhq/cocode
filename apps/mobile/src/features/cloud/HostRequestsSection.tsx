@@ -1,6 +1,7 @@
-import { errorDisplayMessage, resolveMarkedText } from "@cocode/client-runtime/errors";
+import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import {
   type HostRequestDecision,
+  type Listing,
   PROFILE_LABELS,
   requestFacts,
   verifiedHostRequestCode,
@@ -21,7 +22,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { moveAccessibilityFocus } from "../../lib/moveAccessibilityFocus";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
-import { DetailRow } from "../settings/sharedContext/SharedContextRows";
+import { ListingProblem } from "../settings/profile/ProfileSections";
 import {
   decideManagedRelayHostRequestCommand,
   useManagedRelayHostRequests,
@@ -36,30 +37,25 @@ interface Decision {
 
 /** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
 export function HostRequestsSection(props: {
+  readonly requests: Listing<RelayHostRequest>;
   readonly visible: boolean;
   readonly offline: boolean;
   readonly onEmptied: () => void;
 }) {
   const m = useMessages();
   const now = useNowMinuteMs(props.visible);
-  const requests = useManagedRelayHostRequests({ poll: props.visible });
+  const { requests } = props;
+  const { accountId, refresh } = useManagedRelayHostRequests({ poll: props.visible });
   const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
   const section = useRef<ComponentRef<typeof View>>(null);
   const [pending, setPending] = useState<Decision | null>(null);
-  const [decided, setDecided] = useState<ReadonlyArray<Decision>>([]);
-  const [retrying, setRetrying] = useState(false);
-  if (retrying && !requests.isPending) setRetrying(false);
+  const [lastDecision, setLastDecision] = useState<Decision | null>(null);
 
-  const rejectedIds = decided.flatMap(({ requestId, decision }) =>
-    decision === "reject" ? [requestId] : [],
-  );
-  const list = (requests.data ?? []).filter(({ requestId }) => !rejectedIds.includes(requestId));
-  const problem = props.offline
-    ? null
-    : requests.i18nError === undefined
-      ? requests.error
-      : resolveMarkedText(requests.i18nError, m);
-  const isEmpty = list.length === 0 && problem === null;
+  const rows = requests.kind === "loaded" ? requests.rows : [];
+  const isEmpty = requests.kind !== "failed" && rows.length === 0;
+  const hasProblem =
+    requests.kind === "failed" ||
+    (requests.kind === "loaded" && requests.refresh.kind === "failed");
 
   const followDecision = useEffectEvent((decision: HostRequestDecision) => {
     if (!props.visible) return;
@@ -69,20 +65,19 @@ export function HostRequestsSection(props: {
   });
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- VoiceOver loses its focus with the row or button that a decision removes, so this runs after they left the screen
   useEffect(() => {
-    const last = decided.at(-1);
-    if (last !== undefined) followDecision(last.decision);
-  }, [decided]);
+    if (lastDecision !== null) followDecision(lastDecision.decision);
+  }, [lastDecision]);
 
   if (isEmpty) return null;
 
   const run = async (request: RelayHostRequest, decision: HostRequestDecision) => {
-    if (!requests.accountId || pending) return;
+    if (!accountId || pending) return;
     const { requestId } = request;
     setPending({ requestId, decision });
-    const result = await decide({ accountId: requests.accountId, request, decision });
+    const result = await decide({ accountId, request, decision });
     setPending(null);
     if (result._tag === "Success") {
-      setDecided((current) => [...current, { requestId, decision }]);
+      setLastDecision({ requestId, decision });
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
@@ -95,19 +90,16 @@ export function HostRequestsSection(props: {
   return (
     <View ref={section} collapsable={false}>
       <SettingsSection separated title={m(LABELS.title)}>
-        {problem === null ? null : (
-          <DetailRow live={props.visible} title={problem}>
-            <Button
-              label={m(PROFILE_LABELS.page.retry)}
-              loading={retrying}
-              onPress={() => {
-                setRetrying(true);
-                requests.refresh();
-              }}
-            />
-          </DetailRow>
-        )}
-        {list.map((request) => {
+        {hasProblem ? (
+          <ListingProblem
+            listing={requests}
+            now={now}
+            offline={props.offline}
+            visible={props.visible}
+            onRetry={refresh}
+          />
+        ) : null}
+        {rows.map((request) => {
           const code = verifiedHostRequestCode(request);
           const { hostName } = request.reported;
           const action = (decision: HostRequestDecision) => ({

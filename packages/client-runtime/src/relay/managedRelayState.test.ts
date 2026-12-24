@@ -104,21 +104,23 @@ function clerkToken(expiresAtSeconds: number): string {
   return `${encode({ alg: "RS256" })}.${encode({ exp: expiresAtSeconds })}.c2lnbmF0dXJl`;
 }
 
+const hostRequest: RelayHostRequest = {
+  requestId: "hr_1234567890abcdef",
+  environmentId: environment.environmentId,
+  environmentPublicKey: "YWJj",
+  hostKeyThumbprint: "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",
+  reported: { hostName: "studio", platform: "linux", arch: "x64", version: "1" },
+  status: "pending",
+  managedTunnelsEnabled: true,
+  observed: null,
+  createdAt: environment.linkedAt,
+  lastSeenAt: environment.linkedAt,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+  decidedAt: null,
+};
+
 describe("hostRequestNotice", () => {
-  const first: RelayHostRequest = {
-    requestId: "hr_1234567890abcdef",
-    environmentId: environment.environmentId,
-    environmentPublicKey: "YWJj",
-    hostKeyThumbprint: "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",
-    reported: { hostName: "studio", platform: "linux", arch: "x64", version: "1" },
-    status: "pending",
-    managedTunnelsEnabled: true,
-    observed: null,
-    createdAt: environment.linkedAt,
-    lastSeenAt: environment.linkedAt,
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    decidedAt: null,
-  };
+  const first = hostRequest;
   const newer = {
     ...first,
     requestId: "hr_1234567890abcdef2",
@@ -231,6 +233,83 @@ describe("createManagedRelayQueryManager", () => {
       expect(yield* firstSession!.readClerkToken()).toBe("refreshed-token");
       expect(firstRead).toHaveBeenCalledTimes(1);
       expect(secondRead).toHaveBeenCalledTimes(1);
+    }),
+  );
+});
+
+describe("decideHostRequest", () => {
+  afterEach(resetRegistry);
+
+  const refused = Effect.fail(
+    new ManagedRelay.ManagedRelayRequestFailedError({
+      action: "load machine requests",
+      cause: "refused",
+      status: 500,
+    }),
+  );
+  const other = {
+    ...hostRequest,
+    requestId: "hr_other",
+    environmentId: EnvironmentId.make("environment-2"),
+  };
+  const askedAgain = { ...hostRequest, requestId: "hr_asked_again" };
+
+  it.effect("hides a machine once its rejection succeeds, until that machine asks again", () =>
+    Effect.gen(function* () {
+      const lists = [
+        Effect.succeed([hostRequest, other]),
+        Effect.succeed([hostRequest, other]),
+        refused,
+        Effect.succeed([askedAgain, other]),
+      ].values();
+      const rejections = [
+        refused,
+        Effect.succeed({ ...hostRequest, status: "rejected" as const }),
+      ].values();
+      const refreshDiscovery = vi.fn();
+      const client = createClient({
+        listHostRequests: () =>
+          Effect.suspend(() => lists.next().value ?? Effect.die("unexpected list read")),
+        rejectHostRequest: () =>
+          Effect.suspend(() => rejections.next().value ?? Effect.die("unexpected rejection")),
+      });
+      const manager = createManagedRelayQueryManager(
+        Atom.runtime(Layer.succeed(ManagedRelay.ManagedRelayClient, client)),
+        { refreshDiscovery },
+      );
+      const list = manager.hostRequestListAtom("account-1");
+      const shown = () =>
+        AsyncResult.getOrElse(registry.get(list), () => []).map(({ requestId }) => requestId);
+      const settle = Effect.exit(
+        AtomRegistry.getResult(registry, list, { suspendOnWaiting: true }),
+      );
+      const reject = manager
+        .decideHostRequest(registry, {
+          accountId: "account-1",
+          request: hostRequest,
+          decision: "reject",
+        })
+        .pipe(Effect.provideService(ManagedRelay.ManagedRelayClient, client));
+      setSession();
+      yield* AtomRegistry.mount(registry, list);
+      yield* settle;
+
+      yield* Effect.flip(reject);
+      yield* settle;
+      expect(shown()).toEqual([hostRequest.requestId, other.requestId]);
+
+      yield* reject;
+      expect(registry.get(list).waiting).toBe(true);
+      expect(shown()).toEqual([other.requestId]);
+
+      yield* settle;
+      expect(registry.get(list)._tag).toBe("Failure");
+      expect(shown()).toEqual([other.requestId]);
+
+      manager.refreshHostRequests(registry, "account-1");
+      yield* settle;
+      expect(shown()).toEqual([askedAgain.requestId, other.requestId]);
+      expect(refreshDiscovery).not.toHaveBeenCalled();
     }),
   );
 });

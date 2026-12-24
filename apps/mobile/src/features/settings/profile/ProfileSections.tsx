@@ -183,52 +183,60 @@ function StaleListRow(props: {
   );
 }
 
-function ListingRows<Row>({
-  listing,
-  loadingText,
-  now,
-  offline,
-  visible,
-  onRetry,
-  children,
-}: {
-  readonly listing: Listing<Row>;
-  readonly loadingText: string;
+interface ListingProblemProps {
+  readonly listing: Listing<unknown>;
   readonly now: number;
   readonly offline: boolean;
   readonly visible: boolean;
   readonly onRetry: () => void;
+}
+
+export function ListingProblem({ listing, now, offline, visible, onRetry }: ListingProblemProps) {
+  const m = useMessages();
+  if (listing.kind === "failed") {
+    return (
+      <DetailRow live={visible} title={resolveMarkedText(listing.failure.text, m)}>
+        <Button
+          label={m(PROFILE_LABELS.page.retry)}
+          loading={listing.retrying}
+          disabled={offline}
+          onPress={onRetry}
+        />
+        {listing.failure.traceId === null ? null : (
+          <CopyTraceIdButton traceId={listing.failure.traceId} />
+        )}
+      </DetailRow>
+    );
+  }
+  return listing.kind === "loaded" && listing.refresh.kind === "failed" ? (
+    <StaleListRow
+      text={staleListText(listing.loadedAt, now, m)}
+      live={visible}
+      retrying={listing.refresh.retrying}
+      onRetry={onRetry}
+    />
+  ) : null;
+}
+
+function ListingRows<Row>({
+  loadingText,
+  children,
+  ...problem
+}: ListingProblemProps & {
+  readonly listing: Listing<Row>;
+  readonly loadingText: string;
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
-  const m = useMessages();
+  const { listing } = problem;
   switch (listing.kind) {
     case "loading":
       return <NoteRow busy text={loadingText} />;
     case "failed":
-      return (
-        <DetailRow live={visible} title={resolveMarkedText(listing.failure.text, m)}>
-          <Button
-            label={m(PROFILE_LABELS.page.retry)}
-            loading={listing.retrying}
-            disabled={offline}
-            onPress={onRetry}
-          />
-          {listing.failure.traceId === null ? null : (
-            <CopyTraceIdButton traceId={listing.failure.traceId} />
-          )}
-        </DetailRow>
-      );
+      return <ListingProblem {...problem} />;
     case "loaded":
       return (
         <>
-          {listing.refresh.kind === "failed" ? (
-            <StaleListRow
-              text={staleListText(listing.loadedAt, now, m)}
-              live={visible}
-              retrying={listing.refresh.retrying}
-              onRetry={onRetry}
-            />
-          ) : null}
+          <ListingProblem {...problem} />
           {children(listing.rows)}
         </>
       );

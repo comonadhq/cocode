@@ -424,7 +424,10 @@ export function createManagedRelayQueryManager(
       ),
   );
 
-  const rejectedRequests = new Set<string>();
+  const rejectedRequestIdsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(
+    Atom.keepAlive,
+    Atom.withLabel("managed-relay:rejected-host-requests"),
+  );
   const hostRequestListAtom = Atom.family((accountId: string) => {
     let lastListed: ReadonlyArray<RelayHostRequest> = [];
     const followUpUntil = new Map<EnvironmentId, number>();
@@ -444,10 +447,11 @@ export function createManagedRelayQueryManager(
           );
           const now = yield* Clock.currentTimeMillis;
           const ids = new Set(requests.map((request) => request.requestId));
+          const rejectedIds = get.once(rejectedRequestIdsAtom);
           // A claim removes the request before provisioning finishes, sometimes between polls.
           // A cancellation on another device looks the same, so bound the extra reads.
           for (const request of lastListed) {
-            if (!ids.has(request.requestId) && !rejectedRequests.delete(request.requestId)) {
+            if (!ids.has(request.requestId) && !rejectedIds.includes(request.requestId)) {
               followUpUntil.set(request.environmentId, now + 120_000);
             }
           }
@@ -467,6 +471,12 @@ export function createManagedRelayQueryManager(
         }).pipe(logListingFailure("host request")),
       )
       .pipe(
+        Atom.transform((get, listAtom) => {
+          const rejectedIds = get(rejectedRequestIdsAtom);
+          return AsyncResult.map(get(listAtom), (requests): ReadonlyArray<RelayHostRequest> =>
+            requests.filter(({ requestId }) => !rejectedIds.includes(requestId)),
+          );
+        }),
         Atom.swr({ staleTime, revalidateOnMount: true }),
         Atom.setIdleTTL(idleTtl),
         Atom.withLabel(`managed-relay:host-requests:${accountId}`),
@@ -499,7 +509,7 @@ export function createManagedRelayQueryManager(
         return;
       }
       yield* relay.rejectHostRequest({ userAccessToken: clerkToken, requestId });
-      rejectedRequests.add(requestId);
+      registry.update(rejectedRequestIdsAtom, (ids) => [...ids, requestId]);
     },
     (effect, registry, input) =>
       Effect.ensuring(

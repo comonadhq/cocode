@@ -223,6 +223,7 @@ function ConnectSections({
           ) : null}
           {connect.requests.kind === "loading" ? null : (
             <HostRequestsSection
+              requests={connect.requests}
               visible={visible}
               offline={offline}
               onEmptied={() => moveAccessibilityFocus(environmentsSection)}

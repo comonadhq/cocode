@@ -59,8 +59,7 @@ export function useManagedRelayHostRequests({ poll }: { readonly poll: boolean }
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
   const atom =
     accountId === null ? NOT_READ_ATOM : (poll ? hostRequestsAtom : hostRequestListAtom)(accountId);
-  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  return { ...snapshot, accountId, refresh: useAtomRefresh(atom) };
+  return { accountId, refresh: useAtomRefresh(atom) };
 }
 
 export function useManagedRelayLists({

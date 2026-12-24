@@ -371,12 +371,18 @@ it("keeps the last checks of one account while a refresh runs, and nothing for t
   );
 });
 
-it("moves focus to the profile when the last waiting machine leaves", async () => {
-  using profile = setup({ environments: [environment("Studio Mac")], machines: [machine] });
+it("moves focus to the profile when the last waiting machine leaves, with no new list", async () => {
+  const failing = new Set<string>();
+  using profile = setup({
+    environments: [environment("Studio Mac")],
+    machines: [machine],
+    failing,
+  });
   await using screen = await profile.open();
   const reject = screen.getByRole("button", { name: "Reject" });
   await expect.element(reject).toHaveAccessibleDescription("build-07");
 
+  failing.add(READ_MACHINES);
   await userEvent.click(reject);
 
   await expect.element(reject).not.toBeInTheDocument();

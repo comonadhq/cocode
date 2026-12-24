@@ -1,4 +1,4 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
   HOST_REQUEST_MUTE_MS,
@@ -145,18 +145,13 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:host-requests:null"));
 
-/** Pending and approved machine requests. */
 export function useManagedRelayHostRequests({ poll }: { readonly poll: boolean }) {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
   const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
   const atom = accountId
     ? (poll ? hostRequestsAtom : hostRequestListAtom)(accountId)
     : EMPTY_HOST_REQUESTS_ATOM;
-  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  const refresh = () => {
-    if (accountId) managedRelayQueryManager.refreshHostRequests(appAtomRegistry, accountId);
-  };
-  return { ...snapshot, accountId, refresh };
+  return { accountId, refresh: useAtomRefresh(atom) };
 }
 
 const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
