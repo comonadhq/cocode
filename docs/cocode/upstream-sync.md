@@ -24,3 +24,12 @@ Maintainers import selected upstream changes from `comonadhq/cocode-upstream` ra
 Use the [sync-upstream skill](../../.agents/skills/sync-upstream/SKILL.md) for the audit, selection and release checks.
 Keep the reviewed stable endpoint, later exceptions and deferred work in the private maintainer record.
 A successful mirror refresh only establishes source availability.
+
+### Upstream scenarios
+
+Upstream proves many fixes with a [scenario](../operations/scenarios.md). No CI job runs them, here or upstream, so a missing scenario causes no failure.
+In each sync, compare `scripts/scenarios/*.e2e.ts` in the renamed snapshot with the same folder in CoCode. Give each new scenario one decision in the maintainer record:
+
+- **Port**: CoCode ships the behavior. Run the scenario against a local build before it enters the repository. Update stale steps, but keep the assertion that states the behavior.
+- **Covered**: a CoCode test already fails for the same defect. Name the test. To prove it, undo the fix and see that test fail.
+- **Leave out**: CoCode does not have the feature. Name the exclusion rule.
