@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import * as NodeZlib from "node:zlib";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -34,8 +36,12 @@ const REAL_PROVIDERS = [
   "antigravity",
 ];
 
-/** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
-export const SCENARIO_LINEAR_PORT = 13_997;
+/**
+ * Where a scenario serves a fake Linear API; nothing listens there unless one does. Each checkout
+ * has its own port, so runs in two checkouts do not collide.
+ */
+export const SCENARIO_LINEAR_PORT =
+  14_000 + (NodeZlib.crc32(new URL(import.meta.url).pathname) % 1_000);
 
 /** Captures must not depend on, or show, the machine that made them. */
 export const SCENARIO_MACHINE_ENV = {

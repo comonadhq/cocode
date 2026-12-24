@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const rows = Array.from({ length: 6500 }, (_, index) => `Event ${index + 1} ${"x".repeat(180)}`);
 const csv = `Event,Status\n${rows.map((row) => `${row},complete`).join("\n")}`;
@@ -38,9 +39,7 @@ test(
       ["events.csv", csv, 1],
       ["events.log", log, 0],
     ] as const) {
-      await browser.keyboard.press("ControlOrMeta+p");
-      await screen.getByPlaceholder("Search files…").fill(name);
-      await screen.getByRole("option", name, { exact: false }).tap();
+      await openProjectFile(browser, screen, name);
       const selector = `[data-preview-row="${row}"]`;
       await browser.locator(selector).filter({ hasText: "Event 1" }).waitFor();
       await browser.evaluate((selector) => {

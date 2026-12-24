@@ -1,13 +1,8 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
-import { COCODE_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { environmentId, makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
-
-const decodeCredential = Schema.decodeUnknownSync(Schema.Struct({ credential: Schema.String }));
+import { environmentId, makeState, runPromise, test, WEB } from "./cocode.ts";
 
 test(
   "A closed linked-thread tab does not take over the conversation when pairing finishes",
@@ -24,28 +19,7 @@ test(
     try {
       const { host } = await server.ready;
       const second = makeState(SECOND_HOME);
-      const issued = await runPromise(second.cli(["auth", "session", "issue", "--token-only"]));
-      // oxlint-disable-next-line effecttsgo/global-fetch -- Seeds the real peer link from the scenario's Node fixture.
-      const pairing = await fetch(`${host}/api/auth/pairing-token`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${issued.stdout.trim()}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ purpose: "peer-link", access: "full-access" }),
-      });
-      if (!pairing.ok) throw new Error(`Could not mint a peer-link code: ${pairing.status}`);
-      const { credential } = decodeCredential(await pairing.json());
-      await runPromise(
-        Effect.gen(function* () {
-          const primary = yield* rpcClient(COCODE_HOME, origin);
-          yield* primary["peerLinks.link"]({
-            url: host,
-            pairingCode: credential,
-            access: "full-access",
-          });
-        }).pipe(Effect.scoped),
-      );
+      await server.link({ access: "full-access" });
 
       const linkedProject = await second.state.project("linked");
       const linkedTitle = "Remote design notes";

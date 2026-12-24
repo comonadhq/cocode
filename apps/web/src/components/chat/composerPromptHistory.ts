@@ -1,4 +1,6 @@
 import "../../composer-markdown-math";
+import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import type { EnvironmentThreadStatus } from "@cocode/client-runtime/state/threads";
 import { resolveUserMessagePresentation } from "@cocode/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
@@ -51,6 +53,20 @@ export interface ComposerPromptHistory {
     readonly cursor: string;
     readonly load: () => Promise<void>;
   } | null;
+  readonly sync: (() => Promise<void>) | null;
+}
+
+export function isPromptHistorySyncing(input: {
+  readonly connectionPhase: EnvironmentConnectionPhase | undefined;
+  readonly threadStatus: EnvironmentThreadStatus;
+  readonly hasError: boolean;
+}): boolean {
+  const { connectionPhase, threadStatus, hasError } = input;
+  const canSync =
+    connectionPhase === undefined ||
+    connectionPhase === "connecting" ||
+    connectionPhase === "connected";
+  return canSync && !hasError && threadStatus !== "live" && threadStatus !== "deleted";
 }
 
 export interface ComposerPromptHistoryPosition {

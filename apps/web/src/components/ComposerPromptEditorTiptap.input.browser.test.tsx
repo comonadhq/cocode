@@ -648,6 +648,42 @@ async function focusAt(editor: Editor, position: number | "end") {
   vi.runOnlyPendingTimers();
 }
 
+it.each([
+  { name: "a caret move", boundary: "character", domCaret: 4, expected: "/mod\n ab" },
+  {
+    name: "a caret reset by focus",
+    boundary: "documentboundary",
+    domCaret: 0,
+    expected: "/mod \nab",
+  },
+])(
+  "[control:r9-composer-caret] splits the line at the right caret when Shift+Enter arrives before the selectionchange event of $name",
+  async ({ boundary, domCaret, expected }) => {
+    await using screen = await mountEditor("/mod ab");
+    const { editor } = screen;
+    const caret = "/mod ".length + 1;
+    using _timers = fakeTimers();
+    await act(async () => {
+      editor.commands.setTextSelection(caret);
+      editor.view.focus();
+      window.getSelection()?.modify("move", "backward", boundary);
+      expect(window.getSelection()?.focusOffset).toBe(domCaret);
+      expect(editor.state.selection.from).toBe(caret);
+      editor.view.dom.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          keyCode: 13,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(expected);
+  },
+);
+
 describe("Markdown markers around styled text", () => {
   it.each([
     {

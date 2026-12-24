@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 // The DOM lib types the function this scenario runs in the page.
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -54,6 +55,10 @@ test(
   "A terminal whose shell cannot start says why, also after its drawer reopens",
   WEB,
   async ({ cocode, app, browser, screen }) => {
+    test.skip(
+      HostProcess.Platform.defaultValue() !== "linux",
+      "Only Linux has /proc and prlimit, which exhaust the server's file descriptors.",
+    );
     const project = await cocode.project("demo");
     const thread = await cocode.thread({ project, title: "Shell", messages: ["hello"] });
     await cocode.open(thread);

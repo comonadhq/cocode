@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { waitForShell } from "./terminal.ts";
 
 // One raw-mode process logs every byte the terminal sends to `received` and steps on exact
 // input: DECRQM replies mark when 1004 is on or off, and `x` ends it.
@@ -58,18 +59,7 @@ test(
     const terminal = screen.getByLabel("Terminal input");
     const composer = screen.getByRole("textbox", "Message Focus");
 
-    // Input sent before the shell runs is dropped, so retype until it lands.
-    await expect
-      .poll(
-        async () => {
-          await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
-          await browser.keyboard.press("Enter");
-          return read("shell-ready");
-        },
-        { timeout: 30_000 },
-      )
-      .toBe("ready\n");
+    await waitForShell(browser, terminal, project);
 
     await terminal.focus();
     await browser.keyboard.type(`'${process.execPath}' '${project}/focus-probe.mjs'`);

@@ -23,7 +23,7 @@ test(
     );
     if (!scope) throw new Error("The replayed response is not mounted");
     scope.textContent = "e x".repeat(200_000);
-    Object.assign(scope.style, { maxHeight: "180px", overflow: "hidden" });
+    Object.assign(scope.style, { font: "1px/1 monospace", maxHeight: "10px", overflow: "hidden" });
     return true;
   })()`);
     await find.fill("e");
