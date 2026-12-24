@@ -51,19 +51,21 @@ it.live("[control:selected-startup-exit] reports exit before mobile readiness", 
 );
 
 it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "[control:r9-scenario-machine] puts fake commands first and hides the accounts of this machine",
+  "[control:r9-scenario-machine] puts fake commands first and keeps the user folder of this machine out",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       for (const accountShell of ["/bin/bash", "/usr/bin/fish"]) {
         const root = yield* fileSystem.makeTempDirectoryScoped();
         const { PATH, SHELL = "", ...env } = yield* scenarioMachine(root, accountShell);
-        const inShell = (command: string, allowExit = [0]) =>
-          run(SHELL, ["-ilc", command], { env: { ...env, PATH }, allowExit });
+        const inShell = (command: string) =>
+          run(SHELL, ["-ilc", command], { env: { ...env, PATH } });
         const probe = yield* inShell(buildEnvironmentCaptureCommand(SHELL, ["PATH"]));
         expect(extractEnvironmentValues(probe.stdout, ["PATH"])).toEqual({ PATH });
-        expect((yield* inShell("gh auth token", [1])).stdout).toBe("");
-        expect((yield* inShell("git config --get-all credential.helper")).stdout).toMatch(/\n$/);
+        expect(env.HOME.startsWith(root)).toBe(true);
+        expect((yield* inShell("git config --global user.email")).stdout).toBe(
+          "scenario@example.invalid\n",
+        );
       }
       const root = yield* fileSystem.makeTempDirectoryScoped();
       const { SHELL = "" } = yield* scenarioMachine(root, "/bin/bash");

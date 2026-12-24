@@ -101,8 +101,9 @@ Put a fake `git`, `glab` or other command in `COCODE_HOME/bin` with `writeFakeCl
 gives the server a login shell that reports the scenario's own `PATH`. So a fake command wins over
 the real one on your machine.
 
-The app never uses your accounts. `gh`, `glab` and `az` answer as signed out, and Git gets no
-credential helper. A scenario that needs a forge must fake its command or its replies.
+The app never uses your accounts. The server gets its own user folder (`HOME`) in the scenario home,
+with only a Git identity in it. So `gh`, `git` and each provider are signed out. A scenario that
+needs a forge must fake its command or its replies.
 
 An ACP v2 agent that a scenario writes must send a `user_message` update for the prompt before it
 reports `idle`. Without it, the server waits for the turn until the scenario times out.

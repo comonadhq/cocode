@@ -22,7 +22,6 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
   paired: (target: { readonly host: string; readonly token: string }) => void,
 ) {
   const node = yield* HostProcess.ExecutablePath;
-  const hostEnvironment = yield* HostProcess.Environment;
   const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
   yield* prepareHome(SECOND_HOME);
   const token = yield* Deferred.make<string>();
@@ -41,7 +40,7 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
       "--dev-url",
       devUrl,
     ],
-    env: { HOME: hostEnvironment.HOME, ...(yield* scenarioMachine(SECOND_HOME)) },
+    env: yield* scenarioMachine(SECOND_HOME),
     onLine: (line) => {
       const value = /^Token:\s*(\S+)/.exec(line)?.[1];
       return value === undefined ? Effect.void : Deferred.succeed(token, value).pipe(Effect.asVoid);

@@ -87,12 +87,11 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
   );
 });
 
-const ACCOUNT_CLIS = ["gh", "glab", "az"];
 const POSIX_SHELLS = ["bash", "dash", "ksh", "sh", "zsh"];
 
 /**
- * The machine that a scenario's server sees. The server puts the PATH of its login shell first, so
- * that shell must report this PATH, or the real commands and accounts of this machine win.
+ * The machine that a scenario's server sees: its own user folder, so no account of this machine is
+ * in reach, and a login shell that reports this PATH, because the server puts that PATH first.
  */
 export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
   home: string,
@@ -102,14 +101,12 @@ export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
   const path = yield* Path.Path;
   const isWindows = (yield* HostProcess.Platform) === "win32";
   const { PATH = "" } = yield* HostProcess.Environment;
-  const signedOut = path.join(home, "signed-out");
-  for (const name of ACCOUNT_CLIS) {
-    writeFakeCli({
-      directory: signedOut,
-      name,
-      source: 'process.stderr.write("scenarios have no account\\n");\nprocess.exit(1);',
-    });
-  }
+  const user = path.join(home, "user");
+  yield* fs.makeDirectory(user, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(user, ".gitconfig"),
+    "[user]\n\tname = Scenario\n\temail = scenario@example.invalid\n",
+  );
   const shell = POSIX_SHELLS.includes(path.basename(accountShell)) ? accountShell : "/bin/sh";
   const loginShell = path.join(home, "login-shell", path.basename(shell));
   if (!isWindows) {
@@ -121,11 +118,10 @@ export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
     );
   }
   return {
-    PATH: [path.join(home, "bin"), signedOut, PATH].join(isWindows ? ";" : ":"),
-    ...(isWindows ? {} : { SHELL: loginShell }),
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "credential.helper",
-    GIT_CONFIG_VALUE_0: "",
+    PATH: [path.join(home, "bin"), PATH].join(isWindows ? ";" : ":"),
+    HOME: user,
+    USERPROFILE: isWindows ? user : undefined,
+    SHELL: isWindows ? undefined : loginShell,
     COCODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     ...SCENARIO_MACHINE_ENV,
   };
@@ -266,6 +262,7 @@ export const startApp = Effect.fn("startApp")(function* (input: {
     args: ["expo", "start", "--dev-client", "--scheme", "cocode-dev", "--lan", "--port", metroPort],
     env: {
       ...env,
+      HOME: hostEnvironment.HOME,
       APP_VARIANT: "development",
       CI: "1",
       EXPO_NO_METRO_LAZY: "1",

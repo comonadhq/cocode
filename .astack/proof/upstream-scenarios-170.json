@@ -160,13 +160,13 @@
     "hides": "The server reads the PATH of its login shell first, so the setup gives it a login shell of its own.",
     "callersKnow": [
       "Put a fake command in the bin folder of the scenario home.",
-      "gh, glab and az answer as signed out."
+      "The server has its own user folder with only a Git identity."
     ],
     "deletionTest": "Without the setup, the real gh runs on a Mac and reads the login of the developer.",
     "alternatives": [
       {
-        "name": "Set an empty gh configuration folder",
-        "rejectedBecause": "gh then reads the token from the macOS keychain."
+        "name": "Hide each command that has an account",
+        "rejectedBecause": "The app also reads key files in the user folder, and each new tool needs one more entry."
       },
       {
         "name": "Patch each scenario",
@@ -196,7 +196,7 @@
     "config": ".astack/models/ScenarioMachine.cfg",
     "dependencies": [],
     "bounds": [
-      "Two commands and three command folders. Each command can have a fake, and a scenario can remove it."
+      "Two commands, two command folders and two user folders. Each command can have a fake, and a scenario can remove it."
     ],
     "fairness": [],
     "invariants": ["FakeWins", "NoRealAccount"],
@@ -206,9 +206,9 @@
     {
       "file": ".astack/models/ScenarioMachine.tla",
       "action": "Start",
-      "original": "  /\\ path' = <<\"fake\", \"signed-out\", \"machine\">>",
-      "replacement": "  /\\ path' = <<\"signed-out\", \"fake\", \"machine\">>",
-      "defect": "A signed-out command hides the fake command of a scenario.",
+      "original": "  /\\ path' = <<\"fake\", \"machine\">>",
+      "replacement": "  /\\ path' = <<\"machine\", \"fake\">>",
+      "defect": "The login shell of the machine puts its own tools first.",
       "expect": {
         "kind": "invariant",
         "name": "FakeWins"
@@ -217,9 +217,9 @@
     {
       "file": ".astack/models/ScenarioMachine.tla",
       "action": "Start",
-      "original": "  /\\ path' = <<\"fake\", \"signed-out\", \"machine\">>",
-      "replacement": "  /\\ path' = <<\"machine\", \"fake\", \"signed-out\">>",
-      "defect": "The login shell of the machine puts its own tools first.",
+      "original": "  /\\ user' = \"scenario\"",
+      "replacement": "  /\\ user' = \"machine\"",
+      "defect": "The server gets the real user folder, so a real command finds a real account.",
       "expect": {
         "kind": "invariant",
         "name": "NoRealAccount"
