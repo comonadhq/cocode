@@ -198,7 +198,7 @@ const makeDecoder = Effect.gen(function* () {
       });
       return Effect.sync(() => child.off("message", receive));
     });
-  return Effect.fn("AttachmentPreview.decode")(function* (source: Uint8Array) {
+  const decode = Effect.fn("AttachmentPreview.decode")(function* (source: Uint8Array) {
     const reply = yield* request(source).pipe(
       Effect.raceFirst(Deferred.await(stopped)),
       Effect.flatMap(decodeReply),
@@ -211,18 +211,25 @@ const makeDecoder = Effect.gen(function* () {
     }
     return reply;
   });
+  return { decode, stopped: Deferred.await(stopped) };
 });
+type Decoder = Effect.Success<typeof makeDecoder>;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const decoders = yield* Pool.makeWithTTL({
-    acquire: makeDecoder,
+  const scope = yield* Effect.scope;
+  const decoders: Pool.Pool<Decoder> = yield* Pool.makeWithTTL({
+    acquire: Effect.tap(makeDecoder, (decoder) =>
+      decoder.stopped.pipe(
+        Effect.catchTags({ PreviewProcessError: () => Pool.invalidate(decoders, decoder) }),
+        Effect.forkIn(scope),
+      ),
+    ),
     min: 0,
     max: MAX_DECODER_PROCESSES,
     timeToLive: DECODER_IDLE_TIME,
     timeToLiveStrategy: "usage",
   });
-  const scope = yield* Effect.scope;
   const pictureLocks = yield* KeyedLock.make<string>();
   const refused = new Set<string>();
 
@@ -339,16 +346,16 @@ const make = Effect.gen(function* () {
     { threadId, key }: ImageKey,
     { revision, read }: PreviewOriginal<R>,
   ) {
-    const preview = yield* Pool.use(decoders, (decode) =>
+    const preview = yield* Pool.use(decoders, (decoder) =>
       Effect.gen(function* () {
         const reading = yield* Effect.forkDetach(read);
         const original = yield* Fiber.join(reading).pipe(
           Effect.onInterrupt(() => Effect.forkDetach(Fiber.interrupt(reading))),
         );
         if (original === null) return null;
-        return yield* decode(original).pipe(
-          Effect.onError(() => Pool.invalidate(decoders, decode)),
-        );
+        return yield* decoder
+          .decode(original)
+          .pipe(Effect.onError(() => Pool.invalidate(decoders, decoder)));
       }).pipe(
         Effect.timeoutOrElse({
           duration: PREVIEW_TIME_LIMIT,

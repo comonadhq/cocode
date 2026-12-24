@@ -1,3 +1,5 @@
+import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
+import * as NodeEvents from "node:events";
 import * as NodeNet from "node:net";
 import * as NodeURL from "node:url";
 
@@ -16,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -108,19 +111,22 @@ const on = process.on.bind(process);
 process.on = (event, listener) => {
   if (event !== "message") return on(event, listener);
   const socket = net.connect(Number(process.env.DECODER_GATE_PORT), "127.0.0.1");
+  let held;
+  socket.on("data", (verdict) => {
+    if (String(verdict) === "crash") process.exit(1);
+    if (String(verdict) === "hang") for (;;);
+    listener(held);
+  });
   return on("message", (message) => {
-    socket.write("held");
-    socket.once("data", (verdict) => {
-      if (String(verdict) === "hang") for (;;);
-      listener(message);
-    });
+    held = message;
+    socket.write(String(process.pid));
   });
 };
 `;
 
 interface HeldPicture {
-  readonly processNumber: number;
-  readonly answer: (verdict: "decode" | "hang") => Effect.Effect<void>;
+  readonly processId: number;
+  readonly answer: (verdict: "decode" | "hang" | "crash") => Effect.Effect<void>;
   readonly processEnded: Effect.Effect<void>;
 }
 
@@ -131,15 +137,27 @@ const makeDecoderGate = Effect.gen(function* () {
   const hook = path.join(directory, "hold.mjs");
   yield* fs.writeFileString(hook, HOLD_EACH_MESSAGE);
   const held = yield* Queue.unbounded<HeldPicture>();
-  let processCount = 0;
-  const server = NodeNet.createServer((socket) => {
-    const processNumber = processCount++;
+  const endedProcesses = new Map<unknown, Deferred.Deferred<void>>();
+  const watchProcess = (message: unknown) => {
+    if (!Predicate.isObject(message)) return;
+    const child = message.process;
+    if (!(child instanceof NodeEvents.EventEmitter)) return;
     const ended = Deferred.makeUnsafe<void>();
+    child.once("spawn", () => "pid" in child && endedProcesses.set(child.pid, ended));
+    child.once("close", () => Deferred.doneUnsafe(ended, Effect.void));
+  };
+  yield* Effect.acquireRelease(
+    Effect.sync(() => NodeDiagnosticsChannel.subscribe("child_process", watchProcess)),
+    () => Effect.sync(() => NodeDiagnosticsChannel.unsubscribe("child_process", watchProcess)),
+  );
+  const server = NodeNet.createServer((socket) => {
     socket.on("error", () => socket.destroy());
-    socket.on("close", () => Deferred.doneUnsafe(ended, Effect.void));
-    socket.on("data", () => {
+    socket.on("data", (data) => {
+      const processId = Number(String(data));
+      const ended = endedProcesses.get(processId);
+      if (ended === undefined) throw new Error("The gate knows each decoder process.");
       Queue.offerUnsafe(held, {
-        processNumber,
+        processId,
         answer: (verdict) => Effect.sync(() => socket.write(verdict)),
         processEnded: Deferred.await(ended),
       });
@@ -432,6 +450,33 @@ it.effect("decodes a picture once for all its clients, also when the first one l
   }).pipe(Effect.provide(layerStores)),
 );
 
+it.effect("makes the next preview in a new process after one crashed, also while it was idle", () =>
+  Effect.gen(function* () {
+    const gate = yield* makeDecoderGate;
+    yield* saveShots(makeShot("crashes"), makeShot("first"), makeShot("second"));
+    yield* Effect.gen(function* () {
+      const answerNext = Effect.fn(function* (name: string, verdict: "decode" | "crash") {
+        const held = yield* gate.held.pipe(
+          Effect.tap(({ answer }) => answer(verdict)),
+          Effect.forkChild,
+        );
+        const made = yield* preview(shotKey(name), plainPicture(600, 600, "red"));
+        return { made, held };
+      });
+      const crashed = yield* answerNext("crashes", "crash");
+      expect(crashed.made).toEqual({ _tag: "NoPreview" });
+      const first = yield* answerNext("first", "decode");
+      expect(first.made).toMatchObject({ _tag: "Preview" });
+
+      const idle = yield* Fiber.join(first.held);
+      yield* idle.answer("crash");
+      yield* idle.processEnded;
+      const second = yield* answerNext("second", "decode");
+      expect(second.made).toMatchObject({ _tag: "Preview" });
+    }).pipe(Effect.provide(gate.layer));
+  }).pipe(Effect.provide(layerStores)),
+);
+
 it.effect("uses one decoder process for a batch and ends it when it is idle", () =>
   Effect.gen(function* () {
     const gate = yield* makeDecoderGate;
@@ -448,7 +493,7 @@ it.effect("uses one decoder process for a batch and ends it when it is idle", ()
           return held;
         }),
       );
-      expect(processes.map(({ processNumber }) => processNumber)).toEqual([0, 0]);
+      expect(new Set(processes.map(({ processId }) => processId)).size).toBe(1);
       yield* TestClock.adjust("1 minute");
       yield* Effect.forEach(processes, ({ processEnded }) => processEnded);
     }).pipe(Effect.provide(gate.layer));
