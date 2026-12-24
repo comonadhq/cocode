@@ -92,7 +92,7 @@ export class ServerConfig extends Context.Service<
     readonly privateNetworkOnly?: boolean | undefined;
     /**
      * Nobody asked for loopback, so while CoCode Connect is on its devices may also reach this server
-     * directly on private networks. A host flag or `COCODE_HOST` turns that off.
+     * directly on private networks. A host from a flag, `COCODE_HOST` or the desktop app stops that.
      */
     readonly loopbackByDefault?: boolean | undefined;
     readonly cwd: string;

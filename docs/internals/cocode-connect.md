@@ -99,7 +99,10 @@ answers the metadata check that recognizes a cloud.
 
 The server's own host stays loopback. Session cookies, pairing URLs, and the auth policy follow that
 value, so widening it instead would sign browsers out. An explicit `COCODE_HOST` turns the listener
-off. `COCODE_LAN=false` does not, because every new service is installed with it.
+off. `COCODE_LAN=false` does not, because every new service is installed with it. The desktop app
+sends the host of its **Network access** setting, which counts as explicit too. While the setting is off,
+other devices reach that server only through the tunnel or Tailscale Serve. The WSL backend ignores the
+setting and binds every interface of its distro, because Windows does not forward loopback reliably.
 
 ## Mint key rotation uses signed key manifests
 

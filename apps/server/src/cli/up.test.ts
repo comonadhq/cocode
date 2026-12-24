@@ -17,8 +17,13 @@ import * as Command from "effect/cli/Command";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { CLOUD_ENDPOINT_RUNTIME_CONFIG } from "../cloud/config.ts";
+import {
+  makePersistedServerRuntimeState,
+  persistServerRuntimeState,
+} from "../serverRuntimeState.ts";
 import { upsertServiceEnv } from "./service.ts";
-import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
+import { connectEnabled, planRoutes, statusCommand, upCommand, UpConnectHooks } from "./up.ts";
 
 const none = Option.none<boolean>();
 
@@ -148,6 +153,7 @@ it.layer(
     readonly restartFails?: boolean;
     readonly fails?: boolean;
     readonly reportStatus?: boolean;
+    readonly linkedServer?: { readonly host: string | undefined };
     /** Runs as if in a terminal, answering each question with this text. */
     readonly answer?: string;
     /** Lines the run prints, with `<baseDir>` standing for the test's home. */
@@ -251,11 +257,48 @@ it.layer(
       restarts: 0,
       envAfter: "COCODE_LAN=true\n",
     },
+    {
+      label: "a linked server with no chosen host is open to Connect devices",
+      installed: false,
+      reportStatus: true,
+      linkedServer: { host: undefined },
+      prints: ["Local network  CoCode Connect devices only\n"],
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "a linked desktop app with network access off is closed",
+      installed: false,
+      reportStatus: true,
+      linkedServer: { host: "127.0.0.1" },
+      prints: ["Local network  off\n"],
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
   ])("keeps service changes and access settings consistent: $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-up-test-" });
       yield* fs.writeFileString(`${baseDir}/service.env`, input.env);
+      const hooks = yield* UpConnectHooks;
+      if (input.linkedServer !== undefined) {
+        const secrets = `${baseDir}/userdata/secrets`;
+        yield* fs.makeDirectory(secrets, { recursive: true });
+        yield* fs.writeFileString(`${secrets}/${CLOUD_ENDPOINT_RUNTIME_CONFIG}.bin`, "{}");
+        yield* persistServerRuntimeState({
+          path: `${baseDir}/userdata/server-runtime.json`,
+          state: yield* makePersistedServerRuntimeState({
+            config: { ...input.linkedServer, devUrl: undefined },
+            port: 3773,
+          }),
+        });
+      }
       let installs = 0;
       let restarts = 0;
       const status = {
@@ -304,6 +347,10 @@ it.layer(
         : Command.runWith(upCommand, { version: packageJson.version });
       const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
         Effect.provideService(BootService.BootService, bootService),
+        Effect.provideService(UpConnectHooks, {
+          ...hooks,
+          hasCloudPublicConfig: input.linkedServer !== undefined,
+        }),
         Effect.provideService(HostProcess.Environment, {}),
         input.answer === undefined
           ? (effect) => effect

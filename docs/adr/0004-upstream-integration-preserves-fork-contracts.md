@@ -1440,6 +1440,40 @@ The migration control hashes each installed body. The value comes from the files
 On a copy of a live database, the twelve operations ran, and a second start had nothing to do.
 The [contract](../../.astack/upstream-sync-r9-contract.md) states the criteria, and the [controls](../../.astack/upstream-sync-r9-controls.json) link each one to its tests.
 
+### D37. The desktop network setting wins over CoCode Connect
+
+While CoCode Connect is on, upstream opens a server that nobody gave a host to on the LAN and Tailscale addresses of its machine.
+Upstream ignores the host that the desktop app sends, so the server also opens there while **Network access** is off.
+Direct connections use plain HTTP, and the user turned network access off. So an open port there is a surprise.
+
+CoCode counts the host of the desktop app as a chosen host. With **Network access** off, that server accepts connections only on loopback, also while CoCode Connect is on.
+Other devices then use the Connect tunnel, or Tailscale Serve when the user turns on **Tailscale HTTPS**.
+A service or a CLI server with no chosen host keeps the upstream behavior. A later sync must not bring the upstream rule back.
+`cocode status` reads the host of the running server, so it shows the local network as off for such a desktop app.
+
+The WSL backend is outside this decision. It always binds the interfaces of its distro. CoCode does not ship a Windows app.
+
+#### Formal claim
+
+[DesktopNetworkAccess.tla](../../.astack/models/DesktopNetworkAccess.tla) starts one server and then turns CoCode Connect on and off. Its [config](../../.astack/models/DesktopNetworkAccess.cfg) names the invariants.
+`OffStaysOnLoopback` holds in each state. `DefaultHostOpens` states that a server with no chosen host still opens while Connect is on.
+
+#### Category composition
+
+`resolveServerConfig` maps flags, environment and desktop values to one server configuration. It composes with no other arrow of this record.
+Equality compares the configuration by value.
+
+#### Implementation correspondence
+
+`resolveServerConfig` in [config.ts](../../apps/server/src/cli/config.ts) corresponds to `Resolve`.
+The `tunnelWanted` subscription in [DirectEndpoints.ts](../../apps/server/src/environment/DirectEndpoints.ts) corresponds to `Connect`.
+
+#### Verification
+
+The desktop control resolves the host that the desktop app sends. Before this change, it got `loopbackByDefault`.
+The `loopbackByDefault` rows of the service test keep the upstream behavior for a server with no chosen host.
+The [contract](../../.astack/upstream-sync-r9-contract.md) states the criterion, and the [controls](../../.astack/upstream-sync-r9-controls.json) link it to its test.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.
