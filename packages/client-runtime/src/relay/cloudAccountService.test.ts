@@ -37,8 +37,8 @@ function makeService() {
     deactivate: () => log.push("deactivate"),
     detach: () => log.push("detach"),
     onSignOutTransition: () => log.push("signOutTransition"),
-    cleanUp: async ({ accountId, wasActive }) => {
-      log.push(`cleanUp:${accountId}:${wasActive}`);
+    cleanUp: async ({ accountId }) => {
+      log.push(`cleanUp:${accountId}`);
       cleanedUp.shift()?.resolve();
     },
     prepare: async ({ accountId }) => {
@@ -105,7 +105,7 @@ describe("createCloudAccountService", () => {
     expect(log).toEqual(["deactivate"]);
     await second;
 
-    expect(log).toEqual(["deactivate", "cleanUp:a:true", "prepare:b", "activate:b:true"]);
+    expect(log).toEqual(["deactivate", "cleanUp:a", "prepare:b", "activate:b:true"]);
   });
 
   it("cleans up on sign-out, including a signed-out first observation", async () => {
@@ -116,7 +116,7 @@ describe("createCloudAccountService", () => {
     const initialCleanUp = nextCleanUp();
     emit(null);
     await initialCleanUp;
-    expect(log).toEqual(["deactivate", "cleanUp:null:false"]);
+    expect(log).toEqual(["deactivate", "cleanUp:null"]);
 
     const activation = nextActivation();
     emit({ id: "a" });
@@ -127,7 +127,7 @@ describe("createCloudAccountService", () => {
     emit(null);
     await cleanUp;
     expect(service.getState()).toEqual({ _tag: "SignedOut" });
-    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
+    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
   it("waits for Clerk's API to confirm a signed-out launch before cleaning up", async () => {
@@ -146,7 +146,7 @@ describe("createCloudAccountService", () => {
     const cleanUp = nextCleanUp();
     emit(null);
     await cleanUp;
-    expect(log).toEqual(["deactivate", "cleanUp:null:false"]);
+    expect(log).toEqual(["deactivate", "cleanUp:null"]);
 
     const activation = nextActivation();
     emit({ id: "a" });
@@ -155,7 +155,7 @@ describe("createCloudAccountService", () => {
     const signOut = nextCleanUp();
     emit(null, "client_init");
     await signOut;
-    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
+    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
   it("never activates an account that signed out while it was activating", async () => {
@@ -171,7 +171,7 @@ describe("createCloudAccountService", () => {
     await cleanUp;
 
     expect(service.getState()).toEqual({ _tag: "SignedOut" });
-    expect(log).toEqual(["prepare:a", "signOutTransition", "deactivate", "cleanUp:a:false"]);
+    expect(log).toEqual(["prepare:a", "signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
   it.each([
@@ -187,8 +187,8 @@ describe("createCloudAccountService", () => {
       onStateChange: (state) => states.push(state._tag),
       deactivate: () => log.push("deactivate"),
       detach: () => log.push("detach"),
-      cleanUp: async ({ accountId, wasActive }) => {
-        log.push(`cleanUp:${accountId}:${wasActive}`);
+      cleanUp: async ({ accountId }) => {
+        log.push(`cleanUp:${accountId}`);
       },
       prepare: async ({ accountId }) => {
         attempts += 1;
@@ -220,7 +220,7 @@ describe("createCloudAccountService", () => {
     expect(states).toEqual(["SignedOut", "Activating", "Failed", "Activating", "Active"]);
     expect(log).toEqual([
       "deactivate",
-      "cleanUp:null:false",
+      "cleanUp:null",
       "prepare:a",
       "prepare:a",
       "activate:a:true",
@@ -247,13 +247,7 @@ describe("createCloudAccountService", () => {
     service.retry();
 
     expect(states).toEqual(["SignedOut", "Activating", "Active", "Unobserved"]);
-    expect(log).toEqual([
-      "deactivate",
-      "cleanUp:null:false",
-      "prepare:a",
-      "activate:a:true",
-      "detach",
-    ]);
+    expect(log).toEqual(["deactivate", "cleanUp:null", "prepare:a", "activate:a:true", "detach"]);
   });
 
   it("releases credentials and stops observing when detached", async () => {

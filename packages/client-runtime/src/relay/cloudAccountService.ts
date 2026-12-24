@@ -75,8 +75,6 @@ export interface CloudAccountHandlers<S extends CloudAccountSource> {
   readonly cleanUp: (input: {
     readonly source: S;
     readonly accountId: string | null;
-    /** Whether `accountId` finished activating, so per-account registrations exist. */
-    readonly wasActive: boolean;
   }) => Promise<void>;
   /** Async work that must finish before the session is visible (draft restore etc.). */
   readonly prepare?: (input: {
@@ -110,7 +108,6 @@ export type CloudAccountState =
       readonly _tag: "Failed";
       readonly accountId: string;
       readonly step: CloudAccountSignIn;
-      readonly wasActive: boolean;
     };
 
 const unobserved: CloudAccountState = { _tag: "Unobserved" };
@@ -165,7 +162,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     }
   };
 
-  const activate = (source: S, step: CloudAccountSignIn, wasActive: boolean) => {
+  const activate = (source: S, step: CloudAccountSignIn) => {
     const activation = generation;
     const isCurrent = () => activation === generation;
     changeState({ _tag: "Activating", accountId: step.accountId });
@@ -173,13 +170,13 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     enqueue("cloud account activation", async () => {
       try {
         if (step.switchFromAccountId !== null) {
-          await handlers.cleanUp({ source, accountId: step.switchFromAccountId, wasActive });
+          await handlers.cleanUp({ source, accountId: step.switchFromAccountId });
         }
         if (!isCurrent()) return;
         await handlers.prepare?.({ source, accountId: step.accountId, isCurrent });
       } catch (error) {
         if (isCurrent()) {
-          changeState({ _tag: "Failed", accountId: step.accountId, step, wasActive });
+          changeState({ _tag: "Failed", accountId: step.accountId, step });
         }
         throw error;
       }
@@ -196,7 +193,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
   const retry = () => {
     if (attached === null || state._tag !== "Failed") return;
     generation += 1;
-    activate(attached.source, state.step, state.wasActive);
+    activate(attached.source, state.step);
   };
 
   const observe = (source: S, next: string | null) => {
@@ -208,19 +205,18 @@ export function createCloudAccountService<S extends CloudAccountSource>(
     const step = planCloudAccountStep(observedAccount(), next);
     if (step._tag === "None") return;
     generation += 1;
-    const wasActive = previousState._tag === "Active";
 
     if (step._tag === "SignOut") {
       changeState({ _tag: "SignedOut" });
       if (step.isAccountTransition) handlers.onSignOutTransition?.();
       handlers.deactivate();
       enqueue("cloud account cleanup", () =>
-        handlers.cleanUp({ source, accountId: step.previousAccountId, wasActive }),
+        handlers.cleanUp({ source, accountId: step.previousAccountId }),
       );
       return;
     }
 
-    activate(source, step, wasActive);
+    activate(source, step);
   };
 
   const detach = () => {

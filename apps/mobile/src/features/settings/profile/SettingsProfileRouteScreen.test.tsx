@@ -356,7 +356,6 @@ function openedRoute(action: Parameters<typeof rootNavigationRef.dispatch>[0]) {
 const FAILED: CloudAccountState = {
   _tag: "Failed",
   accountId: USER_ID,
-  wasActive: false,
   step: {
     _tag: "SignIn",
     accountId: USER_ID,

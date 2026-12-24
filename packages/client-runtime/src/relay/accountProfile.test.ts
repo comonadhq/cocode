@@ -273,7 +273,6 @@ describe("describeProfile", () => {
               switchFromAccountId: null,
               isAccountTransition: true,
             },
-            wasActive: false,
           },
           relayAccountId: null,
         }),
@@ -614,7 +613,7 @@ describe("describeProfile", () => {
     const accounts = [user.id, "user-alex"].flatMap((accountId): CloudAccountState[] => [
       { _tag: "Activating", accountId },
       { _tag: "Active", accountId },
-      { _tag: "Failed", accountId, step: { ...step, accountId }, wasActive: false },
+      { _tag: "Failed", accountId, step: { ...step, accountId } },
     ]);
     const shown = [
       { _tag: "Unobserved" } as const,
