@@ -10,6 +10,7 @@ import {
   acceptsThreadCapturedUnit,
   CAPTURE_MAX_FRAGMENTS,
   captureFragments,
+  capturedSpanMasker,
   classifyDispatch,
   classifySegment,
   decideCapture,
@@ -495,13 +496,31 @@ describe("shared context capture", () => {
     );
   });
 
+  it.each([
+    ["the word before an end", `It reads each line.\nv2\n${keyEnd}\nThen it stops.`, "v2\n", 29],
+    ["the word after a start", `First.\n${keyBegin}\nREADME2\nThen it stops.`, keyBegin, 36],
+  ])(
+    "[control:sc-secret-mask-import-range] a second masking of an import range at %s changes nothing",
+    (_name, file, from, length) => {
+      const start = file.indexOf(from);
+      const { text } = capturedSpanMasker(file)({
+        start,
+        end: Math.min(file.length, start + length),
+      });
+      expect(maskCapturedText(text).text).toBe(text);
+    },
+  );
+
   it("[control:sc-secret-mask-fragments] masks a fragment that starts inside a line by itself", () => {
     const fragments = planFragments(
       maskCapturedText(`${".".repeat(64)}.Q7r8S9= ${keyEnd}`),
       64 + 1,
     );
     expect(fragments.map(({ text }) => text)).toEqual([".".repeat(65), `******* ${keyEnd}`]);
-    for (const { text } of fragments) expect(maskCapturedText(text).text).toBe(text);
+    const picture = `${".".repeat(77)}foo${"iVBORw0KGgo".padEnd(80, "Ab9+")}`;
+    for (const { text } of [...fragments, ...planFragments(maskCapturedText(picture), 80)]) {
+      expect(maskCapturedText(text).text).toBe(text);
+    }
   });
 
   it.each([

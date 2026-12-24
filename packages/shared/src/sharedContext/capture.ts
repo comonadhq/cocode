@@ -490,11 +490,16 @@ const withoutEncodedFiles = (source: MaskedText, files: ReadonlyArray<TextSpan>)
   } satisfies MaskedText);
 };
 
+const maskedAgain = (part: MaskedText): MaskedText => {
+  const masked = maskUntilStable(part.text, part.ranges, []);
+  return withoutEncodedFiles(masked, encodedFilesIn(masked.text));
+};
+
 export const capturedSpanMasker = (text: string) => {
   const masked = maskCredentials(text, { detectors: [], marks: [] });
   const files = encodedFilesIn(masked.text);
-  return (span: TextSpan): MaskedText =>
-    withoutEncodedFiles(
+  return (span: TextSpan): MaskedText => {
+    const part = withoutEncodedFiles(
       sliceMaskedText(masked, span.start, span.end),
       files
         .filter((file) => file.start < span.end && file.end > span.start)
@@ -503,6 +508,8 @@ export const capturedSpanMasker = (text: string) => {
           end: file.end - span.start,
         })),
     );
+    return part.text === masked.text ? part : maskedAgain(part);
+  };
 };
 
 export const maskCapturedText = (text: string): MaskedText =>
@@ -592,10 +599,8 @@ const sliceMaskedText = (source: MaskedText, start: number, end: number): Masked
   } satisfies MaskedText);
 
 /** A boundary can turn the rest of a line into a credential, so each fragment is masked by itself. */
-const maskedFragment = (source: MaskedText, start: number, end: number): MaskedText => {
-  const { text, ranges } = sliceMaskedText(source, start, end);
-  return maskUntilStable(text, ranges, []);
-};
+const maskedFragment = (source: MaskedText, start: number, end: number): MaskedText =>
+  maskedAgain(sliceMaskedText(source, start, end));
 
 /** Splits masked text at UTF-8 byte boundaries, never inside a surrogate pair, so each fragment fits one chunk. */
 export const planFragments = (
