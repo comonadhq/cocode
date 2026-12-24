@@ -904,7 +904,7 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     options?: { readonly includeShownByLiveFork?: boolean },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
-  /** The given files that a thread must copy before it can hold them, by the records of all threads. */
+  /** The given files that a thread must copy before it can hold them. See ADR 0004 D15. */
   readonly getForeignAttachmentIds: (
     threadId: ThreadId,
     attachmentIds: ReadonlyArray<string>,
