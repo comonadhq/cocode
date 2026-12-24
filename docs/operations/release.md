@@ -8,10 +8,11 @@ Node 26.13 built Linux arm64 programs that cannot load on kernels with 16 KiB or
 
 `scripts/install.sh` is a public bootstrap at `https://code.comonad.co.uk/install.sh`. It installs the darwin-arm64, linux-x64, or linux-arm64 archive after checking `SHA256SUMS`, and it sends `COCODE_ACCESS_TOKEN` on those downloads. It rejects Intel Macs and musl Linux such as Alpine. `/releases/*` answers 401 without a Supabase access token. Installed desktop apps send that token on `/releases/desktop/*`.
 
-## Server recovery after migration 139
+## Server recovery after a database migration
 
-Keep a verified backup before the upgrade. Use a forward fix after migration 139.
-The server in `v0.1.28` opens the upgraded database but ignores gate scripts. It can start tasks that should skip a run.
+Keep a verified backup before the upgrade. Repair a bad release with a newer release, not with the previous version.
+Servers from `v0.1.30` on refuse a database with a migration that they do not know. `v0.1.34` adds migrations 175 to 186, so `v0.1.33` does not start on its data.
+Servers up to `v0.1.29` only log a warning and continue. The server in `v0.1.28` also ignores gate scripts and can start tasks that should skip a run.
 Do not start an older CLI or desktop host on that database.
 Restore a verified pre-upgrade backup only after the owner approves the loss of subsequent changes.
 

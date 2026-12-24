@@ -18,9 +18,10 @@ sign in.
 Back up your CoCode data before the update. Make sure you can restore the backup.
 Stop the previous host. Update the host before you update the CLI on other machines.
 
-**After you update to a host that supports gate scripts, do not run `v0.1.28` or earlier on the same data.**
-Older desktop and CLI hosts ignore gate scripts. They can start a scheduled task even when its gate denies the run.
-Use a newer host that supports gate scripts. If you restore a backup, you lose changes made after that backup.
+**After you update a host, do not start an older version on the same data.**
+`v0.1.34` changes the database. `v0.1.30` to `v0.1.33` then refuse to start on it.
+`v0.1.29` and earlier do not check the database, so never start them on it. `v0.1.28` and earlier also ignore gate scripts and can start a scheduled task that its gate denies.
+To go back, restore your backup. You lose changes made after that backup.
 
 ## Command line
 
