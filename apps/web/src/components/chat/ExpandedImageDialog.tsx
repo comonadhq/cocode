@@ -155,7 +155,7 @@ function itemMimeType(item: ExpandedImageItem): string | undefined {
   return mediaMimeType(item.src ?? item.name) ?? undefined;
 }
 
-const DRAWABLE_IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
+const DRAWABLE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function canDrawOn(item: ExpandedImageItem): boolean {
   const mimeType = itemMimeType(item);

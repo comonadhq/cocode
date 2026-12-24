@@ -808,6 +808,13 @@ describe("ExpandedImageDialog", () => {
       names: ["Open thread", "Draw on image", "Save image", "Delete", "Add to chat"],
     },
     {
+      session: "a session that looks at a GIF, which can be animated",
+      canOperate: true,
+      sends: true,
+      mimeType: "image/gif",
+      names: ["Open thread", "Save image", "Delete", "Add to chat"],
+    },
+    {
       session: "a provider subagent thread",
       canOperate: true,
       sends: false,
@@ -819,14 +826,17 @@ describe("ExpandedImageDialog", () => {
       sends: false,
       names: ["Open thread", "Save image"],
     },
-  ])("offers the actions of $session", async ({ canOperate, sends, names }) => {
+  ])("offers the actions of $session", async ({ canOperate, sends, mimeType, names }) => {
     using _environment = connectEnvironment({ canOperate });
     await using _assets = await serveAssets();
     const openThread = vi.fn();
     const onClose = vi.fn();
     await using _screen = await render(
       <ExpandedImageDialog
-        preview={{ images: [storedAttachmentItem(storedPicture("/orders"))], index: 0 }}
+        preview={{
+          images: [storedAttachmentItem(storedPicture("/orders", mimeType ? { mimeType } : {}))],
+          index: 0,
+        }}
         onClose={onClose}
         actions={{
           currentThreadId: OPEN_THREAD,
