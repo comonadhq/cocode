@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 
 import { readViewedImage } from "../assets/MessageMediaSizes.ts";
+import * as ServerConfig from "../config.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
@@ -28,18 +29,30 @@ export function openedImagePath(item: OrchestrationV2TurnItem): string | undefin
     : undefined;
 }
 
-export function openedOutsideWorkspace(
+/** Whether the opened file can go away: it is in no project, and CoCode does not store it. */
+export function openedOutside(
   item: OrchestrationV2TurnItem,
   workspaceRoot: string | undefined,
+  storageDirs: ReadonlyArray<string>,
 ): boolean {
   const openedPath = openedImagePath(item);
   if (openedPath === undefined || workspaceRoot === undefined) return false;
   const source = classifyMarkdownImageSource(viewedImageMarkdownSource(openedPath), workspaceRoot);
   return (
     source._tag !== "WorkspaceFile" ||
-    workspaceRelativeFilePath(source.path, workspaceRoot) === null
+    [workspaceRoot, ...storageDirs].every(
+      (directory) => workspaceRelativeFilePath(source.path, directory) === null,
+    )
   );
 }
+
+export const storageDirsOf = ({
+  attachmentsDir,
+  browserArtifactsDir,
+}: Pick<ServerConfig.ServerConfig["Service"], "attachmentsDir" | "browserArtifactsDir">) => [
+  attachmentsDir,
+  browserArtifactsDir,
+];
 
 function blocksOf(content: unknown): ReadonlyArray<unknown> {
   if (content === undefined || content === null) return [];
@@ -59,8 +72,9 @@ export const withOpenedImage = Effect.fn("openedImages.withOpenedImage")(functio
 ) {
   const openedPath = openedImagePath(item);
   if (openedPath === undefined) return item;
+  const storageDirs = storageDirsOf(yield* ServerConfig.ServerConfig);
   const needsBytes =
-    openedOutsideWorkspace(item, workspaceRoot) &&
+    openedOutside(item, workspaceRoot, storageDirs) &&
     !toolOutputImages(item.output).some((image) => image.data !== undefined);
   const image = yield* readViewedImage(
     openedPath,

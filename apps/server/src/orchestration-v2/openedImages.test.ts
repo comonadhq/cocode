@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import { withOpenedImage } from "./openedImages.ts";
+import { openedOutside, withOpenedImage } from "./openedImages.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
@@ -127,6 +127,30 @@ it.layer(layerTest)("withOpenedImage", (it) => {
       for (const viewedImagePath of [path.join(wallpapers, "wallpaper.png"), outside("link.png")]) {
         const item = toolItem({ toolName: "view_image", viewedImagePath });
         assert.strictEqual(yield* withOpenedImage(item, workspace), item);
+      }
+    }),
+  );
+
+  it.effect("copies no file that CoCode already stores", () =>
+    Effect.gen(function* () {
+      const { workspace } = yield* makeFolders;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir, browserArtifactsDir } = yield* ServerConfig.ServerConfig;
+      const storage = [attachmentsDir, browserArtifactsDir];
+      for (const directory of storage) {
+        const viewedImagePath = path.join(directory, "stored.png");
+        yield* fileSystem.makeDirectory(directory, { recursive: true });
+        yield* fileSystem.writeFile(viewedImagePath, PNG_3X2);
+        const opened = toolItem({ toolName: "view_image", viewedImagePath });
+        const read = toolItem({
+          toolName: "Read",
+          viewedImagePath,
+          output: { content: [PNG_BLOCK] },
+        });
+        assert.isUndefined((yield* withOpenedImage(opened, workspace)).output);
+        assert.isFalse(openedOutside(read, workspace, storage));
+        assert.isTrue(openedOutside(read, workspace, []));
       }
     }),
   );

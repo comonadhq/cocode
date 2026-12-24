@@ -60,7 +60,7 @@ import { PROVIDER_STOP_REASON_SIGNAL } from "@cocode/provider-core/server/subage
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import { readMessageMediaSizes } from "../assets/MessageMediaSizes.ts";
 import * as ServerConfig from "../config.ts";
-import { openedImagePath, withOpenedImage } from "./openedImages.ts";
+import { openedImagePath, storageDirsOf, withOpenedImage } from "./openedImages.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -2019,6 +2019,7 @@ export const layer: Layer.Layer<
             runId: input.run.id,
             nodeId: input.rootNode.id,
             workspaceRoot: input.checkpointScope.cwd,
+            storageDirs: storageDirsOf(serverConfig),
             event: deliveredEvent,
             ...(isRootProviderThreadUpdate
               ? rootTerminalAlreadySeen

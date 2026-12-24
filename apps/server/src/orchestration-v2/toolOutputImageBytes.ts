@@ -123,15 +123,15 @@ function strip(
 }
 
 /** Image bytes are stored twice; retain only size-limited toolOutputImageBlocks that are served.
- * A viewedImagePath previews the file itself, so its item serves none unless the tool opened it
- * outside the workspace, where files go away; context handoffs skip tools. */
+ * A viewedImagePath previews the file itself, so its item serves none unless the file can go away;
+ * context handoffs skip tools. */
 export function stripUnservedToolOutputImageBytes<
   Item extends {
     readonly type: string;
     readonly output?: unknown;
     readonly viewedImagePath?: string | null | undefined;
   },
->(item: Item, openedOutsideWorkspace = false): Item {
+>(item: Item, openedOutside = false): Item {
   if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
     return item;
   }
@@ -142,7 +142,7 @@ export function stripUnservedToolOutputImageBytes<
     {
       output: servedImageSource(item.output),
       stripDataUrls: previewsFile,
-      served: previewsFile && !openedOutsideWorkspace ? [] : undefined,
+      served: previewsFile && !openedOutside ? [] : undefined,
     },
     0,
   );
