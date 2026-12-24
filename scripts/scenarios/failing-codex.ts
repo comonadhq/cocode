@@ -65,5 +65,9 @@ export const enableFailingCodex = Effect.fn("scenario.enableFailingCodex")(funct
     const client = yield* rpcClient(COCODE_HOME, origin);
     yield* client["server.updateSettings"](save(previous));
     yield* fs.remove(directory, { recursive: true });
-  }).pipe(Effect.scoped);
+  }).pipe(
+    Effect.scoped,
+    // The restore runs in a `finally`, so an error here would hide the error of the scenario.
+    Effect.catchCause((cause) => Effect.logError("The scenario left Codex failing.", cause)),
+  );
 }, Effect.scoped);

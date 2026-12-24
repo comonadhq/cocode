@@ -79,9 +79,10 @@ test(
     const branchPicker = browser
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first();
-    const checkedOutBranch = screen
-      .getByRole("region", "Thread details")
-      .getByRole("combobox", /^Branch:/);
+    const checkedOutBranch = (label: string) =>
+      screen
+        .getByRole("region", "Thread details")
+        .getByRole("combobox", `Branch: ${label}`, { exact: true });
     const workspace = browser
       .locator('[data-composer-shortcut~="composer.workspace"]:visible')
       .first();
@@ -102,9 +103,9 @@ test(
       if (roundTrip) {
         // A returning draft takes its base branch from the Git status that the page has. So the page
         // must show the detached checkout before the draft leaves.
-        await expect(checkedOutBranch).toHaveAttribute("aria-label", `Branch: ${branch}`);
+        await checkedOutBranch(branch).waitFor();
         await runPromise(run("git", ["switch", "--detach", "main"], { cwd: project }));
-        await expect(checkedOutBranch).toHaveAttribute("aria-label", "Branch: Select ref");
+        await checkedOutBranch("Select ref").waitFor();
         await moveDraft("other-project");
         await moveDraft("demo");
         await expect(workspace).toContainText("Current checkout");

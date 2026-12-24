@@ -74,7 +74,7 @@ test(
     }, CITED);
 
     const activeTab = browser.locator('[data-active-tab="true"]');
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await screen.getByRole("button", /^Agent See/).tap();
     await screen.getByRole("link", /^cited-note\.txt/).tap();
     await browser.evaluate(async () => {

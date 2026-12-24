@@ -78,13 +78,15 @@ const linkMachines = Effect.fn("scenario.linkMachines")(function* (
   return yield* app["peerLinks.link"]({ ...target, pairingCode: credential });
 }, Effect.scoped);
 
-const unlinkMachine = Effect.fn("scenario.unlinkMachine")(function* (
-  origin: string,
-  environmentId: EnvironmentId,
-) {
-  const app = yield* rpcClient(COCODE_HOME, origin);
-  yield* app["peerLinks.unlink"]({ environmentId });
-}, Effect.scoped);
+const unlinkMachine = Effect.fn("scenario.unlinkMachine")(
+  function* (origin: string, environmentId: EnvironmentId) {
+    const app = yield* rpcClient(COCODE_HOME, origin);
+    yield* app["peerLinks.unlink"]({ environmentId });
+  },
+  Effect.scoped,
+  // `stop` runs in a `finally`, so an error here would hide the error of the scenario.
+  Effect.catchCause((cause) => Effect.logError("The scenario left its machine link.", cause)),
+);
 
 /**
  * Starts the second server for the web app at `devUrl`. `ready` settles with its pairing input.
@@ -111,11 +113,8 @@ export function startSecondServer(devUrl: string) {
       linked = (await runPromise(linkMachines(devUrl, { ...options, url: host }))).environmentId;
     },
     stop: async () => {
-      try {
-        if (linked !== undefined) await runPromise(unlinkMachine(devUrl, linked));
-      } finally {
-        await Effect.runPromise(Fiber.interrupt(server));
-      }
+      if (linked !== undefined) await runPromise(unlinkMachine(devUrl, linked));
+      await Effect.runPromise(Fiber.interrupt(server));
     },
   };
 }

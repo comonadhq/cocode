@@ -121,7 +121,12 @@ test(
           .map((line) => line.slice("worktree ".length))
           .filter((path) => path !== destination);
       };
-      await expect.poll(async () => (await worktrees()).length).toBe(1);
+      await expect
+        .poll(async () => (await worktrees()).length)
+        .toBe(1)
+        .catch(() => {
+          throw new Error("The destination did not create a worktree.");
+        });
       const [worktree] = await worktrees();
       const head = await git("-C", requirePresent(worktree), "log", "-1", "--format=%s");
       expect(head.stdout.trim()).toBe("Initial commit");
