@@ -3,6 +3,7 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { LOCAL_LAUNCHING_THREAD } from "../../orchestration-v2/attachmentCount.ts";
 import { runMigrations } from "../Migrations.ts";
 
 const at = "2026-12-01T00:00:00.000Z";
@@ -112,6 +113,19 @@ it.effect("counts what each stored record holds or shows, over more than one pag
     ];
     for (const row of items) yield* insertItem(row.id, row.type, JSON.stringify(row));
     yield* insertItem("broken", "dynamic_tool", '{"output":{"type":"image"');
+    const insertThread = (id: string, payload: string) => sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, payload_json
+      ) VALUES (${id}, 'project', 'Title', 'codex', 'full-access', 'default', ${at}, ${at}, ${payload})
+    `;
+    yield* insertThread("alone", "{}");
+    yield* insertThread("launched", '{"launchedFrom":{"threadId":"thread-a"}}');
+    yield* insertThread(
+      "launched-elsewhere",
+      '{"launchedFrom":{"threadId":"thread-a","environmentId":"studio"}}',
+    );
+    yield* insertThread("broken", '{"launchedFrom":{');
 
     assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 187 }), [
       [187, "AttachmentCount"],
@@ -147,6 +161,12 @@ it.effect("counts what each stored record holds or shows, over more than one pag
       yield* sql`SELECT SUM(attachment_count) AS count
         FROM orchestration_v2_projection_turn_items WHERE turn_item_id GLOB 'more-*'`,
       [{ count: 200 }],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT thread_id AS id FROM orchestration_v2_projection_threads
+          INDEXED BY orchestration_v2_projection_threads_launched_from_idx
+        WHERE ${sql.literal(LOCAL_LAUNCHING_THREAD)} IS NOT NULL`,
+      [{ id: "launched" }],
     );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

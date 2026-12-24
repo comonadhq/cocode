@@ -12,3 +12,22 @@ export function attachmentCountOf(record: AttachmentRecord): number {
   if ("role" in record) return attachmentsOf(record).length + shownImagesOf(record).length;
   return repeatsItsMessage(record) ? 0 : attachmentsOf(record).length;
 }
+
+const payloadText = (path: string) =>
+  `CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '${path}') END`;
+
+/** SQLite uses the attachment indexes only for a read that spells these the same way. */
+export const ITEM_ATTACHMENT_TIME = `COALESCE(
+  ${payloadText("$.completedAt")}, ${payloadText("$.startedAt")}, updated_at
+)`;
+export const ITEM_TOOL_NAME = payloadText("$.toolName");
+export const ITEM_IMAGE_PATH = `COALESCE(
+  ${payloadText("$.viewedImagePath")},
+  ${payloadText("$.output.savedPath")},
+  ${payloadText("$.output.screenshotPath")},
+  ${payloadText("$.output.structuredContent.screenshotPath")}
+)`;
+export const LOCAL_LAUNCHING_THREAD = `CASE
+  WHEN json_valid(payload_json) AND json_extract(payload_json, '$.launchedFrom.environmentId') IS NULL
+  THEN json_extract(payload_json, '$.launchedFrom.threadId')
+END`;

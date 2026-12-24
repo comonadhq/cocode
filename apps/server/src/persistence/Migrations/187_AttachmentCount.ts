@@ -7,7 +7,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { attachmentCountOf } from "../../orchestration-v2/attachmentCount.ts";
+import {
+  attachmentCountOf,
+  ITEM_ATTACHMENT_TIME,
+  ITEM_IMAGE_PATH,
+  ITEM_TOOL_NAME,
+  LOCAL_LAUNCHING_THREAD,
+} from "../../orchestration-v2/attachmentCount.ts";
 
 const ROW_PAGE_SIZE = 200;
 
@@ -81,22 +87,20 @@ export default Effect.gen(function* () {
     CREATE INDEX orchestration_v2_projection_turn_items_attachment_idx
     ON orchestration_v2_projection_turn_items(
       thread_id,
-      COALESCE(
-        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.completedAt') END,
-        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.startedAt') END,
-        updated_at
-      ),
+      ${sql.literal(ITEM_ATTACHMENT_TIME)},
       turn_item_id,
       run_id,
       type,
       attachment_count,
-      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.toolName') END,
-      COALESCE(
-        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.viewedImagePath') END,
-        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.output.savedPath') END
-      )
+      ${sql.literal(ITEM_TOOL_NAME)},
+      ${sql.literal(ITEM_IMAGE_PATH)}
     )
     WHERE attachment_count > 0
+  `;
+  yield* sql`
+    CREATE INDEX orchestration_v2_projection_threads_launched_from_idx
+    ON orchestration_v2_projection_threads(${sql.literal(LOCAL_LAUNCHING_THREAD)})
+    WHERE ${sql.literal(LOCAL_LAUNCHING_THREAD)} IS NOT NULL
   `;
 
   yield* sql`
