@@ -39,6 +39,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { isDeletableAttachmentId, isThreadAttachmentId } from "../attachmentStore.ts";
 import {
   canHoldStoredFile,
   ITEM_TOOL_NAME,
@@ -394,7 +395,22 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     );
   }
 
-  const attachmentIds = idsIn(new Set(records.flatMap(heldBy).map(({ key }) => key)), FILE_KEY);
+  const filesOf = (holders: ReadonlyArray<AttachmentRecord>) =>
+    new Set(
+      holders
+        .flatMap(heldBy)
+        .flatMap(({ asset }) => (asset._tag === "attachment" ? [asset.attachmentId] : [])),
+    );
+  const claimedFiles = filesOf(
+    records.filter((record) => "role" in record || record.type !== "dynamic_tool"),
+  );
+  const { forkedFrom } = yield* (yield* ProjectionStoreV2).getThread(threadId);
+  const makers = [threadId, ...(forkedFrom?.type === "run" ? [forkedFrom.threadId] : [])];
+  const attachmentIds = [...filesOf(records)]
+    .filter(isDeletableAttachmentId)
+    .filter(
+      (id) => claimedFiles.has(id) || makers.some((maker) => isThreadAttachmentId(maker, id)),
+    );
   if (attachmentIds.length > 0 || browserScreenshots.length > 0) {
     effects.push({
       id: `effect:${commandId}:attachment.cleanup`,

@@ -103,6 +103,11 @@ it.effect("counts what each stored record holds or shows, over more than one pag
       tool("saved", "mcp__cocode__preview_snapshot", { screenshotPath }),
       tool("saved-and-opened", "Read", {}, { viewedImagePath: screenshotPath }),
       tool("saved-and-kept", "Read", [image], { viewedImagePath: screenshotPath }),
+      tool("app", "mcp__maps__show", { cocodeMcpApp: { attachmentId: "app" } }),
+      tool("app-with-image", "mcp__maps__show", {
+        content: [image],
+        structuredContent: { cocodeMcpApp: { attachmentId: "app" } },
+      }),
       tool("opened", "Read", { content: [{ type: "image", mimeType: "image/png" }] }),
       tool("deep", "Read", { content: [image], structuredContent: deeperThanSqliteReads }),
       item("mirror", "user_message", {
@@ -150,6 +155,8 @@ it.effect("counts what each stored record holds or shows, over more than one pag
         FROM orchestration_v2_projection_turn_items WHERE id NOT GLOB 'more-*' ORDER BY id`,
       [
         { id: "answer", count: 1 },
+        { id: "app", count: 0 },
+        { id: "app-with-image", count: 1 },
         { id: "broken", count: 0 },
         { id: "deep", count: 1 },
         { id: "image", count: 2 },
@@ -166,8 +173,8 @@ it.effect("counts what each stored record holds or shows, over more than one pag
     assert.deepEqual(
       yield* sql`SELECT turn_item_id AS id FROM orchestration_v2_projection_turn_items
           INDEXED BY orchestration_v2_projection_turn_items_unlisted_file_idx
-        WHERE ${sql.literal(NAMES_UNLISTED_FILE)}`,
-      [{ id: "saved-and-opened" }],
+        WHERE ${sql.literal(NAMES_UNLISTED_FILE)} ORDER BY id`,
+      [{ id: "app" }, { id: "app-with-image" }, { id: "saved-and-opened" }],
     );
     assert.deepEqual(
       yield* sql`SELECT SUM(attachment_count) AS count

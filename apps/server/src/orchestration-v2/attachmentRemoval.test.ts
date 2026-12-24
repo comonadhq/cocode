@@ -67,6 +67,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -221,6 +222,13 @@ const providerTurnEvent = (
     completedAt: start,
     ...overrides,
   },
+});
+
+const mcpApp = (attachmentId: string) => ({
+  attachmentId,
+  server: "maps",
+  tool: "show",
+  resourceUri: "ui://maps/show",
 });
 
 const size = { width: 1, height: 1 };
@@ -1018,7 +1026,16 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         );
         assert.deepEqual(
           queued.map((effects) => effects.map(({ request }) => request)),
-          [[{ type: "attachment.cleanup", attachmentIds: [file.id], skipReferenced: true }], []],
+          [
+            [
+              {
+                type: "attachment.cleanup",
+                attachmentIds: [DeletableAttachmentId.make(file.id)],
+                skipReferenced: true,
+              },
+            ],
+            [],
+          ],
         );
       }),
   );
@@ -1143,6 +1160,75 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
             }),
           ),
         );
+      }),
+  );
+
+  it.effect.each([
+    { file: "of its own thread", made: "own", named: (id: string) => id, onDisk: false },
+    { file: "of its fork source", made: "source", named: (id: string) => id, onDisk: false },
+    { file: "of another live thread", made: "other", named: (id: string) => id, onDisk: true },
+    { file: "in upper case", made: "own", named: (id: string) => id.toUpperCase(), onDisk: true },
+    { file: "with ./", made: "own", named: (id: string) => `./${id}`, onDisk: true },
+    { file: "of a pending upload", made: "pending", named: (id: string) => id, onDisk: true },
+    {
+      file: "of an MCP App that its fork source shows",
+      made: "source",
+      named: (id: string) => id,
+      app: true,
+      onDisk: true,
+    },
+  ] as const)(
+    "after a removal of a file $file that only a tool row names, on disk is $onDisk",
+    ({ file: name, made, named, onDisk, ...row }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sourceId = ThreadId.make(`source-${name.replaceAll(/[^a-z]+/gi, "-")}`);
+        const threadId = ThreadId.make(`fork-${sourceId}`);
+        const makers = { own: threadId, source: sourceId, other: "other", pending: "pending" };
+        const file = picture(ThreadId.make(makers[made]), 1);
+        const run = makeRun(sourceId, RunId.make(`${sourceId}:run`), start);
+        const source = yield* openThread(
+          sourceId,
+          ...userTurn({ run, files: [] }),
+          ...("app" in row
+            ? [
+                turnItemUpdatedEvent(
+                  `event:${sourceId}:app`,
+                  makeDynamicToolItem(sourceId, TurnItemId.make(`${sourceId}:app`), start, {
+                    runId: run.id,
+                    toolName: "mcp__maps__show",
+                    output: { cocodeMcpApp: mcpApp(file.id) },
+                  }),
+                ),
+              ]
+            : []),
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make(`${threadId}:fork`),
+          sourceThreadId: sourceId,
+          targetThreadId: threadId,
+          sourcePoint: { type: "run", runId: run.id },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const item = makeDynamicToolItem(threadId, TurnItemId.make(`${threadId}:item`), start, {
+          toolName: "mcp__cocode__html_render",
+          output: { htmlRender: { attachmentId: named(file.id), title: "Report", height: 400 } },
+        });
+        yield* source.write(turnItemUpdatedEvent(`event:${item.id}`, item));
+        yield* source.store(file);
+
+        yield* orchestrator.dispatch({
+          type: "thread.attachments.remove",
+          commandId: CommandId.make(`${threadId}:remove`),
+          threadId,
+          keys: [`attachment:${named(file.id)}`],
+        });
+        yield* source.cleanUp;
+        const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(turnItems.filter(({ id }) => id === item.id).map(attachmentsOf), [[]]);
+        assert.equal(yield* source.isStored(file), onDisk);
       }),
   );
 
@@ -1367,13 +1453,13 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   );
 
   it.effect.each(["message", "page", "saved-screenshot"] as const)(
-    "a file that a %s of two threads names goes with the second one",
+    "a file that a %s of two threads names goes with the one of its maker",
     (kind) =>
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const [maker, reader] = ["maker", "reader"].map((name) =>
+        const [reader, maker] = ["reader", "maker"].map((name) =>
           ThreadId.make(`two-threads-${kind}-${name}`),
         );
         const file = picture(requirePresent(maker), 1);
@@ -1406,7 +1492,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
               return tool("mcp__cocode__preview_snapshot", { screenshotPath: saved });
           }
         };
-        const threads = yield* Effect.forEach([maker, reader].map(requirePresent), (threadId) =>
+        const threads = yield* Effect.forEach([reader, maker].map(requirePresent), (threadId) =>
           Effect.map(open(threadId), (thread) => ({ threadId, thread })),
         );
         const stored =

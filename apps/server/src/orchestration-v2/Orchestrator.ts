@@ -169,6 +169,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import { isDeletableAttachmentId } from "../attachmentStore.ts";
 import { OrchestratorAttachmentInUseError, removeAttachments } from "./attachmentRemoval.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -5346,7 +5347,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     after: OrchestrationV2AppThread["guestShare"],
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) => {
-    const attachmentIds = releasedGuestAttachmentIds(before ?? null, after ?? null);
+    const attachmentIds = releasedGuestAttachmentIds(before ?? null, after ?? null).filter(
+      isDeletableAttachmentId,
+    );
     return attachmentIds.length === 0
       ? Effect.void
       : Ref.update(effects, (existing) => [
@@ -5355,7 +5358,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             id: `effect:${command.commandId}:guest-attachment.cleanup`,
             commandId: command.commandId,
             threadId: command.threadId,
-            request: { type: "attachment.cleanup", attachmentIds: [...attachmentIds] },
+            request: { type: "attachment.cleanup", attachmentIds },
           } satisfies PendingOrchestrationEffectV2,
         ]);
   };
@@ -15309,7 +15312,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const droppedAttachmentIds = queuedMessage.attachments
       .map((attachment) => attachment.id)
-      .filter((id) => !keptAttachmentIds.has(id));
+      .filter((id) => !keptAttachmentIds.has(id))
+      .filter(isDeletableAttachmentId);
     if (droppedAttachmentIds.length > 0) {
       yield* Ref.update(effects, (existing) => [
         ...existing,

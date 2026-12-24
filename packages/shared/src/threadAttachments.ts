@@ -24,6 +24,7 @@ import { viewedImagePreviewPath } from "./mediaPreview.ts";
 import {
   base64DecodedLength,
   htmlRenderFromToolItem,
+  mcpAppFromToolItem,
   omitSavedScreenshotPath,
   omitToolOutputFile,
   omitToolOutputImageData,
@@ -265,11 +266,9 @@ export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
   const files = attachmentsOf(record).flatMap(({ asset }) =>
     asset._tag === "attachment" ? [asset.attachmentId] : [],
   );
-  const screenshot =
-    !("role" in record) && record.type === "dynamic_tool"
-      ? savedScreenshotNameOf(record)
-      : undefined;
-  return screenshot === undefined ? files : [...files, screenshot];
+  if ("role" in record || record.type !== "dynamic_tool") return files;
+  const unlisted = [mcpAppFromToolItem(record)?.attachmentId, savedScreenshotNameOf(record)];
+  return [...files, ...unlisted.flatMap((file) => file ?? [])];
 }
 
 const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKey>) => {

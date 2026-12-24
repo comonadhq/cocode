@@ -4,8 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
 
-import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import { type ChatAttachment, ChatAttachmentId } from "@cocode/contracts/chatAttachment";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
@@ -130,6 +131,19 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   }
   return match[1]?.toLowerCase() ?? null;
 }
+
+/** Two spellings can name one file on the disk, so only the stored spelling may reach a removal. */
+export const DeletableAttachmentId = Schema.toType(ChatAttachmentId)
+  .check(
+    Schema.makeFilter(
+      (id: string) =>
+        id === id.toLowerCase() &&
+        id === normalizeAttachmentRelativePath(id) &&
+        parseThreadSegmentFromAttachmentId(id) !== PENDING_ATTACHMENT_THREAD_SEGMENT,
+    ),
+  )
+  .pipe(Schema.brand("DeletableAttachmentId"));
+export const isDeletableAttachmentId = Schema.is(DeletableAttachmentId);
 
 /** Long thread ids share a segment, so this does not prove that the thread holds the file. */
 export function isThreadAttachmentId(threadId: string, attachmentId: string): boolean {

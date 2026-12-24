@@ -33,6 +33,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import { forkParked } from "../serverActivation.ts";
 
 const BrowserScreenshotName = Schema.String.check(
@@ -133,7 +134,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
-    attachmentIds: Schema.Array(Schema.String),
+    attachmentIds: Schema.Array(DeletableAttachmentId),
     browserScreenshots: Schema.optional(Schema.Array(BrowserScreenshotName)),
     skipReferenced: Schema.optional(Schema.Boolean),
   }),

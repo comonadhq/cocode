@@ -88,6 +88,7 @@ import {
   canHoldStoredFile,
   ITEM_IMAGE_PATH,
   ITEM_TOOL_NAME,
+  NAMES_UNLISTED_FILE,
   sharedStart,
 } from "./attachmentCount.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -10487,6 +10488,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           FROM json_each(${idsOf(fileRows)}) AS indexed
           CROSS JOIN orchestration_v2_projection_turn_items ON turn_item_id = indexed.value
           WHERE ${mayNameAttachment}
+          UNION ALL
+          SELECT 'item', thread_id, run_id, payload_json
+          FROM orchestration_v2_projection_turn_items
+            INDEXED BY orchestration_v2_projection_turn_items_unlisted_file_idx
+          WHERE ${sql.literal(NAMES_UNLISTED_FILE)} AND ${mayNameAttachment}
           UNION ALL
           SELECT 'item', thread_id, run_id, payload_json
           FROM json_each(${idsOf(screenshotRows)}) AS indexed

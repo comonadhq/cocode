@@ -143,6 +143,12 @@ const tool = (toolName: string, output: unknown): Array<OrchestrationV2DomainEve
     makeDynamicToolItem(holder, TurnItemId.make("tool"), now, { toolName, output }),
   ),
 ];
+const app = {
+  attachmentId: file.id,
+  server: "maps",
+  tool: "show",
+  resourceUri: "ui://maps/show",
+};
 const page = { htmlRender: { attachmentId: file.id, title: "Report", height: 400 } };
 const reply = messageUpdatedEvent(
   "event:reply",
@@ -197,6 +203,21 @@ it.effect.each([
   {
     holder: "a code mode result",
     events: tool("execute", JSON.stringify(page)),
+    shown: [file.id],
+  },
+  {
+    holder: "an MCP App",
+    events: tool("mcp__maps__show", { cocodeMcpApp: app }),
+    shown: [file.id],
+  },
+  {
+    holder: "an MCP App whose result also has a picture",
+    events: tool("mcp__maps__show", {
+      content: [
+        { type: "text", text: JSON.stringify({ cocodeMcpApp: app }) },
+        { type: "image", mimeType: "image/png", data: "AAAA" },
+      ],
+    }),
     shown: [file.id],
   },
   {

@@ -21,10 +21,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -64,6 +66,30 @@ function makeWorkerLayer(
     ),
   );
 }
+
+it("a stored file cleanup takes an attachment id only in its stored spelling", () => {
+  const decode = Schema.decodeUnknownOption(EffectOutbox.OrchestrationEffectRequestV2);
+  const uuid = "00000000-0000-4000-8000-000000000001";
+  const id = `thread-1-${uuid}`;
+  const spellings = [
+    id,
+    `${id}-html`,
+    id.toUpperCase(),
+    `./${id}`,
+    `../attachments/${id}`,
+    `${id}.png`,
+    ` ${id}`,
+    "",
+    `pending-${uuid}`,
+    `pending-${uuid}-png`,
+  ];
+  assert.deepEqual(
+    spellings.filter((attachmentId) =>
+      Option.isSome(decode({ type: "attachment.cleanup", attachmentIds: [attachmentId] })),
+    ),
+    [id, `${id}-html`],
+  );
+});
 
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
   it.effect("keeps one durable effect across command retries and executes it once", () =>
@@ -1257,14 +1283,17 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
             id: "effect:outbox-failed-a-removal",
             request: {
               type: "attachment.cleanup",
-              attachmentIds: ["removed"],
+              attachmentIds: [DeletableAttachmentId.make("removed")],
               skipReferenced: true,
             },
             afterStart: "pending",
           },
           {
             id: "effect:outbox-failed-b-thread-delete",
-            request: { type: "attachment.cleanup", attachmentIds: ["deleted"] },
+            request: {
+              type: "attachment.cleanup",
+              attachmentIds: [DeletableAttachmentId.make("deleted")],
+            },
             afterStart: "failed",
           },
           {

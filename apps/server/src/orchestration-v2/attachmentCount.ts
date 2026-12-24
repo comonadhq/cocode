@@ -1,4 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
+import { MCP_APP_OUTPUT_KEY } from "@cocode/shared/mcpApp";
 import {
   type AttachmentRecord,
   attachmentKindFromToolName,
@@ -40,8 +41,10 @@ export const ITEM_IMAGE_PATH = `COALESCE(
   ${payloadText("$.output.screenshotPath")},
   ${payloadText("$.output.structuredContent.screenshotPath")}
 )`;
-export const NAMES_UNLISTED_FILE = `type = 'dynamic_tool' AND inline_work_output = 1
-  AND attachment_count = 0 AND instr(payload_json, 'browser-artifacts') > 0`;
+export const NAMES_UNLISTED_FILE = `type = 'dynamic_tool' AND inline_work_output = 1 AND (
+  instr(payload_json, '${MCP_APP_OUTPUT_KEY}') > 0
+  OR attachment_count = 0 AND instr(payload_json, 'browser-artifacts') > 0
+)`;
 export const LOCAL_LAUNCHING_THREAD = `CASE
   WHEN json_valid(payload_json) AND json_extract(payload_json, '$.launchedFrom.environmentId') IS NULL
   THEN json_extract(payload_json, '$.launchedFrom.threadId')
