@@ -55,7 +55,7 @@ const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
   label: "mobile-queued-run-edits",
 });
 
-export { queuedEditDraftKey } from "./queued-edit-draft-key";
+export { openDraftKey, queuedEditDraftKey } from "./queued-edit-draft-key";
 
 export const getQueuedRunEdit = queuedRunEdits.get;
 

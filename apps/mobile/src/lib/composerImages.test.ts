@@ -122,7 +122,7 @@ vi.mock("./uuid", () => ({
   uuidv4: () => "attachment-id",
 }));
 
-import { convertPastedImagesToAttachments } from "./composerImages";
+import { convertPastedImagesToAttachments, prepareComposerAttachment } from "./composerImages";
 
 const STORED = "file:///documents/cocode-composer-attachments/attachment-id";
 
@@ -245,6 +245,36 @@ describe("native pasted image cleanup", () => {
       resize: ReturnType<typeof vi.fn>;
     };
     expect(context.resize).not.toHaveBeenCalled();
+  });
+});
+
+describe("prepareComposerAttachment", () => {
+  it("keeps the name of a picture and of a document, and releases each source once", async () => {
+    files.clear();
+    const released: string[] = [];
+    const source = (name: string, mimeType: string, base64: string) => {
+      const uri = `file:///cache/${name}`;
+      files.set(uri, { base64, deleted: base64 === "" });
+      return { uri, name, mimeType, dispose: () => released.push(name) };
+    };
+    const limits = { maxFileBytes: 1_000, resizeImages: false };
+    const png = "iVBORw0KGgoAAAA=";
+
+    const picture = await prepareComposerAttachment(source("shot.png", "image/png", png), limits);
+    const page = await prepareComposerAttachment(source("page.html", "text/html", "YWJj"), limits);
+    const refused = prepareComposerAttachment(source("brief.pdf", "application/pdf", "YWJj"), {
+      ...limits,
+      maxFileBytes: undefined,
+    });
+    await expect(refused).rejects.toThrow("This server does not support file attachments.");
+    const broken = prepareComposerAttachment(source("broken.png", "image/png", ""), limits);
+    await expect(broken).rejects.toThrow("Could not read a pasted image.");
+
+    expect([picture, page]).toMatchObject([
+      { type: "image", name: "shot.png", mimeType: "image/png", sizeBytes: 11 },
+      { type: "file", name: "page.html", mimeType: "text/html", sizeBytes: 3 },
+    ]);
+    expect(released).toEqual(["shot.png", "page.html", "brief.pdf", "broken.png"]);
   });
 });
 

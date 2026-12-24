@@ -7,16 +7,15 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@cocode/contracts/chatAttach
 import type { ServerConfig } from "@cocode/contracts/server";
 import { clampFileAttachmentUploadBytes } from "@cocode/client-runtime/state/attachments";
 import { nextPastedTextFileName } from "@cocode/client-runtime/text-paste";
-import { imageMimeType } from "@cocode/shared/image";
 import type { ComposerTextPaste } from "../components/ComposerEditor";
 import {
   convertPastedFilesToAttachments,
   convertPastedImagesToAttachments,
-  createComposerFileAttachment,
   createPastedTextComposerAttachment,
   isPastedFileUri,
   pickComposerFiles,
   pickComposerMedia,
+  prepareComposerAttachment,
   type ComposerMediaSource,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
@@ -185,32 +184,23 @@ export function useComposerAttachmentActions(props: {
         file.dispose();
         return;
       }
-      if (!file.mimeType.startsWith("image/") && imageMimeType(file) === null) {
-        // Videos, PDFs and other files take the file picker's path.
-        if (maxBytes === undefined) {
-          file.dispose();
-          throw new Error(m(msg("This server does not support file attachments.")));
-        }
-        const attachment = await createComposerFileAttachment({
-          uri: file.uri,
-          name: file.name,
-          mimeType: file.mimeType || "application/octet-stream",
-          sizeBytes: null,
-          maxBytes: clampFileAttachmentUploadBytes(maxBytes),
-        }).finally(file.dispose);
-        const rejected = await append(key, signal, [attachment], insertion);
-        if (rejected) await removePersistedComposerAttachmentFile(attachment.fileUri);
-        if (!signal.aborted) report(m(msg("Could not attach file")), null, rejected);
-        return;
-      }
-      const result = await convertPastedImagesToAttachments({
-        uris: [file.uri],
-        previewNames: [file.name],
+      const attachment = await prepareComposerAttachment(file, {
+        maxFileBytes: maxBytes,
         resizeImages: await loadResizeImageAttachments(),
-      }).finally(file.dispose);
-      const rejected = await append(key, signal, result.attachments, insertion);
-      if (!signal.aborted)
-        report(m(msg("Could not attach photo or video")), result.error, rejected);
+      });
+      const rejected = await append(key, signal, [attachment], insertion);
+      if (rejected && attachment.fileUri !== undefined) {
+        await removePersistedComposerAttachmentFile(attachment.fileUri);
+      }
+      if (!signal.aborted) {
+        report(
+          attachment.type === "image"
+            ? m(msg("Could not attach photo or video"))
+            : m(msg("Could not attach file")),
+          null,
+          rejected,
+        );
+      }
     });
   };
   const onNativePasteText = async (paste: ComposerTextPaste) => {
