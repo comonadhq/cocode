@@ -49,7 +49,7 @@ it.live("[control:selected-startup-exit] reports exit before mobile readiness", 
   ),
 );
 
-it.live(
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "[control:r9-scenario-machine] puts fake commands first and hides the accounts of this machine",
   () =>
     Effect.gen(function* () {
