@@ -108,7 +108,9 @@ test(
       const fileContents = screen.getByRole("region", "File contents");
       await expect(fileContents).toContainText("# Global instructions");
       await expect(screen.getByText("/~/", { exact: false })).toHaveCount(0);
-      await expect(screen.getByText(HOME_PATH, { exact: true })).toHaveCount(2);
+      for (const shown of [`Read ${HOME_PATH}`, HOME_PATH, `Edited ${HOME_PATH}`]) {
+        await expect(screen.getByText(shown, { exact: true })).toHaveCount(1);
+      }
     } finally {
       await NodeFSP.writeFile(settingsPath, originalSettings);
     }

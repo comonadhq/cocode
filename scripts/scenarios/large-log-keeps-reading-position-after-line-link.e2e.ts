@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 // Logs above 64 MiB use the streamed preview. Keep the lines under review near the front.
 const log =
@@ -18,7 +19,7 @@ test(
       title: "Review the log",
       messages: ['See :codex-file-citation{path="app.log" line_range_start="1000"}'],
     });
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await browser.locator("button").filter({ hasText: "See :codex-file-citation" }).tap();
     await screen.getByRole("link", /^app\.log/).tap();
     const row = (index: number, text: string) =>
@@ -47,9 +48,7 @@ test(
       });
     const readingLine = await firstVisibleLine();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("notes.txt");
-    await screen.getByRole("option", "notes.txt", { exact: false }).tap();
+    await openProjectFile(browser, screen, "notes.txt");
     await screen.getByRole("button", "app.log", { exact: true }).tap();
     await screen.getByText(/66,000 lines ·/).waitFor({ timeout: 120_000 });
     try {

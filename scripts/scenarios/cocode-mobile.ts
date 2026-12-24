@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import { APP_DIR, MOBILE, MOBILE_COCODE_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
 import { makeState, runPromise, type CoCodeState } from "./cocode.ts";
+import { rememberServer } from "./serverState.ts";
 
 const APP_ID = "com.cocode.cocode.dev";
 const SCHEME = "cocode-dev";
@@ -45,6 +46,7 @@ export const test = base.extend<{ cocode: MobileT3 }>({
     const { state, cli, cleanup } = makeState(MOBILE_COCODE_HOME, {
       COCODE_PORT: String(MOBILE.serverPort),
     });
+    const restore = await runPromise(rememberServer(MOBILE_COCODE_HOME));
     const pairingUrl = Effect.gen(function* () {
       const origin = `http://${MOBILE.host}:${MOBILE.serverPort}`;
       const pairing = ["auth", "pairing", "create", "--ttl", "15m", "--label", "scenario"];
@@ -79,7 +81,7 @@ export const test = base.extend<{ cocode: MobileT3 }>({
         await openLink(`${SCHEME}://connections/new?${query.toString()}`);
         paired = true;
       },
-    }).finally(() => runPromise(cleanup));
+    }).finally(() => runPromise(cleanup.pipe(Effect.ensuring(restore))));
   },
 });
 

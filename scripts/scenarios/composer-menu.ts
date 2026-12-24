@@ -29,14 +29,20 @@ export async function openFileSuggestionsUnderTallDraft(browser: Browser, screen
   }
   await browser.keyboard.press("Control+End");
   await browser.keyboard.type(" @");
-  await expect
+  await waitForFileSuggestions(browser);
+}
+
+export const waitForFileSuggestions = (browser: Browser) =>
+  expect
     .poll(() =>
       browser.evaluate(
-        () => document.querySelectorAll('[data-composer-command-drawer] [role="option"]').length,
+        () =>
+          document.querySelectorAll(
+            '[data-composer-drawer-layer="true"] [data-composer-command-drawer] [role="option"]',
+          ).length,
       ),
     )
     .toBeGreaterThan(FILE_NAMES.length);
-}
 
 /** Wheels the suggestions from a point inside the visible drawer until they reach that end. */
 export async function wheelSuggestions(browser: Browser, direction: "up" | "down") {

@@ -6,6 +6,7 @@ import {
   findHittableRow,
   openFileSuggestionsUnderTallDraft,
   openThreadWithManyFiles,
+  waitForFileSuggestions,
   wheelSuggestions,
 } from "./composer-menu.ts";
 import { test, WEB } from "./cocode.ts";
@@ -20,6 +21,7 @@ test(
     await browser.keyboard.press("Escape");
     await browser.keyboard.press("Backspace");
     await browser.keyboard.type("@");
+    await waitForFileSuggestions(browser);
 
     await browser.setViewport({ width: 375, height: 300 });
     await wheelSuggestions(browser, "up");

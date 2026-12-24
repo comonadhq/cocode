@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "Save appearing in the document toolbar keeps the filename visible",
@@ -19,9 +20,7 @@ test(
     await cocode.open();
     await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill(filename);
-    await screen.getByRole("option", filename, { exact: false }).tap();
+    await openProjectFile(browser, screen, filename);
     await screen.getByRole("button", "Save file", { exact: true }).waitFor();
     await screen.getByRole("table", "Archive entries").waitFor();
 

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { waitForShell } from "./terminal.ts";
 
 const PROBE = String.raw`import { existsSync, writeFileSync } from "node:fs";
 const file = (name) => new URL(name, import.meta.url);
@@ -94,17 +95,7 @@ test(
       }, show);
     await showSecond(false);
     await toggle.tap();
-    await expect
-      .poll(
-        async () => {
-          await first.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
-          await browser.keyboard.press("Enter");
-          return read("shell-ready");
-        },
-        { timeout: 20_000 },
-      )
-      .toBe("ready\n");
+    await waitForShell(browser, first, project);
     await browser.keyboard.type(`'${process.execPath}' '${project}/cursor-probe.mjs'`);
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("first-ready")).toBe("ready");

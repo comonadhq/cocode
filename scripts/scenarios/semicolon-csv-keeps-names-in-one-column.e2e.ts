@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test("Semicolon CSV keeps commas in names", WEB, async ({ cocode, app, browser, screen }) => {
   const project = await cocode.project("demo", {
@@ -9,9 +10,7 @@ test("Semicolon CSV keeps commas in names", WEB, async ({ cocode, app, browser, 
   const thread = await cocode.thread({ project, title: "Check people", messages: ["Start"] });
   await cocode.open(thread);
   await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-  await browser.keyboard.press("ControlOrMeta+p");
-  await screen.getByPlaceholder("Search files…").fill("people.csv");
-  await screen.getByRole("option", "people.csv", { exact: false }).tap();
+  await openProjectFile(browser, screen, "people.csv");
 
   const name = screen.getByText(/^Doe(?:, Jane)?$/);
   await name.waitFor();

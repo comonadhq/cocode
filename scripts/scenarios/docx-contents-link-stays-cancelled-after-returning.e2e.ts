@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 async function documentWithContents() {
   const opening =
@@ -72,9 +73,7 @@ test(
     });
     await cocode.open();
     await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("guide.docx");
-    await screen.getByRole("option", "guide.docx", { exact: false }).tap();
+    await openProjectFile(browser, screen, "guide.docx");
     await browser.locator('html[data-docx-layout-held="true"]').waitFor({
       state: "attached",
       timeout: 40_000,

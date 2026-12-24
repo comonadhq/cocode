@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildComposerPromptHistoryEntries,
+  isPromptHistorySyncing,
   recallableComposerPrompt,
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
@@ -119,4 +120,26 @@ describe("stepComposerPromptHistory", () => {
     expect(forward(position, "third edited")).toBeNull();
     expect(backward(position, "")?.position).toEqual({ entryId: "m3", recalled: "third" });
   });
+});
+
+describe("isPromptHistorySyncing", () => {
+  it.each([
+    { connectionPhase: undefined, threadStatus: "cached", hasError: false, syncing: true },
+    { connectionPhase: "connecting", threadStatus: "empty", hasError: false, syncing: true },
+    { connectionPhase: "connecting", threadStatus: "cached", hasError: false, syncing: true },
+    { connectionPhase: "connected", threadStatus: "synchronizing", hasError: false, syncing: true },
+    { connectionPhase: "connected", threadStatus: "live", hasError: false, syncing: false },
+    { connectionPhase: "connected", threadStatus: "deleted", hasError: false, syncing: false },
+    { connectionPhase: "connected", threadStatus: "cached", hasError: true, syncing: false },
+    { connectionPhase: "available", threadStatus: "cached", hasError: false, syncing: false },
+    { connectionPhase: "offline", threadStatus: "cached", hasError: false, syncing: false },
+    { connectionPhase: "reconnecting", threadStatus: "cached", hasError: false, syncing: false },
+    { connectionPhase: "error", threadStatus: "empty", hasError: false, syncing: false },
+    { connectionPhase: "unsupported", threadStatus: "empty", hasError: false, syncing: false },
+  ] as const)(
+    "is $syncing for a $threadStatus thread on a $connectionPhase link (error: $hasError)",
+    ({ syncing, ...input }) => {
+      expect(isPromptHistorySyncing(input)).toBe(syncing);
+    },
+  );
 });

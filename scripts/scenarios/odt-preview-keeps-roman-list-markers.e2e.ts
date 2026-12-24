@@ -2,6 +2,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "An ODT preview keeps a list's uppercase Roman numeral markers",
@@ -32,9 +33,7 @@ test(
     });
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("procedure.odt");
-    await screen.getByRole("option", "procedure.odt", { exact: false }).tap();
+    await openProjectFile(browser, screen, "procedure.odt");
 
     const page = browser.frameLocator('iframe[title^="procedure.odt"]');
     await page.getByText("Prepare the site").waitFor({ timeout: 120_000 });

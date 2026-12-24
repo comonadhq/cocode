@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import { COCODE_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./cocode.ts";
+import { waitForShell } from "./terminal.ts";
 
 const TAIL = "end-of-first-paste";
 const OTHER_INPUT = "second-client-input";
@@ -90,18 +91,7 @@ test(
     await cocode.open(thread);
     await screen.getByRole("button", "Toggle terminal drawer").tap();
     const terminal = screen.getByLabel("Terminal input");
-    // The terminal surface can appear before its session can accept keystrokes.
-    await expect
-      .poll(
-        async () => {
-          await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${cwd}/shell-ready'`);
-          await browser.keyboard.press("Enter");
-          return read("shell-ready");
-        },
-        { timeout: 30_000 },
-      )
-      .toBe("ready\n");
+    await waitForShell(browser, terminal, cwd);
 
     await terminal.focus();
     await browser.keyboard.type(`'${process.execPath}' '${cwd}/paste-probe.mjs'`);

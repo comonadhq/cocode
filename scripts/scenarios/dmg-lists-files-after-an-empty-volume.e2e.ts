@@ -2,6 +2,7 @@ import * as NodeZlib from "node:zlib";
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 // A GPT disk with a fresh HFS+ volume and demo.dmg's HFS+ volume, both checked with fsck.hfsplus.
 const disk =
@@ -101,9 +102,7 @@ test(
     await cocode.project("demo", { "installer.dmg": diskImage() });
     await cocode.open();
     await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("installer.dmg");
-    await screen.getByRole("option", "installer.dmg", { exact: false }).tap();
+    await openProjectFile(browser, screen, "installer.dmg");
 
     try {
       await expect(screen.getByRole("button", "Demo.app", { exact: true })).toBeVisible();
