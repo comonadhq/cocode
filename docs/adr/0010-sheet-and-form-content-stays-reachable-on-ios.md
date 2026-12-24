@@ -44,6 +44,15 @@ These scroll views set `automaticallyAdjustKeyboardInsets`:
 
 [criterion:KEYBOARD-INSET-REACH] While the keyboard is open, the user can scroll the last text field and the last button of these surfaces above the keyboard.
 
+### D3. The model picker pins at most half of its column
+
+The [model picker](../../apps/mobile/src/features/threads/ThreadSettingsSheet.tsx) pins its options under the model list on a tall sheet.
+The pinned panel takes at most half of the measured column and scrolls inside that height.
+Shared context is one row in the panel and opens its own page in the picker stack.
+An earlier panel also held the shared context section. It could not shrink, so the list had no height and showed no models.
+
+[criterion:PICKER-LIST-KEEPS-HALF] For every column height the pinned panel takes at most half, so the model list keeps the other half.
+
 #### Formal claim
 
 [SheetBottomReach.tla](../../.astack/models/SheetBottomReach.tla) models the sheet host, the root, the keyboard and the scroll inset.
@@ -77,6 +86,7 @@ The iPhone simulator walks before and after the change show the layout.
 
 ## Consequences
 
+New fork content in the model picker opens on its own page and never enters the pinned panel.
 A new component sheet keeps the pinned root through [Sheet](../../apps/mobile/src/components/ui/Sheet.tsx).
 A new direct `FormSheet` child needs bounded children, as D1 says.
 A new form in a scroll view needs the keyboard inset when its last controls can reach the bottom of the screen.

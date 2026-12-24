@@ -59,9 +59,9 @@ The issue is on the client device's network:
 - **Different account**: Sign in to the same CoCode Connect account on both sides (on host: `cocode connect logout && cocode connect`).
 - **CoCode Connect disabled on host**: Turn on **Settings → Sharing & access → CoCode Connect** or run `cocode connect`.
 - **Link not yet applied**: Restart CoCode on the host (`cocode service restart` or restart desktop app).
-- **Expired session**: Sign out of CoCode Connect and sign back in.
+- **Expired session**: In **Settings → Profile**, sign out on this device, then sign in again.
 - **Waiting for device approval**: Approve the displayed code from an existing device or run `cocode auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host, then restart the host.
+- **Machine limit reached**: In **Settings → Profile**, deregister an unused host, then restart the host.
 
 ## The clock is off
 

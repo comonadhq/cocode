@@ -19,7 +19,7 @@ For example, save "Run the integration suite with pnpm test:integration" in Clau
 Updated servers match words and paths locally. They send up to three matching project memories without an extra model call.
 Older servers can send saved memories without checking relevance. A different phrase can miss a match.
 
-In the destination thread settings, choose **Check memories sent** to inspect the latest turn. A receipt shows what CoCode sent. The agent can still make a different choice.
+In the destination thread, open thread details (on mobile, thread settings → **Shared context**) and choose **Check memories sent** to inspect the latest turn. A receipt shows what CoCode sent. The agent can still make a different choice.
 An older server may have no receipt. To stop future sends, turn off **Brief delivery**.
 
 In **Settings → Shared context → Overview and memories**, review pending agent suggestions, or choose **Change** or **Delete** for your memory.
@@ -55,7 +55,7 @@ Open **Settings → Shared context** (or jump to any section from Settings searc
 
 ## Per-thread controls and guest links
 
-You can control shared context per thread from thread details (desktop/web) or thread settings (mobile):
+You can control shared context per thread from thread details (desktop/web) or thread settings → **Shared context** (mobile):
 
 - **Save this thread to shared context (Capture)**: Turns capture on or off for this single thread independently of **Brief delivery**. Pausing stops new uploads right away; new messages stay out of shared context once your devices sync. Saved history stays until you delete it. You can also view paused threads (including deleted threads) and turn capture back on under **Settings → Shared context → Devices and sync → History**.
 - **Inherited pause**: If account capture or the project's link capture is paused, re-enabling capture on one thread updates only that thread's policy; actual capture resumes only when the account and project link are also capturing.

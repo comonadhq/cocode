@@ -143,7 +143,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
           `  Verification code  ${codeOf(record)}`,
           `  Expires            ${record.expiresAt}`,
           "",
-          "On a device signed in to that account, open CoCode Connect, check that the code matches, and add the machine.",
+          "On a device signed in to that account, open Settings > Profile in CoCode, check that the code matches, and add the machine.",
           "It connects by itself after approval, even after a restart. This command can exit now.",
           service,
           `Check: \`${statusCommand}\``,
