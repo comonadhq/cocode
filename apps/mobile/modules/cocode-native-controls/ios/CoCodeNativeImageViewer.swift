@@ -239,7 +239,6 @@ final class CoCodeNativeImageViewer: NSObject {
     decodeQueue = task
   }
 
-  /// JavaScript stops listening at the finish, so a marked copy that is on its way goes first.
   private func finishAfterDelivery() {
     guard let delivery = markup?.delivery else { finish(); return }
     Task { @MainActor [self] in

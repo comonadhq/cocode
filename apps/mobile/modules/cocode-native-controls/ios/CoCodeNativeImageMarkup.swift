@@ -73,7 +73,7 @@ private final class CoCodeImageMarkupNavigation: UINavigationController {
 }
 
 private final class CoCodeImageMarkupController: QLPreviewController {
-  /// Keeps the drawing until its last save, which can come after the viewer let go of it.
+  // Quick Look holds its delegate weakly and can save after the viewer let go of the drawing.
   var markup: CoCodeNativeImageMarkup?
   private let item = CoCodeImageMarkupNavigationItem()
   override var navigationItem: UINavigationItem { item }
