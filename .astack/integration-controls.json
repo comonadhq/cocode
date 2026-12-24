@@ -1389,7 +1389,8 @@
       "controls": [
         "int-attachment-last-owner",
         "int-attachment-admission-race",
-        "int-attachment-other-thread"
+        "int-attachment-other-thread",
+        "int-attachment-shared-before"
       ]
     },
     {
