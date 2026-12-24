@@ -1245,6 +1245,21 @@
       "controls": ["sco-s3-fragment-integrity-unit", "sco-s3-fragment-integrity"]
     },
     {
+      "criterion": "SCO-S3-NO-ENCODED-FILES",
+      "controls": [
+        "sc-capture-media-bodies",
+        "sc-capture-media-data-url",
+        "sc-capture-media-wrapped",
+        "sc-capture-media-next-line",
+        "sc-capture-media-cut-lines",
+        "sc-capture-media-hash-paths",
+        "sc-capture-media-json-key",
+        "sc-capture-media-limits",
+        "sc-capture-no-pictures",
+        "sc-scanreplay-service-selection"
+      ]
+    },
+    {
       "criterion": "SCO-S3-HYDRATE-AUTHORITY",
       "controls": ["sco-s3-hydrate-authority", "sco-s3-hydrate-authority-service"]
     },

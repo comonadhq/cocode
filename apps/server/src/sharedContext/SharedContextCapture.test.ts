@@ -66,7 +66,11 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
 import * as SharedContextRuntime from "./runtimeLayer.ts";
 import { capture } from "./SharedContextCapture.ts";
-import { readCaptureHeader, stampCaptureHeader } from "./SharedContextCapturePolicy.ts";
+import {
+  readCaptureHeader,
+  sealPendingCaptures,
+  stampCaptureHeader,
+} from "./SharedContextCapturePolicy.ts";
 import { SharedContextStoreError, DeliveryId } from "./SharedContextTypes.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { captureOnce, layerReconciliation } from "./SharedContextWorkers.ts";
@@ -583,6 +587,143 @@ it.effect(
       expect(yield* store.pendingUploads({ accountId, limit: 20 })).toEqual(pending);
       yield* capture({ ...observation, sourceKey: `${observation.sourceKey}-distinct` });
       expect(yield* store.pendingUploads({ accountId, limit: 20 })).toHaveLength(10);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "queues no picture bytes from committed, native, interrupted or notification text [control:sc-capture-no-pictures]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("picture-provider");
+      const driver = ProviderDriverKind.make("claude");
+      const runId = RunId.make("picture-run");
+      const picture = `iVBORw0KGgo${"Ab9+/x7Z".repeat(64)}==`;
+      const screenshot = (id: string, status: "running" | "completed") => ({
+        id: EventId.make(`${id}-event`),
+        type: "turn-item.updated" as const,
+        threadId,
+        runId,
+        occurredAt: now,
+        driver,
+        payload: {
+          type: "dynamic_tool" as const,
+          id: TurnItemId.make(id),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status,
+          title: "Screenshot",
+          toolName: "mcp__cocode__device_screenshot",
+          input: {},
+          output: [
+            { type: "text", text: `${id} caption` },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: picture } },
+          ],
+          startedAt: now,
+          completedAt: status === "completed" ? now : null,
+          updatedAt: now,
+        },
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("picture-thread"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: OrchestrationV2AppThread.make({
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Pictures",
+              providerInstanceId: instanceId,
+              modelSelection: { instanceId, model: "fixture" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              deletedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+            }),
+          },
+          screenshot("committed", "completed"),
+          screenshot("interrupted", "running"),
+          {
+            id: EventId.make("picture-notification"),
+            type: "message.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("picture-notification"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "",
+              notification: {
+                source: { kind: "system" },
+                outcome: "updated",
+                summary: "notification caption",
+                detail: `data:image/png;base64,${picture}`,
+              },
+              createdBy: "user",
+              creationSource: "web",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* sealPendingCaptures({ threadId, runId, scope: "same-run" });
+      const nativeText = JSON.stringify({
+        content: "native caption",
+        file: { base64: picture, type: "image/png" },
+      });
+      yield* capture({
+        projectId,
+        threadId,
+        driver,
+        sourceKey: "native-read",
+        ordinal: 0,
+        text: nativeText,
+        segments: [{ kind: "authored", text: nativeText }],
+        sourceClass: "repository-observation",
+      });
+      yield* captureOnce;
+
+      const archived = (yield* store.pendingUploads({ accountId, limit: 20 })).map(
+        decodePendingText,
+      );
+      for (const caption of [
+        "committed caption",
+        "interrupted caption",
+        "native caption",
+        "notification caption",
+      ]) {
+        const kept = archived.filter((text) => text.includes(caption));
+        expect(kept).toHaveLength(1);
+        expect(kept[0]).toContain("[encoded-file-removed]");
+      }
+      expect(archived.filter((text) => text.includes("iVBORw0KGgo"))).toEqual([]);
     }).pipe(Effect.provide(testLayer)),
 );
 

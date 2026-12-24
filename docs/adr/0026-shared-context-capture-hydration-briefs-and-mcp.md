@@ -28,6 +28,11 @@ SQLite migration `124_SharedContextS3CaptureAndDeliveries.ts` adds `shared_conte
 `DispatchSegment` and `segmentClass` retain authored provenance even when user or tool text quotes injected guidance markers, while `TypedToolResult` and `observationOf` grant observation authority strictly to typed, successful observations (never failed commands or untyped tool text).
 `planFragments` splits masked UTF-8 on code-point boundaries into fragments of at most `SOURCE_CHUNK_BYTES` (262,144 bytes), clips and preserves mask spans per fragment, caps kept fragments at `CAPTURE_MAX_FRAGMENTS` (8) with an explicit `cocode-truncated` gap, preserves deterministic fragment identity across partial-group retries, and keeps incomplete groups ineligible as complete evidence.
 
+`maskCapturedText` is the only way that event, tool or import text enters the pending table or the upload queue. Before it masks credentials, it replaces each encoded file with `[encoded-file-removed]`. An encoded file is a base64 body of 60 characters or more in a data URL or after the signature of a picture, PDF, ZIP or gzip file. Two shapes with no signature also count, because a cut picture has none: an unbroken mixed base64 run of 512 characters, and 8 printed lines of one width. So a certificate or key in PEM form counts too. A file printed in lines continues through each line of the same width and one shorter padded line. A shorter run with no signature stays, and so does a short last line with no padding. Base64url, quoted-printable text and colored diffs are not recognized. Before this rule, a screenshot in a tool result went to the account archive.
+The local import preview keeps the reviewed file as it is, because a grant binds to its fingerprint. The preview text and the queued upload are masked.
+
+[criterion:SCO-S3-NO-ENCODED-FILES] Capture and import queue no encoded file that this rule recognizes, for a body of any size, and capture stores none in the pending table. Text that the rule does not match stays the same.
+
 [criterion:SC-CAPTURE-WIRED] The production server layer stack resolves `SourceCapture` to `Option.some` for provider adapters while sharing one `SharedContextStore` instance with `SharedContext` runtime services.
 
 [criterion:SCO-S3-CAPTURE-DEDUP-RECOVERY] Durable native capture markers guarantee at most one terminal capture per logical item across write failures, restarts, and parent/subagent tool ID reuse while emitting no capture for denied tools.
@@ -40,11 +45,12 @@ SQLite migration `124_SharedContextS3CaptureAndDeliveries.ts` adds `shared_conte
 
 #### Formal claim
 
-`planFragments`, `segmentClass`, and `observationOf` are pure total functions in `packages/shared/src/sharedContext/capture.ts`.
+`planFragments`, `segmentClass`, `observationOf`, and `maskCapturedText` are pure total functions in `packages/shared/src/sharedContext/capture.ts`.
 SQLite transaction boundaries couple pending capture retention with cursor advancement and native capture markers with queued unit creation so ADR 0017's `PruneCaptureSafe` invariant remains preserved.
 
 #### Category composition
 
+`maskCapturedText` maps captured text to `MaskedText` with no encoded file body.
 `planFragments` maps `MaskedText` to bounded UTF-8 fragment plans with clipped masks and an optional truncation gap.
 `segmentClass` maps `(SourceClass, DispatchSegment)` to `SourceClass`; `observationOf` maps `TypedToolResult` to `SourceClass | null`.
 
@@ -56,7 +62,7 @@ Server wiring, settlement, and capture live in [runtimeLayer.ts](../../apps/serv
 
 #### Verification
 
-[capture.test.ts](../../packages/shared/src/sharedContext/capture.test.ts), [SharedContextCapture.test.ts](../../apps/server/src/sharedContext/SharedContextCapture.test.ts), [ClaudeAdapterV2.test.ts](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts), [CodexAdapterV2.test.ts](../../apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts), and [reconcileV2PreviewMigration.test.ts](../../apps/server/src/persistence/reconcileV2PreviewMigration.test.ts) verify `SC-CAPTURE-WIRED`, `SCO-S3-CAPTURE-DEDUP-RECOVERY`, `SCO-S3-INTERRUPTED-PRUNE`, `SCO-S3-PROVENANCE-BOUNDARY`, and `SCO-S3-FRAGMENT-INTEGRITY`.
+[capture.test.ts](../../packages/shared/src/sharedContext/capture.test.ts), [SharedContextCapture.test.ts](../../apps/server/src/sharedContext/SharedContextCapture.test.ts), [SharedContext.test.ts](../../apps/server/src/sharedContext/SharedContext.test.ts), [ClaudeAdapterV2.test.ts](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts), [CodexAdapterV2.test.ts](../../apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts), and [reconcileV2PreviewMigration.test.ts](../../apps/server/src/persistence/reconcileV2PreviewMigration.test.ts) verify `SC-CAPTURE-WIRED`, `SCO-S3-CAPTURE-DEDUP-RECOVERY`, `SCO-S3-INTERRUPTED-PRUNE`, `SCO-S3-PROVENANCE-BOUNDARY`, `SCO-S3-NO-ENCODED-FILES`, and `SCO-S3-FRAGMENT-INTEGRITY`.
 
 ### D2. Single-ref CAS `sourceBody` hydration verifies authority, epoch, digest and byte bounds without moving the apply cursor
 

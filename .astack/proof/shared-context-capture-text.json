@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "change": "shared-context-capture-text",
+  "base": "bd897584e7333416a8c1326539b031dabc4dbee9",
+  "scope": [
+    {
+      "path": ".astack/proof/desktop-network-access-off.json",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/proof/shared-context-capture-text.json",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/models/SharedContextCaptureText.tla",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/models/SharedContextCaptureText.cfg",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "docs/user/shared-context.md",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.test.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-contract.md",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    },
+    {
+      "path": ".astack/shared-context-capture-text-controls.json",
+      "obligation": "CAPTURE-NO-ENCODED-FILES"
+    }
+  ],
+  "domain": {
+    "context": "Shared context",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.ts",
+      "symbol": "capture"
+    },
+    "terms": ["Source unit"],
+    "invariants": [
+      {
+        "name": "Capture never stores or queues an encoded picture or file.",
+        "modelRef": "NoEncodedFile"
+      },
+      {
+        "name": "Capture keeps text that holds no encoded file.",
+        "modelRef": "PlainTextKept"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/shared-context-capture-text-controls.json",
+      "criteria": ["CAPTURE-NO-ENCODED-FILES"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "pure"
+    },
+    "objects": [
+      {
+        "name": "MaskedText",
+        "link": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "MaskedText"
+        }
+      },
+      {
+        "name": "Captured text",
+        "link": {
+          "path": "packages/provider-core/src/server/SourceCapture.ts",
+          "symbol": "SourceObservation"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "maskCapturedText",
+        "from": "Captured text",
+        "to": "MaskedText",
+        "link": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "maskCapturedText"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Two masked texts agree if their text and their mask ranges agree by value.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The change adds one pure arrow and composes no other."
+      }
+    ],
+    "typedWitness": "packages/shared/src/sharedContext/capture.test.ts"
+  },
+  "abstraction": {
+    "hides": "One function knows how an encoded file looks inside captured text.",
+    "callersKnow": [
+      "Captured and imported text goes through maskCapturedText before the pending table and the upload queue."
+    ],
+    "deletionTest": "Without the function, a screenshot in a tool result reaches the account archive, and each provider adapter needs its own rule.",
+    "alternatives": [
+      {
+        "name": "Remove image blocks in each adapter",
+        "rejectedBecause": "Four writers use five output shapes, and a cut Codex picture has no block."
+      },
+      {
+        "name": "Mask the bytes with asterisks",
+        "rejectedBecause": "The archive would still store and send megabytes with no meaning."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
+          "symbol": "recordPendingCapture"
+        },
+        "modelAction": "RecordPending"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextCapture.ts",
+          "symbol": "capture"
+        },
+        "modelAction": "CaptureTerminal"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "captureOnce"
+        },
+        "modelAction": "CaptureInterrupted"
+      }
+    ],
+    "omitted": [
+      "The model names a text plain or encoded file. The unit tests cover the signatures, the depths of JSON encoding and the length limits.",
+      "Native and committed output share the terminal action, because both call capture.",
+      "enqueueImport and stampCaptureHeader call the same function. Their tests are in SharedContext.test.ts and SharedContextCapture.test.ts."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/SharedContextCaptureText.tla",
+    "config": ".astack/models/SharedContextCaptureText.cfg",
+    "dependencies": [],
+    "bounds": ["One captured text on one of two paths."],
+    "fairness": [],
+    "invariants": ["NoEncodedFile", "PlainTextKept"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/SharedContextCaptureText.tla",
+      "action": "CaptureTerminal",
+      "original": "  /\\ queued' = WithoutFile(source)",
+      "replacement": "  /\\ queued' = source",
+      "defect": "A finished tool result uploads its picture.",
+      "expect": {
+        "kind": "invariant",
+        "name": "NoEncodedFile"
+      }
+    },
+    {
+      "file": ".astack/models/SharedContextCaptureText.tla",
+      "action": "RecordPending",
+      "original": "  /\\ pending' = WithoutFile(source)",
+      "replacement": "  /\\ pending' = source",
+      "defect": "An interrupted tool result stores its picture.",
+      "expect": {
+        "kind": "invariant",
+        "name": "NoEncodedFile"
+      }
+    },
+    {
+      "file": ".astack/models/SharedContextCaptureText.tla",
+      "action": "CaptureTerminal",
+      "original": "  /\\ queued' = WithoutFile(source)",
+      "replacement": "  /\\ queued' = \"marker\"",
+      "defect": "Capture replaces ordinary text.",
+      "expect": {
+        "kind": "invariant",
+        "name": "PlainTextKept"
+      }
+    }
+  ],
+  "limits": [
+    "A base64 run with no signature stays below 512 characters, or below 8 printed lines. A short last line with no padding stays.",
+    "Base64url, quoted-printable text, colored diffs and line breaks written as XML entities are not recognized.",
+    "A credential name that touches the end of a picture with only a slash or a plus sign goes with the picture, and its value stays visible. No known tool prints this.",
+    "The local import preview keeps the original file, because a grant binds to its fingerprint. It never uploads.",
+    "An import that starts inside a wrapped file or a private key is masked without its first lines. This is older than the change.",
+    "Pieces that the archive already holds are out of scope. The owner removes them with the delete flow.",
+    "A piece that an old server queued, or a pending row that it stored, before the update still uploads."
+  ]
+}

@@ -11,6 +11,7 @@ import {
   classifyDispatch,
   classifySegment,
   decideCapture,
+  maskCapturedText,
   maskCredentials,
   observationOf,
   planChunks,
@@ -116,6 +117,127 @@ describe("shared context capture", () => {
       { start: 90, end: 103, marker: "detected", detector: "credential-assignment" },
       { start: 108, end: 174, marker: "detected", detector: "pem-private-key" },
     ]);
+  });
+
+  it.each([
+    ["PNG", "iVBORw0KGgo"],
+    ["JPEG", "/9j/"],
+    ["GIF", "R0lGODlh"],
+    ["WebP", "UklGR"],
+    ["HEIC", "AAAAGGZ0eXBo"],
+    ["TIFF", "SUkqA"],
+    ["PDF", "JVBERi0"],
+    ["ZIP", "UEsDB"],
+    ["gzip", "H4sI"],
+  ])(
+    "[control:sc-capture-media-bodies] drops a %s body at each encoding depth and keeps the text around it",
+    (_name, signature) => {
+      const body = `${signature}${"Ab9+/x7Z".repeat(64)}==`;
+      const slashesEscaped = body.replaceAll("/", String.raw`\/`);
+      let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} {"data":"${slashesEscaped}"} \\u003e${body} api_key=secret`;
+      let expected = `before\n[encoded-file-removed]\nafter {"type":"base64","data":"[encoded-file-removed]"} {"data":"[encoded-file-removed]"} \\u003e[encoded-file-removed] api_key=******`;
+      for (let depth = 0; depth < 3; depth += 1) {
+        expect(maskCapturedText(source).text).toBe(expected);
+        source = JSON.stringify({ output: source });
+        expected = JSON.stringify({ output: expected });
+      }
+    },
+  );
+
+  it("[control:sc-capture-media-data-url] drops the body of a data URL of any type", () => {
+    const text = `data:image/avif;base64,${"QUJD".repeat(64)} data:audio/mpeg;base64,${"SUQz".repeat(64)}=`;
+    expect(maskCapturedText(text).text).toBe(
+      "data:image/avif;base64,[encoded-file-removed] data:audio/mpeg;base64,[encoded-file-removed]",
+    );
+  });
+
+  it.each([
+    ["76 columns", 76, (line: string) => line, "\n"],
+    ["60 columns", 60, (line: string) => line, "\n"],
+    ["120 columns and CRLF", 120, (line: string) => line, "\r\n"],
+    ["indented lines", 76, (line: string) => `\t  ${line}`, "\n"],
+    ["numbered lines", 76, (line: string, index: number) => `  ${index + 1}\t${line}`, "\n"],
+    ["an added diff", 76, (line: string) => `+${line}`, "\n"],
+    ["a list of diff lines", 76, (line: string) => `+${line}`, '","'],
+    ["a numbered diff", 76, (line: string, index: number) => `${index + 1}→+${line}`, "\n"],
+    ["a quoted diff graph", 76, (line: string) => `> | +${line}`, "\n"],
+  ])(
+    "[control:sc-capture-media-wrapped] drops a picture printed as %s and keeps the next line",
+    (_name, width, format, separator) => {
+      const body = `${"iVBORw0KGgo".padEnd(width * 3 + 22, "Ab9+/x7Z")}==`;
+      const lines = body.match(new RegExp(`.{1,${width}}`, "g")) ?? [];
+      const firstLine = format("[encoded-file-removed]", 0).replace("+", "");
+      const output = `${lines.map(format).join(separator)}${separator}Done.`;
+      const expected = `${firstLine}${separator}Done.`;
+      expect(maskCapturedText(output).text).toBe(expected);
+      expect(maskCapturedText(JSON.stringify({ output })).text).toBe(
+        JSON.stringify({ output: expected }),
+      );
+    },
+  );
+
+  it("[control:sc-capture-media-cut-lines] drops 8 or more printed lines of a picture whose start is cut away", () => {
+    const line = "Ab9+/x7Z".repeat(8);
+    const output = (count: number) =>
+      `kept…${line.slice(20)}\n${`${line}\n`.repeat(count)}${line.slice(40)}==\nDone.`;
+    expect(maskCapturedText(output(7)).text).toBe(
+      `kept…${line.slice(20)}\n[encoded-file-removed]\nDone.`,
+    );
+    expect(maskCapturedText(output(6)).text).toBe(output(6));
+  });
+
+  it("[control:sc-capture-media-hash-paths] keeps a list of paths that end in a hash", () => {
+    const paths = Array.from(
+      { length: 10 },
+      (_, index) => `CCqK1MQUAekfYNUa51kXl/ssr/${`${index}b6ea0b0`.repeat(5)}`,
+    );
+    const list = JSON.stringify({ files: paths, printed: paths.join("\n") });
+    expect(maskCapturedText(list).text).toBe(list);
+  });
+
+  it("[control:sc-capture-media-json-key] keeps an object key that follows a picture", () => {
+    const picture = "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z");
+    const hash = "0123456789abcdef".repeat(4);
+    expect(maskCapturedText(JSON.stringify({ thumb: picture, [hash]: "shot.png" })).text).toBe(
+      JSON.stringify({ thumb: "[encoded-file-removed]", [hash]: "shot.png" }),
+    );
+  });
+
+  it("[control:sc-capture-media-next-line] keeps a hash, a path or a word on the line after a picture", () => {
+    const picture = "iVBORw0KGgo".padEnd(400, "Ab9+/x7Z");
+    const next = [
+      "/Users/me/Projects/cocode/apps/server/src/sharedContext/SharedContextStore.ts",
+      `${"0123456789abcdef".repeat(4)}  shot.png`,
+      "0123456789abcdef".repeat(4),
+      "DEBUG=",
+      "Done",
+    ];
+    for (const line of next) {
+      expect(maskCapturedText(`${picture}\n${line}\n`).text).toBe(
+        `[encoded-file-removed]\n${line}\n`,
+      );
+    }
+  });
+
+  it("[control:sc-capture-media-limits] drops a picture of any size and an unmarked run from 512 characters, and keeps shorter or ordinary text", () => {
+    const signed = (length: number) => "iVBORw0KGgo".padEnd(length, "Ab9+");
+    const cut = (length: number) => "wf2+Dq/9".repeat(length / 8);
+    expect(maskCapturedText(signed(12_000_000)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(`iVBORw0KGgo${String.raw`\/`.repeat(3_000_000)}`).text).toBe(
+      "[encoded-file-removed]",
+    );
+    expect(maskCapturedText(signed(60)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(`head…${cut(512)} tail`).text).toBe("head…[encoded-file-removed] tail");
+    const kept = [
+      signed(59),
+      cut(504),
+      "a".repeat(5_000),
+      "0123456789abcdef".repeat(64),
+      "0123456789ABCDEF".repeat(64),
+      "abcdefGHIJKL".repeat(64),
+      `/Users/me/iVBORw0KGgo/${"packages/shared/".repeat(6)}readme`,
+    ].join("\n");
+    expect(maskCapturedText(kept)).toMatchObject({ text: kept, ranges: [] });
   });
 
   it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {
