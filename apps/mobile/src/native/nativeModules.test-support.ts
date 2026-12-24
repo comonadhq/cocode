@@ -53,6 +53,7 @@ export const AccessibilityInfo = {
   sendAccessibilityEvent: nothing,
 };
 export const Alert = { alert: nothing };
+export const Keyboard = { dismiss: nothing };
 export const Appearance = { getColorScheme: () => "light", setColorScheme: nothing };
 export const BackHandler = { addEventListener: subscribe };
 export const StyleSheet = { absoluteFill: {}, hairlineWidth: 1 };

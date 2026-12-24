@@ -31,6 +31,7 @@ export interface ResolvedFilePreviewDocument extends FilePreviewMetadata {
 
 /** `uri` is absent while it resolves; `failed` marks one that never will. */
 export interface FilePreviewImage extends FilePreviewMetadata {
+  readonly item: FilePreviewItem;
   readonly uri?: string;
   readonly failed?: boolean;
 }
@@ -44,11 +45,27 @@ export interface FilePreviewImages {
 
 export type ResolvedFilePreviewSource = ResolvedFilePreviewDocument | FilePreviewImages;
 
+export interface MarkedUpImage {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly dispose: () => void;
+}
+
+export interface ImagePreviewActions {
+  readonly onAddToChat?: (item: FilePreviewItem) => void;
+  readonly onDelete?: (item: FilePreviewItem) => Promise<"deleted" | "kept">;
+  readonly onOpenThread?: (item: FilePreviewItem) => void;
+  readonly onMarkedUp?: (item: FilePreviewItem, copy: MarkedUpImage) => void;
+}
+
 export interface FilePreviewModalProps {
   readonly source: FilePreviewSource | null;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;
+  readonly imageActions?: ImagePreviewActions | undefined;
 }
 
 /** A platform's viewer for one presentation, once FilePreviewSession has resolved it. */
@@ -57,6 +74,7 @@ export interface FilePreviewViewerProps {
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;
+  readonly imageActions?: ImagePreviewActions | undefined;
   /** Called once the viewer hands its file to a native presentation, with a check for its close. */
   readonly onPresent?: (isFinished: () => boolean) => void;
 }

@@ -119,6 +119,7 @@ function ResolvedFilePreview(
     readonly onOpenError?: (error: unknown) => void;
     readonly onPresent: (isFinished: () => boolean) => void;
     readonly onAttachFile?: FilePreviewModalProps["onAttachFile"];
+    readonly imageActions?: FilePreviewModalProps["imageActions"];
   },
 ) {
   const m = useMessages();
@@ -181,6 +182,7 @@ function ResolvedFilePreview(
       const uri = uris[index];
       return {
         ...item,
+        item,
         name: filePreviewName(item),
         sourceIdentifier: filePreviewSourceIdentifier(item),
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
@@ -191,6 +193,7 @@ function ResolvedFilePreview(
         source={{ kind: "image", images, selectedIndex }}
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
+        imageActions={props.imageActions}
         onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
       />
@@ -292,6 +295,7 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
       progressiveGallery={props.progressiveGallery}
       Viewer={props.Viewer}
       onAttachFile={props.onAttachFile}
+      imageActions={props.imageActions}
       onPresent={onPresent}
       {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
     />
