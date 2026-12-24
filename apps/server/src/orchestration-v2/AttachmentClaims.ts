@@ -102,7 +102,8 @@ export const claimAttachments = Effect.fn("AttachmentClaims.claimAttachments")(f
               }),
           ),
         );
-        if (Number(info.size) !== attachment.sizeBytes) {
+        const sizeBytes = Number(info.size);
+        if (attachmentIsPendingUpload(attachment) && sizeBytes !== attachment.sizeBytes) {
           return yield* new AttachmentClaimError({
             message: `Attachment '${attachment.name}' cannot be sent: stored size does not match.`,
           });
@@ -117,7 +118,9 @@ export const claimAttachments = Effect.fn("AttachmentClaims.claimAttachments")(f
               ? `${attachment.name}.svg`
               : attachment.name,
           mimeType: attachment.mimeType.toLowerCase(),
+          sizeBytes,
         };
+        yield* validateAttachmentLimits([normalized]);
         const expectedPath = resolveAttachmentPath({
           attachmentsDir: serverConfig.attachmentsDir,
           attachment: normalized,

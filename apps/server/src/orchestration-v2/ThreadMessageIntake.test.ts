@@ -347,6 +347,26 @@ it.effect("an answer whose file is gone runs again only when it has a receipt", 
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+it.effect("a copy of a file that changed after it was sent has the size of the file", () =>
+  Effect.gen(function* () {
+    const pathOf = yield* storedFile;
+    NodeFS.writeFileSync(pathOf(fileOfFirstThread.id), new Uint8Array([1, 2, 3, 4, 5]));
+    const captured: Array<OrchestrationV2ServerCommand> = [];
+    yield* dispatchCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make("message-with-changed-file"),
+      threadId: ThreadId.make("thread-second"),
+      messageId: MessageId.make("message-with-changed-file"),
+      text: "See the file.",
+      attachments: [fileOfFirstThread],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip, Effect.provide(makeIntakeRuntime(captured)));
+    expect(captured).toMatchObject([{ attachments: [{ name: "screen.png", sizeBytes: 5 }] }]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
 it.effect("retains claimed copies when dispatch failure may have been accepted", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
