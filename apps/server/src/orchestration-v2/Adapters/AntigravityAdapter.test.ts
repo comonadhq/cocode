@@ -391,6 +391,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
   const promptCallbacks = yield* Queue.unbounded<void>();
   const inactivityChecks = yield* Queue.unbounded<"done" | "rearm" | "retired">();
   const parkedPollerAsleep = yield* Latch.make(false);
+  const transcriptFollowerAsleep = yield* Latch.make(false);
   const controllers: Array<FakeAcpRuntimeController> = [];
   let spawnCount = 0;
 
@@ -480,6 +481,8 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
           onPromptInactivityCheck: (outcome) => Queue.offer(inactivityChecks, outcome),
           onParkedSubagentPollSleep: (asleep) =>
             Effect.asVoid(asleep ? parkedPollerAsleep.open : parkedPollerAsleep.close),
+          onSubagentTranscriptPollSleep: (asleep) =>
+            Effect.asVoid(asleep ? transcriptFollowerAsleep.open : transcriptFollowerAsleep.close),
         },
       })
     : yield* makeAntigravityAdapter(adapterOptions);
@@ -524,6 +527,8 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
     inactivityChecks,
     /** Runs the parked-subagent poller's next read; advancing during a real file read would skip it. */
     pollParkedSubagents: Effect.andThen(parkedPollerAsleep.await, TestClock.adjust("3 seconds")),
+    /** Await this before a roster write: a follower that reads the parked worker never sleeps again. */
+    awaitTranscriptFollowerAsleep: transcriptFollowerAsleep.await,
     continuation: { createdBy: "agent" as const, creationSource: "provider" as const },
   };
 });
@@ -3046,6 +3051,7 @@ describe("AntigravityAdapter work after the prompt ends", () => {
             e.turnItem.type === "assistant_message" &&
             e.turnItem.text === "Second.",
         );
+        yield* agy.awaitTranscriptFollowerAsleep;
         yield* Queue.clear(agy.scheduledFinalizes);
         yield* profile.writeMembers("worker-1", "mentions");
         yield* TestClock.adjust("5 seconds");
@@ -3132,7 +3138,7 @@ describe("AntigravityAdapter work after the prompt ends", () => {
           (e) => e.turnItem.nativeItemRef?.nativeId === "call_post_round2",
         );
         yield* profile.writeMembers("worker-1", "working");
-        yield* TestClock.adjust("3 seconds");
+        yield* agy.pollParkedSubagents;
         yield* agy.harness.awaitEventOf(
           "turn_item.updated",
           (e) =>
@@ -3146,6 +3152,7 @@ describe("AntigravityAdapter work after the prompt ends", () => {
         yield* agy.send(AGY_USAGE);
         yield* agy.releaseSteer;
         yield* Queue.take(agy.promptSettledWithBackgroundWork);
+        yield* agy.awaitTranscriptFollowerAsleep;
 
         yield* profile.writeMembers("worker-1", "mentions");
         yield* TestClock.adjust("5 seconds");
