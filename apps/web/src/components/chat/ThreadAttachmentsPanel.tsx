@@ -215,7 +215,7 @@ function AttachmentList(props: {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const nowMinute = useNowMinute();
   const isPhone = useMediaQuery("max-sm");
-  const deleteAttachments = useDeleteAttachments(environmentId);
+  const deleteAttachments = useDeleteAttachments();
 
   const [scope, setScope] = useState<"thread" | "tree">("tree");
   const [kind, setKind] = useState<ThreadAttachmentKind | null>(null);
@@ -369,7 +369,7 @@ function AttachmentList(props: {
   const confirmDelete = async ({ entries: chosen }: AttachmentDeleteRequest) => {
     setDeleting((current) => current && { ...current, open: false });
     setPending("delete");
-    const deleted = await deleteAttachments(chosen);
+    const deleted = await deleteAttachments(environmentId, chosen);
     setPending(null);
     if (deleted.length === chosen.length) setSelectedKeys(null);
   };

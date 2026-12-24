@@ -389,7 +389,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   if (drawnPicture !== null && !editing) setDrawnPicture(null);
   const media = useMediaActions(actionsSource);
   const stored = item?.stored;
-  const deletion = useStoredAttachmentDelete(stored, (gone) => {
+  const deletion = useStoredAttachmentDelete(stored, actions?.currentThreadId, (gone) => {
     if (closeButtonRef.current === null) return;
     const position = preview.images.findIndex((image) => image.stored === gone);
     if (remaining.length === 1) close();

@@ -139,11 +139,11 @@ export function useAddAttachmentsToChat(input: {
   });
 }
 
-export function useDeleteAttachments(environmentId: EnvironmentId) {
+export function useDeleteAttachments() {
   const registry = useContext(RegistryContext);
   const gt = useGT();
   const m = useMessages();
-  return async (entries: ReadonlyArray<ThreadAttachmentEntry>) => {
+  return async (environmentId: EnvironmentId, entries: ReadonlyArray<ThreadAttachmentEntry>) => {
     const { deleted, inUse, failed, error } = await Effect.runPromise(
       deleteThreadAttachments({
         entries,
@@ -165,20 +165,23 @@ export function useDeleteAttachments(environmentId: EnvironmentId) {
       const reason = thrownErrorMessage(Option.getOrNull(error), m);
       toastManager.add({
         type: failed.length > 0 ? "error" : "warning",
-        title: [
-          gt`${{ deleted: deleted.length }} of ${{ total }} deleted.`,
-          ...(inUse.length > 0
-            ? [
-                gt`${plural(
-                  { count: inUse.length },
-                  {
-                    one: part`${{ count: inUse.length }} is in use.`,
-                    other: part`${{ count: inUse.length }} are in use.`,
-                  },
-                )}`,
-              ]
-            : []),
-        ].join(" "),
+        title:
+          total === 1
+            ? gt`Could not delete the attachment`
+            : [
+                gt`${{ deleted: deleted.length }} of ${{ total }} deleted.`,
+                ...(inUse.length > 0
+                  ? [
+                      gt`${plural(
+                        { count: inUse.length },
+                        {
+                          one: part`${{ count: inUse.length }} is in use.`,
+                          other: part`${{ count: inUse.length }} are in use.`,
+                        },
+                      )}`,
+                    ]
+                  : []),
+              ].join(" "),
         ...(reason ? { description: reason } : {}),
       });
     }
@@ -208,7 +211,8 @@ export function attachmentDeleteRequest(
 export function DeleteAttachmentsDialog(props: {
   readonly request: AttachmentDeleteRequest;
   readonly open: boolean;
-  readonly finalFocus: ComponentProps<typeof AlertDialogPopup>["finalFocus"];
+  readonly overMedia?: boolean;
+  readonly finalFocus?: ComponentProps<typeof AlertDialogPopup>["finalFocus"];
   readonly onClose: () => void;
   readonly onConfirm: () => void;
 }) {
@@ -218,7 +222,7 @@ export function DeleteAttachmentsDialog(props: {
   const single = count === 1 ? entries[0] : undefined;
   return (
     <AlertDialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
-      <AlertDialogPopup finalFocus={props.finalFocus}>
+      <AlertDialogPopup overMedia={props.overMedia === true} finalFocus={props.finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {single ? gt`Delete "${{ name: single.name }}"?` : gt`Delete ${{ count }} attachments?`}
