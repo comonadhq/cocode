@@ -788,6 +788,31 @@ describe("ExpandedImageDialog", () => {
     );
   });
 
+  it.each([
+    { file: "exists", fileRevision: "rev-1", note: "This image could not be loaded.", saves: true },
+    { file: "is gone", note: "The file is no longer on the disk", saves: false },
+  ])("tells why the original does not show when its file $file", async (row) => {
+    const { fileRevision, note, saves } = row;
+    using _environment = connectEnvironment({
+      original: Atom.make<AssetResult>(signed("broken.png")),
+      preview: Atom.make<AssetResult>(signed("preview.png", fileRevision ? { fileRevision } : {})),
+    });
+    await using _assets = await serveAssets();
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [storedAttachmentItem(storedPicture("/orders"))], index: 0 }}
+        onClose={vi.fn()}
+        actions={{ currentThreadId: OPEN_THREAD, canDrawOnCopy: true, addToChat: async () => true }}
+      />,
+      { router: false },
+    );
+    await expect.element(page.getByRole("status")).toHaveTextContent(note);
+    await expect.element(page.getByRole("button", { name: "Draw on image" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Save image" }))
+      .toHaveAttribute("aria-disabled", String(!saves));
+  });
+
   it("never deletes the file that a reply shows from the disk", async () => {
     using _environment = connectEnvironment();
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");

@@ -187,14 +187,19 @@ function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
   );
 }
 
+interface OriginalProblem {
+  readonly reason: string;
+  readonly fileExists: boolean;
+}
+
 type ShownPicture =
-  | { readonly _tag: "Loading" }
-  | { readonly _tag: "Unavailable"; readonly reason: string }
+  | { readonly _tag: "Loading"; readonly problem?: undefined }
+  | { readonly _tag: "Unavailable"; readonly problem: OriginalProblem }
   | {
       readonly _tag: "Shown";
       readonly src: string | null;
       readonly placeholder?: ImagePlaceholder;
-      readonly originalGone?: string;
+      readonly problem?: OriginalProblem;
     };
 
 function usePicture(item: ExpandedImageItem | undefined) {
@@ -232,7 +237,10 @@ function usePicture(item: ExpandedImageItem | undefined) {
       return src === null || failedSrcs.has(src)
         ? {
             _tag: "Unavailable",
-            reason: gt`Image unavailable. The file may have been moved or deleted.`,
+            problem: {
+              reason: gt`Image unavailable. The file may have been moved or deleted.`,
+              fileExists: false,
+            },
           }
         : { _tag: "Shown", src };
     }
@@ -250,15 +258,31 @@ function usePicture(item: ExpandedImageItem | undefined) {
         : { _tag: "Shown", src, ...(placeholder ? { placeholder } : {}) };
     }
     if (previewResource !== null && preview._tag === "Loading") return { _tag: "Loading" };
-    const reason =
-      original._tag === "Failure" && original.reason === "missing-file-access"
-        ? gt`This connection cannot read host files. Pair again with a new link to view it.`
-        : connected
-          ? gt`The file is no longer on the disk`
-          : gt`Reconnect to this environment and open the media again.`;
+    const problem = explainFailure();
     return small === undefined
-      ? { _tag: "Unavailable", reason }
-      : { _tag: "Shown", src: small.url, originalGone: reason };
+      ? { _tag: "Unavailable", problem }
+      : { _tag: "Shown", src: small.url, problem };
+  };
+
+  const explainFailure = (): OriginalProblem => {
+    if (original._tag === "Failure" && original.reason === "missing-file-access") {
+      return {
+        reason: gt`This connection cannot read host files. Pair again with a new link to view it.`,
+        fileExists: false,
+      };
+    }
+    if (!connected) {
+      return {
+        reason: gt`Reconnect to this environment and open the media again.`,
+        fileExists: false,
+      };
+    }
+    const isGone =
+      original._tag === "Failure" ||
+      (preview._tag === "Success" && preview.fileRevision === undefined);
+    return isGone
+      ? { reason: gt`The file is no longer on the disk`, fileExists: false }
+      : { reason: gt`This image could not be loaded.`, fileExists: true };
   };
 
   const reportFailure = (src: string | null, onFailed: () => void) => {
@@ -430,10 +454,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 
   if (!item) return null;
   const isVideo = item.type === "video";
-  const imageUnavailable = picture._tag !== "Shown" || picture.originalGone !== undefined;
+  const originalShows = picture._tag === "Shown" && picture.problem === undefined;
   const mediaUnavailable =
     !media.canReadMedia ||
-    (isVideo ? item.src === null && actionsSource.asset === undefined : imageUnavailable);
+    (isVideo
+      ? item.src === null && actionsSource.asset === undefined
+      : !originalShows && picture.problem?.fileExists !== true);
   const canDrawCopy = actions?.canDrawOnCopy === true && canDrawOn(item);
   const drawTarget: ImageAnnotationTarget | undefined =
     item.edit ??
@@ -593,7 +619,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     <Button
                       ref={editButtonRef}
                       aria-label={gt`Draw on image`}
-                      disabled={showingAccessibilityDetails || imageUnavailable}
+                      disabled={showingAccessibilityDetails || !originalShows}
                       onClick={() => setEditing(true)}
                       size="icon"
                       variant="media-action"
@@ -655,14 +681,16 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               />
             ) : picture._tag === "Unavailable" ? (
               <ExpandedMediaFailure>
-                <p>{openOriginalLink ? gt`This image could not be loaded.` : picture.reason}</p>
+                <p>
+                  {openOriginalLink ? gt`This image could not be loaded.` : picture.problem.reason}
+                </p>
                 {openOriginalLink}
               </ExpandedMediaFailure>
             ) : (
               <>
                 <ZoomableImage
                   ref={zoomableImageRef}
-                  key={`${index}:${item.src ?? picture.originalGone ?? "asset"}`}
+                  key={`${index}:${item.src ?? picture.problem?.reason ?? "asset"}`}
                   src={picture.src}
                   placeholder={picture.placeholder}
                   name={item.name}
@@ -687,9 +715,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     ) : undefined
                   }
                 />
-                {picture.originalGone ? (
+                {picture.problem ? (
                   <p role="status" className="mt-2 text-xs text-white/70">
-                    {picture.originalGone}
+                    {picture.problem.reason}
                   </p>
                 ) : null}
               </>
