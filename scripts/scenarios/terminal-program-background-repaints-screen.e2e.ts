@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { waitForShell } from "./terminal.ts";
 
 // A raw-mode process prints rows, then on `b` sets the default background with OSC 11.
 const PROGRAM = String.raw`import { writeFileSync } from "node:fs";
@@ -43,18 +44,7 @@ test(
     await screen.getByRole("button", "Toggle terminal drawer").tap();
     const terminal = screen.getByLabel("Terminal input");
 
-    // Input sent before the shell runs is dropped, so retype until it lands.
-    await expect
-      .poll(
-        async () => {
-          await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
-          await browser.keyboard.press("Enter");
-          return read("shell-ready");
-        },
-        { timeout: 30_000 },
-      )
-      .toBe("ready\n");
+    await waitForShell(browser, terminal, project);
 
     await terminal.focus();
     await browser.keyboard.type(`'${process.execPath}' '${project}/program.mjs'`);

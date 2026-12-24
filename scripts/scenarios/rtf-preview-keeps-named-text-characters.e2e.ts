@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 // Java's RTFEditorKit writing "Account<em space>Name<en space>Jean<nonbreaking hyphen>Luc".
 const JDK_RTF = String.raw`{\rtf1\ansi
@@ -19,9 +20,7 @@ test(
     await cocode.open(thread);
     await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("contacts.rtf");
-    await screen.getByRole("option", "contacts.rtf", { exact: false }).tap();
+    await openProjectFile(browser, screen, "contacts.rtf");
 
     // The first document preview loads its worker, which a cold Vite cache optimizes on demand.
     await expect(screen.getByText("1 page", { exact: false })).toBeVisible({ timeout: 120_000 });

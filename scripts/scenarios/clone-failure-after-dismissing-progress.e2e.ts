@@ -39,11 +39,11 @@ test(
       await cocode.open(thread);
       await screen.getByText("Start", { exact: true }).waitFor();
 
-      await runPromise(
+      const clone = await runPromise(
         Effect.gen(function* () {
           const client = yield* rpcClient(COCODE_HOME, origin);
           const createdAt = DateTime.formatIso(yield* DateTime.now);
-          yield* client["projectClone.start"]({
+          return yield* client["projectClone.start"]({
             projectId,
             title: name,
             createdAt,
@@ -52,6 +52,7 @@ test(
           });
         }).pipe(Effect.scoped),
       );
+      cocode.trackProject(clone.projectId);
       const response = await gitRequest.promise;
 
       const toastTitle = (title: string) =>

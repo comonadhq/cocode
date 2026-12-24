@@ -10,15 +10,15 @@ import { COCODE_HOME } from "../e2e.config.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
 
 // The agent drops "model-a" from its model list after its first reply, as an agent that lost its
-// network can, and offers it again once the scenario creates the online flag. Each agent process
-// names its own session, so a reply says which native session answered it.
+// network can, and offers it again once the scenario creates the online flag.
 const ACP = `
 import { existsSync, watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 
 const onlineFlag = process.argv[2];
-const sessionId = "session-" + process.pid;
+let sessions = 0;
+let sessionId = "";
 let prompts = 0;
 const modelOption = (online) => ({
   id: "model",
@@ -44,6 +44,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === "initialize") {
     respond(id, { protocolVersion: 1, agentInfo: { name: "refusing-agent", version: "1.0.0" }, agentCapabilities: {}, authMethods: [] });
   } else if (method === "session/new") {
+    sessions += 1;
+    sessionId = "session-" + process.pid + "-" + sessions;
     respond(id, { sessionId, configOptions: [modelOption(true)] });
   } else if (method === "session/set_config_option") {
     respond(id, { configOptions: [modelOption(true)] });
@@ -81,7 +83,7 @@ test(
     };
     try {
       await NodeFSP.writeFile(settingsPath, JSON.stringify(settings));
-      // The settings watcher registers the agent asynchronously; start once the server lists it.
+      // The settings watcher registers the agent and probes its models asynchronously.
       await runPromise(
         Effect.gen(function* () {
           const client = yield* rpcClient(COCODE_HOME, app.baseUrl ?? "");
@@ -92,7 +94,11 @@ test(
                 : event.type === "providerStatuses"
                   ? event.payload.providers
                   : []
-              ).some((provider) => provider.instanceId === "refusing-agent"),
+              ).some(
+                (provider) =>
+                  provider.instanceId === "refusing-agent" &&
+                  provider.models.some((model) => model.slug === "model-a"),
+              ),
             ),
             Stream.runHead,
           );

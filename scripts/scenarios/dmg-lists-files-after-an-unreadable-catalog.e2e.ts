@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { runPromise, test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 async function diskImage() {
   return runPromise(
@@ -28,9 +29,7 @@ test(
     await cocode.project("demo", { "installer.dmg": await diskImage() });
     await cocode.open();
     await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("installer.dmg");
-    await screen.getByRole("option", "installer.dmg", { exact: false }).tap();
+    await openProjectFile(browser, screen, "installer.dmg");
     const result = screen.getByText(/^(Demo\.app|This disk image is damaged\.)$/);
     await result.waitFor({ timeout: 120_000 });
     try {

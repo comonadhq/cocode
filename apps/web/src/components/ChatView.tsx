@@ -208,6 +208,7 @@ import {
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
 import { formatAssistantCitationForComposer } from "../composer-logic";
@@ -332,7 +333,9 @@ import {
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { FORK_UNAVAILABLE } from "@cocode/client-runtime/state/composer-dispatch";
+import { environmentPresentations } from "../state/presentation";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import { waitForAtomValue } from "../state/waitForAtomValue";
 import {
   resolveProviderMentionSkillsForCwd,
   resolveProvidersForCwd,
@@ -372,6 +375,7 @@ import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
+  isPromptHistorySyncing,
 } from "./chat/composerPromptHistory";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
@@ -583,6 +587,17 @@ function createPromptHistoryReader(input: {
     // Recall stops at the newest gap until it has loaded the prompts inside it.
     const gap = history?.gaps?.at(-1);
     const cursor = gap?.cursor ?? (history?.hasMoreHistory ? history.historyCursor : null);
+    const syncingAtom =
+      threadRef &&
+      Atom.make((get) =>
+        isPromptHistorySyncing({
+          connectionPhase: get(
+            environmentPresentations.connectionPhaseAtom(threadRef.environmentId),
+          ),
+          threadStatus: get(environmentThreadDetails.statusAtom(threadRef)),
+          hasError: get(environmentThreadDetails.errorAtom(threadRef)) !== null,
+        }),
+      );
     return {
       entries: buildComposerPromptHistoryEntries(
         currentEntries.flatMap((entry) =>
@@ -612,6 +627,17 @@ function createPromptHistoryReader(input: {
                   { reportFailure: false },
                 );
               },
+            }
+          : null,
+      sync:
+        syncingAtom && appAtomRegistry.get(syncingAtom)
+          ? async () => {
+              await waitForAtomValue({
+                registry: appAtomRegistry,
+                atom: syncingAtom,
+                predicate: (syncing) => !syncing,
+                timeoutMs: 5_000,
+              });
             }
           : null,
     };

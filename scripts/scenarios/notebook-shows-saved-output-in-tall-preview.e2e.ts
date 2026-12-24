@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const savedResults = Array.from({ length: 17 }, (_, index) => `Saved result ${index + 1}`);
 const notebook = {
@@ -38,9 +39,7 @@ test(
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("results.ipynb");
-    await screen.getByRole("option", "results.ipynb", { exact: false }).tap();
+    await openProjectFile(browser, screen, "results.ipynb");
     await browser.locator(lastOutput).waitFor({ state: "attached", timeout: 120_000 });
 
     // The stream puts the final result below the fold until the user scrolls.

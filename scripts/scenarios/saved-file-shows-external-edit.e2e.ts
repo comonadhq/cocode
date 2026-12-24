@@ -12,6 +12,7 @@ const chmod = (path: string, mode: number) =>
 declare global {
   interface Window {
     fileRpcLog?: string[];
+    heldFileReads?: Array<() => void> | undefined;
   }
 }
 
@@ -27,11 +28,10 @@ test(
       window.fileRpcLog = log;
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (data) {
-        if (typeof data === "string") {
-          for (const message of [JSON.parse(data)].flat()) {
-            if (message?._tag === "Request") tags.set(String(message.id), message.tag);
-          }
-        }
+        const requests = (typeof data === "string" ? [JSON.parse(data)].flat() : []).filter(
+          (message) => message?._tag === "Request",
+        );
+        for (const request of requests) tags.set(String(request.id), request.tag);
         if (!watched.has(this)) {
           watched.add(this);
           this.addEventListener("message", (event) => {
@@ -42,7 +42,14 @@ test(
             }
           });
         }
-        return send.call(this, data);
+        if (
+          window.heldFileReads &&
+          requests.some((request) => request.tag === "projects.readFile")
+        ) {
+          window.heldFileReads.push(() => send.call(this, data));
+          return;
+        }
+        send.call(this, data);
       };
     });
     const loggedAfter = (after: string, entry: string) =>
@@ -86,10 +93,25 @@ test(
     await expect.poll(() => openTreeRow("notes.txt")).toBe(true);
     await expect.poll(editorText).toContain("before save");
 
-    // Requires a non-root server and in-place writes: autosave succeeds, confirmation read fails.
-    await chmod(notes, 0o200);
+    await browser.evaluate(() => {
+      window.heldFileReads = [];
+      return null;
+    });
     await browser.keyboard.press("ControlOrMeta+a");
     await browser.keyboard.type("saved draft");
+    await expect
+      .poll(() =>
+        runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFileString(notes))),
+      )
+      .toBe("saved draft");
+    // Requires a non-root server. The save itself reads the file, so only later reads may fail.
+    await chmod(notes, 0o200);
+    await browser.evaluate(() => {
+      const held = window.heldFileReads ?? [];
+      window.heldFileReads = undefined;
+      for (const sendRead of held) sendRead();
+      return null;
+    });
     await expect
       .poll(() => loggedAfter("projects.writeFile:Success", "projects.readFile:Failure"))
       .toBe(true);

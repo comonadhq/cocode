@@ -49,7 +49,7 @@ test(
     };
     const expandMessage = () => screen.getByRole("button", /^Agent See/).tap();
 
-    await cocode.open(first);
+    await cocode.open(first, { fileLinkOpenTarget: "panel" });
     await expandMessage();
     await openFile("long.md");
     await screen.getByRole("button", "Show rendered markdown").tap();

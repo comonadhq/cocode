@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const CHAPTERS = String.raw`{\rtf1\ansi\pard Introduction\par
 {\pagebb}Chapter opening\par
@@ -13,9 +14,7 @@ test(
     await cocode.project("demo", { "chapters.rtf": CHAPTERS });
     await cocode.open();
     await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("chapters.rtf");
-    await screen.getByRole("option", "chapters.rtf", { exact: false }).tap();
+    await openProjectFile(browser, screen, "chapters.rtf");
 
     const document = browser.frameLocator('iframe[title^="chapters.rtf"]');
     const body = document.locator("body");

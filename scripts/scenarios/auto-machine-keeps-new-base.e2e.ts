@@ -1,5 +1,5 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect } from "e2e";
-import type { ServerSettings } from "@cocode/contracts/settings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -7,6 +7,7 @@ import { COCODE_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
+import { reportIdleMachines } from "./idle-machines.ts";
 
 test(
   "Automatic routing keeps a base branch just created on the destination machine",
@@ -17,33 +18,26 @@ test(
       "cocode.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
     };
     await cocode.project("demo", repository);
-    const configure = (
-      home: string,
-      origin: string,
-      patch: Pick<ServerSettings, "newWorktreesStartFromOrigin" | "automaticGitFetchInterval">,
-    ) =>
+    const configure = (home: string, origin: string) =>
       runPromise(
         Effect.scoped(
           Effect.gen(function* () {
             const client = yield* rpcClient(home, origin);
-            const { newWorktreesStartFromOrigin, automaticGitFetchInterval } = yield* client[
-              "server.getSettings"
-            ]({});
-            yield* client["server.updateSettings"]({ patch });
-            return { newWorktreesStartFromOrigin, automaticGitFetchInterval };
+            yield* client["server.updateSettings"]({
+              patch: {
+                newWorktreesStartFromOrigin: false,
+                automaticGitFetchInterval: Duration.zero,
+              },
+            });
           }),
         ),
       );
-    const localBranchesOnly = {
-      newWorktreesStartFromOrigin: false,
-      automaticGitFetchInterval: Duration.zero,
-    };
-    const previous = await configure(COCODE_HOME, app.baseUrl ?? "", localBranchesOnly);
+    await configure(COCODE_HOME, app.baseUrl ?? "");
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
-      await configure(SECOND_HOME, host, localBranchesOnly);
+      await configure(SECOND_HOME, host);
       const destination = await second.state.project("demo", repository);
       const git = (...args: string[]) => runPromise(run("git", args, { cwd: destination }));
       await git("branch", "-m", "destination-base");
@@ -70,6 +64,7 @@ test(
         ),
       );
 
+      await reportIdleMachines(browser);
       await cocode.open();
       await screen
         .getByRole("combobox", /^Branch: (From )?main/)
@@ -118,18 +113,25 @@ test(
       await screen.getByRole("button", "Submit message").tap();
       await screen.getByRole("button", /^Changes vs /).waitFor();
       await app.screenshot("worktree-after-automatic-routing");
-      const { stdout } = await git("worktree", "list", "--porcelain", "-z");
-      const worktree = stdout
-        .split("\0")
-        .filter((line) => line.startsWith("worktree "))
-        .map((line) => line.slice("worktree ".length))
-        .find((path) => path !== destination);
-      if (!worktree) throw new Error("The destination did not create a worktree.");
-      const head = await git("-C", worktree, "log", "-1", "--format=%s");
+      const worktrees = async () => {
+        const { stdout } = await git("worktree", "list", "--porcelain", "-z");
+        return stdout
+          .split("\0")
+          .filter((line) => line.startsWith("worktree "))
+          .map((line) => line.slice("worktree ".length))
+          .filter((path) => path !== destination);
+      };
+      await expect
+        .poll(async () => (await worktrees()).length)
+        .toBe(1)
+        .catch(() => {
+          throw new Error("The destination did not create a worktree.");
+        });
+      const [worktree] = await worktrees();
+      const head = await git("-C", requirePresent(worktree), "log", "-1", "--format=%s");
       expect(head.stdout.trim()).toBe("Initial commit");
     } finally {
       await server.stop();
-      await configure(COCODE_HOME, app.baseUrl ?? "", previous);
     }
   },
 );

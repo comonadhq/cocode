@@ -28,11 +28,18 @@ test(
     );
 
     await browser.addInitScript(() => {
+      // The app searches again when the first Git status arrives, which can be after the release.
+      let held = true;
+      document.addEventListener("release-branch-search", () => (held = false), { once: true });
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (data) {
         if (typeof data === "string") {
           const request = JSON.parse(data);
-          if (request?.tag === "vcs.listRefs" && request.payload?.query === "feature-omega") {
+          if (
+            held &&
+            request?.tag === "vcs.listRefs" &&
+            request.payload?.query === "feature-omega"
+          ) {
             document.documentElement.dataset.branchSearch = "pending";
             document.addEventListener("release-branch-search", () => send.call(this, data), {
               once: true,

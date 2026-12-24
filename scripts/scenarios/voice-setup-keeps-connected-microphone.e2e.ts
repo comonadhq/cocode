@@ -38,6 +38,7 @@ test(
       state: "downloadable",
     } satisfies EnvironmentSpeechModel;
     let installed = false;
+    let downloads = 0;
     await browser.route(/\/api\/voice\/status$/, (route) => {
       const status = {
         supported: true,
@@ -60,9 +61,10 @@ test(
       }),
     );
     await browser.route(/\/api\/voice\/models\/download$/, (route) => {
-      installed = true;
+      downloads += 1;
+      installed = downloads > 1;
       return route.fulfill({
-        json: { models: [{ ...model, active: true, state: "installed" }] },
+        json: { models: [installed ? { ...model, active: true, state: "installed" } : model] },
       });
     });
 
@@ -104,17 +106,9 @@ test(
     });
 
     await cocode.open(thread);
-    const threadPath = new URL(await browser.url()).pathname;
-    const voice = screen.getByRole("button", "Start voice input");
-    await voice.tap();
-    const destination = screen.getByRole("combobox", "Transcribe with");
-    await destination.tap();
-    // The only paired environment is the first choice after Off.
-    await screen.getByRole("option").nth(1).tap();
-    await app.open(threadPath);
-    await voice.tap();
-
-    const download = screen.getByRole("button", "Download model", { exact: true });
+    // Setup on this machine opens its dialog only after a download beside the microphone fails.
+    await screen.getByRole("button", "Start voice input").tap();
+    const download = screen.getByRole("button", "Try again", { exact: true });
     await download.waitFor();
     await browser.evaluate(() => {
       window.voiceSetupDevices.holdNext();
