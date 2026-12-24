@@ -54,6 +54,7 @@ import { useClientSettings } from "../../../hooks/useSettings";
 import { useFormattingLocale } from "../../../i18n/I18nProvider";
 import { cn } from "../../../lib/utils";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { ConnectionStatusDot } from "../../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
@@ -280,8 +281,8 @@ function EnvironmentRow({
       title={row.name}
       side={
         <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {dot === null ? null : <span aria-hidden className={cn("size-2 rounded-full", dot)} />}
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            {dot === null ? null : <ConnectionStatusDot dotClassName={dot} />}
             {presenceWord(row.presence, m)}
           </span>
           <div className="-me-2">
