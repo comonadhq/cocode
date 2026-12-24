@@ -172,6 +172,10 @@
       "obligation": "SHEET-REACH-IN-CI"
     },
     {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownImage.test.tsx",
+      "obligation": "SHEET-REACH-IN-CI"
+    },
+    {
       "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
       "obligation": "IOS-MODEL-VISIBILITY"
     },
