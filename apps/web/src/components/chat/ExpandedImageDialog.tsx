@@ -315,7 +315,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const [accessibilityDetailsSrc, setAccessibilityDetailsSrc] = useState<string | null>(null);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
-  const [drawnPicture, setDrawnPicture] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState<{
+    readonly pictureKey: string;
+    readonly target: ImageAnnotationTarget;
+  } | null>(null);
   const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
     dirty: false,
     saving: false,
@@ -388,8 +391,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     picture._tag === "Shown"
       ? `${index}:${item?.src ?? picture.problem?.reason ?? "asset"}`
       : undefined;
-  const editing = drawnPicture !== null && drawnPicture === pictureKey;
-  if (drawnPicture !== null && !editing) setDrawnPicture(null);
+  const editing = drawing !== null && drawing.pictureKey === pictureKey;
+  if (drawing !== null && !editing) setDrawing(null);
   const media = useMediaActions(actionsSource);
   const stored = item?.stored;
   const deletion = useStoredAttachmentDelete(stored, actions?.currentThreadId, (gone) => {
@@ -418,13 +421,14 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     );
   };
 
-  const startEdit = () => {
+  const startEdit = (target: ImageAnnotationTarget) => {
+    if (pictureKey === undefined) return;
     setEditStatus({ dirty: false, saving: false });
-    setDrawnPicture(pictureKey ?? null);
+    setDrawing({ pictureKey, target });
   };
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
-    flushSync(() => setDrawnPicture(null));
+    flushSync(() => setDrawing(null));
     editButtonRef.current?.focus({ preventScroll: true });
   };
   const cancelEdit = () => {
@@ -634,7 +638,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                       disabled={
                         showingAccessibilityDetails || !originalShows || deletion.isDeleting
                       }
-                      onClick={startEdit}
+                      onClick={() => startEdit(drawTarget)}
                       size="icon"
                       variant="media-action"
                     />
@@ -711,9 +715,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   mimeType={itemMimeType(item)}
                   onError={() => reportFailure(picture.src)}
                   overlay={
-                    editing && drawTarget ? (
+                    editing ? (
                       <ImageAnnotationOverlay
-                        target={drawTarget}
+                        target={drawing.target}
                         onStatusChange={setEditStatus}
                         onSaved={(edited) => {
                           setEditedImages((current) => ({ ...current, [index]: edited }));

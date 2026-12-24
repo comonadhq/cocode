@@ -836,6 +836,35 @@ describe("ExpandedImageDialog", () => {
     await expect.element(draw).toBeEnabled();
   });
 
+  it("keeps a drawing while the session cannot add to the chat", async () => {
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const src = picture("#ffffff");
+    const copies: File[] = [];
+    const viewer = (canAdd: boolean) => (
+      <ExpandedImageDialog
+        preview={preview}
+        onClose={onClose}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          ...(canAdd ? { addToChat: async (readFile) => copies.push(await readFile()) > 0 } : {}),
+        }}
+      />
+    );
+    const onClose = vi.fn();
+    const preview = { images: [{ src, name: "Orders" }], index: 0 };
+    await using screen = await render(viewer(true), { router: false });
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await screen.rerender(viewer(false));
+    await expect.element(page.getByRole("img", { name: "Draw on Orders" })).toBeVisible();
+    await screen.rerender(viewer(true));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
   it("keeps the marks when the link of an earlier picture fails late", async () => {
     const { relativeUrl, expiresAt } = signed("broken.png").value;
     const secondLink = Deferred.makeUnsafe<AssetCreateUrlResult, Error>();
