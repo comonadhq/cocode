@@ -9,10 +9,20 @@ import {
   AssetPreviewTypeValidationError,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@cocode/contracts/assets";
-import { CommandId, EventId, ProjectId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+} from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import { readImageDimensions } from "@cocode/shared/imageDimensions";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@cocode/shared/projectFavicon";
+import { shownImagesOf, withoutAttachments } from "@cocode/shared/threadAttachments";
 import { MCP_APP_MAX_HTML_BYTES } from "@cocode/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -29,6 +39,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as AssetSigner from "./AssetSigner.ts";
+import * as AttachmentPreview from "./AttachmentPreview.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -44,7 +55,14 @@ import { layerAssetRoute, assetFileResponse } from "../http.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import {
+  makeDynamicToolItem,
+  makeMessage,
+  messageUpdatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
@@ -186,6 +204,7 @@ const layerOrchestrator = Layer.effectDiscard(
     });
   }),
 ).pipe(
+  Layer.merge(AttachmentPreview.layer),
   Layer.provideMerge(
     ProviderReplayHarness.layerWithRegistry(
       { name: "asset-access" },
@@ -193,8 +212,67 @@ const layerOrchestrator = Layer.effectDiscard(
       { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
     ),
   ),
+  Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+
+const toolImage = (itemId: string, bytes: Uint8Array) =>
+  makeDynamicToolItem(screenshotItem.threadId, TurnItemId.make(itemId), screenshotItem.startedAt, {
+    output: {
+      content: [
+        { type: "image", mimeType: "image/png", data: Buffer.from(bytes).toString("base64") },
+      ],
+    },
+  });
+const replyShowing = (messageId: string, imagePath: string) =>
+  makeMessage(screenshotItem.threadId, MessageId.make(messageId), screenshotItem.startedAt, {
+    mediaSizes: { [imagePath]: { width: 960, height: 480 } },
+  });
+const previewResource = (key: ThreadAttachmentKey) => ({
+  _tag: "thread-attachment-preview" as const,
+  threadId: screenshotItem.threadId,
+  key,
+});
+
+const buildAssetServices = Effect.gen(function* () {
+  return yield* Layer.build(
+    Layer.mergeAll(
+      layerTest,
+      Layer.succeed(Orchestrator.OrchestratorV2, yield* Orchestrator.OrchestratorV2),
+      Layer.succeed(
+        AttachmentPreview.AttachmentPreview,
+        yield* AttachmentPreview.AttachmentPreview,
+      ),
+    ),
+  );
+});
+
+type GetAsset = (relativeUrl: string) => Effect.Effect<{
+  readonly status: number;
+  readonly headers: Headers;
+  readonly bytes: Uint8Array;
+}>;
+
+const withAssetRoute = Effect.fn("withAssetRoute")(function* <A, E, R>(
+  body: (get: GetAsset) => Effect.Effect<A, E, R>,
+) {
+  const shared = yield* buildAssetServices;
+  const { handler, dispose } = HttpRouter.toWebHandler(
+    layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+    { disableLogger: true },
+  );
+  yield* Effect.addFinalizer(() => Effect.promise(dispose));
+  return yield* body((relativeUrl) =>
+    Effect.promise(async () => {
+      const response = await handler(new Request(`http://localhost${relativeUrl}`));
+      return {
+        status: response.status,
+        headers: response.headers,
+        bytes: new Uint8Array(await response.arrayBuffer()),
+      };
+    }),
+  ).pipe(Effect.provide(shared));
+}, Effect.scoped);
 
 const layerNoRepositoryIdentities = Layer.succeed(
   RepositoryIdentityResolver.RepositoryIdentityResolver,
@@ -264,6 +342,130 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       }).pipe(Effect.flip);
       expect(oversized._tag).toBe("AssetWorkspaceAssetNotFoundError");
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("serves a small picture of a tool image until the thread loses the image", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(DateTime.makeUnsafe("2027-01-01T00:05:00.000Z")),
+        );
+        const item = toolImage("tool-preview", plainPicture(960, 480, "red"));
+        yield* eventSink.write({ events: [turnItemUpdatedEvent("event:tool-preview", item)] });
+        const resource = previewResource(`tool-image:0:${item.id}`);
+
+        const first = yield* issueAssetUrl({ resource });
+        yield* TestClock.adjust("20 minutes");
+        expect(yield* issueAssetUrl({ resource })).toEqual(first);
+        expect(first.imageDimensions).toEqual({ width: 960, height: 480 });
+
+        const response = yield* get(first.relativeUrl);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("image/jpeg");
+        expect(response.headers.get("cache-control")).toBe("private, max-age=3600, immutable");
+        expect(readImageDimensions(response.bytes)).toEqual({ width: 480, height: 240 });
+
+        const missing = yield* issueAssetUrl({
+          resource: previewResource(`tool-image:1:${item.id}`),
+        }).pipe(Effect.flip);
+        expect(missing._tag).toBe("AssetAttachmentNotFoundError");
+
+        const emptied = withoutAttachments(item, new Set([resource.key]));
+        if ("role" in emptied) return yield* Effect.die("A tool item stays a tool item.");
+        yield* eventSink.write({
+          events: [turnItemUpdatedEvent("event:tool-preview-removed", emptied)],
+        });
+        expect((yield* get(first.relativeUrl)).status).toBe(404);
+        const gone = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
+        expect(gone._tag).toBe("AssetAttachmentNotFoundError");
+      }),
+    ),
+  );
+
+  it.effect("leads to the original when no preview can be made", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const tooLarge = Uint8Array.from(screenshotPng);
+        new DataView(tooLarge.buffer).setUint32(16, 6_001);
+        new DataView(tooLarge.buffer).setUint32(20, 4_000);
+        const item = toolImage("tool-too-large", tooLarge);
+        yield* eventSink.write({ events: [turnItemUpdatedEvent("event:tool-too-large", item)] });
+        const preview = yield* issueAssetUrl({
+          resource: previewResource(`tool-image:0:${item.id}`),
+        });
+
+        const redirect = yield* get(preview.relativeUrl);
+        expect(redirect.status).toBe(302);
+        expect(redirect.headers.get("cache-control")).toBe("private, no-store");
+        const original = yield* get(requirePresent(redirect.headers.get("location")));
+        expect(original.status).toBe(200);
+        expect(original.headers.get("content-type")).toBe("image/png");
+        expect(original.bytes).toEqual(tooLarge);
+      }),
+    ),
+  );
+
+  it.effect("guards the preview of a shown picture as the picture itself, and keeps it", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(DateTime.makeUnsafe("2100-01-01T00:00:00.000Z")),
+        );
+        const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-shown-" });
+        const chart = path.join(workspaceRoot, "chart.png");
+        yield* fs.writeFile(chart, plainPicture(960, 480, "red"));
+        const wallpaper = path.join(
+          config.stateDir,
+          ServerConfig.THEME_WALLPAPERS_DIRNAME,
+          "private.png",
+        );
+        yield* fs.makeDirectory(path.dirname(wallpaper), { recursive: true });
+        yield* fs.writeFile(wallpaper, plainPicture(960, 480, "red"));
+        const reply = replyShowing("reply-chart", "chart.png");
+        const privateReply = replyShowing("reply-private", wallpaper);
+        yield* eventSink.write({
+          events: [
+            messageUpdatedEvent("event:reply-chart", reply),
+            messageUpdatedEvent("event:reply-private", privateReply),
+          ],
+        });
+        const mint = (message: typeof reply, root?: string) =>
+          issueAssetUrl({
+            resource: previewResource(requirePresent(shownImagesOf(message)[0]).key),
+            ...(root === undefined ? {} : { workspaceRoot: root }),
+          });
+        const colorOf = (relativeUrl: string) =>
+          Effect.map(get(relativeUrl), ({ bytes }) => pictureColorAt(bytes, 10, 10));
+
+        const refused = yield* mint(privateReply, workspaceRoot).pipe(Effect.flip);
+        expect(refused._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        const withoutRoot = yield* mint(reply).pipe(Effect.flip);
+        expect(withoutRoot._tag).toBe("AssetWorkspaceContextNotFoundError");
+
+        const first = yield* mint(reply, workspaceRoot);
+        expect(yield* colorOf(first.relativeUrl)).toBe("red");
+
+        const later = DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01T00:00:01.000Z"));
+        yield* fs.writeFile(chart, plainPicture(960, 480, "blue"));
+        yield* fs.utimes(chart, later, later);
+        yield* TestClock.adjust("2 seconds");
+        const changed = yield* mint(reply, workspaceRoot);
+        expect(changed.fileRevision).not.toBe(requirePresent(first.fileRevision));
+        expect(changed.relativeUrl).not.toBe(first.relativeUrl);
+        expect(yield* colorOf(changed.relativeUrl)).toBe("blue");
+
+        yield* fs.remove(chart);
+        const gone = yield* mint(reply, workspaceRoot);
+        expect(gone.fileRevision).toBeUndefined();
+        expect(yield* colorOf(gone.relativeUrl)).toBe("blue");
+      }),
+    ),
   );
 
   it.effect("issues exact URLs for media and browser documents outside the workspace", () =>
@@ -2063,10 +2265,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const shared = yield* Layer.build(
-            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-          );
+          const shared = yield* buildAssetServices;
           const issued = yield* issueAssetUrl({
             resource: {
               _tag: "tool-output-image",
@@ -2120,10 +2319,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const shared = yield* Layer.build(
-            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-          );
+          const shared = yield* buildAssetServices;
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const workspaceRoot = yield* fs.makeTempDirectoryScoped({

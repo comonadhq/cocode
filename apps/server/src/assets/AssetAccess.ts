@@ -17,6 +17,7 @@ import {
   NativeAppIconReference,
 } from "@cocode/contracts/assets";
 import { ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import { EnvironmentThemeId } from "@cocode/contracts/server";
 import {
   hostPreviewMimeTypeFromExtension,
@@ -34,6 +35,7 @@ import {
 import { isNetworkPath } from "@cocode/shared/path";
 import { MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH, toolOutputImages } from "@cocode/shared/toolOutput";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -45,6 +47,7 @@ import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
+import * as AttachmentPreview from "./AttachmentPreview.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -61,10 +64,12 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import { extractIcnsPng } from "./icns.ts";
 import {
   HEADER_IMAGE_EXTENSIONS,
+  mediaFileChangedAtMs,
   mediaFileRevision,
   openMediaFile,
   readImageDimensionsFromHeader,
   readImageDimensionsFromOpenFile,
+  readMediaFileHeader,
   realPathWithoutNativeResolver,
   type OpenMediaFile,
 } from "./MediaFile.ts";
@@ -75,7 +80,8 @@ export const ASSET_ROUTE_PREFIX = "/api/assets";
 
 const ASSET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
-const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
+const STABLE_URL_TOKEN_BUCKET_MS = 30 * 60 * 1000;
+const MAX_PREVIEW_SOURCE_BYTES = 32 * 1024 * 1024;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
 const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
@@ -128,7 +134,7 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
-const AssetClaimsSchema = Schema.Union([
+const DirectAssetClaimsSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("workspace-file"),
@@ -208,6 +214,26 @@ const AssetClaimsSchema = Schema.Union([
     expiresAt: Schema.Number,
   }),
 ]);
+type DirectAssetClaims = typeof DirectAssetClaimsSchema.Type;
+
+const PreviewClaimsSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  kind: Schema.Literal("thread-attachment-preview"),
+  threadId: ThreadId,
+  key: ThreadAttachmentKey,
+  original: Schema.optionalKey(
+    Schema.Struct({
+      claims: DirectAssetClaimsSchema,
+      fileName: Schema.String,
+      changedAtMs: Schema.Number,
+    }),
+  ),
+  expiresAt: Schema.Number,
+});
+type PreviewClaims = typeof PreviewClaimsSchema.Type;
+type PreviewOriginal = NonNullable<PreviewClaims["original"]>;
+
+const AssetClaimsSchema = Schema.Union([...DirectAssetClaimsSchema.members, PreviewClaimsSchema]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
 const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
@@ -229,6 +255,11 @@ export type ResolvedAsset =
       readonly kind: "bytes";
       readonly bytes: Uint8Array;
       readonly mimeType: string;
+      readonly isImmutable?: boolean;
+    }
+  | {
+      readonly kind: "redirect";
+      readonly relativeUrl: string;
     }
   | {
       readonly kind: "source-control-media";
@@ -467,6 +498,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
               (dimensions) => ({
                 identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
                 fileRevision: mediaFileRevision(file.info),
+                changedAtMs: mediaFileChangedAtMs(file.info),
                 dimensions,
               }),
             ),
@@ -493,6 +525,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
       },
       fileName: path.basename(canonicalFile),
       fileRevision: opened.fileRevision,
+      changedAtMs: opened.changedAtMs,
       imageDimensions: opened.dimensions,
     };
   },
@@ -622,22 +655,32 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
-export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
+type PreviewResource = Extract<AssetResource, { readonly _tag: "thread-attachment-preview" }>;
+
+interface AssetUrlInput {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
-}) {
+}
+
+const prepareDirectAsset = Effect.fn("AssetAccess.prepareDirectAsset")(function* (
+  input: AssetUrlInput & {
+    readonly resource: Exclude<AssetResource, PreviewResource>;
+    readonly expiresAt: number;
+  },
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-  let expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
-  let claims: AssetClaims;
+  const { expiresAt } = input;
+  let claims: DirectAssetClaims;
   let fileName: string;
   let sourcePath: string | undefined;
   let imageDimensions: ImageDimensions | null = null;
   let fileRevision: string | undefined;
+  let fileChangedAtMs: number | undefined;
 
   switch (input.resource._tag) {
     case "media-file": {
@@ -669,6 +712,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
+      fileChangedAtMs = finalized.changedAtMs;
       break;
     }
     case "workspace-file": {
@@ -923,8 +967,6 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       imageDimensions = readImageDimensions(image.bytes);
       break;
     }
-    case "thread-attachment-preview":
-      return yield* new AssetAttachmentNotFoundError({ resource: input.resource });
     case "environment-theme-background": {
       // Published themes go to every client, so any client may read their backgrounds.
       claims = {
@@ -966,6 +1008,75 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       break;
     }
   }
+  return { claims, fileName, sourcePath, imageDimensions, fileRevision, fileChangedAtMs };
+});
+
+const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview")(function* (
+  input: AssetUrlInput & { readonly resource: PreviewResource; readonly expiresAt: number },
+) {
+  const { resource, expiresAt } = input;
+  const previews = yield* AttachmentPreview.AttachmentPreview;
+  const held = yield* previews
+    .findImage(resource)
+    .pipe(Effect.mapError((cause) => new AssetWorkspaceAssetInspectionError({ resource, cause })));
+  if (held === null || held.image.asset._tag === "thread-attachment-preview") {
+    return yield* new AssetAttachmentNotFoundError({ resource });
+  }
+  const keepStoredPreview = (
+    error: AssetAttachmentNotFoundError | AssetWorkspaceAssetNotFoundError,
+  ) => (held.hasPreview ? Effect.succeed(null) : Effect.fail(error));
+  const original = yield* prepareDirectAsset({ ...input, resource: held.image.asset }).pipe(
+    Effect.catchTags({
+      AssetAttachmentNotFoundError: keepStoredPreview,
+      AssetWorkspaceAssetNotFoundError: keepStoredPreview,
+    }),
+  );
+  const changedAtMs = original?.fileChangedAtMs ?? DateTime.toEpochMillis(held.record.updatedAt);
+  const claims: PreviewClaims = {
+    version: 1,
+    kind: resource._tag,
+    threadId: resource.threadId,
+    key: resource.key,
+    ...(original === null
+      ? {}
+      : { original: { claims: original.claims, fileName: original.fileName, changedAtMs } }),
+    expiresAt,
+  };
+  return {
+    claims,
+    fileName: "preview",
+    sourcePath: undefined,
+    imageDimensions: original?.imageDimensions ?? null,
+    fileRevision: original === null ? undefined : String(changedAtMs),
+  };
+});
+
+const signAssetUrl = Effect.fn("AssetAccess.signAssetUrl")(function* (
+  claims: AssetClaims,
+  fileName: string,
+) {
+  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
+  const signature = yield* (yield* AssetSigner.AssetSigner).sign(encodedPayload);
+  return {
+    encodedPayload,
+    relativeUrl: `${ASSET_ROUTE_PREFIX}/${encodedPayload}.${signature}/${encodeURIComponent(fileName)}`,
+  };
+});
+
+export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (
+  input: AssetUrlInput,
+) {
+  const { resource } = input;
+  let expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
+  const stableExpiresAt =
+    Math.ceil(expiresAt / STABLE_URL_TOKEN_BUCKET_MS) * STABLE_URL_TOKEN_BUCKET_MS;
+  const prepared =
+    resource._tag === "thread-attachment-preview"
+      ? yield* prepareAttachmentPreview({ ...input, resource, expiresAt: stableExpiresAt })
+      : yield* prepareDirectAsset({ ...input, resource, expiresAt });
+  const { fileName, sourcePath, imageDimensions, fileRevision } = prepared;
+  let claims: AssetClaims = prepared.claims;
+  expiresAt = claims.expiresAt;
 
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
     const issuedAt = yield* Clock.currentTimeMillis;
@@ -976,18 +1087,13 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   }
   if (claims.kind === "attachment" && claims.mimeType === "text/html") {
     // Stable URLs let immutable HTML reloads hit the cache; image retries need fresh URLs.
-    expiresAt =
-      Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
+    expiresAt = stableExpiresAt;
     claims = { ...claims, expiresAt };
   }
-  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
+  const { encodedPayload, relativeUrl } = yield* signAssetUrl(claims, fileName).pipe(
+    Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
+  );
   const signer = yield* AssetSigner.AssetSigner;
-  const signature = yield* signer
-    .sign(encodedPayload)
-    .pipe(
-      Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
-    );
-  const token = `${encodedPayload}.${signature}`;
   const mcpAppDocumentProof =
     claims.kind === "attachment" && claims.mcpAppDocumentId !== undefined
       ? yield* signer
@@ -999,7 +1105,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
           )
       : undefined;
   return {
-    relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(fileName)}`,
+    relativeUrl,
     expiresAt,
     ...(sourcePath !== undefined ? { sourcePath } : {}),
     ...(imageDimensions !== null ? { imageDimensions } : {}),
@@ -1008,23 +1114,12 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
-export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
-  token: string,
+const resolveDirectAsset = Effect.fn("AssetAccess.resolveDirectAsset")(function* (
+  claims: DirectAssetClaims,
+  encodedPayload: string,
   relativePath: string,
 ) {
-  const [encodedPayload, signature] = token.split(".");
-  if (!encodedPayload || !signature) return null;
-
   const signer = yield* AssetSigner.AssetSigner;
-  const verified = yield* signer.verify(encodedPayload, signature).pipe(
-    Effect.tapError((cause) => Effect.logError("Failed to load the asset signing key.", { cause })),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!verified) return null;
-
-  const claims = decodeClaims(encodedPayload);
-  if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
-
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;
     const attachmentPath = resolveAttachmentPathById({
@@ -1200,4 +1295,92 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   return workspaceFile
     ? ({ kind: "file", path: workspaceFile, renderIntent: "file-preview" } satisfies ResolvedAsset)
     : null;
+});
+
+const readPreviewOriginal = Effect.fn("AssetAccess.readPreviewOriginal")(function* ({
+  claims,
+  fileName,
+}: PreviewOriginal) {
+  const asset: ResolvedAsset | null = yield* resolveDirectAsset(
+    claims,
+    base64UrlEncode(encodeAssetClaims(claims)),
+    encodeURIComponent(fileName),
+  );
+  if (asset?.kind === "bytes") return asset.bytes;
+  if (asset?.kind !== "file") return null;
+  if (asset.file === undefined) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return yield* fileSystem.readFile(asset.path).pipe(Effect.orElseSucceed(() => null));
+  }
+  const size = Number(asset.file.info.size);
+  if (size > MAX_PREVIEW_SOURCE_BYTES) {
+    return yield* new AttachmentPreview.PreviewRefusedError({ reason: "too-large" });
+  }
+  return yield* readMediaFileHeader(asset.path, asset.file, size).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+}, Effect.scoped);
+
+const resolveAttachmentPreview = Effect.fn("AssetAccess.resolveAttachmentPreview")(function* ({
+  threadId,
+  key,
+  original,
+}: PreviewClaims) {
+  const previews = yield* AttachmentPreview.AttachmentPreview;
+  const result = yield* previews
+    .previewAttachment({
+      threadId,
+      key,
+      originalChangedAtMs: original?.changedAtMs ?? 0,
+      readOriginal: original === undefined ? Effect.succeed(null) : readPreviewOriginal(original),
+    })
+    .pipe(
+      Effect.tapError((cause) =>
+        Effect.logError("Failed to serve an attachment preview.", { threadId, cause }),
+      ),
+      Effect.orElseSucceed(() => ({ _tag: "NoPreview" as const })),
+    );
+  switch (result._tag) {
+    case "Preview":
+      return {
+        kind: "bytes",
+        bytes: result.bytes,
+        mimeType: result.mimeType,
+        isImmutable: true,
+      } satisfies ResolvedAsset;
+    case "NotFound":
+      return null;
+    case "NoPreview": {
+      if (original === undefined) return null;
+      return yield* signAssetUrl(original.claims, original.fileName).pipe(
+        Effect.map(
+          ({ relativeUrl }) => ({ kind: "redirect", relativeUrl }) satisfies ResolvedAsset,
+        ),
+        Effect.tapError((cause) => Effect.logError("Failed to sign an asset URL.", { cause })),
+        Effect.orElseSucceed(() => null),
+      );
+    }
+  }
+});
+
+export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
+  token: string,
+  relativePath: string,
+) {
+  const [encodedPayload, signature] = token.split(".");
+  if (!encodedPayload || !signature) return null;
+
+  const signer = yield* AssetSigner.AssetSigner;
+  const verified = yield* signer.verify(encodedPayload, signature).pipe(
+    Effect.tapError((cause) => Effect.logError("Failed to load the asset signing key.", { cause })),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!verified) return null;
+
+  const claims = decodeClaims(encodedPayload);
+  if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
+
+  return claims.kind === "thread-attachment-preview"
+    ? yield* resolveAttachmentPreview(claims)
+    : yield* resolveDirectAsset(claims, encodedPayload, relativePath);
 });

@@ -57,7 +57,12 @@ import * as OtlpTracer from "effect/observability/OtlpTracer";
 import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 
 import * as ServerConfig from "./config.ts";
-import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  readMcpAppHtml,
+  resolveAsset,
+  type ResolvedAsset,
+} from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -850,7 +855,7 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
-    const asset = yield* resolveAsset(
+    const asset: ResolvedAsset | null = yield* resolveAsset(
       suffix.slice(0, separatorIndex),
       suffix.slice(separatorIndex + 1),
     );
@@ -862,7 +867,9 @@ export const layerAssetRoute = HttpRouter.add(
       const hash = yield* digest.digestHex(Digest.sha256, asset.bytes);
       const etag = `W/"b-${hash.slice(0, 32)}"`;
       const headers = {
-        "cache-control": "private, max-age=3600",
+        "cache-control": asset.isImmutable
+          ? "private, max-age=3600, immutable"
+          : "private, max-age=3600",
         "x-content-type-options": "nosniff",
         etag,
       };
@@ -878,6 +885,11 @@ export const layerAssetRoute = HttpRouter.add(
         request.method === "HEAD" ? "HEAD" : "GET",
         asset.mimeType,
       );
+    }
+    if (asset.kind === "redirect") {
+      return HttpServerResponse.redirect(asset.relativeUrl, {
+        headers: { "cache-control": "private, no-store" },
+      });
     }
     if (asset.kind === "source-control-media") {
       return yield* sourceControlMediaResponse(asset, request.headers).pipe(

@@ -1162,11 +1162,20 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
     yield* client[WS_METHODS.assetsCreateUrl]({
       resource: { _tag: "native-app-icon", app: { _tag: "app-id", appId: "com.apple.calculator" } },
     });
+    const preview = {
+      _tag: "thread-attachment-preview",
+      threadId: ThreadId.make("thread"),
+    } as const;
+    yield* client[WS_METHODS.assetsCreateUrl]({
+      resource: { ...preview, key: "tool-image:0:item" },
+    });
     for (const resource of [
       { _tag: "workspace-file", threadId: ThreadId.make("thread"), path: "file.txt" },
       { _tag: "media-file", threadId: ThreadId.make("thread"), path: "/repo/image.png" },
       { _tag: "draft-workspace-file", cwd: "/repo", path: "file.txt" },
       { _tag: "native-app-icon", app: { _tag: "app-path", path: "/private/Secret.app" } },
+      { ...preview, key: "shown-image:0a1b2c3d4e5f6071:message" },
+      { ...preview, key: "saved-screenshot:item" },
     ] as const) {
       expect(
         yield* client[WS_METHODS.assetsCreateUrl]({ resource }).pipe(Effect.flip),
@@ -1175,7 +1184,7 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
         requiredPermission: AuthFilesystemReadScope,
       });
     }
-    expect(handled).toBe(2);
+    expect(handled).toBe(3);
   }),
 );
 
