@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type SupabaseClient } from "@supabase/supabase-js";
+import * as ExpoCrypto from "expo-crypto";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
@@ -8,6 +9,7 @@ import { AppState } from "react-native";
 
 import {
   createSessionReader,
+  createSupabaseAuthClient,
   runGoogleSignIn,
   type AuthSessionState,
   type GoogleSignInClient,
@@ -37,18 +39,6 @@ const SIGNED_OUT_AUTH: AuthSnapshot = {
 
 const AuthContext = createContext<AuthSnapshot>(SIGNED_OUT_AUTH);
 
-function createSupabaseAuthClient(url: string, publishableKey: string) {
-  return createClient(url, publishableKey, {
-    auth: {
-      flowType: "pkce",
-      storage: secureStoreAuthStorage,
-      detectSessionInUrl: false,
-      persistSession: true,
-      autoRefreshToken: true,
-    },
-  });
-}
-
 export async function signInWithGoogle(client: GoogleSignInClient): Promise<void> {
   return runGoogleSignIn(client, {
     createRedirectUrl: (path) => Linking.createURL(path),
@@ -62,7 +52,11 @@ export function SupabaseAuthProvider(props: {
   readonly children: ReactNode;
 }) {
   const supabase = useMemo(
-    () => createSupabaseAuthClient(props.url, props.publishableKey),
+    () =>
+      createSupabaseAuthClient(props.url, props.publishableKey, {
+        storage: secureStoreAuthStorage,
+        crypto: ExpoCrypto,
+      }),
     [props.publishableKey, props.url],
   );
   const reader = useMemo(() => createSessionReader(supabase.auth), [supabase]);

@@ -1,8 +1,10 @@
 import {
   type AuthChangeEvent,
+  createClient,
   isAuthRetryableFetchError,
   type Session,
   type SupabaseClient,
+  type SupportedStorage,
 } from "@supabase/supabase-js";
 import {
   completeAuthCallback,
@@ -10,6 +12,39 @@ import {
   type GoogleSignInOutcome,
 } from "@cocode/client-runtime/google-sign-in";
 import { GOOGLE_SIGN_IN_DID_NOT_FINISH, readAuthCallback } from "@cocode/shared/auth";
+import type { CryptoDigestAlgorithm } from "expo-crypto";
+
+interface NativeCrypto {
+  readonly getRandomValues: (values: Uint32Array) => Uint32Array;
+  readonly digest: (
+    algorithm: CryptoDigestAlgorithm,
+    data: Uint8Array<ArrayBuffer>,
+  ) => Promise<ArrayBuffer>;
+}
+
+export function createSupabaseAuthClient(
+  url: string,
+  publishableKey: string,
+  native: { readonly storage: SupportedStorage; readonly crypto: NativeCrypto },
+) {
+  // Hermes has no WebCrypto. Without it auth-js sends the PKCE verifier itself, made with Math.random.
+  if (globalThis.crypto === undefined) {
+    const { getRandomValues, digest } = native.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: { getRandomValues, subtle: { digest } },
+    });
+  }
+  return createClient(url, publishableKey, {
+    auth: {
+      flowType: "pkce",
+      storage: native.storage,
+      detectSessionInUrl: false,
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  });
+}
 
 export interface AuthSessionState {
   readonly session: Session | null;

@@ -46,7 +46,13 @@ The account source keeps the last token of an account only until the cleanup tak
 The call runs from each signed-in state, also when the activation failed.
 It leaves after a registration that is in flight, so a late registration cannot write the row again.
 
-[criterion:PROFILE-UNREGISTER-TOKEN] Sign-out and an account switch send one unregister call with the token of the account that left.
+The relay checks only the signature and the expiry of that token, so the call is still valid after the sign-out.
+A failed call repeats at most three times within 20 seconds, while the page already shows the sign-out.
+A new sign-in on that phone waits for the cleanup, so a repeat cannot remove a new registration.
+The token stays in memory, so nothing repeats the call after those 20 seconds or after the app closes.
+
+[criterion:PROFILE-UNREGISTER-TOKEN] Sign-out and an account switch unregister the phone with the token of the account that left.
+[criterion:PROFILE-UNREGISTER-REPEAT] A failed unregister call repeats at most three times, and the last call ends within 20 seconds of the first.
 
 ## Domain and effects
 
@@ -71,15 +77,17 @@ law L3 FailureIsNotSignedOut a failure that keeps the session starts no cleanup 
 law L4 AuthSession a retry after a failed sign-out repeats only the sign-out   check: prop profile-sign-out-retry
 law L5 RelayLinks a failed unlink hides no row, and a relink shows with the same link date   check: prop profile-deregister-failure
 law L6 PhoneRegistry cleanup unregisters with the token of the account that left   check: prop profile-unregister-token
+law L7 PhoneRegistry a failed unregister repeats at most three times within 20 seconds   check: prop profile-unregister-repeat
 rung R2
 ```
 
 ## Consequences
 
 A person who signed out to end every session must use the second action.
-Its dialog says that registered phones keep their notifications, because the relay has no way yet to remove another phone.
+Its dialog says that registered phones keep their notifications.
+Remove on the Profile page takes another phone off the list. That phone can register again while it is still signed in.
 
-When the unregister call fails, nothing repeats it. That phone keeps its alerts until someone signs in on it again.
+When each unregister call fails, that phone keeps its alerts until someone signs in on it again or removes it in Profile on another device.
 A person who wants to end a command line login must sign out of the hosted web app in the browser that approved it.
 
 Trusted devices stay in each environment, as ADR 0020 says. The page links to them and never lists them as phones.
@@ -96,4 +104,5 @@ The [matrix](../../.astack/profile-and-picker-controls.json) links each criterio
 - Keep the profile in the iOS sheet. Rejected because the sheet has no navigator, so no row can link to a page.
 - Improve the web dialog. Rejected because it has no URL and no search entry, and phone browsers cannot reach it.
 - Keep the scope `global` and say so. Rejected because a person who signs out on one laptop does not expect the phone to stop.
+- Store the token of the account that left and repeat the call at the next start. Rejected because a signed-out phone must keep no credential of that account.
 - Show usage totals. Rejected because usage belongs to environments and not to the account.
