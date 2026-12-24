@@ -51,6 +51,7 @@ import { useEnvironmentScope, useEnvironmentSessionState } from "~/state/session
 import { useAtomCommand } from "~/state/use-atom-command";
 import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
+import { useOpenRegisteredEnvironments } from "../settings/profile/useOpenRegisteredEnvironments";
 import { useAccessEnvironment } from "../settings/useAccessEnvironment";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -376,6 +377,7 @@ function GateScreen({
   const name = environment.label;
   const gt = useGT();
   const turnOnHere = useCoCodeConnectTurnOn(environment.environmentId);
+  const openRegisteredEnvironments = useOpenRegisteredEnvironments();
   const retry = (onClick: () => void) => (
     <Button variant="outline" onClick={onClick}>
       <T>Check again</T>
@@ -469,7 +471,17 @@ function GateScreen({
                   <p className="text-sm text-destructive-foreground">
                     <T>Your CoCode Connect account is out of tunnels.</T>
                   </p>
-                  <ManageAccessButton environment={environment} label={gt`Manage tunnels`} />
+                  {openRegisteredEnvironments ? (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        closeUseInAnotherApp();
+                        openRegisteredEnvironments();
+                      }}
+                    >
+                      {gt`Manage tunnels`}
+                    </Button>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -870,14 +882,7 @@ function LinkedLine({
   );
 }
 
-/** Opens Sharing & access on this environment, where its clients and CoCode Connect tunnels live. */
-function ManageAccessButton({
-  environment,
-  label,
-}: {
-  readonly environment: EnvironmentPresentation;
-  readonly label?: string;
-}) {
+function ManageAccessButton({ environment }: { readonly environment: EnvironmentPresentation }) {
   const navigate = useNavigate();
   const gt = useGT();
   return (
@@ -888,7 +893,7 @@ function ManageAccessButton({
         void navigate({ to: "/settings/access", search: { machine: environment.environmentId } });
       }}
     >
-      {label ?? gt`Manage access`}
+      {gt`Manage access`}
     </Button>
   );
 }

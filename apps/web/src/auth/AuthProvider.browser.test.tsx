@@ -19,7 +19,9 @@ import { act, render, stubGlobal } from "../../test/render";
 import "~/index.css";
 import { MainRoot } from "../AppRoot";
 import BrowserManagedAuthShell from "../components/clerk/BrowserManagedAuthShell";
+import { CoCodeConnectSidebarSignIn } from "../components/clerk/CoCodeConnectSidebarSignIn";
 import ElectronManagedAuthShell from "../components/clerk/ElectronManagedAuthShell";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
@@ -141,8 +143,8 @@ function sessionFor(email: string): Session {
 }
 
 function SignedInEmail() {
-  const { email } = useAuth();
-  return <p>{email ?? "Signed out"}</p>;
+  const { session } = useAuth();
+  return <p>{session?.user.email ?? "Signed out"}</p>;
 }
 
 function LoadedEmail() {
@@ -156,7 +158,7 @@ function AccountControls() {
   return (
     <>
       <SignedInEmail />
-      <button type="button" onClick={() => void signOut().then(show)}>
+      <button type="button" onClick={() => void signOut("this-device").then(show)}>
         Sign out
       </button>
       <button type="button" onClick={() => void signOut("other-devices").then(show)}>
@@ -381,6 +383,34 @@ describe("AuthProvider session", () => {
     await expect.element(screen.getByRole("status")).toHaveTextContent('{"kind":"done"}');
     expect(thisDevice.mock.calls).toEqual([[{ scope: "local" }]]);
     expect(otherDevices.mock.calls).toEqual([["access-kept@example.com", "others"]]);
+  });
+
+  it("offers sign-in in the settings sidebar only to a person who is known to be signed out", async () => {
+    using auth = setup(null, unreachable());
+    vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay-sidebar.test");
+    const read = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => read.promise;
+    await using screen = await render(
+      <AuthProvider>
+        <SidebarProvider>
+          <LoadedEmail />
+          <CoCodeConnectSidebarSignIn />
+        </SidebarProvider>
+      </AuthProvider>,
+    );
+    const signIn = screen.getByRole("button", { name: "Sign in to CoCode Connect" });
+    await expect.element(screen.getByText("Reading the session")).toBeVisible();
+    await expect.element(signIn).not.toBeInTheDocument();
+
+    await act(() => read.resolve({ data: { session: null }, error: unreachable() }));
+    await expect.element(screen.getByText("Signed out")).toBeVisible();
+    await expect.element(signIn).not.toBeInTheDocument();
+
+    await auth.emitAuthChange("SIGNED_OUT", null);
+    await expect.element(signIn).toBeVisible();
+    await auth.emitAuthChange("SIGNED_IN", sessionFor("back@example.com"));
+    await expect.element(screen.getByText("back@example.com")).toBeVisible();
+    await expect.element(signIn).not.toBeInTheDocument();
   });
 
   it("keeps the session when a recheck cannot reach the service", async () => {

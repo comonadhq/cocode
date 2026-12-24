@@ -69,6 +69,7 @@ import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { ITEM_ROW_CLASSNAME } from "../itemRows";
 import { SettingsSection } from "../settingsLayout";
+import type { SettingsSearchItemId } from "../settingsSearch";
 import { phoneUpdatedAt } from "./phoneUpdatedAt";
 import { ProfileConfirmDialog, useDialogOrigin } from "./ProfileConfirmDialog";
 import {
@@ -86,7 +87,7 @@ export const SECTION_IDS = {
   environments: "registered-environments",
   phones: "registered-phones",
   signOut: "sign-out",
-} as const;
+} as const satisfies Readonly<Record<string, SettingsSearchItemId>>;
 
 function settledSectionId(
   section: keyof typeof SECTION_IDS,

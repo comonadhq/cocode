@@ -41,8 +41,7 @@ export interface AuthState {
   readonly isSignedIn: boolean;
   readonly authConfirmed: boolean;
   readonly userId: string | null;
-  readonly email: string | null;
-  readonly signOut: (reach?: SignOutReach) => Promise<SignOutResult>;
+  readonly signOut: (reach: SignOutReach) => Promise<SignOutResult>;
   readonly recheck: () => Promise<void>;
 }
 
@@ -54,7 +53,6 @@ const signedOut: AuthState = {
   isSignedIn: false,
   authConfirmed: true,
   userId: null,
-  email: null,
   signOut: async () => ({ kind: "done" }),
   recheck: async () => {},
 };
@@ -286,8 +284,7 @@ export function AuthProvider({
         isSignedIn: session !== null,
         authConfirmed,
         userId: session?.user.id ?? null,
-        email: session?.user.email ?? null,
-        signOut: (reach = "this-device") => endSession(client, reach),
+        signOut: (reach) => endSession(client, reach),
         recheck: () => readSession(client),
       }
     : signedOut;

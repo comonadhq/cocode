@@ -37,8 +37,8 @@ import {
   useEnvironmentCanConfigureRelay,
   useEnvironmentScope,
 } from "~/state/session";
-import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { ManagedControl } from "../ManagedPolicy";
+import { useOpenRegisteredEnvironments } from "../settings/profile/useOpenRegisteredEnvironments";
 import {
   CloudEnvironmentConnectRows,
   RemoteEnvironmentRowsSkeleton,
@@ -108,7 +108,7 @@ function ConfiguredConnectOnboardingDialog() {
     primaryEnvironmentId === null ? environmentsReady : primarySessionState._tag !== "Initial";
 
   const controller = useCloudLinkController(primaryEnvironmentId);
-  const accountPage = useCoCodeConnectAccountPage();
+  const openRegisteredEnvironments = useOpenRegisteredEnvironments();
   const showPublishStep = canManageRelay && controller.linkState.target !== null;
   const steps: ReadonlyArray<OnboardingStep> = showPublishStep
     ? ["publish", "devices"]
@@ -235,11 +235,10 @@ function ConfiguredConnectOnboardingDialog() {
     setStep("devices");
   };
 
-  const openAccountPage = accountPage.open;
-  const leaveToManageTunnels = openAccountPage
+  const leaveToManageTunnels = openRegisteredEnvironments
     ? () => {
         complete();
-        openAccountPage("cocode-connect");
+        openRegisteredEnvironments();
       }
     : null;
 
@@ -288,6 +287,7 @@ function ConfiguredConnectOnboardingDialog() {
                 requireDeviceApprovalManaged={deviceApprovalLock}
                 onRequireDeviceApprovalChange={setRequireDeviceApproval}
                 disabled={isApplying || !canManageRelay || linkStateData === null}
+                isApplying={isApplying}
                 operationError={controller.operationError ?? controller.linkState.error}
                 tunnelLimit={controller.tunnelLimit}
                 onManageTunnels={leaveToManageTunnels}
@@ -334,7 +334,6 @@ function ConfiguredConnectOnboardingDialog() {
           </WizardFooter>
         </WizardPopup>
       </Dialog>
-      {accountPage.portals}
     </>
   );
 }
@@ -352,6 +351,7 @@ function PublishStep({
   requireDeviceApprovalManaged,
   onRequireDeviceApprovalChange,
   disabled,
+  isApplying,
   operationError,
   tunnelLimit,
   onManageTunnels,
@@ -365,6 +365,7 @@ function PublishStep({
   readonly requireDeviceApprovalManaged: string | undefined;
   readonly onRequireDeviceApprovalChange: (enabled: boolean) => void;
   readonly disabled: boolean;
+  readonly isApplying: boolean;
   readonly operationError: string | null;
   readonly tunnelLimit: number | null;
   readonly onManageTunnels: (() => void) | null;
@@ -401,7 +402,9 @@ function PublishStep({
         ) : null}
       </div>
       {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
-      {tunnelLimit !== null ? <TunnelLimitAlert onManageTunnels={onManageTunnels} /> : null}
+      {tunnelLimit !== null ? (
+        <TunnelLimitAlert disabled={isApplying} onManageTunnels={onManageTunnels} />
+      ) : null}
     </div>
   );
 }

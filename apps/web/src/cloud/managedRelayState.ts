@@ -146,7 +146,7 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:host-requests:null"));
 
 /** Pending and approved machine requests. */
-export function useManagedRelayHostRequests({ poll = true }: { readonly poll?: boolean } = {}) {
+export function useManagedRelayHostRequests({ poll }: { readonly poll: boolean }) {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
   const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
   const atom = accountId
@@ -174,37 +174,7 @@ export function useManagedRelayEnvironments() {
     ? managedRelayQueryManager.environmentsAtom(accountId)
     : EMPTY_ENVIRONMENTS_ATOM;
   const result = useAtomValue(atom);
-  const snapshot = readManagedRelaySnapshotState(result);
-  const refresh = () => {
-    if (accountId) {
-      managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
-    }
-  };
-
-  return {
-    ...snapshot,
-    accountId,
-    refresh,
-  };
-}
-
-export function useManagedRelayDevices() {
-  const session = useAtomValue(managedRelaySessionAtom);
-  const accountId = session?.accountId ?? null;
-  const atom = accountId ? managedRelayQueryManager.devicesAtom(accountId) : EMPTY_DEVICES_ATOM;
-  const result = useAtomValue(atom);
-  const snapshot = readManagedRelaySnapshotState(result);
-  const refresh = () => {
-    if (accountId) {
-      managedRelayQueryManager.refreshDevices(appAtomRegistry, accountId);
-    }
-  };
-
-  return {
-    ...snapshot,
-    accountId,
-    refresh,
-  };
+  return { ...readManagedRelaySnapshotState(result), accountId };
 }
 
 export function useManagedRelayAccountLists() {

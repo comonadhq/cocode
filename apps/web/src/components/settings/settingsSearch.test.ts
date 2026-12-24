@@ -21,6 +21,7 @@ import {
   sourceControlHostSettingsSearchId,
   type SettingsSearchItem,
 } from "./settingsSearch";
+import { SETTINGS_DEVICE_ONLY_PATHS } from "./SettingsScopeSentence";
 import { SECTION_IDS } from "./sharedContext/SharedContextSections";
 
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
@@ -172,6 +173,47 @@ describe("searchSettings", () => {
       expect(navPaths.has("/settings/secrets")).toBe(enabled);
       expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
     }
+  });
+
+  it("lists Profile first under Connections, as a page that needs no environment", () => {
+    for (const hasSecretProviders of [false, true]) {
+      const connections = settingsNavGroups(hasSecretProviders).find((group) =>
+        group.paths.includes("/settings/connections"),
+      );
+      expect(connections?.paths.slice(0, 2)).toEqual([
+        "/settings/profile",
+        "/settings/connections",
+      ]);
+    }
+    expect(SETTINGS_DEVICE_ONLY_PATHS.has("/settings/profile")).toBe(true);
+  });
+
+  it("finds the Profile sections by the words people type, and only the page without CoCode Connect", () => {
+    for (const [query, id] of [
+      ["profile", "profile"],
+      ["my account", "profile"],
+      ["sign in", "profile"],
+      ["signin", "profile"],
+      ["manage tunnels", "registered-environments"],
+      ["unregister", "registered-environments"],
+      ["mobile clients", "registered-phones"],
+      ["log out", "sign-out"],
+      ["signout", "sign-out"],
+    ] as const) {
+      expect(searchSettings(query)[0], query).toMatchObject({ id, to: "/settings/profile" });
+      expect(getSettingsSearchTargetScope(id)?.scope, query).toBeNull();
+    }
+    const withoutConnect = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: false,
+      hasProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    });
+    expect(
+      withoutConnect.filter((item) => item.to === "/settings/profile").map((item) => item.id),
+    ).toEqual(["profile"]);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {

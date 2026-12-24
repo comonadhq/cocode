@@ -302,4 +302,23 @@ describe("CommandPalette open intents", () => {
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
   });
+
+  it("opens a section of the Profile page from a search", async () => {
+    setup();
+    vi.stubEnv("VITE_COCODE_SUPABASE_URL", "https://supabase-palette.test");
+    vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+    vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay-palette.test");
+    using _env = { [Symbol.dispose]: () => void vi.unstubAllEnvs() };
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "log out" });
+    await page.getByRole("option", { name: /Sign out/ }).click();
+
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location).toMatchObject({
+        pathname: "/settings/profile",
+        hash: "sign-out",
+      }),
+    );
+  });
 });
