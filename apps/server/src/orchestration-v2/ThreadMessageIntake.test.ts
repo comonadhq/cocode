@@ -206,6 +206,45 @@ it.effect("refuses a message when the file of the other thread is gone", () =>
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+const launchWithFile = (
+  launch: ThreadLaunchService.ThreadLaunchService["Service"]["launch"],
+  context?: OrchestrationMessageContext,
+) =>
+  ThreadMessageIntake.launchThread({
+    commandId: CommandId.make("launch-with-file"),
+    projectId: ProjectId.make("project-launch"),
+    threadId: ThreadId.make("thread-second"),
+    title: "Second",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "fixture" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+    initialMessage: {
+      text: "See the file.",
+      attachments: [fileOfFirstThread],
+      ...(context === undefined ? {} : { context }),
+    },
+    createdBy: "user",
+    creationSource: "web",
+  }).pipe(
+    Effect.provideService(ThreadLaunchService.ThreadLaunchService, {
+      launch,
+      retryPreparation: () => Effect.die("The launch does not retry"),
+      prepareRun: () => Effect.void,
+      checkWorktreeBase: () => Effect.void,
+      isNonGitProject: () => Effect.succeed(false),
+      childWorktreeRepositories: () => Effect.undefined,
+      resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
+    }),
+  );
+
+const stopAfterIntake = new ThreadLaunchService.ThreadLaunchError({
+  operation: "release-run",
+  commandId: CommandId.make("launch-with-file"),
+  projectId: ProjectId.make("project-launch"),
+  cause: "Stop after intake",
+});
+
 it.effect("launches a thread with its own copy of a file from another thread", () =>
   Effect.gen(function* () {
     const pathOf = yield* storedFile;
@@ -219,48 +258,14 @@ it.effect("launches a thread with its own copy of a file from another thread", (
       mimeType: fileOfFirstThread.mimeType,
       sizeBytes: fileOfFirstThread.sizeBytes,
     };
-    const projectId = ProjectId.make("project-launch");
-    const commandId = CommandId.make("launch-with-file");
     const launched: Array<ThreadLaunchService.ThreadLaunchInitialMessage | undefined> = [];
-    const stopAfterIntake = new ThreadLaunchService.ThreadLaunchError({
-      operation: "release-run",
-      commandId,
-      projectId,
-      cause: "Stop after intake",
-    });
-    const launches = ThreadLaunchService.ThreadLaunchService.of({
-      launch: (input) => {
+    yield* launchWithFile(
+      (input) => {
         launched.push(input.initialMessage);
         return Effect.fail(stopAfterIntake);
       },
-      retryPreparation: () => Effect.die("The launch does not retry"),
-      prepareRun: () => Effect.void,
-      checkWorktreeBase: () => Effect.void,
-      isNonGitProject: () => Effect.succeed(false),
-      childWorktreeRepositories: () => Effect.undefined,
-      resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
-    });
-    yield* ThreadMessageIntake.launchThread({
-      commandId,
-      projectId,
-      threadId: ThreadId.make("thread-second"),
-      title: "Second",
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "fixture" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      workspaceStrategy: { type: "root" },
-      initialMessage: {
-        text: "See the file.",
-        attachments: [fileOfFirstThread],
-        context: decodeMessageContext({ version: 1, records: [imageContext] }),
-      },
-      createdBy: "user",
-      creationSource: "web",
-    }).pipe(
-      Effect.provideService(ThreadLaunchService.ThreadLaunchService, launches),
-      Effect.provide(makeIntakeRuntime([])),
-      Effect.flip,
-    );
+      decodeMessageContext({ version: 1, records: [imageContext] }),
+    ).pipe(Effect.provide(makeIntakeRuntime([])), Effect.flip);
 
     const copiedId = launched[0]?.attachments[0]?.id;
     expect(copiedId).toMatch(/^thread-second-/);
@@ -271,6 +276,33 @@ it.effect("launches a thread with its own copy of a file from another thread", (
       },
     ]);
     expect(NodeFS.readFileSync(pathOf(copiedId))).toEqual(Buffer.from([1, 2, 3]));
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("a launch whose file is gone runs again only when the launch has a receipt", () =>
+  Effect.gen(function* () {
+    let launches = 0;
+    const launch = launchWithFile(() => {
+      launches += 1;
+      return Effect.fail(stopAfterIntake);
+    }).pipe(Effect.flip);
+    yield* Effect.gen(function* () {
+      expect(yield* launch).toMatchObject({ _tag: "AttachmentClaimError" });
+      expect(launches).toBe(0);
+
+      const threadId = ThreadId.make("thread-second");
+      const now = yield* DateTime.now;
+      yield* (yield* EventSink.EventSinkV2).commitCommand({
+        commandId: CommandId.make("launch-with-file"),
+        threadId,
+        commandType: "thread.create",
+        acceptedAt: now,
+        events: [threadCreatedEvent("intake:launched", makeThread(threadId, now), now)],
+        effects: [],
+      });
+      expect(yield* launch).toBe(stopAfterIntake);
+      expect(launches).toBe(1);
+    }).pipe(Effect.provide(makeIntakeRuntime([])));
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
