@@ -23,7 +23,7 @@ import type {
 import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import { attachmentsOf } from "@cocode/shared/threadAttachments";
+import { attachmentsOf, shownImagesOf } from "@cocode/shared/threadAttachments";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -678,6 +678,74 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
               keys: [`shown-image:0123456789abcdef:own-files:reply`],
             }),
           ),
+        );
+      }),
+  );
+
+  it.effect.each([{ held: "path", key: "saved-screenshot", content: [] }] as const)(
+    "a screenshot whose row holds the $held also leaves the reply that shows it",
+    ({ held, key, content }) =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const threadId = ThreadId.make(`shown-by-reply-${held}`);
+        const itemId = TurnItemId.make(`${threadId}:shot`);
+        const messageId = MessageId.make(`${threadId}:reply`);
+        const saved = path.join(
+          config.browserArtifactsDir,
+          `browser-screenshot-${held}-1-abcdef12.png`,
+        );
+        yield* fileSystem.makeDirectory(config.browserArtifactsDir, { recursive: true });
+        yield* fileSystem.writeFileString(saved, "bytes");
+        const size = { width: 1, height: 1 };
+        const text = `![Orders](${saved}) ![Flow](docs/flow.png)`;
+        const mediaSizes = { [saved]: size, "docs/flow.png": size };
+        const thread = yield* openThread(
+          threadId,
+          turnItemUpdatedEvent(
+            `event:${itemId}`,
+            makeDynamicToolItem(threadId, itemId, start, {
+              toolName: "mcp__cocode__preview_snapshot",
+              output: { content, structuredContent: { screenshotPath: saved } },
+            }),
+          ),
+          messageUpdatedEvent(
+            `event:${messageId}`,
+            makeMessage(threadId, messageId, start, { text, mediaSizes }),
+          ),
+          turnItemUpdatedEvent(
+            `event:${messageId}:item`,
+            makeTurnItem(threadId, TurnItemId.make(`${messageId}:item`), start, {
+              type: "assistant_message",
+              messageId,
+              text,
+              streaming: false,
+              mediaSizes,
+            }),
+          ),
+        );
+        const shown = requirePresent(shownImagesOf({ id: messageId, threadId, mediaSizes })[0]);
+
+        const { storedEvents } = yield* thread.remove("shot", `${key}:${itemId}`);
+        yield* thread.cleanUp;
+        assert.equal(storedEvents.length, 3);
+        assert.isFalse(yield* fileSystem.exists(saved));
+        const { messages, turnItems } = yield* thread.projection;
+        const reply = {
+          text,
+          mediaSizes: { "docs/flow.png": size },
+          removedAttachments: [{ key: shown.key, kind: "image" }],
+        };
+        assert.deepEqual(
+          [...messages, ...turnItems.filter((item) => item.type === "assistant_message")].map(
+            ({ text, mediaSizes, removedAttachments }) => ({
+              text,
+              mediaSizes,
+              removedAttachments,
+            }),
+          ),
+          [reply, reply],
         );
       }),
   );

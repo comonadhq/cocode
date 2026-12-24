@@ -103,12 +103,18 @@ const context = Arbitrary.map(
   }),
 );
 
+const mediaSizes = Arbitrary.map(
+  Arbitrary.array(literals([SCREENSHOT_PATH, "/tmp/shown.png", "docs/flow.png"]), { maxLength: 3 }),
+  (paths) => Object.fromEntries(paths.map((path) => [path, { width: 2, height: 1 }])),
+);
+
 const messages = Arbitrary.map(
   Arbitrary.all({
     role: literals(["user", "assistant"]),
     createdBy: literals(["user", "agent"]),
     attachments,
     context,
+    mediaSizes,
   }),
   (generated): OrchestrationV2ConversationMessage => ({
     ...generated,
@@ -142,8 +148,8 @@ const itemBase = {
 };
 
 const messageItems = Arbitrary.map(
-  Arbitrary.all({ fromUser: flag, attachments, context }),
-  ({ fromUser, attachments, context }): OrchestrationV2TurnItem =>
+  Arbitrary.all({ fromUser: flag, attachments, context, mediaSizes }),
+  ({ fromUser, attachments, context, mediaSizes }): OrchestrationV2TurnItem =>
     fromUser
       ? {
           ...itemBase,
@@ -163,6 +169,7 @@ const messageItems = Arbitrary.map(
           text: "Text",
           streaming: false,
           attachments,
+          mediaSizes,
         },
 );
 
@@ -283,8 +290,16 @@ const isMessage = Schema.is(OrchestrationV2ConversationMessage);
 const isTurnItem = Schema.is(OrchestrationV2TurnItem);
 const chosen = Arbitrary.array(flag, { minLength: 12, maxLength: 12 });
 
+const entriesOf = (record: Rec) => {
+  const reply = "role" in record ? record : record.type === "assistant_message" ? record : null;
+  return [
+    ...attachmentsOf(record),
+    ...(reply === null ? [] : shownImagesOf({ ...reply, id: MessageId.make("message:one") })),
+  ];
+};
+
 const choose = (record: Rec, picks: ReadonlyArray<boolean>): ReadonlySet<ThreadAttachmentKey> =>
-  new Set(attachmentsOf(record).flatMap(({ key }, index) => (picks[index] === true ? [key] : [])));
+  new Set(entriesOf(record).flatMap(({ key }, index) => (picks[index] === true ? [key] : [])));
 
 const isStoredFile = (key: string) => key.startsWith("attachment:");
 
@@ -311,8 +326,8 @@ describe.each(sources)("attachments of a %s", (_name, records) => {
     ({ record, picks }) => {
       const keys = choose(record, picks);
       assert.deepEqual(
-        attachmentsOf(withoutAttachments(record, keys)),
-        attachmentsOf(record).filter(({ key }) => !keys.has(key)),
+        entriesOf(withoutAttachments(record, keys)),
+        entriesOf(record).filter(({ key }) => !keys.has(key)),
       );
     },
     options,

@@ -4,7 +4,10 @@ import {
   type MessageId,
   type TurnItemId,
 } from "@cocode/contracts/baseSchemas";
-import { StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import {
+  StoredThreadAttachmentKey,
+  type ThreadAttachmentKey,
+} from "@cocode/contracts/chatAttachment";
 import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2DomainEvent,
@@ -18,6 +21,7 @@ import {
   type AttachmentRecord,
   attachmentsOf,
   savedScreenshotOf,
+  shownScreenshotKeys,
   withoutAttachments,
 } from "@cocode/shared/threadAttachments";
 import * as DateTime from "effect/DateTime";
@@ -175,10 +179,20 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     });
   }
 
+  const browserScreenshots = [
+    ...new Set(records.flatMap((record) => savedScreenshotOf(record, requested) ?? [])),
+  ];
+  const replies = yield* readMessages(threadId, browserScreenshots);
+  const removed = new Set<ThreadAttachmentKey>([
+    ...requested,
+    ...replies.flatMap((reply) => shownScreenshotKeys(reply, new Set(browserScreenshots))),
+  ]);
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const now = yield* DateTime.now;
-  for (const record of records) {
-    const rest = withoutAttachments(record, requested);
+  const changed = new Map([...records, ...replies].map((record) => [String(record.id), record]));
+  for (const record of changed.values()) {
+    const rest = withoutAttachments(record, removed);
+    if (rest === record) continue;
     const base = {
       id: yield* idAllocator.allocate.event({ threadId, commandId }),
       threadId,
@@ -196,9 +210,6 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   }
 
   const attachmentIds = idsIn(new Set(records.flatMap(heldKeys)), FILE_KEY);
-  const browserScreenshots = records.flatMap(
-    (record) => savedScreenshotOf(record, requested) ?? [],
-  );
   if (attachmentIds.length > 0 || browserScreenshots.length > 0) {
     effects.push({
       id: `effect:${commandId}:attachment.cleanup`,

@@ -213,6 +213,22 @@ export function shownImagesOf(
   }));
 }
 
+function shownBy(record: AttachmentRecord): ReadonlyArray<ThreadAttachment> {
+  if ("role" in record) return shownImagesOf(record);
+  return record.type === "assistant_message"
+    ? shownImagesOf({ ...record, id: record.messageId })
+    : [];
+}
+
+const shownScreenshots = (record: AttachmentRecord) =>
+  shownBy(record).flatMap(({ key, userFilePath }) => {
+    const file = userFilePath === undefined ? undefined : savedScreenshotName(userFilePath);
+    return file === undefined ? [] : [{ key, file }];
+  });
+
+export const shownScreenshotKeys = (record: AttachmentRecord, files: ReadonlySet<string>) =>
+  shownScreenshots(record).flatMap(({ key, file }) => (files.has(file) ? [key] : []));
+
 function savedScreenshotNameOf(item: ToolRecord): string | undefined {
   const path = savedScreenshotPath(item);
   return path === undefined ? undefined : savedScreenshotName(path);
@@ -222,12 +238,15 @@ export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
   const files = attachmentsOf(record).flatMap(({ asset }) =>
     asset._tag === "attachment" ? [asset.attachmentId] : [],
   );
-  if ("role" in record) {
-    const shown = Object.keys(record.mediaSizes ?? {});
-    return [...files, ...shown.flatMap((path) => savedScreenshotName(path) ?? [])];
-  }
-  const screenshot = record.type === "dynamic_tool" ? savedScreenshotNameOf(record) : undefined;
-  return screenshot === undefined ? files : [...files, screenshot];
+  const screenshot =
+    !("role" in record) && record.type === "dynamic_tool"
+      ? savedScreenshotNameOf(record)
+      : undefined;
+  return [
+    ...files,
+    ...(screenshot === undefined ? [] : [screenshot]),
+    ...shownScreenshots(record).map(({ file }) => file),
+  ];
 }
 
 const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
@@ -282,7 +301,18 @@ function pageInputWithoutSource(input: unknown): unknown {
   return "args" in rest ? { ...rest, args: pageInputWithoutSource(rest.args) } : rest;
 }
 
-function toolWithout(item: ToolRecord, removed: ReadonlyArray<StoredAttachment>): ToolRecord {
+function mediaSizesWithout(
+  { mediaSizes }: Pick<OrchestrationV2ConversationMessage, "mediaSizes">,
+  removed: ReadonlyArray<ThreadAttachment>,
+): Pick<OrchestrationV2ConversationMessage, "mediaSizes"> {
+  if (mediaSizes === undefined) return {};
+  const paths = new Set(removed.map(({ userFilePath }) => userFilePath));
+  return {
+    mediaSizes: Object.fromEntries(Object.entries(mediaSizes).filter(([path]) => !paths.has(path))),
+  };
+}
+
+function toolWithout(item: ToolRecord, removed: ReadonlyArray<ThreadAttachment>): ToolRecord {
   const keys = new Set(removed.map(({ key }) => key));
   const withoutImages = omitToolOutputImageData(item.output, (index) =>
     keys.has(toolImageKey(item.id, index)),
@@ -307,7 +337,7 @@ function toolWithout(item: ToolRecord, removed: ReadonlyArray<StoredAttachment>)
 
 function recordWithout(
   record: AttachmentRecord,
-  removed: ReadonlyArray<StoredAttachment>,
+  removed: ReadonlyArray<ThreadAttachment>,
 ): AttachmentRecord {
   const keys = new Set<string>(removed.map(({ key }) => key));
   const keeps: Keeps = (attachmentId) => !keys.has(attachmentKey(attachmentId));
@@ -318,13 +348,16 @@ function recordWithout(
       ...record,
       attachments: kept(record.attachments),
       ...contextWithout(record.context, keeps),
+      ...("role" in record ? mediaSizesWithout(record, removed) : {}),
     };
   }
   switch (record.type) {
     case "assistant_message":
-      return record.attachments === undefined
-        ? record
-        : { ...record, attachments: kept(record.attachments) };
+      return {
+        ...record,
+        ...(record.attachments === undefined ? {} : { attachments: kept(record.attachments) }),
+        ...mediaSizesWithout(record, removed),
+      };
     case "user_input_request":
       return record.questionAnswer === undefined
         ? record
@@ -353,7 +386,7 @@ export function withoutAttachments(
   record: AttachmentRecord,
   keys: ReadonlySet<ThreadAttachmentKey>,
 ): AttachmentRecord {
-  const removed = attachmentsOf(record).filter(({ key }) => keys.has(key));
+  const removed = [...attachmentsOf(record), ...shownBy(record)].filter(({ key }) => keys.has(key));
   if (removed.length === 0) return record;
   const markers = new Map(
     [...removedOf(record), ...removed.map(({ key, kind }) => ({ key, kind }))].map(
