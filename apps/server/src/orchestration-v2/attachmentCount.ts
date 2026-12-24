@@ -1,6 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
 import {
   type AttachmentRecord,
+  attachmentKindFromToolName,
   attachmentsOf,
   shownImagesOf,
 } from "@cocode/shared/threadAttachments";
@@ -12,6 +13,10 @@ export function attachmentCountOf(record: AttachmentRecord): number {
   if ("role" in record) return attachmentsOf(record).length + shownImagesOf(record).length;
   return repeatsItsMessage(record) ? 0 : attachmentsOf(record).length;
 }
+
+export const canHoldStoredFile = (type: string, toolName: string | null) =>
+  type === "user_input_request" ||
+  (type === "dynamic_tool" && attachmentKindFromToolName(toolName) !== "image");
 
 const payloadText = (path: string) =>
   `CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '${path}') END`;

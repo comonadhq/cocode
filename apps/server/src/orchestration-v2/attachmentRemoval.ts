@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { isThreadAttachmentId } from "../attachmentStore.ts";
+import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -45,33 +46,37 @@ type Keys = ReadonlySet<StoredThreadAttachmentKey>;
 const FILE_KEY = /^attachment:(.+)$/s;
 const ITEM_KEY = /^(?:tool-image:\d+|saved-screenshot):(.+)$/s;
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const namesOneOf = (sql: SqlClient.SqlClient, files: ReadonlyArray<string>) => sql`EXISTS (
+  SELECT 1 FROM json_each(${encodeIds(files)}) AS file WHERE instr(payload_json, file.value) > 0
+)`;
 const idsIn = (keys: Keys, pattern: RegExp) =>
   [...keys].flatMap((key) => pattern.exec(key)?.[1] ?? []);
 
-const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
+const readItems = Effect.fn("attachmentRemoval.readItems")(function* (
   threadId: ThreadId,
-  keys: Keys,
+  rows: ReadonlyArray<{ readonly turn_item_id: TurnItemId }>,
+) {
+  const projections = yield* ProjectionStoreV2;
+  const items = yield* Effect.forEach(rows, ({ turn_item_id: itemId }) =>
+    projections.getTurnItem({ threadId, itemId }),
+  );
+  return items.filter((item) => item !== null);
+});
+
+const readMessages = Effect.fn("attachmentRemoval.readMessages")(function* (
+  threadId: ThreadId,
+  files: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const projections = yield* ProjectionStoreV2;
-  const namesFile = sql`attachment_count > 0 AND EXISTS (
-    SELECT 1 FROM json_each(${encodeIds(idsIn(keys, FILE_KEY))}) AS file
-    WHERE instr(payload_json, file.value) > 0
-  )`;
   const messageRows = yield* sql<{ readonly message_id: MessageId }>`
     SELECT message_id FROM orchestration_v2_projection_messages
       INDEXED BY orchestration_v2_projection_messages_attachment_idx
-    WHERE thread_id = ${threadId} AND ${namesFile}
+    WHERE thread_id = ${threadId} AND attachment_count > 0 AND ${namesOneOf(sql, files)}
     ORDER BY created_at, message_id
   `.pipe(NodeSqliteClient.readOnly);
   const messageIds = messageRows.map((row) => row.message_id);
   const itemRows = yield* sql<{ readonly turn_item_id: TurnItemId }>`
-    SELECT value AS turn_item_id FROM json_each(${encodeIds(idsIn(keys, ITEM_KEY))})
-    UNION
-    SELECT turn_item_id FROM orchestration_v2_projection_turn_items
-      INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
-    WHERE thread_id = ${threadId} AND ${namesFile}
-    UNION
     SELECT turn_item_id FROM orchestration_v2_projection_turn_items
       INDEXED BY orchestration_v2_projection_turn_items_message_ordinal_idx
     WHERE thread_id = ${threadId}
@@ -81,10 +86,36 @@ const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
     ORDER BY turn_item_id
   `.pipe(NodeSqliteClient.readOnly);
   const messages = yield* projections.getMessagesById(threadId, messageIds);
-  const items = yield* Effect.forEach(itemRows, ({ turn_item_id: itemId }) =>
-    projections.getTurnItem({ threadId, itemId }),
-  );
-  return [...messages.values(), ...items].filter((record) => record !== null);
+  return [...messages.values(), ...(yield* readItems(threadId, itemRows))];
+});
+
+const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
+  threadId: ThreadId,
+  keys: Keys,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const files = idsIn(keys, FILE_KEY);
+  const indexed = yield* sql<{
+    readonly turn_item_id: TurnItemId;
+    readonly type: string;
+    readonly tool_name: string | null;
+  }>`
+    SELECT turn_item_id, type, ${sql.literal(ITEM_TOOL_NAME)} AS tool_name
+    FROM orchestration_v2_projection_turn_items
+      INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
+    WHERE thread_id = ${threadId} AND attachment_count > 0
+  `.pipe(NodeSqliteClient.readOnly);
+  const fileRows = indexed.filter((row) => canHoldStoredFile(row.type, row.tool_name));
+  const itemRows = yield* sql<{ readonly turn_item_id: TurnItemId }>`
+    SELECT value AS turn_item_id FROM json_each(${encodeIds(idsIn(keys, ITEM_KEY))})
+    UNION
+    SELECT item.turn_item_id
+    FROM json_each(${encodeIds(fileRows.map((row) => row.turn_item_id))}) AS wanted
+    CROSS JOIN orchestration_v2_projection_turn_items AS item ON item.turn_item_id = wanted.value
+    WHERE ${namesOneOf(sql, files)}
+    ORDER BY turn_item_id
+  `.pipe(NodeSqliteClient.readOnly);
+  return [...(yield* readMessages(threadId, files)), ...(yield* readItems(threadId, itemRows))];
 });
 
 const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: ThreadId) {

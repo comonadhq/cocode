@@ -23,6 +23,7 @@ import type {
 import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { attachmentsOf } from "@cocode/shared/threadAttachments";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -456,6 +457,49 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         ),
         [{ first: [] }],
       );
+      assert.isFalse(yield* thread.isStored(file));
+    }),
+  );
+
+  it.effect.each([
+    {
+      result: "page",
+      toolName: "mcp__cocode__html_render",
+      outputOf: (attachmentId: string) => ({
+        htmlRender: { attachmentId, title: "Report", height: 400 },
+      }),
+    },
+    {
+      result: "recording",
+      toolName: "mcp__cocode__preview_recording_stop",
+      outputOf: (id: string) => ({ id, path: "/files/recording.mp4" }),
+    },
+    {
+      result: "code-mode",
+      toolName: "execute",
+      outputOf: (attachmentId: string) =>
+        JSON.stringify({ htmlRender: { attachmentId, title: "Report", height: 400 } }),
+    },
+  ])("the file of a $result result leaves the tool row and the disk", (stored) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`stored-${stored.result}`);
+      const file = picture(threadId, 1);
+      const thread = yield* openThread(
+        threadId,
+        turnItemUpdatedEvent(
+          `event:${threadId}:item`,
+          makeDynamicToolItem(threadId, TurnItemId.make(`${threadId}:item`), start, {
+            toolName: stored.toolName,
+            output: stored.outputOf(file.id),
+          }),
+        ),
+      );
+      yield* thread.store(file);
+
+      const { storedEvents } = yield* thread.remove("file", keyOf(file));
+      yield* thread.cleanUp;
+      assert.equal(storedEvents.length, 1);
+      assert.deepEqual((yield* thread.projection).turnItems.flatMap(attachmentsOf), []);
       assert.isFalse(yield* thread.isStored(file));
     }),
   );
