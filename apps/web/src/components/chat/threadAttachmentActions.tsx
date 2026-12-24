@@ -7,7 +7,7 @@ import {
   type AddedToDraft,
   canDeleteThreadAttachment,
   deleteThreadAttachments,
-  forksShowingAttachments,
+  forksMadeAfter,
 } from "@cocode/client-runtime/state/threadAttachments";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
@@ -199,7 +199,7 @@ export function useDeleteAttachments() {
 export interface AttachmentDeleteRequest {
   readonly entries: ReadonlyArray<ThreadAttachmentEntry>;
   readonly keptOnDisk: number;
-  readonly forks: number;
+  readonly mayShowInForks: boolean;
 }
 
 export function attachmentDeleteRequest(
@@ -211,7 +211,7 @@ export function attachmentDeleteRequest(
   return {
     entries,
     keptOnDisk: selected.length - entries.length,
-    forks: forksShowingAttachments(shells, entries).filter((fork) => fork !== threadId).length,
+    mayShowInForks: forksMadeAfter(shells, entries).some((fork) => fork !== threadId),
   };
 }
 
@@ -223,7 +223,7 @@ export function DeleteAttachmentsDialog(props: {
   readonly onClose: () => void;
   readonly onConfirm: () => void;
 }) {
-  const { entries, forks, keptOnDisk } = props.request;
+  const { entries, mayShowInForks, keptOnDisk } = props.request;
   const gt = useGT();
   const count = entries.length;
   const single = count === 1 ? entries[0] : undefined;
@@ -266,23 +266,11 @@ export function DeleteAttachmentsDialog(props: {
                     )}`,
                   ]
                 : []),
-              ...(forks > 0
+              ...(mayShowInForks
                 ? [
                     single
-                      ? gt`${plural(
-                          { count: forks },
-                          {
-                            one: part`It also leaves ${{ count: forks }} fork of this thread.`,
-                            other: part`It also leaves ${{ count: forks }} forks of this thread.`,
-                          },
-                        )}`
-                      : gt`${plural(
-                          { count: forks },
-                          {
-                            one: part`They also leave ${{ count: forks }} fork of this thread.`,
-                            other: part`They also leave ${{ count: forks }} forks of this thread.`,
-                          },
-                        )}`,
+                      ? gt`A fork that shows it loses it too.`
+                      : gt`A fork that shows them loses them too.`,
                   ]
                 : []),
             ].join(" ")}

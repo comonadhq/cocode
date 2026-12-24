@@ -337,7 +337,7 @@ export function forksOf(
   return [...found];
 }
 
-export const forksShowingAttachments = (
+export const forksMadeAfter = (
   shells: ReadonlyArray<ForkShell>,
   entries: ReadonlyArray<Pick<ThreadAttachmentEntry, "threadId" | "createdAt">>,
 ): ReadonlyArray<ThreadId> =>

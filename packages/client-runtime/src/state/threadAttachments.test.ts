@@ -19,7 +19,7 @@ import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   addThreadAttachmentsToDraft,
   deleteThreadAttachments,
-  forksShowingAttachments,
+  forksMadeAfter,
   loadedThreadAttachments,
   readThreadAttachmentPages,
   type ThreadAttachmentPages,
@@ -284,7 +284,7 @@ describe("deleteThreadAttachments", () => {
   );
 });
 
-describe("forksShowingAttachments", () => {
+describe("forksMadeAfter", () => {
   it("follows forks of forks that started after the file, and no side chat", () => {
     const at = (time: string) => DateTime.makeUnsafe(`2026-12-24T${time}:00.000Z`);
     const fork = (id: string, of: string, createdAt: string, sideChat = false) => ({
@@ -301,7 +301,7 @@ describe("forksShowingAttachments", () => {
       fork("aside", "root", "12:00", true),
     ];
     assert.deepEqual(
-      forksShowingAttachments(shells, [{ threadId: root, createdAt: at("11:00") }]).map(String),
+      forksMadeAfter(shells, [{ threadId: root, createdAt: at("11:00") }]).map(String),
       ["after", "after-again"],
     );
   });
