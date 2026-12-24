@@ -2269,6 +2269,12 @@ describe("Attachments panel", () => {
     await page.viewport(800, 1000);
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await expect.element(empty).toBeVisible();
+
+    using _connection = await dropConnection();
+    await expect.element(page.getByText("You are offline")).toBeVisible();
+    await page.viewport(1600, 1000);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(empty).toBeVisible();
   });
 
   it("keeps the files that a person selects while an action runs", async () => {
