@@ -10,13 +10,19 @@ import {
 } from "@cocode/contracts/chatAttachment";
 import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
 } from "@cocode/contracts/orchestrationV2";
 import type { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+} from "@cocode/shared/composerContextReferences";
 import { isSlashCommand } from "@cocode/shared/composerTrigger";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import { unsentManualContinuationSource } from "@cocode/shared/orchestrationV2ManualContinuation";
 import {
   type AttachmentRecord,
   attachmentsOf,
@@ -32,6 +38,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
 import { worksWithoutRun } from "./StepRetention.ts";
 
@@ -144,24 +151,71 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
   };
 });
 
-const becomesAnotherPrompt = (record: AttachmentRecord, keys: Keys) => {
-  const rest = withoutAttachments(record, keys);
+const becomesAnotherPrompt = (message: OrchestrationV2ConversationMessage, keys: Keys) => {
+  const rest = withoutAttachments(message, keys);
+  if (!("role" in rest) || rest.attachments.length > 0) return false;
+  const kept = new Set(rest.context?.records.map((record) => record.contextId));
+  const text = replaceComposerContextReferences(rest.text, (reference) =>
+    kept.has(reference.contextId) ? reference.source : "",
+  ).trim();
   return (
-    "role" in rest &&
-    rest.attachments.length === 0 &&
-    (rest.text.trim() === "" || isSlashCommand(rest))
+    text === "" ||
+    isAttachmentOnlyBootstrapPrompt(text) ||
+    isSlashCommand({ text, attachments: rest.attachments })
   );
 };
 
+const canStartAgain = (
+  run: OrchestrationV2Run,
+  history: Parameters<typeof unsentManualContinuationSource>[1],
+) =>
+  run.status === "queued" ||
+  ((run.status === "failed" || run.status === "interrupted") &&
+    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, history)?.id === run.id);
+
+const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(function* (
+  threadId: ThreadId,
+  records: ReadonlyArray<AttachmentRecord>,
+  keys: Keys,
+) {
+  const changed = records.flatMap((record) =>
+    "role" in record && record.runId !== null && becomesAnotherPrompt(record, keys)
+      ? [{ id: record.id, runId: record.runId }]
+      : [],
+  );
+  if (changed.length === 0) return new Set<string>();
+  const projections = yield* ProjectionStoreV2;
+  const history = yield* projections.getThreadRecords(
+    threadId,
+    ["runs", "attempts", "providerTurns"],
+    { runIds: changed.map(({ runId }) => runId) },
+  );
+  const unreadSteers = new Set(
+    records.flatMap((record) =>
+      !("role" in record) && record.type === "user_message" && isUnreadSteer(record)
+        ? [record.messageId]
+        : [],
+    ),
+  );
+  return new Set<string>(
+    changed.flatMap(({ id, runId }) => {
+      const run = history.runs.find((candidate) => candidate.id === runId);
+      const isUnsent =
+        unreadSteers.has(id) || (run?.userMessageId === id && canStartAgain(run, history));
+      return isUnsent ? [id] : [];
+    }),
+  );
+});
+
 const isInUse = (
   record: AttachmentRecord,
-  keys: Keys,
   work: { readonly runs: ReadonlyArray<OrchestrationV2Run>; readonly worksWithoutRun: boolean },
+  unsentPrompts: ReadonlySet<string>,
 ) => {
   if (work.runs.some(({ status }) => status === "preparing" || status === "starting")) return true;
   if (record.runId === null) return work.worksWithoutRun;
-  const run = work.runs.find(({ id }) => id === record.runId);
-  return run !== undefined && (isActiveRun(run) || becomesAnotherPrompt(record, keys));
+  if ("role" in record && unsentPrompts.has(record.id)) return true;
+  return work.runs.some((run) => run.id === record.runId && isActiveRun(run));
 };
 
 export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments")(function* (
@@ -179,9 +233,10 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   if (records.length === 0) return { events, effects };
 
   const work = yield* readWork(threadId);
+  const unsentPrompts = yield* readUnsentPrompts(threadId, records, requested);
   const keysInUse = new Set(
     records.flatMap((record) =>
-      (isInUse(record, requested, work)
+      (isInUse(record, work, unsentPrompts)
         ? heldBy(record)
         : heldBy(record).filter(
             ({ kind, asset }) =>

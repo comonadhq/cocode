@@ -6,6 +6,7 @@ import {
   MessageId,
   NodeId,
   ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
@@ -17,15 +18,20 @@ import type {
   ChatImageAttachment,
   StoredThreadAttachmentKey,
 } from "@cocode/contracts/chatAttachment";
-import { ComposerContextId } from "@cocode/contracts/composerContext";
+import {
+  ComposerContextId,
+  type OrchestrationMessageContext,
+} from "@cocode/contracts/composerContext";
 import type {
   OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
 } from "@cocode/contracts/orchestrationV2";
 import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { attachmentsOf, shownImagesOf } from "@cocode/shared/threadAttachments";
 import { assert, it } from "@effect/vitest";
@@ -110,6 +116,28 @@ const picture = (threadId: ThreadId, digit: number): ChatImageAttachment => ({
 });
 const keyOf = (file: { readonly id: string }) => `attachment:${file.id}` as const;
 
+const contextIdOf = (name: string) => ComposerContextId.make(`context-${name.replace(".", "-")}`);
+const contextOf = (...files: ReadonlyArray<ChatImageAttachment>): OrchestrationMessageContext => ({
+  version: 1,
+  records: files.map((file) => ({
+    version: 1,
+    kind: "image",
+    contextId: contextIdOf(file.name),
+    label: file.name,
+    attachmentId: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+  })),
+});
+const chipsOf = (...digits: ReadonlyArray<number>) =>
+  digits
+    .map((digit) => `picture-${digit}.png`)
+    .map((label) =>
+      formatComposerContextReference({ kind: "image", contextId: contextIdOf(label), label }),
+    )
+    .join(" ");
+
 const userTurn = (input: {
   readonly run: OrchestrationV2Run;
   readonly files: ReadonlyArray<ChatImageAttachment | ChatFileAttachment>;
@@ -162,6 +190,29 @@ const attemptEvent = (
     status: "running",
     startedAt: start,
     completedAt: null,
+    ...overrides,
+  },
+});
+
+const providerTurnEvent = (
+  run: OrchestrationV2Run,
+  overrides: Partial<OrchestrationV2ProviderTurn>,
+): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`event:${run.id}:provider-turn`),
+  type: "provider-turn.updated",
+  threadId: run.threadId,
+  runId: run.id,
+  occurredAt: start,
+  payload: {
+    id: ProviderTurnId.make(`${run.id}:provider-turn`),
+    providerThreadId: ProviderThreadId.make(`${run.id}:provider-thread`),
+    nodeId: NodeId.make(`${run.id}:root`),
+    runAttemptId: RunAttemptId.make(`${run.id}:attempt`),
+    nativeTurnRef: null,
+    ordinal: 1,
+    status: "interrupted",
+    startedAt: start,
+    completedAt: start,
     ...overrides,
   },
 });
@@ -226,25 +277,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
           requirePresent(prompt),
           ...rest.map((event) =>
             event.type === "message.updated"
-              ? {
-                  ...event,
-                  payload: {
-                    ...event.payload,
-                    context: {
-                      version: 1 as const,
-                      records: [gone, kept].map((file) => ({
-                        version: 1 as const,
-                        kind: "image" as const,
-                        contextId: ComposerContextId.make(`context-${file.id}`),
-                        label: file.name,
-                        attachmentId: file.id,
-                        name: file.name,
-                        mimeType: file.mimeType,
-                        sizeBytes: file.sizeBytes,
-                      })),
-                    },
-                  },
-                }
+              ? { ...event, payload: { ...event.payload, context: contextOf(gone, kept) } }
               : event,
           ),
           turnItemUpdatedEvent(
@@ -572,15 +605,58 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   );
 
   it.effect.each([
-    { text: "/logout", result: "refused" },
-    { text: " ", result: "refused" },
-    { text: "Read /logout", result: "done" },
-  ])("for the last file of the queued message '$text', a removal is $result", ({ text, result }) =>
+    { prompt: "queued", text: "/logout", result: "refused" },
+    { prompt: "queued", text: " ", result: "refused" },
+    { prompt: "queued", text: "Read /logout", result: "done" },
+    { prompt: "queued", text: chipsOf(1, 2), result: "refused" },
+    { prompt: "queued", text: `Read ${chipsOf(1, 2)}`, result: "done" },
+    { prompt: "never prepared", text: "/logout", result: "refused" },
+    { prompt: "dropped by a stop", text: "/logout", result: "refused" },
+    { prompt: "dropped by a stop", text: "Read /logout", result: "done" },
+    { prompt: "read before a stop", text: "/logout", result: "done" },
+    { prompt: "an unread steer", text: "/logout", result: "refused" },
+    { prompt: "cancelled in the queue", text: "/logout", result: "done" },
+  ] as const)("for the last file of '$text', $prompt, a removal is $result", (row) =>
     Effect.gen(function* () {
-      const threadId = ThreadId.make(`queued-${text.length}`);
+      const { prompt, text, result } = row;
+      const threadId = ThreadId.make(`${prompt}-${text.length}`.replaceAll(" ", "-"));
       const [first, last] = [picture(threadId, 1), picture(threadId, 2)];
-      const run = makeRun(threadId, RunId.make(`${threadId}:run`), start, { status: "queued" });
-      const thread = yield* openThread(threadId, ...userTurn({ run, files: [first, last], text }));
+      const status = {
+        queued: "queued",
+        "never prepared": "failed",
+        "dropped by a stop": "interrupted",
+        "read before a stop": "interrupted",
+        "an unread steer": "completed",
+        "cancelled in the queue": "cancelled",
+      } as const;
+      const run = makeRun(threadId, RunId.make(`${threadId}:run`), start, {
+        status: status[prompt],
+      });
+      const started = prompt.endsWith("stop") || prompt === "an unread steer";
+      const thread = yield* openThread(
+        threadId,
+        ...userTurn({ run, files: [first, last], text }).map((event) => {
+          if (event.type === "message.updated") {
+            return { ...event, payload: { ...event.payload, context: contextOf(first, last) } };
+          }
+          return prompt === "an unread steer" &&
+            event.type === "turn-item.updated" &&
+            event.payload.type === "user_message"
+            ? {
+                ...event,
+                payload: {
+                  ...event.payload,
+                  status: "pending" as const,
+                  inputIntent: "steer" as const,
+                },
+              }
+            : event;
+        }),
+        attemptEvent(run, { startedAt: started ? start : null }),
+        ...(started
+          ? [providerTurnEvent(run, prompt === "dropped by a stop" ? { promptDropped: true } : {})]
+          : []),
+      );
       yield* thread.remove("first", keyOf(first));
       assert.equal(
         yield* outcomeOf(thread.remove("last", keyOf(last))),

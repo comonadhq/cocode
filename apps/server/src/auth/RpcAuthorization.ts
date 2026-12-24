@@ -320,8 +320,8 @@ const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerIn
 const decodeSecretStorePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
 
 /**
- * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
- * ThreadMessageIntake.dispatchCommand decides that case.
+ * A queued edit that omits `attachments`, a Continue and a retry send a stored message, which a
+ * payload cannot show; ThreadMessageIntake decides those cases.
  */
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {

@@ -71,6 +71,29 @@ describe("Spec: Attachment Removal", () => {
     },
   );
 
+  it.effect("a stopped command that never got to the provider continues with its last file", () => {
+    const t1 = Thread.ref("stopped-command");
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.send(t1, "/logout", { attachments: [recording] })),
+      Story.call(codex.startTurn, { threadId: t1, attachments: ["recording.wav"] }),
+      Story.succeed(codex.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.emit(Provider.turnInterrupted(t1, { promptDropped: true })),
+      Story.when(Thread.removeAttachment(t1, key)),
+      Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
+
+      Story.when(Thread.continue(t1)),
+      Story.call(codex.startTurn, { threadId: t1, attachments: ["recording.wav"] }),
+      Story.succeed(codex.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.when(Thread.removeAttachment(t1, key)),
+      Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["interrupted", "completed"]),
+    );
+  });
+
   it.effect("a queued message starts without the file that a person deleted", () => {
     const t1 = Thread.ref("removed-from-queue");
     return story(
