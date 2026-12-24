@@ -252,13 +252,27 @@ func marksUpOnlyProvenTypes() {
   }
 }
 
+final class PresentedScreen: UINavigationController {
+  let presenter = Presenter()
+  override var presentingViewController: UIViewController? { presenter }
+
+  final class Presenter: UIViewController {
+    var closes = 0
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) { closes += 1 }
+  }
+}
+
 final class MarkupProbe {
   let quickLook = QLPreviewController()
   let original = pictureFile("a.png", type: .png)
   var copies: [CoCodeMarkedImage] = []
+  var closes: Int { screen.presenter.closes }
+  private lazy var screen = PresentedScreen(rootViewController: quickLook)
   private(set) lazy var markup = CoCodeNativeImageMarkup(file: original, title: "Sign in.png") { [weak self] copy in
     self?.copies.append(copy)
   }
+
+  init() { screen.loadViewIfNeeded() }
 
   func save(_ file: URL) {
     markup.previewController(quickLook, didSaveEditedCopyOf: FilePreviewItem(), at: file)
@@ -270,21 +284,23 @@ final class MarkupProbe {
 func bytes(of file: URL) -> Data? { FileManager.default.contents(atPath: file.path) }
 
 @MainActor
-func givesTheLastCopyOnce() {
+func givesTheCopyOfTheFirstSaveOnce() {
   let twice = MarkupProbe()
   let originalBytes = bytes(of: twice.original)
   check(twice.markup.previewController(twice.quickLook, editingModeFor: FilePreviewItem()), .createCopy,
         "Quick Look edits a copy")
-  let second = pictureFile("second.png", type: .jpeg, color: .green)
-  let secondBytes = bytes(of: second)
-  twice.save(pictureFile("first.png", type: .png, color: .blue))
-  twice.save(second)
+  let first = pictureFile("first.png", type: .jpeg, color: .green)
+  let firstBytes = bytes(of: first)
+  twice.save(first)
+  check(twice.closes, 1, "the first save closes Quick Look, because a later drawing would be missing in its file")
   check(twice.copies.count, 0, "no copy leaves before Quick Look closes")
+  twice.save(pictureFile("second.png", type: .png, color: .blue))
+  check(twice.closes, 1, "a second save does not close the screen below Quick Look")
   twice.markup.didClose()
-  check(twice.copyBytes, [secondBytes], "two saves give the last copy, once")
+  check(twice.copyBytes, [firstBytes], "two saves give the first copy, once")
   check(twice.copies.map(\.name), ["Sign in.jpeg"], "the name follows the type of the bytes")
   check(twice.copies.map(\.mimeType), ["image/jpeg"], "the type comes from the bytes and not from the name")
-  check(twice.copies.map(\.sizeBytes), [secondBytes?.count], "the size is the size of the copy")
+  check(twice.copies.map(\.sizeBytes), [firstBytes?.count], "the size is the size of the copy")
   check(bytes(of: twice.original), originalBytes, "the original keeps its bytes")
 
   let untouched = MarkupProbe()
@@ -305,10 +321,11 @@ func givesTheLastCopyOnce() {
     if closesFirst { unfinished.markup.didClose() }
     unfinished.save(written)
     check(unfinished.copies, [], "a file that Quick Look still writes gives no copy")
-    guard FileManager.default.createFile(atPath: written.path, contents: secondBytes) else { fatalError("No disk") }
+    check(unfinished.closes, 0, "a file that Quick Look still writes does not close it")
+    guard FileManager.default.createFile(atPath: written.path, contents: firstBytes) else { fatalError("No disk") }
     unfinished.save(written)
     unfinished.markup.didClose()
-    check(unfinished.copyBytes, [secondBytes], "the written file gives one copy")
+    check(unfinished.copyBytes, [firstBytes], "the written file gives one copy")
   }
 
   let cancelled = MarkupProbe()
@@ -323,7 +340,7 @@ func givesTheLastCopyOnce() {
 func runTests() async {
   URLProtocol.registerClass(OriginalServer.self)
   marksUpOnlyProvenTypes()
-  givesTheLastCopyOnce()
+  givesTheCopyOfTheFirstSaveOnce()
   await opensOnlyNearOriginals()
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()

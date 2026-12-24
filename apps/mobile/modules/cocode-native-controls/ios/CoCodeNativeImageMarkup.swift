@@ -26,12 +26,16 @@ struct CoCodeMarkedImage: Equatable {
 }
 
 final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
-  private enum Stage { case open, closed, ended }
+  private enum Stage {
+    case open
+    case saved(CoCodeMarkedImage)
+    case closed
+    case ended
+  }
 
   private let item = FilePreviewItem()
   private let title: String
   private let onMarkedUp: (CoCodeMarkedImage) -> Void
-  private var lastSave: URL?
   private var stage = Stage.open
 
   init(file: URL, title: String, onMarkedUp: @escaping (CoCodeMarkedImage) -> Void) {
@@ -66,15 +70,16 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   }
 
   func didClose() {
-    guard stage == .open else { return }
-    stage = .closed
-    deliverLastSave()
+    switch stage {
+    case .open: stage = .closed
+    case .saved(let copy): deliver(copy)
+    case .closed, .ended: break
+    }
   }
 
   func cancel() { stage = .ended }
 
-  private func deliverLastSave() {
-    guard let lastSave, let copy = CoCodeMarkedImage(movingCopyFrom: lastSave, title: title) else { return }
+  private func deliver(_ copy: CoCodeMarkedImage) {
     stage = .ended
     onMarkedUp(copy)
   }
@@ -86,10 +91,22 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   func previewController(_ controller: QLPreviewController,
                          editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode { .createCopy }
 
-  // Quick Look calls this again when a file that was still empty is written, and can call it after its screen closed.
+  // Only the first save has each stroke of the screen in its pixels, so it closes Quick Look (iOS 27).
+  // Quick Look saves again when a file that was still empty is written, and can save after its screen closed.
   func previewController(_ controller: QLPreviewController, didSaveEditedCopyOf previewItem: QLPreviewItem,
                          at modifiedContentsURL: URL) {
-    lastSave = modifiedContentsURL
-    if stage == .closed { deliverLastSave() }
+    switch stage {
+    case .open:
+      guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
+      stage = .saved(copy)
+      guard let screen = controller.navigationController, !screen.isBeingDismissed else { return }
+      screen.presentingViewController?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
+        self?.didClose()
+      }
+    case .closed:
+      guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
+      deliver(copy)
+    case .saved, .ended: break
+    }
   }
 }
