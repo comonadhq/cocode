@@ -1252,6 +1252,7 @@
         "sc-capture-media-wrapped",
         "sc-capture-media-next-line",
         "sc-capture-media-cut-lines",
+        "sc-capture-media-credentials",
         "sc-capture-media-hash-paths",
         "sc-capture-media-json-key",
         "sc-capture-media-limits",

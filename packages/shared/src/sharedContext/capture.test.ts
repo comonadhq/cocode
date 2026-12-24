@@ -162,13 +162,13 @@ describe("shared context capture", () => {
     ["a numbered diff", 76, (line: string, index: number) => `${index + 1}→+${line}`, "\n"],
     ["a quoted diff graph", 76, (line: string) => `> | +${line}`, "\n"],
   ])(
-    "[control:sc-capture-media-wrapped] drops a picture printed as %s and keeps the next line",
+    "[control:sc-capture-media-wrapped] drops a picture printed as %s and keeps its short last line",
     (_name, width, format, separator) => {
-      const body = `${"iVBORw0KGgo".padEnd(width * 3 + 22, "Ab9+/x7Z")}==`;
-      const lines = body.match(new RegExp(`.{1,${width}}`, "g")) ?? [];
+      const body = "iVBORw0KGgo".padEnd(width * 3, "Ab9+/x7Z");
+      const lines = [...(body.match(new RegExp(`.{${width}}`, "g")) ?? []), "Ab9+/w=="].map(format);
+      const output = [...lines, "Done."].join(separator);
       const firstLine = format("[encoded-file-removed]", 0).replace("+", "");
-      const output = `${lines.map(format).join(separator)}${separator}Done.`;
-      const expected = `${firstLine}${separator}Done.`;
+      const expected = [firstLine, ...lines.slice(3), "Done."].join(separator);
       expect(maskCapturedText(output).text).toBe(expected);
       expect(maskCapturedText(JSON.stringify({ output })).text).toBe(
         JSON.stringify({ output: expected }),
@@ -178,12 +178,23 @@ describe("shared context capture", () => {
 
   it("[control:sc-capture-media-cut-lines] drops 8 or more printed lines of a picture whose start is cut away", () => {
     const line = "Ab9+/x7Z".repeat(8);
-    const output = (count: number) =>
-      `kept…${line.slice(20)}\n${`${line}\n`.repeat(count)}${line.slice(40)}==\nDone.`;
-    expect(maskCapturedText(output(7)).text).toBe(
-      `kept…${line.slice(20)}\n[encoded-file-removed]\nDone.`,
-    );
-    expect(maskCapturedText(output(6)).text).toBe(output(6));
+    const output = (body: string) => `kept…${line.slice(20)}\n${body}\nDone.`;
+    const cutPicture = (count: number) => output(Array(count).fill(line).join("\n"));
+    expect(maskCapturedText(cutPicture(8)).text).toBe(output("[encoded-file-removed]"));
+    expect(maskCapturedText(cutPicture(7)).text).toBe(cutPicture(7));
+  });
+
+  it("[control:sc-capture-media-credentials] masks a credential right after a picture and keeps its name", () => {
+    const picture = "iVBORw0KGgo".padEnd(76, "Ab9+/x7Z");
+    const text = `aws=AKIA1234567890ABCDEF\n${picture}\npwd="hunter2 secret"\n${picture}/password=hunter2`;
+    expect(maskCapturedText(text)).toMatchObject({
+      text: `aws=${"*".repeat(20)}\n[encoded-file-removed]\npwd="${"*".repeat(14)}"\n[encoded-file-removed]${"*".repeat(7)}`,
+      ranges: [
+        { start: 4, end: 24, marker: "detected", detector: "aws-access-key" },
+        { start: 53, end: 67, marker: "detected", detector: "credential-assignment" },
+        { start: 91, end: 98, marker: "detected", detector: "credential-assignment" },
+      ],
+    });
   });
 
   it("[control:sc-capture-media-hash-paths] keeps a list of paths that end in a hash", () => {
