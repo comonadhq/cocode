@@ -69,7 +69,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import { blackOneBitPng, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
+import { blackOneBitPng, nearestPaletteColorAt, plainPicture } from "../../testkit/pictures.ts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
@@ -493,7 +493,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         yield* fs.writeFile(wallpaper, plainPicture(960, 480, "red"));
         const resource = yield* showPicture("reply-chart", "chart.png");
         const colorOf = (relativeUrl: string) =>
-          Effect.map(get(relativeUrl), ({ bytes }) => pictureColorAt(bytes, 10, 10));
+          Effect.map(get(relativeUrl), ({ bytes }) => nearestPaletteColorAt(bytes, 10, 10));
 
         const refused = yield* issueAssetUrl({
           resource: yield* showPicture("reply-private", wallpaper),
@@ -548,7 +548,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           const mint = issueAssetUrl({ resource, workspaceRoot });
           const colorOfLatest = Effect.gen(function* () {
             const { relativeUrl } = yield* mint;
-            return pictureColorAt((yield* get(relativeUrl)).bytes, 10, 10);
+            return nearestPaletteColorAt((yield* get(relativeUrl)).bytes, 10, 10);
           });
 
           yield* fs.symlink(firstRun, latest);
@@ -602,7 +602,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         const resource = yield* showPicture("reply-worktree", "shots/chart.png");
         const colorOfPreview = Effect.gen(function* () {
           const { relativeUrl } = yield* issueThreadAssetUrl(resource);
-          return pictureColorAt((yield* get(relativeUrl)).bytes, 10, 10);
+          return nearestPaletteColorAt((yield* get(relativeUrl)).bytes, 10, 10);
         });
         expect(yield* colorOfPreview).toBe("red");
 

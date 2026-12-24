@@ -35,7 +35,7 @@ import {
 import {
   blackOneBitPng,
   picture,
-  pictureColorAt,
+  nearestPaletteColorAt,
   plainPicture,
   visibleColors,
 } from "../../testkit/pictures.ts";
@@ -198,10 +198,10 @@ it.effect("stores one small picture and gives it back without a new decode", () 
     }
     expect(opaque.mimeType).toBe("image/jpeg");
     expect(readImageDimensions(opaque.bytes)).toEqual({ width: 480, height: 240 });
-    expect(pictureColorAt(opaque.bytes, 100, 100)).toBe("red");
+    expect(nearestPaletteColorAt(opaque.bytes, 100, 100)).toBe("red");
     expect(glass.mimeType).toBe("image/webp");
     expect(readImageDimensions(glass.bytes)).toEqual({ width: 206, height: 480 });
-    expect(pictureColorAt(glass.bytes, 100, 100)).toBe("glass");
+    expect(nearestPaletteColorAt(glass.bytes, 100, 100)).toBe("glass");
 
     expect(yield* preview(shotKey("opaque"), new Uint8Array())).toEqual(opaque);
     expect(yield* storedKeys).toEqual([shotKey("glass"), shotKey("opaque")]);
@@ -286,7 +286,7 @@ it.effect("puts a transparent picture with a lot of detail on gray, to keep it s
     if (made._tag !== "Preview") return yield* Effect.die("The window has a preview.");
     expect(made.mimeType).toBe("image/jpeg");
     expect(readImageDimensions(made.bytes)).toEqual({ width: 480, height: 480 });
-    expect(pictureColorAt(made.bytes, 10, 10)).toBe("gray");
+    expect(nearestPaletteColorAt(made.bytes, 10, 10)).toBe("gray");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -325,10 +325,10 @@ it.effect.each([
     const [width = 0, height = 0] = photo.size;
     expect(readImageDimensions(made.bytes)).toEqual({ width, height });
     expect([
-      pictureColorAt(made.bytes, 20, 20),
-      pictureColorAt(made.bytes, width - 20, 20),
-      pictureColorAt(made.bytes, 20, height - 20),
-      pictureColorAt(made.bytes, width - 20, height - 20),
+      nearestPaletteColorAt(made.bytes, 20, 20),
+      nearestPaletteColorAt(made.bytes, width - 20, 20),
+      nearestPaletteColorAt(made.bytes, 20, height - 20),
+      nearestPaletteColorAt(made.bytes, width - 20, height - 20),
     ]).toEqual(photo.corners);
   }).pipe(Effect.provide(layerTest)),
 );

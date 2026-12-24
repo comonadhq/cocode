@@ -54,8 +54,7 @@ export const blackOneBitPng = (width: number, height: number) => {
 export const plainPicture = (width: number, height: number, color: Color) =>
   picture(width, height, () => color).get_bytes();
 
-/** The color of the test palette that is nearest to one pixel. */
-export function pictureColorAt(bytes: Uint8Array, x: number, y: number): string | undefined {
+export function nearestPaletteColorAt(bytes: Uint8Array, x: number, y: number): string | undefined {
   const image = photon.PhotonImage.new_from_byteslice(bytes);
   const start = (y * image.get_width() + x) * 4;
   const pixel = image.get_raw_pixels().subarray(start, start + 4);
