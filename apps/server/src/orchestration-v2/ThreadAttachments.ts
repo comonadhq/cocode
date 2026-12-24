@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type MessageId,
   type RunId,
   ThreadId,
   TurnItemId,
@@ -31,6 +32,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -90,7 +92,7 @@ interface AttachmentHolder {
 
 interface ListedAttachment extends AttachmentHolder {
   readonly position: number;
-  readonly kind: ThreadAttachmentKind;
+  readonly kind: ThreadAttachmentKind | null;
   readonly reverted: boolean;
   readonly attachment: ThreadAttachment | null;
 }
@@ -132,6 +134,30 @@ const oldestHolder = (left: ListedAttachment, right: ListedAttachment): ListedAt
   reverted: left.reverted && right.reverted,
 });
 
+const isLaunched = ({ threadId, rootThreadId, parentThreadId }: ThreadRow) =>
+  parentThreadId !== null && rootThreadId === threadId;
+
+function threadsToName(
+  asked: ThreadRow,
+  shown: ReadonlyMap<ThreadId, ShownThread>,
+  listed: ReadonlyArray<ListedAttachment>,
+) {
+  const holders = new Set(listed.map(({ threadId }) => threadId));
+  const named = new Set([asked]);
+  for (const { thread } of shown.values()) {
+    let next = holders.has(thread.threadId) || isLaunched(thread) ? thread : undefined;
+    while (next !== undefined && !named.has(next)) {
+      named.add(next);
+      next = next.parentThreadId === null ? undefined : shown.get(next.parentThreadId)?.thread;
+    }
+  }
+  return [...named].map(({ threadId, title, parentThreadId }) => ({
+    threadId,
+    title,
+    parentThreadId,
+  }));
+}
+
 function oncePerKey(listed: ReadonlyArray<ListedAttachment>): ReadonlyArray<ListedAttachment> {
   const holders = new Map<string, ListedAttachment>();
   for (const entry of listed) {
@@ -144,6 +170,7 @@ function oncePerKey(listed: ReadonlyArray<ListedAttachment>): ReadonlyArray<List
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const path = yield* Path.Path;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
 
   const isOneOf = (ids: ReadonlyArray<string>) =>
@@ -236,6 +263,7 @@ const make = Effect.gen(function* () {
 
   const readListed = Effect.fn("ThreadAttachments.readListed")(function* (
     shown: ReadonlyMap<ThreadId, ShownThread>,
+    input: Pick<ThreadAttachmentsListInput, "kind">,
     cursor: typeof Cursor.Type | null,
   ) {
     const isShownThread = isOneOf([...shown.keys()]);
@@ -253,39 +281,42 @@ const make = Effect.gen(function* () {
         INDEXED BY orchestration_v2_projection_messages_attachment_idx
       WHERE attachment_count > 0 AND thread_id ${isShownThread}
     `;
-    const endedRuns = yield* sql<{
-      readonly runId: RunId;
-      readonly status: string;
-      readonly neverStarted: 0 | 1;
-    }>`
-      SELECT run_id AS "runId", status,
-        json_extract(payload_json, '$.startedAt') IS NULL AS "neverStarted"
-      FROM orchestration_v2_projection_runs
-      WHERE thread_id ${isShownThread} AND status IN ('queued', 'cancelled', 'rolled_back')
+    const revertedRuns = yield* sql<{ readonly runId: RunId }>`
+      SELECT run_id AS "runId" FROM orchestration_v2_projection_runs
+      WHERE thread_id ${isShownThread} AND status = 'rolled_back'
     `;
-    const revertedRunIds = new Set(
-      endedRuns.flatMap((run) => (run.status === "rolled_back" ? [run.runId] : [])),
+    const revertedRunIds = new Set(revertedRuns.map(({ runId }) => runId));
+    const forkSourceIds = [...shown.values()].flatMap(({ thread, runIds }) =>
+      runIds === "all" ? [] : [thread.threadId],
     );
-    const undeliveredRunIds = new Set(
-      endedRuns.flatMap((run) => (run.neverStarted === 1 ? [run.runId] : [])),
-    );
+    const undeliveredMessages = yield* sql<{ readonly messageId: MessageId }>`
+      SELECT json_extract(item.payload_json, '$.messageId') AS "messageId"
+      FROM orchestration_v2_projection_runs AS run
+      CROSS JOIN orchestration_v2_projection_turn_items AS item
+        INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+        ON item.run_id = run.run_id AND item.type = 'user_message'
+          AND CASE WHEN json_valid(item.payload_json)
+            THEN json_extract(item.payload_json, '$.inputIntent') END = 'queued_turn'
+      WHERE run.thread_id ${isOneOf(forkSourceIds)}
+        AND run.status IN ('queued', 'cancelled', 'rolled_back')
+        AND json_extract(run.payload_json, '$.startedAt') IS NULL
+    `;
+    const undeliveredIds = new Set(undeliveredMessages.map(({ messageId }) => messageId));
 
     const isShown = ({ threadId, runId }: Pick<AttachmentHolder, "threadId" | "runId">) => {
       const owner = shown.get(threadId);
       if (owner === undefined) return false;
       if (owner.runIds === "all") return true;
-      return runId === null
-        ? owner.thread.isImported === 1
-        : owner.runIds.has(runId) && !undeliveredRunIds.has(runId);
+      return runId === null ? owner.thread.isImported === 1 : owner.runIds.has(runId);
     };
     const isReverted = ({ threadId, runId }: Pick<AttachmentHolder, "threadId" | "runId">) =>
       runId !== null && revertedRunIds.has(runId) && shown.get(threadId)?.runIds === "all";
-    const hostPath = (threadId: ThreadId, path: string) => {
+    const hostPath = (threadId: ThreadId, reported: string) => {
       const source = classifyMarkdownImageSource(
-        viewedImageMarkdownSource(path),
+        viewedImageMarkdownSource(reported),
         shown.get(threadId)?.thread.workspaceRoot,
       );
-      return source._tag === "WorkspaceFile" ? source.path : path;
+      return path.normalize(source._tag === "WorkspaceFile" ? source.path : reported);
     };
 
     const items = itemRows.filter(isShown);
@@ -294,15 +325,16 @@ const make = Effect.gen(function* () {
         typeof imagePath === "string" ? [hostPath(threadId, imagePath)] : [],
       ),
     );
-    const kindOf = (row: ItemRow) =>
-      row.type === "dynamic_tool" && row.itemId !== cursor?.recordId
-        ? attachmentKindFromToolName(row.toolName)
-        : null;
-    const readItemIds = items.flatMap((row) => (kindOf(row) === null ? [row.itemId] : []));
-    const attachmentsOfItem = yield* readItems(readItemIds);
+    const isReadWithItsPage = (row: ItemRow) =>
+      row.type === "dynamic_tool" &&
+      row.itemId !== cursor?.recordId &&
+      (input.kind === undefined || attachmentKindFromToolName(row.toolName) !== null);
+    const attachmentsOfItem = yield* readItems(
+      items.flatMap((row) => (isReadWithItsPage(row) ? [] : [row.itemId])),
+    );
     const messages = (yield* Effect.forEach(messageRows, ({ payload }) =>
       decodeMessage(payload),
-    )).filter(isShown);
+    )).filter((message) => isShown(message) && !undeliveredIds.has(message.id));
 
     const listOf = (
       holder: AttachmentHolder,
@@ -343,16 +375,15 @@ const make = Effect.gen(function* () {
           runId: row.runId,
           time: row.time,
         };
-        const kind = kindOf(row);
-        return kind === null
-          ? listOf(holder, attachmentsOfItem.get(row.itemId) ?? [])
-          : Array.from({ length: row.count }, (_, position) => ({
+        return isReadWithItsPage(row)
+          ? Array.from({ length: row.count }, (_, position) => ({
               ...holder,
               position,
-              kind,
+              kind: attachmentKindFromToolName(row.toolName),
               reverted: isReverted(holder),
               attachment: null,
-            }));
+            }))
+          : listOf(holder, attachmentsOfItem.get(row.itemId) ?? []);
       }),
     ];
   });
@@ -388,7 +419,8 @@ const make = Effect.gen(function* () {
           ? [asked]
           : (yield* readTreeWithDeleted(asked)).filter((thread) => thread.deletedAt === null);
       const shown = yield* readShownThreads(live);
-      const matching = oncePerKey(yield* readListed(shown, cursor)).filter(
+      const listed = oncePerKey(yield* readListed(shown, input, cursor));
+      const matching = listed.filter(
         (entry) =>
           (input.kind === undefined || entry.kind === input.kind) &&
           (input.makerThreadId === undefined || entry.threadId === input.makerThreadId),
@@ -428,11 +460,7 @@ const make = Effect.gen(function* () {
             ? null
             : yield* encodeCursor({ time: last.time, recordId: last.recordId, key: lastKey }),
         total: matching.length,
-        threads: [...shown.values()].map(({ thread }) => ({
-          threadId: thread.threadId,
-          title: thread.title,
-          parentThreadId: thread.parentThreadId,
-        })),
+        threads: threadsToName(asked, shown, listed),
         remoteTasks:
           input.scope === "thread"
             ? []

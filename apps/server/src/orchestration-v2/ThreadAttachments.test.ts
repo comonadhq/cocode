@@ -21,6 +21,7 @@ import type {
   ThreadAttachmentsListInput,
 } from "@cocode/contracts/threadAttachments";
 import { attachmentsOf, withoutAttachments } from "@cocode/shared/threadAttachments";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -47,6 +48,7 @@ import * as ThreadAttachments from "./ThreadAttachments.ts";
 
 const layerTest = ThreadAttachments.layer.pipe(
   Layer.provideMerge(makePersistenceLayers().layerStores),
+  Layer.provide(NodeServices.layer),
 );
 
 const start = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
@@ -158,15 +160,20 @@ const oneOfEach = [
     toolName: "mcp__cocode__preview_snapshot",
     output: { screenshotPath: "/data/browser-artifacts/browser-screenshot-orders.png" },
   }),
-  tool(threadId, "same-time-b", 9),
-  tool(threadId, "same-time-a", 9),
+  tool(threadId, "same-time-b", 9, { output: { content: [png, png] } }),
+  tool(threadId, "same-time-a", 9, { output: { content: [png, png] } }),
+  message(threadId, "same-time-c", 9, { role: "user", attachments: [file("d"), file("c")] }),
   tool(threadId, "running", 10, { status: "running", updatedAt: at(30) }),
 ];
 
 const oneOfEachKeys = [
   "tool-image:0:running",
   "tool-image:0:same-time-a",
+  "tool-image:1:same-time-a",
   "tool-image:0:same-time-b",
+  "tool-image:1:same-time-b",
+  "attachment:c",
+  "attachment:d",
   "saved-screenshot:saved",
   "attachment:recording",
   "attachment:page",
@@ -224,8 +231,9 @@ it.effect("every page size gives the same entries, each once, newest first", () 
 it.effect("no entry shows on two pages when records arrive, finish or shrink between them", () =>
   Effect.gen(function* () {
     yield* apply(oneOfEach);
-    const first = yield* list({ limit: 8 });
-    assert.deepEqual(keysOf(first.entries), oneOfEachKeys.slice(0, 8));
+    const shownFirst = oneOfEachKeys.indexOf("tool-image:0:three") + 1;
+    const first = yield* list({ limit: shownFirst });
+    assert.deepEqual(keysOf(first.entries), oneOfEachKeys.slice(0, shownFirst));
 
     const three = makeDynamicToolItem(threadId, TurnItemId.make("three"), at(4), {
       output: { content: [png, png, png] },
@@ -240,8 +248,8 @@ it.effect("no entry shows on two pages when records arrive, finish or shrink bet
       tool(threadId, "new-shot", 22),
     ]);
 
-    const second = yield* list({ limit: 8, ...cursorOf(first) });
-    assert.deepEqual(keysOf(second.entries), oneOfEachKeys.slice(8));
+    const second = yield* list({ limit: shownFirst, ...cursorOf(first) });
+    assert.deepEqual(keysOf(second.entries), oneOfEachKeys.slice(shownFirst));
     assert.isNull(second.nextCursor);
     assert.deepEqual(keysOf((yield* list()).entries), [
       "tool-image:0:new-shot",
@@ -268,6 +276,7 @@ const turnWithFile = (
   id: string,
   ordinal: number,
   fields: Partial<OrchestrationV2Run> = {},
+  inputIntent: "turn_start" | "queued_turn" = "queued_turn",
 ) => {
   const attachments = [file(id)];
   const runId = RunId.make(id);
@@ -281,7 +290,7 @@ const turnWithFile = (
         createdBy: "user",
         creationSource: "web",
         messageId: MessageId.make(`message:${id}`),
-        inputIntent: fields.startedAt === null ? "queued_turn" : "turn_start",
+        inputIntent,
         text: "Text",
         attachments,
         runId,
@@ -311,16 +320,18 @@ const forkedThreads = [
   ...turnWithFile(threadId, "kept", 1),
   ...turnWithFile(threadId, "undone-before", 2, { status: "rolled_back" }),
   ...turnWithFile(threadId, "never-sent", 3, { status: "cancelled", startedAt: null }),
-  ...turnWithFile(threadId, "undone-after", 4),
-  thread(fork, forkOf(threadId, "undone-after"), 5),
-  ...turnWithFile(threadId, "later", 6),
-  run(threadId, "undone-after", 4, { status: "rolled_back", completedAt: at(7) }),
-  ...turnWithFile(fork, "in-fork", 8),
-  thread(forkOfFork, forkOf(fork, "in-fork"), 9),
-  ...turnWithFile(fork, "later-in-fork", 10),
-  ...turnWithFile(forkOfFork, "in-fork-of-fork", 11),
-  thread(sideChat, forkOf(forkOfFork, "in-fork-of-fork", true), 12),
-  ...turnWithFile(sideChat, "in-side-chat", 13),
+  ...turnWithFile(threadId, "never-ran", 4, { status: "cancelled", startedAt: null }, "turn_start"),
+  ...turnWithFile(threadId, "stopped", 5, { status: "cancelled" }),
+  ...turnWithFile(threadId, "undone-after", 6),
+  thread(fork, forkOf(threadId, "undone-after"), 7),
+  ...turnWithFile(threadId, "later", 8),
+  run(threadId, "undone-after", 6, { status: "rolled_back", completedAt: at(9) }),
+  ...turnWithFile(fork, "in-fork", 10),
+  thread(forkOfFork, forkOf(fork, "in-fork"), 11),
+  ...turnWithFile(fork, "later-in-fork", 12),
+  ...turnWithFile(forkOfFork, "in-fork-of-fork", 13),
+  thread(sideChat, forkOf(forkOfFork, "in-fork-of-fork", true), 14),
+  ...turnWithFile(sideChat, "in-side-chat", 15),
 ];
 
 const turnKeys = (...ids: ReadonlyArray<string>) =>
@@ -335,9 +346,12 @@ const timelineKeys = Effect.fn("timelineKeys")(function* (id: ThreadId) {
 it.effect("a fork lists what its timeline shows, over more than one fork", () =>
   Effect.gen(function* () {
     yield* apply(forkedThreads);
-    const shown = ["in-fork-of-fork", "in-fork", "undone-after", "kept"];
     const listed = yield* list({ threadId: forkOfFork });
-    assert.deepEqual(keysOf(listed.entries), turnKeys(...shown));
+    assert.deepEqual(keysOf(listed.entries), [
+      ...turnKeys("in-fork-of-fork", "in-fork", "undone-after", "stopped"),
+      "attachment:never-ran",
+      ...turnKeys("kept"),
+    ]);
     assert.sameMembers(keysOf(listed.entries), yield* timelineKeys(forkOfFork));
     assert.deepEqual(
       listed.entries.filter(({ reverted }) => reverted),
@@ -351,6 +365,25 @@ it.effect("a fork lists what its timeline shows, over more than one fork", () =>
     assert.deepEqual(
       keysOf((yield* list({ threadId: sideChat })).entries),
       turnKeys("in-side-chat"),
+    );
+
+    const path = "/tmp/shot.png";
+    yield* apply([
+      tool(threadId, "opened", 8, {
+        runId: RunId.make("later"),
+        viewedImagePath: path,
+      }),
+      message(fork, "reply", 10, {
+        runId: RunId.make("in-fork"),
+        mediaSizes: { [path]: { width: 1, height: 1 } },
+      }),
+    ]);
+    const shownImages = (yield* list({ threadId: fork })).entries.filter(({ key }) =>
+      key.startsWith("shown-image:"),
+    );
+    assert.deepEqual(
+      shownImages.map(({ record }) => record),
+      [{ _tag: "message", messageId: MessageId.make("reply") }],
     );
   }).pipe(Effect.provide(layerTest)),
 );
@@ -404,19 +437,21 @@ it.effect("a deleted thread keeps only what a live fork shows, and leads to its 
       thread(parent),
       ...turnWithFile(parent, "in-parent", 1),
       ...forkedThreads,
-      thread(ThreadId.make("fork-of-less"), forkOf(threadId, "kept"), 13),
+      thread(ThreadId.make("fork-of-less"), forkOf(threadId, "kept"), 15),
     ]);
     const deleted = makeThread(threadId, at(0), {
       title: "main title",
       ...launched,
-      deletedAt: at(14),
+      deletedAt: at(16),
     });
     yield* apply([
-      { ...threadCreatedEvent("event:deleted", deleted, at(14)), type: "thread.deleted" },
+      { ...threadCreatedEvent("event:deleted", deleted, at(16)), type: "thread.deleted" },
     ]);
 
     const expected = [
       ...turnKeys("in-side-chat", "in-fork-of-fork", "later-in-fork", "in-fork", "undone-after"),
+      ...turnKeys("stopped"),
+      "attachment:never-ran",
       ...turnKeys("in-parent"),
       ...turnKeys("kept"),
     ];
@@ -442,6 +477,8 @@ it.effect(
         deleted: ThreadId.make("deleted"),
         launched: ThreadId.make("launched"),
         launchedAgent: ThreadId.make("launched-agent"),
+        launchedToo: ThreadId.make("launched-too"),
+        launchedTooAgent: ThreadId.make("launched-too-agent"),
         elsewhere: ThreadId.make("elsewhere"),
         other: ThreadId.make("other"),
       };
@@ -493,6 +530,8 @@ it.effect(
         thread(id.launchedAgent, under(id.launched, id.launched), 7),
         thread(id.elsewhere, { launchedFrom: { threadId, environmentId: studio } }, 8),
         thread(id.other),
+        thread(id.launchedToo, { launchedFrom: { threadId: id.nested } }, 10),
+        thread(id.launchedTooAgent, under(id.launchedToo, id.launchedToo), 11),
       ];
       yield* apply([
         ...created,
@@ -503,6 +542,8 @@ it.effect(
 
       const tree = yield* list({ scope: "tree" });
       const linked = [
+        [id.launchedTooAgent, id.launchedToo],
+        [id.launchedToo, id.nested],
         [id.launchedAgent, id.launched],
         [id.launched, id.nested],
         [id.archived, threadId],
@@ -547,6 +588,35 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a tree names the threads that hold an entry, their parents and launched threads", () =>
+  Effect.gen(function* () {
+    const id = {
+      quiet: ThreadId.make("quiet"),
+      quietChild: ThreadId.make("quiet-child"),
+      between: ThreadId.make("between"),
+      holder: ThreadId.make("holder"),
+      launched: ThreadId.make("launched"),
+    };
+    yield* apply([
+      thread(threadId),
+      thread(id.quiet, under(threadId, threadId), 1),
+      thread(id.quietChild, under(id.quiet, threadId), 2),
+      thread(id.between, under(threadId, threadId), 3),
+      thread(id.holder, under(id.between, threadId), 4),
+      thread(id.launched, { launchedFrom: { threadId: id.quiet } }, 5),
+      tool(id.holder, "shot", 6),
+    ]);
+    const named = [threadId, id.holder, id.between, id.launched, id.quiet];
+    for (const kind of [undefined, "video" as const]) {
+      const { threads } = yield* list({ scope: "tree", ...(kind === undefined ? {} : { kind }) });
+      assert.sameMembers(
+        threads.map((entry) => entry.threadId),
+        named,
+      );
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("threads that name each other as parent and fork source are listed once", () =>
   Effect.gen(function* () {
     yield* apply([
@@ -587,7 +657,7 @@ it.effect("a filter keeps the entries of one kind or one maker", () =>
       image: images,
       page: ["attachment:scripted", "attachment:page"],
       video: ["attachment:clip", "attachment:recording"],
-      file: ["attachment:answered", "attachment:a", "attachment:b"],
+      file: ["c", "d", "answered", "a", "b"].map((id) => `attachment:${id}`),
     };
     for (const kind of ["image", "page", "video", "file"] as const) {
       const pages = yield* listPages({ kind, limit: 2 });
@@ -626,6 +696,7 @@ it.effect("a reply image drops out when a tool row lists the same file", () =>
         toolName: "image_gen.imagegen",
         output: { savedPath: "/work/project/out/generated.png", content: [png] },
       }),
+      tool(threadId, "numbered", 3, { viewedImagePath: "/tmp/a#1.png" }),
       tool(threadId, "embedded", 4, {
         toolName: "mcp__cocode__preview_snapshot",
         output: { content: [png], structuredContent: { screenshotPath } },
@@ -636,23 +707,27 @@ it.effect("a reply image drops out when a tool row lists the same file", () =>
         output: "Read",
       }),
       reply("reply", 6, "/tmp/50% off.png", "out/generated.png", screenshotPath),
-      reply("reply-with-own", 7, "logo.png"),
+      reply("reply-with-dots", 6, "./out/generated.png", "docs/../out/generated.png"),
+      reply("reply-with-other", 7, "/tmp/a#2.png"),
+      reply("reply-with-own", 8, "logo.png"),
     ]);
     const { entries, total } = yield* list();
-    assert.deepEqual(keysOf(entries).slice(1), [
+    assert.deepEqual(keysOf(entries).slice(2), [
       "tool-image:0:embedded",
       "tool-image:0:generated",
+      "tool-image:0:numbered",
       "tool-image:0:opened-again",
       "tool-image:0:opened",
       "tool-image:0:odd-path",
     ]);
-    assert.equal(total, 6);
+    assert.equal(total, 8);
     assert.match(entries[0]?.key ?? "", /^shown-image:[0-9a-f]{16}:reply-with-own$/);
+    assert.match(entries[1]?.key ?? "", /^shown-image:[0-9a-f]{16}:reply-with-other$/);
 
     yield* apply([
       thread(threadId, { projectId: ProjectId.make("project"), worktreePath: "/tree" }),
     ]);
-    assert.equal((yield* list()).total, 7);
+    assert.equal((yield* list()).total, 11);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -689,8 +764,11 @@ it.effect("only the rows of the asked page are read beside the attachment index"
     assert.deepEqual(otherItemPlans, []);
     assert.lengthOf(plansWith("_messages_attachment_idx (thread_id=?)"), 1);
     assert.lengthOf(plansWith("_threads_launched_from_idx (<expr>=?)"), 1);
+    assert.lengthOf(plansWith("_threads_root_thread_idx (<expr>=?)"), 1);
     assert.deepEqual(
-      plans.filter((plan) => /SCAN \w+_(?:threads|messages|turn_items|runs)\b/.test(plan)),
+      plans.filter((plan) =>
+        /SCAN (?:thread|item|run|\w+_(?:threads|messages|turn_items|runs))\b/.test(plan),
+      ),
       [],
     );
   }).pipe(Effect.provide(layerTest)),
