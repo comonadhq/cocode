@@ -360,7 +360,7 @@ const encodedFileStart = [
 
 const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
 const linePrefix = String.raw`(?:\\+t|[ \t-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
-const lineEnd = String.raw`(?=\\+[nr"]|["\r\n]|$)`;
+const lineEnd = String.raw`(?=\\+[nr]|\\*"(?!\s*:)|[\r\n]|$)`;
 const nextBase64Line = (diffSign: string) =>
   new RegExp(`${lineBreak}${linePrefix}${diffSign}([A-Za-z0-9+/]+)(={0,2})${lineEnd}`, "y");
 

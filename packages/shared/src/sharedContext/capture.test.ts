@@ -174,6 +174,14 @@ describe("shared context capture", () => {
     },
   );
 
+  it("[control:sc-capture-media-json-key] keeps an object key that follows a picture", () => {
+    const picture = "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z");
+    const hash = "0123456789abcdef".repeat(4);
+    expect(maskCapturedText(JSON.stringify({ thumb: picture, [hash]: "shot.png" })).text).toBe(
+      JSON.stringify({ thumb: "[encoded-file-removed]", [hash]: "shot.png" }),
+    );
+  });
+
   it("[control:sc-capture-media-next-line] keeps a hash, a path or a word on the line after a picture", () => {
     const picture = "iVBORw0KGgo".padEnd(400, "Ab9+/x7Z");
     const next = [
