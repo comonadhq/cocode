@@ -306,14 +306,14 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
     readonly entries: ReadonlyMap<string, ThreadAttachmentEntry>;
   } | null>(null);
   const [video, setVideo] = useState<VideoPreviewSource | null>(null);
-  const isOpen = useRef(true);
+  const hasMovedOn = useRef(false);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a send that ends after the close must not close another screen
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      hasMovedOn.current = true;
+    },
+    [],
+  );
   const [knownThreads, setKnownThreads] = useState<ListThreads>([]);
   if (list !== null && list.threads !== knownThreads) setKnownThreads(list.threads);
 
@@ -353,6 +353,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
   const hasBar = isSelecting || pending === "add";
 
   const toggle = (entry: ThreadAttachmentEntry) => {
+    hasMovedOn.current = true;
     void Haptics.selectionAsync();
     setSelectedKeys((current) => {
       const next = new Set(current);
@@ -372,11 +373,12 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
     chosen: ReadonlyArray<ThreadAttachmentEntry>,
     adding: Promise<AddedToDraft<ThreadAttachmentEntry>>,
   ) => {
+    hasMovedOn.current = false;
     setPending("add");
     const result = await adding;
     setPending(null);
     deselect(result.added);
-    if (isOpen.current && result.added.length === chosen.length) props.onSent();
+    if (!hasMovedOn.current && result.added.length === chosen.length) props.onSent();
   };
   const imageOf = (entry: ThreadAttachmentEntry): FilePreviewItem => {
     const name = downloadFileName(entry.name, entry.mimeType ?? undefined);
@@ -418,6 +420,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
     });
   };
   const open = (entry: ThreadAttachmentEntry) => {
+    hasMovedOn.current = true;
     if (entry.kind === "image") return openImage(entry);
     if (entry.asset._tag !== "attachment") return;
     const file = {

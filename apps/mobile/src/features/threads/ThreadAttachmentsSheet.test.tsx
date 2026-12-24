@@ -489,6 +489,22 @@ it.each([
   expect(pane.calls).toEqual([["sent"]]);
 });
 
+it("leaves the next picture open when a send ends late", async () => {
+  const entry = screenshot("/orders");
+  const sending = Promise.withResolvers<AddedToDraft<ThreadAttachmentEntry>>();
+  await using pane = await openPane({
+    list: listOf([entry, screenshot("/sign-in")]),
+    addToChat: () => sending.promise,
+  });
+  await pane.press(tile("/orders", "web-check"));
+  await pane.act(0, "add-to-chat");
+  await pane.press(tile("/sign-in", "web-check"));
+  await act(async () => sending.resolve({ added: [entry], didNotFit: [], failed: [] }));
+
+  expect(pane.viewer.opened).toHaveLength(2);
+  expect(pane.calls).toEqual([]);
+});
+
 it("keeps the picture open when its thread is deleted", async () => {
   using alert = vi.spyOn(Dialog, "alert").mockReturnValue();
   const list = listOf([screenshot("/sign-in")]);
