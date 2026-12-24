@@ -451,6 +451,7 @@ import {
   ThreadMarkdownImageView,
 } from "./ThreadMarkdownImage";
 import { DeletedAttachments } from "./DeletedAttachments";
+import { useChatImageActions } from "./useChatImageActions";
 import { INLINE_SVG_DATA_URL } from "../../lib/svgDataUrl";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { openSettings } from "../settings/settings-navigation";
@@ -3922,6 +3923,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   const closeFilePreview = () =>
     setPreview((current) => (current === null ? null : { ...current, file: null }));
+  const imageActions = useChatImageActions(scopeThreadRef(props.environmentId, props.threadId), {
+    isEnabled: props.onAttachPreviewFile !== undefined,
+    closeViewer: closeFilePreview,
+  });
   const closeVideoPreview = () =>
     setPreview((current) => (current === null ? null : { ...current, video: null }));
   const [toast, setToast] = useState<{ message: string; until: number } | null>(null);
@@ -5826,6 +5831,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           source={expandedFile}
           onRequestClose={closeFilePreview}
           onAttachFile={props.onAttachPreviewFile}
+          imageActions={imageActions}
         />
         {toast && !toastExpired ? (
           <View
