@@ -68,6 +68,7 @@ import {
   HEADER_IMAGE_EXTENSIONS,
   mediaFileRevision,
   openMediaFile,
+  readFileRevision,
   readImageDimensionsFromHeader,
   readImageDimensionsFromOpenFile,
   readMediaFileHeader,
@@ -1055,7 +1056,16 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
       AssetWorkspaceContextNotFoundError: keepStoredPreview,
     }),
   );
-  const revision = original?.fileRevision ?? DateTime.formatIso(held.recordUpdatedAt);
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const { asset } = held.image;
+  const sentFile =
+    asset._tag === "attachment"
+      ? resolveAttachmentPathById({ attachmentsDir, attachmentId: asset.attachmentId })
+      : null;
+  const revision =
+    original?.fileRevision ??
+    (sentFile === null ? null : yield* readFileRevision(sentFile)) ??
+    DateTime.formatIso(held.recordUpdatedAt);
   const claims: PreviewClaims = {
     version: 1,
     kind: resource._tag,

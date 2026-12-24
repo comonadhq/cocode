@@ -422,7 +422,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     ),
   );
 
-  it.effect("makes a preview of a sent picture only while its file is within the read limit", () =>
+  it.effect("makes a preview of a sent picture as its file is now, within the read limit", () =>
     withAssetRoute((get) =>
       Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
@@ -468,6 +468,20 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           ),
         );
         expect(statuses).toEqual([200, 302]);
+
+        const edited = "thread-1-00000000-0000-4000-8000-0000000000a1";
+        const colorNow = Effect.gen(function* () {
+          const { relativeUrl } = yield* issueAssetUrl({
+            resource: previewResource(`attachment:${edited}`),
+          });
+          return nearestPaletteColorAt((yield* get(relativeUrl)).bytes, 10, 10);
+        });
+        expect(yield* colorNow).toBe("red");
+        yield* fs.writeFile(
+          path.join(config.attachmentsDir, `${edited}.png`),
+          plainPicture(960, 480, "blue"),
+        );
+        expect(yield* colorNow).toBe("blue");
       }),
     ),
   );
