@@ -361,6 +361,7 @@ export function phonesFooter(client: ProfileClient, resolve: M): ReadonlyArray<T
 }
 
 const JOIN_COMMAND = "cocode connect";
+const UNLINK_COMMAND = "cocode connect unlink";
 const SHELL_SAFE_WORD = /^[\w.+@-]+$/u;
 
 export function joinCommand(email: string | null): string {
@@ -445,6 +446,13 @@ export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmT
       resolve(
         msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: JOIN_COMMAND }} there.`,
       ),
+      ...(row.link === "activity-only"
+        ? [
+            resolve(
+              msg`If it was linked from the command line, it adds itself again when CoCode restarts there. To stop that, run ${{ command: UNLINK_COMMAND }} on that computer.`,
+            ),
+          ]
+        : []),
     ],
     confirm: resolve(PROFILE_LABELS.environments.deregister),
   };

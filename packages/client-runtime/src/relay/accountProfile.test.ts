@@ -476,6 +476,20 @@ describe("describeProfile", () => {
       ],
     ],
     [
+      "warns that a command line link comes back, only for an environment that sends activity",
+      () =>
+        environmentRows({ environments: loaded(tunnel("A"), activityOnly("D")) }).map((row) =>
+          deregisterText(row, mSource).body.slice(2),
+        ),
+      [
+        ["To add it again, turn on CoCode Connect on that computer or run cocode connect there."],
+        [
+          "To add it again, turn on CoCode Connect on that computer or run cocode connect there.",
+          "If it was linked from the command line, it adds itself again when CoCode restarts there. To stop that, run cocode connect unlink on that computer.",
+        ],
+      ],
+    ],
+    [
       "isolates a right-to-left name inside a sentence",
       () =>
         environmentRows({ environments: loaded(tunnel("מחשב")) }).map(
