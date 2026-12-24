@@ -44,7 +44,12 @@ export function ThreadAttachmentsSheet(
   const addToChat = useAddFilesToThreadChat(target);
   const addDrawing = useAddDrawingToThreadChat(target);
   const deleteEntries = useDeleteThreadAttachments(target);
-  const [filter, setFilter] = useState(EVERYTHING);
+  const [asked, setAsked] = useState(() => ({
+    filter: EVERYTHING,
+    atMs: Date.now(),
+    isAnswered: false,
+  }));
+  const { filter } = asked;
   const request = {
     environmentId,
     input: {
@@ -56,6 +61,10 @@ export function ThreadAttachmentsSheet(
   };
   const query = useEnvironmentQuery(access.isSupported ? threadAttachments.pages(request) : null);
   useAtomSubscribe(foregroundReturnsAtom, query.refresh);
+  const answeredAtMs = query.successResult?.timestamp;
+  if (!asked.isAnswered && answeredAtMs !== undefined && answeredAtMs >= asked.atMs) {
+    setAsked({ ...asked, isAnswered: true });
+  }
   const deleted = useAtomValue(deletedAttachmentsAtom(environmentId));
   const list = query.data === null ? null : loadedThreadAttachments(query.data, deleted);
   const tasks = (list?.remoteTasks ?? []).map((task) => ({
@@ -74,10 +83,11 @@ export function ThreadAttachmentsSheet(
       access={access}
       list={list}
       hasFailed={query.error !== null}
+      isAnswered={asked.isAnswered}
       onRefresh={query.refresh}
       onLoadMore={() => threadAttachments.loadMore(registry, request)}
       filter={filter}
-      onFilterChange={setFilter}
+      onFilterChange={(next) => setAsked({ filter: next, atMs: Date.now(), isAnswered: false })}
       addToChat={addToChat}
       addDrawing={addDrawing}
       deleteEntries={deleteEntries}

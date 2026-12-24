@@ -267,6 +267,7 @@ export interface ThreadAttachmentsPaneProps {
   readonly access: ThreadAttachmentAccess;
   readonly list: ThreadAttachmentsListResult | null;
   readonly hasFailed: boolean;
+  readonly isAnswered: boolean;
   readonly onRefresh: () => void;
   readonly onLoadMore: () => void;
   readonly filter: AttachmentsFilter;
@@ -501,9 +502,12 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
           },
         )}`
     : undefined;
-  const isAllSelected = entries.length > 0 && selected.length === entries.length;
+  const hasEntries = entries.length > 0;
+  const isAllSelected = hasEntries && selected.length === entries.length;
   const selectAll = isAllSelected ? gt`Deselect all` : gt`Select all`;
   const select = gt`Select`;
+  const isUnknown =
+    access.isConnected && !props.hasFailed && (list === null || (!props.isAnswered && !hasEntries));
   const isLoadingFilter =
     list === null && knownThreads.length > 0 && access.isConnected && !props.hasFailed;
   const filterMenu = useFilterMenu(filter, makers, props.onFilterChange);
@@ -521,7 +525,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
               setSelectedKeys(new Set(isAllSelected ? [] : entries.map((entry) => entry.key))),
           },
         ]
-      : canSelect && (entries.length > 0 || isLoadingFilter)
+      : canSelect && (hasEntries || isLoadingFilter)
         ? [
             {
               accessibilityLabel: select,
@@ -541,13 +545,13 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
   const retry = { label: gt`Retry`, onPress: props.onRefresh };
   const emptyContent = access.needsServerUpdate ? (
     <PaneMessage title={gt`Update this environment's CoCode server`} />
+  ) : isUnknown ? (
+    <LoadingTiles />
   ) : list === null ? (
-    !access.isConnected ? (
-      <PaneMessage title={gt`You are offline`} />
-    ) : props.hasFailed ? (
+    access.isConnected ? (
       <PaneMessage title={gt`Could not load attachments`} action={retry} />
     ) : (
-      <LoadingTiles />
+      <PaneMessage title={gt`You are offline`} />
     )
   ) : isFiltered ? (
     <PaneMessage

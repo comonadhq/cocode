@@ -194,6 +194,7 @@ async function openPane(options: Partial<ThreadAttachmentsPaneProps> = {}) {
     access: mayAll,
     list: listOf([]),
     hasFailed: false,
+    isAnswered: true,
     onRefresh: note("refresh"),
     onLoadMore: note("load more"),
     filter: EVERYTHING,
@@ -234,13 +235,14 @@ function InspectorColumn(props: {
 async function openSheet(
   place: "sheet" | "inspector" | "inspector column",
   entries: ReadonlyArray<ThreadAttachmentEntry>,
+  timestamp = now.getTime(),
 ) {
   const navigation = createNavigationContainerRef();
   const calls: unknown[][] = [];
   let hasRead = false;
   await using setup = new AsyncDisposableStack();
   const registry = setup.adopt(AtomRegistry.make(), (made) => made.dispose());
-  const pages = Atom.make(AsyncResult.success([listOf(entries)] as const));
+  const pages = Atom.make(AsyncResult.success([listOf(entries)] as const, { timestamp }));
   setup.use(vi.spyOn(threadAttachments, "pages")).mockImplementation((target) => {
     if (!hasRead) calls.push(["read", target]);
     hasRead = true;
@@ -284,7 +286,7 @@ async function openSheet(
     }),
   );
   const open = setup.move();
-  return { ...sheet, calls, registry, [Symbol.asyncDispose]: () => open.disposeAsync() };
+  return { ...sheet, calls, registry, pages, [Symbol.asyncDispose]: () => open.disposeAsync() };
 }
 
 const tile = (name: string, maker = "You") => `${name}, ${maker}, 2:02 PM`;
@@ -503,6 +505,23 @@ it("leaves the next picture open when a send ends late", async () => {
 
   expect(pane.viewer.opened).toHaveLength(2);
   expect(pane.calls).toEqual([]);
+});
+
+it("calls a list empty only after its answer came", async () => {
+  await using pane = await openPane({ isAnswered: false });
+  expect(pane.text()).not.toContain("No attachments yet");
+
+  await pane.show({ isAnswered: true });
+  expect(pane.text()).toContain("No attachments yet");
+});
+
+it("does not trust the empty list of an earlier visit", async () => {
+  await using sheet = await openSheet("sheet", [], now.getTime() - 1000);
+  expect(sheet.text()).not.toContain("No attachments yet");
+
+  const answer = AsyncResult.success([listOf([])] as const, { timestamp: now.getTime() });
+  await act(async () => sheet.registry.set(sheet.pages, answer));
+  expect(sheet.text()).toContain("No attachments yet");
 });
 
 it("keeps the picture open when its thread is deleted", async () => {
