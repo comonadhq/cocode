@@ -186,6 +186,8 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 
 ## Attached files
 
+[Attachments](./attachments.md) lists all files and pictures of a thread and its agents.
+
 Select any file chip in a draft or sent message to preview it (syntax-highlighted code/JSON, rendered/raw Markdown/HTML/CSV/TSV, audio playback, and ZIP folder browsing). Select **Load anyway** when a remote attachment exceeds the preview download limit.
 
 When a preview asks for a file password, enter it and select **Unlock**. CoCode uses the password on your device. Web and desktop can unlock supported PDF, ZIP, Office, and OpenDocument files. The mobile app can unlock ZIP attachments. Ebooks protected by DRM need a compatible reader.

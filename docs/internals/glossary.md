@@ -97,6 +97,16 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 
 See [composer context references](./composer-context-references.md) for the contract and lifecycle.
 
+## Attachments of a thread
+
+**Thread attachment**: A file or picture that a record of a thread holds or shows. A record is a message or a turn item.
+
+**Attachment key**: The identity of a thread attachment inside its thread. Its prefix says where the bytes are: `attachment:` a stored file, `tool-image:` a tool row, `saved-screenshot:` the browser artifacts folder, `shown-image:` the user's disk.
+
+**Attachment count**: The number of thread attachments of one record, stored in a column beside the payload. The list and the delete find records by it and do not read payloads.
+
+**Holder**: A thread whose records name a stored file. The file goes with its last holder.
+
 ## Questionnaires
 
 **Questionnaire**: A structured set of questions that a caller waits for the user to answer.

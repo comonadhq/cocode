@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-11-06
+Amended by: [0039](./0039-a-record-owns-its-attachments-and-a-delete-rewrites-it-first.md)
 
 ## Context
 
