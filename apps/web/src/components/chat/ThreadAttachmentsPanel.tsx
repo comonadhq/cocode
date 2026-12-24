@@ -132,7 +132,11 @@ export function ThreadAttachmentsPanel(props: {
   );
 }
 
-function RemoteTaskRow(props: { readonly threadRef: ScopedThreadRef; readonly task: RemoteTask }) {
+function RemoteTaskRow(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly task: RemoteTask;
+  readonly disabled: boolean;
+}) {
   const { environmentId, environmentLabel: label, threadId } = props.task;
   const title = useQuietThreadShell(scopeThreadRef(environmentId, threadId))?.title ?? null;
   const opener = useLinkedThreadOpener(props.threadRef, { environmentId, threadId, label }, title);
@@ -155,7 +159,7 @@ function RemoteTaskRow(props: { readonly threadRef: ScopedThreadRef; readonly ta
       <Button
         size="xs"
         variant="outline"
-        disabled={opener === null}
+        disabled={props.disabled || opener === null}
         onClick={() => opener?.open("primary")}
       >
         <T>Open thread</T>
@@ -323,6 +327,7 @@ function AttachmentList(props: {
   const selected = entries.filter((entry) => selectedKeys?.has(entry.key));
   const canDelete = connected && canOperate;
   const canAdd = connected && onAddToChat !== undefined;
+  const isReady = isCurrent && pending === null;
   const isFiltered = kind !== null || (makerThreadId !== null && scope === "tree");
   const tileId = (index: number) => `${gridId}-${index}`;
 
@@ -373,7 +378,7 @@ function AttachmentList(props: {
     requestWorkspaceFocus({ area: "panel" });
   };
   const askToDelete = (chosen: ReadonlyArray<ThreadAttachmentEntry>) => {
-    if (!canDelete || pending !== null || chosen.length === 0) return;
+    if (!canDelete || !isReady || chosen.length === 0) return;
     const request = attachmentDeleteRequest(threadRef, chosen);
     if (request.entries.length > 0) return setDeleting({ request, open: true });
     toastManager.add({
@@ -389,7 +394,7 @@ function AttachmentList(props: {
     deselect(deleted);
   };
   const addToChat = async () => {
-    if (!canAdd || pending !== null || selected.length === 0) return;
+    if (!canAdd || !isReady || selected.length === 0) return;
     setPending("add");
     const result = await onAddToChat(selected);
     setPending(null);
@@ -645,20 +650,24 @@ function AttachmentList(props: {
       </div>
       <div ref={measureGrid} className="h-0 shrink-0 mx-2.5" />
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
-      {list && isCurrent && list.remoteTasks.length > 0 ? (
+      {list && list.remoteTasks.length > 0 ? (
         <div className="flex max-h-40 shrink-0 flex-col gap-1.5 overflow-y-auto px-2.5 py-2">
           {list.remoteTasks.map((task) => (
             <RemoteTaskRow
               key={`${task.environmentId}:${task.threadId}`}
               threadRef={threadRef}
               task={task}
+              disabled={!isCurrent}
             />
           ))}
         </div>
       ) : null}
-      {list && isCurrent ? (
+      {list ? (
         <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-end gap-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-auto truncate" role="status">
+          <span
+            className={cn("min-w-0 flex-auto truncate", !isCurrent && "opacity-60")}
+            role="status"
+          >
             {!connected ? (
               <T>You are offline</T>
             ) : query.error !== null ? (
@@ -681,7 +690,7 @@ function AttachmentList(props: {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!canDelete || pending !== null || selected.length === 0}
+                  disabled={!canDelete || !isReady || selected.length === 0}
                   onClick={() => askToDelete(selected)}
                 >
                   <Trash2Icon aria-hidden />
@@ -691,7 +700,7 @@ function AttachmentList(props: {
               {onAddToChat ? (
                 <Button
                   size="sm"
-                  disabled={!canAdd || pending !== null || selected.length === 0}
+                  disabled={!canAdd || !isReady || selected.length === 0}
                   onClick={() => void addToChat()}
                 >
                   <MessageSquarePlusIcon aria-hidden />

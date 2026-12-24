@@ -1652,6 +1652,7 @@ interface Server {
   remoteTasks: ThreadAttachmentsListResult["remoteTasks"];
   fails: boolean;
   pageSize: number;
+  answered: Promise<void>;
   readonly asked: ThreadAttachmentsListInput[];
 }
 
@@ -1659,7 +1660,14 @@ function serveAttachments(
   thread: FakeThread,
   entries: ReadonlyArray<ThreadAttachmentEntry>,
 ): Server & Disposable {
-  const server: Server = { entries, remoteTasks: [], fails: false, pageSize: 60, asked: [] };
+  const server: Server = {
+    entries,
+    remoteTasks: [],
+    fails: false,
+    pageSize: 60,
+    answered: Promise.resolve(),
+    asked: [],
+  };
   const answer = answerRpc(
     ORCHESTRATION_V2_WS_METHODS.listThreadAttachments,
     (input: ThreadAttachmentsListInput) => {
@@ -1687,7 +1695,7 @@ function serveAttachments(
         ],
         remoteTasks: input.scope === "tree" ? server.remoteTasks : [],
       };
-      return Effect.promise(() => Promise.resolve(page));
+      return Effect.promise(() => server.answered).pipe(Effect.as(page));
     },
   );
   return Object.assign(server, { [Symbol.dispose]: () => answer[Symbol.dispose]() });
@@ -2151,13 +2159,45 @@ describe("Attachments panel", () => {
     await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
+  const remote = {
+    environmentId: EnvironmentId.make("studio"),
+    environmentLabel: "Studio Mac",
+    threadId: ThreadId.make("remote-task"),
+  };
+
+  it("keeps the height of the grid while a filter loads, with the actions off", async () => {
+    const thread = threadWithHistory("attachments-loading", 1);
+    using server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    server.remoteTasks = [remote];
+    await using _app = await openPanel(thread);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("notes.txt"));
+    const height = () => grid().element().clientHeight;
+    const before = height();
+    const actions = ["Delete", "Add to chat", "Open thread"].map((name) =>
+      page.getByRole("button", { name, exact: true }),
+    );
+    for (const action of actions) await expect.element(action).toBeEnabled();
+
+    const loaded = Promise.withResolvers<void>();
+    server.answered = loaded.promise;
+    await userEvent.click(page.getByRole("button", { name: "Documents", exact: true }));
+    await expect.element(grid()).toHaveAttribute("aria-busy", "true");
+    expect(height()).toBe(before);
+    await expect.element(page.getByText("1 selected")).toBeVisible();
+    for (const action of actions) await expect.element(action).toBeDisabled();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Delete}");
+
+    loaded.resolve();
+    await expect.element(grid()).toHaveAttribute("aria-busy", "false");
+    expect(height()).toBe(before);
+    for (const action of actions) await expect.element(action).toBeEnabled();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("names a task on a linked environment and opens its thread", async () => {
     const thread = threadWithHistory("attachments-remote", 1);
-    const remote = {
-      environmentId: EnvironmentId.make("studio"),
-      environmentLabel: "Studio Mac",
-      threadId: ThreadId.make("remote-task"),
-    };
     using server = serveAttachments(thread, []);
     server.remoteTasks = [remote];
     await using _app = await openPanel(thread);
