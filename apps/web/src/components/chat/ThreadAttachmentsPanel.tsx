@@ -265,11 +265,18 @@ function AttachmentList(props: {
       );
     }
   }
+  const targetKey = JSON.stringify(target);
+  const [opened, setOpened] = useState({ targetKey, updatedAt: query.dataUpdatedAt });
+  if (opened.targetKey !== targetKey) {
+    setOpened({ targetKey, updatedAt: query.dataUpdatedAt });
+  }
+  const isAnswered = query.dataUpdatedAt !== opened.updatedAt;
   const isCurrent = query.data !== null;
   const waits = !isCurrent && query.error === null;
   const pages = query.data ?? (waits ? last.pages : null);
   const list = pages === null ? null : loadedThreadAttachments(pages, deleted);
-  const isUnknown = waits && (list === null || list.total === 0);
+  const isUnknown =
+    list === null ? waits : list.total === 0 && connected && query.error === null && !isAnswered;
   const threads: ListThreads = list?.threads ?? last.pages?.[0].threads ?? [];
   const entries = list?.entries ?? [];
 

@@ -2240,6 +2240,26 @@ describe("Attachments panel", () => {
     expect(draftOf(other)?.files ?? []).toEqual([]);
   });
 
+  it("does not trust the empty list of an earlier visit", async () => {
+    const thread = threadWithHistory("attachments-empty", 1);
+    using server = serveAttachments(thread, []);
+    await using _app = await openPanel(thread);
+    const empty = page.getByText("No attachments yet");
+    await expect.element(empty).toBeVisible();
+    const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    await act(() => useRightPanelStore.getState().close(target));
+    await expect.element(empty).not.toBeInTheDocument();
+
+    const answer = Promise.withResolvers<void>();
+    server.answered = answer.promise;
+    server.entries = [attachment("notes.txt", thread.id)];
+    await act(() => useRightPanelStore.getState().open(target, "attachments"));
+    await expect.element(page.getByRole("status", { name: "Loading attachments" })).toBeVisible();
+    await expect.element(empty).not.toBeInTheDocument();
+    answer.resolve();
+    await expect.element(tile("notes.txt")).toBeVisible();
+  });
+
   it("keeps the files that a person selects while an action runs", async () => {
     const thread = threadWithHistory("attachments-meanwhile", 1);
     using server = serveAttachments(
