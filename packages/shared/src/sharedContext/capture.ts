@@ -460,8 +460,8 @@ export const capturedSpanMasker = (text: string) => {
       files
         .filter((file) => file.start < span.end && file.end > span.start)
         .map((file) => ({
-          start: Math.max(file.start, span.start) - span.start,
-          end: Math.min(file.end, span.end) - span.start,
+          start: Math.max(file.start - span.start, 0),
+          end: file.end - span.start,
         })),
     );
 };

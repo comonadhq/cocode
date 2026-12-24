@@ -10,7 +10,6 @@ import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { maskCapturedText } from "./capture.ts";
 import {
   bindGrant,
   classifyPath,
@@ -212,12 +211,10 @@ describe("shared context artifact import", () => {
     const label = "PRIVATE KEY";
     const keyLine = "MIIFixtureOnly9+".repeat(4);
     const pictureLine = "Ab9+/x7Z".repeat(8);
+    const key = [`-----BEGIN ${label}-----`, ...Array(9).fill(keyLine), `-----END ${label}-----`];
     const file = [
       "Notes",
-      `-----BEGIN ${label}-----`,
-      keyLine,
-      keyLine,
-      `-----END ${label}-----`,
+      ...key,
       "Use pnpm.",
       "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z"),
       pictureLine,
@@ -233,13 +230,26 @@ describe("shared context artifact import", () => {
         ...grant,
         selections: [{ ...selection, ranges: [{ first, last }] }],
       });
-      return bound.kind === "bound" ? bound.units.map((unit) => unit.body.text) : bound.kind;
+      if (bound.kind !== "bound") throw new Error("Fixture import is not bound");
+      return bound.units.map(({ body }) => ({ text: body.text, ranges: body.ranges }));
     };
-    const maskedKeyEnd = "*".repeat(`${keyLine}\n-----END ${label}-----`.length);
-    expect(queued(3, 5)).toEqual([`${maskedKeyEnd}\nUse pnpm.\n`]);
-    expect(queued(5, 7)).toEqual(["Use pnpm.\n[encoded-file-removed]"]);
-    expect(queued(8, 9)).toEqual(["[encoded-file-removed]\nDone.\n"]);
-    expect(queued(0, 9)).toEqual([maskCapturedText(file).text]);
+    const pem = { marker: "detected", detector: "pem-private-key" };
+    const keyLength = key.join("\n").length;
+    const keyEndLength = key.slice(-3).join("\n").length;
+    expect(queued(9, 12)).toEqual([
+      {
+        text: `${"*".repeat(keyEndLength)}\nUse pnpm.\n`,
+        ranges: [{ start: 0, end: keyEndLength, ...pem }],
+      },
+    ]);
+    expect(queued(12, 14)).toEqual([{ text: "Use pnpm.\n[encoded-file-removed]", ranges: [] }]);
+    expect(queued(14, 16)).toEqual([{ text: "[encoded-file-removed]\nDone.\n", ranges: [] }]);
+    expect(queued(0, 16)).toEqual([
+      {
+        text: `Notes\n${"*".repeat(keyLength)}\nUse pnpm.\n[encoded-file-removed]\nDone.\n`,
+        ranges: [{ start: 6, end: 6 + keyLength, ...pem }],
+      },
+    ]);
   });
 
   it("[control:sc-scanreplay-manifest-grant] verifies the exact import grant without treating a masked body digest as its source fingerprint", () => {
