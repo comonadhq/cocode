@@ -3,7 +3,8 @@
   "specs": [".astack/shared-context-capture-text-contract.md"],
   "tests": [
     "packages/shared/src/sharedContext/capture.test.ts",
-    "apps/server/src/sharedContext/SharedContextCapture.test.ts"
+    "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+    "packages/shared/src/sharedContext/importArtifacts.test.ts"
   ],
   "links": [
     {
@@ -21,6 +22,10 @@
         "sc-capture-media-limits",
         "sc-capture-no-pictures"
       ]
+    },
+    {
+      "criterion": "IMPORT-RANGE-MASKED",
+      "controls": ["sc-scanreplay-masked-range"]
     }
   ],
   "exemptions": [
@@ -156,6 +161,71 @@
     },
     {
       "control": "sco-s3-fragment-integrity",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scan-fixtures",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanreplay-stable-unit-identity",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanreplay-bound-grant",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanreplay-range-selection",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanreplay-manifest-grant",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scantrust-no-promotion",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scan-native-project-reference",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-echo-native-import",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scan-format-rejections",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scan-codex-memory-layouts",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scan-native-history-rejections",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanroot-parser-allocation-bounds",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-scanroot-excluded-paths",
       "kind": "shared",
       "reason": "Belongs to the shared context matrix, which keeps its criterion."
     }

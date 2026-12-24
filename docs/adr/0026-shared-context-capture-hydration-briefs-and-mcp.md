@@ -29,7 +29,7 @@ SQLite migration `124_SharedContextS3CaptureAndDeliveries.ts` adds `shared_conte
 `planFragments` splits masked UTF-8 on code-point boundaries into fragments of at most `SOURCE_CHUNK_BYTES` (262,144 bytes), clips and preserves mask spans per fragment, caps kept fragments at `CAPTURE_MAX_FRAGMENTS` (8) with an explicit `cocode-truncated` gap, preserves deterministic fragment identity across partial-group retries, and keeps incomplete groups ineligible as complete evidence.
 
 `maskCapturedText` is the only way that event, tool or import text enters the pending table or the upload queue. It masks credentials first, on the complete text, because a removal can take the name that marks a credential. Then it replaces each encoded file with `[encoded-file-removed]`. An encoded file is a base64 body of 60 characters or more in a data URL or after the signature of a picture, PDF, ZIP or gzip file. Two shapes with no signature also count, because a cut picture has none: an unbroken mixed base64 run of 512 characters, and 8 printed lines of one width. Lines that each have a slash and no plus sign stay, because they can be a list of paths. A certificate in PEM form with that many lines counts too. A file printed in lines continues through each line of the same width. Its short last line stays, because that line can look like a setting name. A shorter run with no signature stays. The rule does not recognize base64url, quoted-printable text, colored diffs, or a file that a tool prints as a pretty JSON array, as joined strings, in lines under 60 or over 200 characters, in lines with escaped slashes, or with a file name or author before each line. Capture keeps those, as it did before this rule. Before this rule, a screenshot in a tool result went to the account archive.
-The local import preview keeps the reviewed file as it is, because a grant binds to its fingerprint. The preview text and the queued upload are masked.
+The local import preview keeps the reviewed file as it is, because a grant binds to its fingerprint. The preview text and the queued upload are masked. `bindGrant` masks the complete file and then cuts the selected lines, so a selection that starts inside a key or a picture shows no part of it.
 
 [criterion:SCO-S3-NO-ENCODED-FILES] Capture and import queue no encoded file that this rule recognizes, for a body of any size, and capture stores none in the pending table. Text that the rule does not match stays the same.
 
@@ -50,7 +50,7 @@ SQLite transaction boundaries couple pending capture retention with cursor advan
 
 #### Category composition
 
-`maskCapturedText` maps captured text to `MaskedText` with no encoded file body.
+`maskCapturedText` maps captured text to `MaskedText` with no encoded file body. It is `capturedSpanMasker` for the complete text.
 `planFragments` maps `MaskedText` to bounded UTF-8 fragment plans with clipped masks and an optional truncation gap.
 `segmentClass` maps `(SourceClass, DispatchSegment)` to `SourceClass`; `observationOf` maps `TypedToolResult` to `SourceClass | null`.
 

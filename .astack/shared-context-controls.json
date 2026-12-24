@@ -1258,7 +1258,8 @@
         "sc-capture-media-json-key",
         "sc-capture-media-limits",
         "sc-capture-no-pictures",
-        "sc-scanreplay-service-selection"
+        "sc-scanreplay-service-selection",
+        "sc-scanreplay-masked-range"
       ]
     },
     {

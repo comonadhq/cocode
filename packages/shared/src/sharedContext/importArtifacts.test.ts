@@ -10,6 +10,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { maskCapturedText } from "./capture.ts";
 import {
   bindGrant,
   classifyPath,
@@ -49,8 +50,7 @@ const fixtureArtifact = (
   return { artifact, bytes };
 };
 
-const fixturePreview = () => {
-  const reviewedText = "alpha\nbeta\n";
+const fixturePreview = (reviewedText = "alpha\nbeta\n") => {
   const { artifact, bytes } = fixtureArtifact(
     reviewedText,
     "markdown",
@@ -127,7 +127,7 @@ describe("shared context artifact import", () => {
           sourceUnitId: expect.stringMatching(/^import:[0-9a-f]{64}$/),
           artifactKey: "artifact-a",
           range: { first: 1, last: 1 },
-          text: "beta\n",
+          body: expect.objectContaining({ text: "beta\n", ranges: [] }),
           fingerprint: preview.fingerprint,
           revision: preview.artifact.revision,
         },
@@ -206,6 +206,40 @@ describe("shared context artifact import", () => {
     const reimported = bindGrant([{ ...preview, generation: next.generation }], next);
     expect(reimported.kind).toBe("bound");
     expect(reimported).not.toEqual(original);
+  });
+
+  it("[control:sc-scanreplay-masked-range] masks a selected range as the complete file is masked", () => {
+    const label = "PRIVATE KEY";
+    const keyLine = "MIIFixtureOnly9+".repeat(4);
+    const pictureLine = "Ab9+/x7Z".repeat(8);
+    const file = [
+      "Notes",
+      `-----BEGIN ${label}-----`,
+      keyLine,
+      keyLine,
+      `-----END ${label}-----`,
+      "Use pnpm.",
+      "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z"),
+      pictureLine,
+      pictureLine,
+      "Done.",
+      "",
+    ].join("\n");
+    const { preview, grant } = fixturePreview(file);
+    const selection = grant.selections[0];
+    if (selection === undefined) throw new Error("Fixture selection is missing");
+    const queued = (first: number, last: number) => {
+      const bound = bindGrant([preview], {
+        ...grant,
+        selections: [{ ...selection, ranges: [{ first, last }] }],
+      });
+      return bound.kind === "bound" ? bound.units.map((unit) => unit.body.text) : bound.kind;
+    };
+    const maskedKeyEnd = "*".repeat(`${keyLine}\n-----END ${label}-----`.length);
+    expect(queued(3, 5)).toEqual([`${maskedKeyEnd}\nUse pnpm.\n`]);
+    expect(queued(5, 7)).toEqual(["Use pnpm.\n[encoded-file-removed]"]);
+    expect(queued(8, 9)).toEqual(["[encoded-file-removed]\nDone.\n"]);
+    expect(queued(0, 9)).toEqual([maskCapturedText(file).text]);
   });
 
   it("[control:sc-scanreplay-manifest-grant] verifies the exact import grant without treating a masked body digest as its source fingerprint", () => {
