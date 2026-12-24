@@ -68,6 +68,105 @@ export const transcriptLines = [
   { step_index: 3, type: "PLANNER_RESPONSE", status: "DONE", content: "marker 4242 found" },
 ];
 
+// Recorded from 1.6.1: a parent asked its built-in image-generator child for a picture.
+export const IMAGE_GENERATOR_PROMPT =
+  "Generate one small, simple picture of a plain red circle on a white background. No text, no shadows, no extra elements. Save it in the workspace or artifact directory and reply with the saved file path.";
+export const GENERATED_IMAGE_PATH = "/profile/brain/parent-conversation/red_circle_1.jpg";
+export const imageGeneratorTranscript = [
+  {
+    step_index: 1,
+    source: "SYSTEM",
+    type: "SYSTEM_MESSAGE",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:37Z",
+    content:
+      "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-24T17:21:37Z sender=parent-conversation priority=MESSAGE_PRIORITY_HIGH content=Generate one small, simple picture of a plain red circle on a white background. No text, no shadows, no extra elements. Save it in the workspace or artifact directory and reply with the saved file path.\n</SYSTEM_MESSAGE>",
+  },
+  {
+    step_index: 2,
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:37Z",
+    model: "gemini-4-hydrogen-tiered-high",
+    input_tokens: 4647,
+    cache_read_tokens: 0,
+    output_tokens: 232,
+    thinking:
+      "Formulating image generation parameters for a minimalist graphic of a solid red circle centered on a pure white background. Specifications prioritize flat 2D aesthetics with uniform coloring and strict omission of shadows, gradients, and textures to maintain simplicity.\n\n",
+    tool_calls: [
+      {
+        name: "generate_image",
+        args: {
+          AspectRatio: '"1:1"',
+          ImageName: '"red_circle"',
+          Prompt:
+            '"A flat, minimalist 2D vector-style graphic of a single solid plain bright red circle centered on a pure solid white background. Crisp clean circular edges, completely flat uniform red fill, pure uniform white background, strictly no shadows, no gradients, no highlights, no textures, no borders, no text, and no other elements."',
+        },
+      },
+    ],
+  },
+  {
+    step_index: 3,
+    source: "MODEL",
+    type: "GENERIC",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:39Z",
+    content:
+      "Created At: 2026-12-24T17:21:39Z\nCompleted At: 2026-12-24T17:21:46Z\nGenerated image is saved at /profile/brain/parent-conversation/red_circle_1.jpg.",
+    media: [
+      {
+        mime_type: "image/jpeg",
+        uri: "file:///profile/brain/parent-conversation/red_circle_1.jpg",
+      },
+    ],
+  },
+  {
+    step_index: 4,
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:46Z",
+    model: "gemini-4-hydrogen-tiered-high",
+    input_tokens: 3733,
+    cache_read_tokens: 2336,
+    output_tokens: 308,
+    tool_calls: [
+      {
+        name: "send_message",
+        args: {
+          Message:
+            '"/profile/brain/parent-conversation/red_circle_1.jpg\\nA plain solid red circle centered on a pure white background with no text, shadows, or extra elements."',
+          Recipient: '"parent-conversation"',
+        },
+      },
+    ],
+  },
+  {
+    step_index: 5,
+    source: "MODEL",
+    type: "GENERIC",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:49Z",
+    content:
+      'Created At: 2026-12-24T17:21:49Z\nCompleted At: 2026-12-24T17:21:49Z\nMessage sent to "parent-conversation".',
+  },
+  {
+    step_index: 6,
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: "2026-12-24T17:21:49Z",
+    model: "gemini-4-hydrogen-tiered-high",
+    input_tokens: 2413,
+    cache_read_tokens: 4020,
+    output_tokens: 21,
+    content: "Generated the image and sent the file path to the parent agent.",
+  },
+]
+  .map((line) => JSON.stringify(line))
+  .join("\n");
+
 export const makeProfile = Effect.fn("makeProfile")(function* (input: {
   /** Defaults to a scoped temp directory. */
   readonly profile?: string;

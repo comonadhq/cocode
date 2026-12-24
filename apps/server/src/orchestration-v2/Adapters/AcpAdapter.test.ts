@@ -64,6 +64,7 @@ import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as AdapterHarness from "@cocode/provider-testing/adapterHarness";
 import { resolveSelfInvocation } from "@cocode/shared/nodeRuntime";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
+import { MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH, toolOutputImages } from "@cocode/shared/toolOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -2127,9 +2128,271 @@ describe("AcpAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("shows the pictures a finished tool call returns, with its text and once", () =>
+    Effect.gen(function* () {
+      const png = { type: "image", mimeType: "image/png", data: "iVBORw0K".repeat(16) } as const;
+      const block = (content: Record<string, unknown>) => ({ type: "content", content });
+      const text = (value: string) => ({ type: "text", text: value });
+      const picture = block({ ...png, uri: `data:image/png;base64,${png.data}` });
+      const oversized = { ...png, data: "A".repeat(MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 4) };
+      const large = {
+        ...png,
+        data: Array.from({ length: 5_000 }, (_, n) => String(n).padStart(8, "0")).join(""),
+      };
+      const structured = { id: "render-1" };
+      const cases = [
+        {
+          id: "text-and-picture",
+          call: { kind: "other", content: [block(text("Here it is.")), picture] },
+          item: { type: "dynamic_tool", output: [block(text("Here it is.")), png] },
+        },
+        {
+          id: "text-raw-output",
+          call: { kind: "other", content: [picture], rawOutput: "Saved." },
+          item: { type: "dynamic_tool", output: [text("Saved."), png] },
+        },
+        {
+          id: "structured-raw-output",
+          call: { kind: "think", content: [picture], rawOutput: structured },
+          item: {
+            type: "dynamic_tool",
+            output: { content: [png], structuredContent: structured },
+          },
+        },
+        {
+          id: "raw-output-repeats-the-bytes",
+          call: {
+            kind: "other",
+            content: [block(text("Drawn.")), block(large)],
+            rawOutput: { output: `![logo](data:image/png;base64,${large.data})` },
+          },
+          item: { type: "dynamic_tool", output: [block(text("Drawn.")), large] },
+        },
+        {
+          id: "raw-output-shows-the-picture",
+          call: { kind: "other", content: [picture], rawOutput: { content: [png] } },
+          item: { type: "dynamic_tool", output: { content: [png] } },
+        },
+        {
+          id: "third-party-mcp",
+          call: {
+            kind: "other",
+            content: [picture],
+            rawInput: { server: "painter", tool: "draw" },
+            rawOutput: { result: { content: [], structuredContent: structured } },
+            _meta: { is_mcp_tool_call: true },
+          },
+          item: {
+            type: "dynamic_tool",
+            toolName: "painter.draw",
+            output: { content: [png], structuredContent: structured },
+          },
+        },
+        {
+          id: "fetch",
+          call: {
+            kind: "fetch",
+            content: [block(text("A logo.")), picture],
+            rawInput: { url: "https://example.com/logo.png" },
+            rawOutput: { content: [png] },
+          },
+          item: {
+            type: "web_search",
+            results: [
+              { url: "https://example.com/logo.png", snippet: "A logo.\n[ACP image (image/png)]" },
+            ],
+          },
+        },
+        {
+          id: "search",
+          call: {
+            kind: "search",
+            content: [picture],
+            rawInput: { pattern: "logo" },
+            rawOutput: "logo.svg",
+          },
+          item: { type: "file_search", pattern: "logo" },
+        },
+        {
+          id: "read",
+          call: { kind: "read", content: [picture], rawInput: { path: "design.fig" } },
+          item: {
+            type: "dynamic_tool",
+            title: "Read design.fig",
+            output: [block(text("[ACP image (image/png)]"))],
+          },
+        },
+        {
+          id: "command",
+          call: {
+            kind: "execute",
+            content: [picture],
+            rawInput: { command: "plot" },
+            rawOutput: "Plotted.",
+          },
+          item: { type: "command_execution", input: "plot", output: "Plotted." },
+        },
+        {
+          id: "failed",
+          finishes: false,
+          call: { status: "failed", kind: "other", content: [picture] },
+          item: {
+            type: "dynamic_tool",
+            status: "failed",
+            output: [block(text("[ACP image (image/png)]"))],
+          },
+        },
+        {
+          id: "command-output",
+          call: {
+            kind: "other",
+            content: [picture],
+            rawOutput: { type: "bash", exit_code: 0, output: "Plotted." },
+          },
+          item: { type: "command_execution", output: "Plotted.", exitCode: 0 },
+        },
+        {
+          id: "picture-over-the-size-limit",
+          call: { kind: "other", content: [picture, block(oversized)] },
+          item: {
+            type: "dynamic_tool",
+            output: [
+              block(text("[ACP image (image/png)]")),
+              block(text("[ACP image (image/png)]")),
+              png,
+            ],
+          },
+        },
+        {
+          id: "picture-by-address",
+          call: {
+            kind: "other",
+            content: [block({ ...png, data: "", uri: "https://example.com/logo.png" })],
+          },
+          item: {
+            type: "dynamic_tool",
+            output: [block(text("[ACP image (image/png): https://example.com/logo.png]"))],
+          },
+        },
+        {
+          id: "finished-by-the-turn-end",
+          finishes: false,
+          call: { kind: "other", content: [picture] },
+          item: { type: "dynamic_tool", output: [png] },
+        },
+        {
+          id: "no-picture",
+          call: { kind: "other", content: [block(text("Done."))] },
+          item: { type: "dynamic_tool", output: [block(text("Done."))] },
+        },
+        {
+          id: "no-picture-raw-output",
+          call: { kind: "other", content: [block(text("Done."))], rawOutput: structured },
+          item: { type: "dynamic_tool", output: structured },
+        },
+      ];
+      const acp = yield* openAcpHarness({
+        runtime: {
+          onPrompt: Effect.fn("toolPictures.onPrompt")(function* (_p, _o, ctrl) {
+            for (const { id, call, finishes } of cases) {
+              yield* emit(
+                ctrl,
+                u.tcu(id, { title: `Run ${id}`, status: "in_progress", ...call }),
+                ...(finishes === false ? [] : [u.done(id)]),
+              );
+            }
+            return END_TURN;
+          }),
+        },
+      });
+      yield* acp.thread.turn("draw");
+      const finished = new Map(acp.items().map((item) => [item.nativeItemRef?.nativeId, item]));
+      for (const { id, item } of cases) {
+        const actual: Record<string, unknown> = { ...finished.get(id) };
+        assert.deepInclude(actual, { status: "completed", ...item }, id);
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { owner: "the main thread", _meta: undefined },
+    {
+      owner: "a subagent",
+      _meta: { "cognition.ai/subagent_context": { parentAgentId: "child-a" } },
+    },
+  ])("limits the pictures of $owner to those its rows show, each counted once", ({ _meta }) =>
+    Effect.gen(function* () {
+      const data = "A".repeat(12 * 1024 * 1024);
+      const picture = {
+        content: [{ type: "content", content: { type: "image", mimeType: "image/png", data } }],
+        _meta,
+      };
+      const acp = yield* openAcpHarness({
+        flavor: devinFlavor,
+        runtime: {
+          onPrompt: Effect.fn("pictureLimit.onPrompt")(function* (_p, _o, ctrl) {
+            yield* emit(
+              ctrl,
+              u.tcu("child-a", {
+                status: "in_progress",
+                _meta: {
+                  "cognition.ai/subagent_started": {
+                    agentId: "child-a",
+                    title: "Draw",
+                    task: "Draw",
+                  },
+                },
+              }),
+              u.tc("command", "command", "execute", "completed", picture),
+              u.tc("fetch", "fetch", "fetch", "completed", picture),
+              u.tc("monitor", "monitor", "other", "completed", {
+                ...picture,
+                rawInput: { variant: "monitor", command: "plot" },
+              }),
+              u.tc("edit", "edit", "other", "completed", {
+                ...picture,
+                content: [
+                  ...picture.content,
+                  { type: "diff", changes: [{ operation: "modify", path: "plot.py" }] },
+                ],
+              }),
+              u.tc("resent", "resent", "other", "in_progress", picture),
+              u.tcu("resent", { status: "in_progress", ...picture }),
+              u.done("resent", picture),
+              u.tc("second", "second", "other", "completed", picture),
+              u.tc("third", "third", "other", "completed", picture),
+            );
+            return END_TURN;
+          }),
+        },
+      });
+      yield* acp.thread.turn("draw");
+      assert.deepEqual(
+        acp
+          .items()
+          .flatMap((item) =>
+            item.type === "dynamic_tool" && toolOutputImages(item.output).length > 0
+              ? [[item.title, ...toolOutputImages(item.output).map((image) => image.data?.length)]]
+              : [],
+          ),
+        [
+          ["resent", data.length],
+          ["second", data.length],
+          ["third", undefined],
+        ],
+      );
+      const third = acp.items().find((item) => item.title === "third");
+      assert.deepEqual(third?.type === "dynamic_tool" ? third.output : undefined, [
+        { type: "content", content: { type: "text", text: "[ACP image (image/png)]" } },
+        { type: "image", mimeType: "image/png" },
+      ]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("keeps Devin parent paragraphs intact while projecting native child work", () =>
     Effect.gen(function* () {
       const childMeta = { "cognition.ai/subagent_context": { parentAgentId: "child-a" } };
+      const picture = { type: "image", mimeType: "image/png", data: "iVBORw0K".repeat(16) };
       const weatherMeta = {
         source: { name: "Weather", logoUrl: "https://example.com/weather.png" },
       };
@@ -2206,6 +2469,11 @@ describe("AcpAdapter", () => {
                   ...childMeta,
                 }),
               ),
+              u.tc("child-picture", "Draw", "other", "completed", {
+                content: [{ type: "content", content: picture }],
+                rawOutput: "Drawn.",
+                _meta: childMeta,
+              }),
               u.tc("child-later", "Later tool", "other", "completed", { _meta: childMeta }),
               u.done("child-a", {
                 _meta: {
@@ -2289,6 +2557,13 @@ describe("AcpAdapter", () => {
             i.output === "probe-workspace",
         ),
       );
+      const childPicture = items.find(
+        (i) => i.threadId === task?.childThreadId && i.title === "Draw",
+      );
+      assert.deepEqual(childPicture?.type === "dynamic_tool" ? childPicture.output : undefined, [
+        { type: "text", text: "Drawn." },
+        picture,
+      ]);
       const childAnswers = items.filter(
         (i) => i.threadId === task?.childThreadId && i.type === "assistant_message",
       );

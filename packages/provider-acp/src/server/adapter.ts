@@ -40,6 +40,7 @@ import {
   isRuntimeModeAbove,
 } from "@cocode/contracts/providerPolicy";
 import type { ThreadTokenUsageSnapshot, TurnTokenUsage } from "@cocode/contracts/providerRuntime";
+import { appendGeneratedImageEmbeds } from "@cocode/shared/generatedImageMarkdown";
 import { imageMimeTypeFromBytes } from "@cocode/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@cocode/shared/AgentScope";
 import { parseGrepOutput } from "@cocode/shared/grepOutput";
@@ -55,6 +56,7 @@ import {
   compactDynamicToolOutput,
   compactCoCodeMcpToolOutput,
   htmlRenderFromToolItem,
+  MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   mcpToolResultOutput,
   omitToolOutputImageData,
   toolOutputImages,
@@ -1476,20 +1478,131 @@ function appendToolContentText(content: unknown, text: string): unknown[] {
 // Claims live until the turn ends; past this, recovered screenshots keep their details only.
 const MAX_RECOVERED_IMAGE_CHARS_PER_TURN = 32 * 1024 * 1024;
 
+const toolOutputImageChars = (output: unknown): number =>
+  toolOutputImages(output).reduce((total, image) => total + (image.data?.length ?? 0), 0);
+
 function withinRecoveredImageBudget(
   context: Pick<ActiveAcpTurn, "recoveredImageChars">,
   output: unknown,
 ): unknown {
-  const chars = toolOutputImages(output).reduce(
-    (total, image) => total + (image.data?.length ?? 0),
-    0,
-  );
+  const chars = toolOutputImageChars(output);
   if (chars === 0) return output;
   if (context.recoveredImageChars + chars > MAX_RECOVERED_IMAGE_CHARS_PER_TURN) {
     return omitToolOutputImageData(output);
   }
   context.recoveredImageChars += chars;
   return output;
+}
+
+const BOUNDED_TEXT_IMAGE_TAIL_CHARS = 1_000;
+
+function withToolCallImages(
+  toolCall: AcpToolCallState,
+  update: EffectAcpSchema.SessionUpdate,
+): AcpToolCallState {
+  if (
+    (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") ||
+    update.content === undefined
+  ) {
+    return toolCall;
+  }
+  const images = toolOutputImages(
+    (update.content ?? []).flatMap((entry) => (entry.type === "content" ? [entry.content] : [])),
+  ).flatMap(({ mimeType, data }) =>
+    !data || data.length > MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH
+      ? []
+      : [{ type: "image", mimeType, data }],
+  );
+  return {
+    ...toolCall,
+    data: { ...toolCall.data, images: images.length === 0 ? null : images },
+  };
+}
+
+function showsToolCallImages(toolCall: AcpToolCallState): boolean {
+  const mcpIdentity = extractMcpToolCallIdentity(toolCall);
+  return mcpIdentity === undefined
+    ? (toolCall.kind === undefined || toolCall.kind === "other" || toolCall.kind === "think") &&
+        structuredFileChanges(toolCall).length === 0 &&
+        !projectsAsCommandExecution(toolCall) &&
+        acpGeneratedImagePath(toolCall) === undefined
+    : resolveCoCodeMcpToolId(`${mcpIdentity.server}.${mcpIdentity.tool}`) === null;
+}
+
+function withinToolCallImageBudget(
+  context: Pick<ActiveAcpTurn, "recoveredImageChars">,
+  previous: AcpToolCallState | undefined,
+  toolCall: AcpToolCallState,
+): AcpToolCallState {
+  context.recoveredImageChars -= toolOutputImageChars(previous?.data.images);
+  const { images, ...data } = toolCall.data;
+  if (images === undefined) return toolCall;
+  return {
+    ...toolCall,
+    data: showsToolCallImages(toolCall)
+      ? { ...data, images: withinRecoveredImageBudget(context, images) }
+      : data,
+  };
+}
+
+function projectsAsCommandExecution(toolCall: AcpToolCallState): boolean {
+  const variant = unknownRecord(toolCall.data.rawInput)?.variant;
+  const output = unknownRecord(toolCall.data.rawOutput ?? toolCall.data.content);
+  return (
+    (typeof variant === "string" && variant.trim().toLowerCase() === "monitor") ||
+    (typeof output?.type === "string" &&
+      output.type.trim().toLowerCase() === "bash" &&
+      commandExitCode(output) !== undefined)
+  );
+}
+
+const isImageLabel = (block: unknown): boolean =>
+  textFromUnknown(block)?.startsWith("[ACP image (") === true;
+
+function acpToolCallOutputWithImages(
+  toolCall: AcpToolCallState,
+  status: ProjectedToolStatus,
+  output: unknown,
+): unknown {
+  const images = toolOutputImages(toolCall.data.images);
+  if (
+    status !== "completed" ||
+    images.length === 0 ||
+    toolOutputImages(output).some((image) => image.data !== undefined)
+  ) {
+    return output;
+  }
+  const encodedOutput = JSON.stringify(output ?? null);
+  const outputRepeatsImage = images.some(
+    ({ data }) =>
+      data !== undefined && encodedOutput.includes(data.slice(-BOUNDED_TEXT_IMAGE_TAIL_CHARS)),
+  );
+  const result = outputRepeatsImage ? toolCall.data.content : output;
+  const blocks: ReadonlyArray<unknown> =
+    typeof result === "string"
+      ? [{ type: "text", text: result }]
+      : Array.isArray(result)
+        ? result
+        : [];
+  const showsEveryImage =
+    images.every(({ data }) => data !== undefined) &&
+    blocks.filter(isImageLabel).length === images.length;
+  return mcpToolResultOutput({
+    content: [
+      ...(showsEveryImage ? blocks.filter((block) => !isImageLabel(block)) : blocks),
+      ...images.map((image) => ({ type: "image", ...image })),
+    ],
+    structuredContent: unknownRecord(result),
+  });
+}
+
+function acpGeneratedImagePath(toolCall: AcpToolCallState): string | undefined {
+  const { imagePath } = toolCall.data;
+  return toolCall.status === "completed" &&
+    (toolCall.kind === undefined || toolCall.kind === "other") &&
+    typeof imagePath === "string"
+    ? imagePath
+    : undefined;
 }
 
 function acpMcpToolCallOutput(rawOutput: unknown): unknown {
@@ -2115,8 +2228,10 @@ interface ActiveAcpTurn {
   readonly tools: Map<string, AcpToolCallState & { readonly backgroundCommandTaskId?: string }>;
   /** Confirmed CoCode MCP tool outputs keyed by `${toolCallId}\0${tool}\0${inputHash}`. */
   readonly claimedToolResults: Map<string, unknown>;
-  /** Image characters recovered into `claimedToolResults` this turn. */
+  /** Image characters held in `claimedToolResults` and `tools` this turn. */
   recoveredImageChars: number;
+  readonly generatedImagePaths: Array<string>;
+  generatedImagesProjected: boolean;
   /** `${toolCallId}\0${tool}\0${inputHash}` keys that already drained a recorded MCP result. */
   readonly drainedToolResultKeys: Set<string>;
   /** `${toolCallId}\0${tool}\0${inputHash}` keys that reached terminal failure and must never do input-only recovery. */
@@ -2377,7 +2492,10 @@ interface ActiveAcpSubagent {
   readonly childItemOrdinals: Map<string, number>;
   nextChildOrdinal: number;
   terminalStatusProjected: boolean;
-  readonly toolState: Pick<ActiveAcpTurn, "tools" | "toolUpdatesSkipped" | "toolStartedAt">;
+  readonly toolState: Pick<
+    ActiveAcpTurn,
+    "tools" | "toolUpdatesSkipped" | "toolStartedAt" | "recoveredImageChars"
+  >;
   // ACP has no interrupted tool status; keep forced interruption across late updates.
   readonly interruptedToolIds: Set<string>;
   readonly toolSessionIds: Map<string, string>;
@@ -2633,12 +2751,17 @@ function buildAcpStandardToolTurnItem(input: {
           ...(inputVariant === "monitor" ? { monitor: true } : {}),
         };
       }
+      const savedPath = acpGeneratedImagePath(toolCall);
+      const output = acpToolCallOutputWithImages(toolCall, status, rawOutput);
       return {
         ...base,
         type: "dynamic_tool",
         toolName: toolCall.title ?? toolCall.kind ?? null,
         input: rawInput ?? {},
-        ...(rawOutput === undefined ? {} : { output: rawOutput }),
+        ...(output === undefined ? {} : { output }),
+        ...(savedPath === undefined
+          ? {}
+          : { title: "Generate image", output: { status, savedPath } }),
       };
   }
 }
@@ -3219,6 +3342,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const advertisePromptSuggestions =
           input.initialTurnAllowsPromptSuggestions === true && (yield* promptSuggestionsEnabled);
         const lastPromptedTurn = yield* Ref.make<ActiveAcpTurn | null>(null);
+        const recordedGeneratedImageIds = new Set<string>();
         // Foreground completion releases the turn while its prompt RPC can remain open.
         const pendingWirePrompts = new Map<object, ActiveAcpTurn>();
         // Keyed by the agent's steer id; an injection can arrive before its send returns.
@@ -3252,7 +3376,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const activeSessionId = yield* Ref.make<string | null>(null);
         const resumedSessionAwaitingFirstPrompt = yield* Ref.make<string | null>(null);
         // Reported through hasPendingBackgroundWorkForThread so the run keeps ingesting their replies.
-        const trailingTranscriptDrains = new Set<ActiveAcpSubagent>();
+        const trailingTranscriptDrains = new Map<ActiveAcpSubagent, ActiveAcpTurn>();
         // Outliving subagents (e.g. swarm workers) that parked at idle and may wake in a later turn.
         const idleOutlivingSubagents = new Map<string, Map<string, ActiveAcpSubagent>>();
         let reconcileOutlivingSubagents: (
@@ -5083,6 +5207,37 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           }
         });
 
+        const projectGeneratedImages = Effect.fn("AcpAdapterV2.projectGeneratedImages")(function* (
+          context: ActiveAcpTurn,
+        ) {
+          context.generatedImagesProjected = true;
+          if (context.generatedImagePaths.length === 0) return;
+          const reply: ActiveTextSegment = context.closingAssistantSegments.at(-1) ?? {
+            nativeItemId: `${context.nativeTurnId}:generated-image-message`,
+            startedAt: yield* DateTime.now,
+            sourceMessageId: null,
+            text: "",
+            emitted: false,
+            dirty: false,
+          };
+          const text = appendGeneratedImageEmbeds(reply.text, context.generatedImagePaths);
+          if (text === reply.text) return;
+          reply.text = text;
+          yield* textEmissionPermit.withPermit(writeTextSegment(context, "assistant", reply, true));
+        });
+
+        const recordGeneratedImage = Effect.fnUntraced(function* (
+          context: ActiveAcpTurn,
+          itemId: string,
+          toolCall: AcpToolCallState,
+        ) {
+          const savedPath = acpGeneratedImagePath(toolCall);
+          if (savedPath === undefined || recordedGeneratedImageIds.has(itemId)) return;
+          recordedGeneratedImageIds.add(itemId);
+          context.generatedImagePaths.push(savedPath);
+          if (context.generatedImagesProjected) yield* projectGeneratedImages(context);
+        });
+
         const closeTextStreamsForNewTool = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
           for (const kind of ["assistant", "reasoning"] as const) {
             const segment = textStreamFor(context, kind).current;
@@ -5304,7 +5459,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               data: { content: appendToolContentText(previous?.data.content, text) },
             };
           }
-          const merged = mergeToolCallState(previous, toolCall);
+          const merged = withinToolCallImageBudget(
+            context,
+            previous,
+            mergeToolCallState(previous, toolCall),
+          );
           projectedStatus ??= owner === undefined ? undefined : stoppedToolStatus(owner, merged);
           if (merged.status !== "failed") subagent.interruptedToolIds.delete(key);
           if (projectedStatus === "interrupted") subagent.interruptedToolIds.add(key);
@@ -5365,7 +5524,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   ? (merged.title ?? merged.kind ?? "Tool")
                   : `${mcpIdentity.server}.${mcpIdentity.tool}`,
               input: merged.data.rawInput ?? null,
-              output: merged.data.rawOutput ?? merged.data.content ?? null,
+              output:
+                acpToolCallOutputWithImages(
+                  merged,
+                  status,
+                  merged.data.rawOutput ?? merged.data.content,
+                ) ?? null,
             },
           });
         });
@@ -5574,11 +5738,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 rawInputRecord.command.trim().length > 0
                   ? rawInputRecord.command.trim()
                   : undefined) ?? outputCommand;
-              const outputIsBashResult =
-                typeof rawOutputRecord?.type === "string" &&
-                rawOutputRecord.type.trim().toLowerCase() === "bash" &&
-                commandExitCode(rawOutput) !== undefined;
-              const projectAsCommandExecution = inputVariant === "monitor" || outputIsBashResult;
               const mcpIdentity = extractMcpToolCallIdentity(toolCall);
               const turnItem: OrchestrationV2TurnItem =
                 mcpIdentity !== undefined
@@ -5615,10 +5774,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       searchedFile: yield* isSearchedFile(toolCall, path, diffText),
                       diffText,
                       monitorCommand,
-                      projectAsCommandExecution,
+                      projectAsCommandExecution: projectsAsCommandExecution(toolCall),
                       inputVariant,
                     });
               yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+              const turn =
+                trailingTranscriptDrains.get(subagent) ?? (yield* Ref.get(lastPromptedTurn));
+              if (turn !== null) yield* recordGeneratedImage(turn, entry.itemId, toolCall);
               return true;
             }
           }
@@ -5756,6 +5918,24 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           );
         });
 
+        const endTrailingTranscriptDrain = Effect.fnUntraced(function* (
+          subagent: ActiveAcpSubagent,
+        ) {
+          const turn = trailingTranscriptDrains.get(subagent);
+          trailingTranscriptDrains.delete(subagent);
+          if (
+            turn === undefined ||
+            trailingTranscriptDrains.values().some((other) => other === turn)
+          )
+            return;
+          yield* emitProviderEvent({
+            type: "background_work.updated",
+            driver,
+            providerTurnId: turn.providerTurnId,
+            pending: false,
+          });
+        });
+
         const stopSubagentTranscriptFollower = Effect.fnUntraced(function* (
           subagent: ActiveAcpSubagent,
         ) {
@@ -5768,19 +5948,19 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           const trailingStop = subagent.transcriptTrailingDrainStop;
           subagent.transcriptTrailingDrainStop = undefined;
           subagent.transcriptTrailingDrainStarted = false;
-          trailingTranscriptDrains.delete(subagent);
           if (trailingStop !== undefined) {
             yield* Deferred.succeed(trailingStop, undefined).pipe(Effect.ignore);
           }
           if (stop !== undefined || trailingStop !== undefined) {
             yield* subagent.transcriptDrainPermit.withPermit(Effect.void);
           }
+          yield* endTrailingTranscriptDrain(subagent);
         });
 
         const stopIdleOutlivingSubagents = Effect.fnUntraced(function* () {
           const subagents = new Set<ActiveAcpSubagent>([
             ...[...idleOutlivingSubagents.values()].flatMap((entries) => [...entries.values()]),
-            ...trailingTranscriptDrains,
+            ...trailingTranscriptDrains.keys(),
           ]);
           idleOutlivingSubagents.clear();
           for (const subagent of subagents) {
@@ -5794,8 +5974,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           subagent: ActiveAcpSubagent,
           status: OrchestrationV2Subagent["status"],
         ) {
+          const turn = yield* Ref.get(lastPromptedTurn);
           if (
             flavor.readSubagentTranscript === undefined ||
+            turn === null ||
             subagent.transcriptTrailingDrainStarted ||
             (status !== "idle" && status !== "completed") ||
             subagentTranscriptRepliesSettled(subagent)
@@ -5803,7 +5985,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             return;
           }
           subagent.transcriptTrailingDrainStarted = true;
-          trailingTranscriptDrains.add(subagent);
+          trailingTranscriptDrains.set(subagent, turn);
+          yield* emitProviderEvent({
+            type: "background_work.updated",
+            driver,
+            providerTurnId: turn.providerTurnId,
+            pending: true,
+          });
           const stop = yield* Deferred.make<void>();
           subagent.transcriptTrailingDrainStop = stop;
           yield* Effect.gen(function* () {
@@ -5836,18 +6024,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             }
           }).pipe(
             Effect.ignoreCause,
-            // Re-emitting the settled subagent makes the run re-check its pending work.
             Effect.ensuring(
               Effect.suspend(() => {
                 if (subagent.transcriptTrailingDrainStop !== stop) return Effect.void;
                 subagent.transcriptTrailingDrainStop = undefined;
                 subagent.transcriptTrailingDrainStarted = false;
-                trailingTranscriptDrains.delete(subagent);
-                return emitProviderEvent({
-                  type: "subagent.updated",
-                  driver,
-                  subagent: subagent.task,
-                });
+                return endTrailingTranscriptDrain(subagent);
               }).pipe(Effect.ignoreCause),
             ),
             Effect.forkIn(sessionScope),
@@ -6044,6 +6226,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               tools: new Map(),
               toolUpdatesSkipped: new Map(),
               toolStartedAt: new Map(),
+              recoveredImageChars: 0,
             },
             interruptedToolIds: new Set(),
             toolSessionIds: new Map(),
@@ -6291,7 +6474,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               yield* projectSubagentTool(
                 subagent,
                 notification.sessionId,
-                toolCall,
+                withToolCallImages(toolCall, update),
                 undefined,
                 owner,
               );
@@ -6546,7 +6729,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 yield* projectSubagentTool(
                   subagent,
                   notification.sessionId,
-                  tool,
+                  withToolCallImages(tool, update),
                   undefined,
                   owner.owner,
                 );
@@ -7200,7 +7383,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ) {
           const previous = context.tools.get(incoming.toolCallId);
           const merged = mergeToolCallState(previous, incoming);
-          const normalized = flavor.normalizeToolCall?.(merged) ?? merged;
+          const normalized = withinToolCallImageBudget(
+            context,
+            previous,
+            flavor.normalizeToolCall?.(merged) ?? merged,
+          );
           const backgroundTaskId = flavor.extractBackgroundTaskId?.(normalized);
           const backgroundCommandTaskId =
             flavor.isBackgroundCommandTool?.(normalized) === true
@@ -7476,11 +7663,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             (typeof rawInputRecord?.command === "string" && rawInputRecord.command.trim().length > 0
               ? rawInputRecord.command.trim()
               : undefined) ?? outputCommand;
-          const outputIsBashResult =
-            typeof rawOutputRecord?.type === "string" &&
-            rawOutputRecord.type.trim().toLowerCase() === "bash" &&
-            commandExitCode(rawOutput) !== undefined;
-          const projectAsCommandExecution = inputVariant === "monitor" || outputIsBashResult;
           const mcpIdentity = extractMcpToolCallIdentity(toolCall, {
             embeddedTerminalCommands: embeddedTerminalCommands(
               context.nativeThreadId,
@@ -7520,7 +7702,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const toolName = `${mcpIdentity.server}.${mcpIdentity.tool}`;
             const input =
               mcpIdentity.input ?? unknownRecord(rawInputRecord?.arguments) ?? rawInputRecord ?? {};
-            let output = rawOutput === undefined ? undefined : acpMcpToolCallOutput(rawOutput);
+            let output = acpToolCallOutputWithImages(
+              toolCall,
+              status,
+              acpMcpToolCallOutput(rawOutput),
+            );
             const resolvedCoCodeTool = resolveCoCodeMcpToolId(toolName);
             const isHtmlRender = resolvedCoCodeTool === HTML_RENDER_TOOL_NAME;
             const isError =
@@ -7694,11 +7880,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ),
               diffText,
               monitorCommand,
-              projectAsCommandExecution,
+              projectAsCommandExecution: projectsAsCommandExecution(toolCall),
               inputVariant,
             });
           }
           yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+          yield* recordGeneratedImage(context, toolCall.toolCallId, toolCall);
           if (
             projectedStatus === undefined &&
             flavor.subagentsOutlivingPrompt !== undefined &&
@@ -9283,7 +9470,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               const parsed = parseSessionUpdateEvent(notification);
               for (const event of parsed.events) {
                 if (event._tag === "ToolCallUpdated") {
-                  yield* emitTool(context, event.toolCall, undefined, event.rawPayload);
+                  yield* emitTool(
+                    context,
+                    withToolCallImages(event.toolCall, update),
+                    undefined,
+                    event.rawPayload,
+                  );
                 } else if (event._tag === "PlanUpdated") {
                   yield* emitPlan(context, event.payload, update.sessionUpdate !== "plan");
                 } else if (event._tag === "NoticeReceived") {
@@ -11917,6 +12109,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           yield* settlePendingPromptSteers(context, settledStatus);
           yield* closeTextStreams(context);
           if (settledStatus === "completed") yield* markClosingAssistantSegments(context);
+          yield* projectGeneratedImages(context);
           // Ingestion may stop at turn.terminal, before a delayed flush would run.
           yield* textEmissionPermit.withPermit(
             Effect.forEach(context.subagents.values(), flushPendingSubagentAssistant, {
@@ -13417,6 +13610,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               tools: new Map(),
               claimedToolResults: new Map(),
               recoveredImageChars: 0,
+              generatedImagePaths: [],
+              generatedImagesProjected: false,
               drainedToolResultKeys: new Set(),
               blockedInputRecoveryKeys: new Set(),
               attemptedInputRecoveryKeys: new Set(),
@@ -14215,7 +14410,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             options?.includeSubagents === true
               ? sessionHasPendingBackgroundWork
               : Effect.sync(() =>
-                  [...trailingTranscriptDrains].some(
+                  [...trailingTranscriptDrains.keys()].some(
                     (subagent) =>
                       subagent.rootSessionId === providerThread.nativeThreadRef?.nativeId,
                   ),

@@ -1484,6 +1484,7 @@ describe("AcpRegistryAdapter", () => {
     "[control:sync-fix-52428-activity] keeps a v2 child announced without a state in one subagent with its tools",
     () =>
       Effect.gen(function* () {
+        const picture = { type: "image", mimeType: "image/png", data: "iVBORw0K" };
         const reg = yield* openRegistryHarness({
           settings: { source: "local", commandPath: "/opt/bin/qoder-acp" },
           runtime: {
@@ -1495,6 +1496,14 @@ describe("AcpRegistryAdapter", () => {
               ["child-1", u.msg("delegate-1", ROOT, "child-1", "Review the code")],
               ["child-1", u.read("read-1")],
               ["child-1", u.tool("read-1", { status: "completed" })],
+              [
+                "child-1",
+                u.tool("draw-1", {
+                  title: "Draw",
+                  status: "completed",
+                  content: [{ type: "content", content: picture }],
+                }),
+              ],
               u.child("child-1", { state: "idle", stopReason: "end_turn" }),
               u.idle(),
             ),
@@ -1509,6 +1518,8 @@ describe("AcpRegistryAdapter", () => {
           .turnItems()
           .find((i) => i.type === "dynamic_tool" && i.nativeItemRef?.nativeId?.endsWith("read-1"));
         assert.equal(tool?.threadId, subagents[0]?.childThreadId);
+        const drawing = reg.harness.turnItems().find((i) => i.title === "Draw");
+        assert.deepEqual(drawing?.type === "dynamic_tool" ? drawing.output : undefined, [picture]);
         assert.isFalse(yield* reg.harness.session.hasPendingBackgroundWork!);
       }).pipe(Effect.provide(layerTest)),
   );

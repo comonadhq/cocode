@@ -6,6 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -15,7 +16,10 @@ import {
 } from "@cocode/contracts/baseSchemas";
 import { ChatFileAttachment } from "@cocode/contracts/chatAttachment";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
-import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@cocode/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type { RuntimeMode } from "@cocode/contracts/providerPolicy";
 import type * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
@@ -57,19 +61,30 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { transcriptToSubagentEntries } from "../../provider/acp/AntigravityChildWork.ts";
+import {
+  GENERATED_IMAGE_PATH,
+  IMAGE_GENERATOR_PROMPT,
+  imageGeneratorTranscript,
+} from "../../provider/acp/AntigravityChildWork.testkit.ts";
 import { normalizeAntigravitySessionUpdate } from "../../provider/acp/AntigravityProtocol.ts";
 import { ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE } from "../../provider/antigravityAuthSupport.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as EffectWorker from "../EffectWorker.ts";
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
+import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
 import {
@@ -1381,6 +1396,323 @@ describe("AntigravityAdapter silent prompts", () => {
   );
 });
 
+describe("AntigravityAdapter generated pictures", () => {
+  const embed = "![](</workspace/brain/logo.png>)";
+  it.effect.each([
+    {
+      name: "adds the picture to the reply that ends the turn",
+      reply: [u.msg("Here is the logo."), u.thought("Is it round?"), u.msg("It is round.")],
+      stopped: false,
+      replies: ["I will draw it.", "Here is the logo.", `It is round.\n\n${embed}`],
+    },
+    {
+      name: "keeps a reply that already shows the picture",
+      reply: [u.msg("![Logo](/workspace/brain/logo.png)")],
+      stopped: false,
+      replies: ["I will draw it.", "![Logo](/workspace/brain/logo.png)"],
+    },
+    {
+      name: "writes a reply for the picture when the turn ends without one",
+      reply: [],
+      stopped: false,
+      replies: ["I will draw it.", embed],
+    },
+    {
+      name: "keeps the finished picture of a stopped turn",
+      reply: [],
+      stopped: true,
+      replies: ["I will draw it.", embed],
+    },
+  ])("$name", ({ reply, stopped, replies }) =>
+    Effect.gen(function* () {
+      const settled = yield* Deferred.make<void>();
+      const inlineImage = {
+        type: "content",
+        content: { type: "image", mimeType: "image/png", data: "AAAA".repeat(32) },
+      };
+      const drawn = (id: string, name: string) =>
+        u.tcu(id, "completed", {
+          kind: "other",
+          rawOutput: { imageName: name, imagePath: `file:///workspace/brain/${name}.png` },
+          content: [inlineImage],
+        });
+      let prompts = 0;
+      const agy = yield* openAgyHarness({
+        enableContinuation: false,
+        runtime: {
+          onPrompt: Effect.fn("generatedPicture.onPrompt")(function* (_p, _o, ctrl) {
+            prompts += 1;
+            const first = [
+              u.msg("I will draw it."),
+              u.tc("draw", "Generate image", "other", "in_progress", { Prompt: "A logo" }),
+              drawn("draw", "logo"),
+              u.tc("draw-failed", "Generate image", "other", "failed", undefined, {
+                imageName: "failed",
+                imagePath: "/workspace/brain/failed.png",
+              }),
+              u.tc("view", "View mockup", "read", "completed", undefined, {
+                imagePath: "/workspace/mockup.png",
+              }),
+              ...reply,
+            ];
+            const second = [drawn("draw", "logo"), drawn("draw-again", "logo-2")];
+            for (const update of prompts === 1 ? first : second) {
+              yield* ctrl.emitSessionUpdate(
+                normalizeAntigravitySessionUpdate({ sessionId: SESSION_ID, update }).update,
+              );
+            }
+            yield* Deferred.succeed(settled, undefined);
+            return stopped && prompts === 1 ? yield* Effect.never : END_TURN;
+          }),
+        },
+      });
+      const turn = yield* agy.thread.startTurn("draw a logo");
+      yield* Deferred.await(settled);
+      if (stopped) yield* turn.interrupt();
+      assert.equal((yield* turn.awaitTerminal()).status, stopped ? "interrupted" : "completed");
+      const items = agy.harness.turnItems(turn);
+
+      const row = items.find((item) => item.nativeItemRef?.nativeId === "draw");
+      assert.equal(row?.title, "Generate image");
+      assert.deepEqual(row?.type === "dynamic_tool" ? row.output : undefined, {
+        status: "completed",
+        savedPath: "/workspace/brain/logo.png",
+      });
+      assert.deepEqual(
+        items.flatMap((item) =>
+          item.type === "assistant_message" ? [{ text: item.text, status: item.status }] : [],
+        ),
+        replies.map((text) => ({ text, status: "completed" })),
+      );
+
+      yield* agy.thread.turn("draw another");
+      assert.deepEqual(
+        agy.harness
+          .turnItems()
+          .flatMap((item) => (item.type === "assistant_message" ? [item.text] : [])),
+        [...replies, "![](</workspace/brain/logo-2.png>)"],
+      );
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  const helperReply = `I generated the picture at [red_circle_1.jpg](file://${GENERATED_IMAGE_PATH}).`;
+  const helperReplyWithPicture = `${helperReply}\n\n![](<${GENERATED_IMAGE_PATH}>)`;
+  const openImageHelper = (
+    isWritten: (prompt: string) => Effect.Effect<boolean>,
+    helperPrompts = [IMAGE_GENERATOR_PROMPT],
+  ) => {
+    let prompts = 0;
+    return openAgyHarness({
+      flavorOverrides: {
+        readSubagentTranscript: ({ launch, nativeTaskId, finalize }) =>
+          isWritten(launch.prompt).pipe(
+            Effect.map((written) => ({
+              entries: written
+                ? transcriptToSubagentEntries(
+                    imageGeneratorTranscript.replaceAll(
+                      "red_circle_1",
+                      `red_circle_${helperPrompts.indexOf(launch.prompt) + 1}`,
+                    ),
+                    { prompt: launch.prompt, childPrefix: `${nativeTaskId}:`, finalize },
+                  )
+                : [],
+            })),
+          ),
+      },
+      runtime: {
+        onPrompt: Effect.fn("helperPicture.onPrompt")(function* (_p, _o, ctrl) {
+          prompts += 1;
+          if (prompts > 1) {
+            yield* ctrl.emitSessionUpdate(u.msg("Anything else?"));
+            return END_TURN;
+          }
+          for (const Prompt of helperPrompts) {
+            yield* ctrl.emitSessionUpdate(
+              u.tc(`call_${Prompt}`, "Run invoke_subagent", "other", "completed", {
+                TypeName: "image-generator",
+                Role: "Image Generator",
+                Prompt,
+              }),
+            );
+          }
+          yield* ctrl.emitSessionUpdate(u.msg(helperReply));
+          return END_TURN;
+        }),
+      },
+    });
+  };
+
+  it.effect("adds the picture of a helper agent to the reply that ends the turn", () =>
+    Effect.gen(function* () {
+      const agy = yield* openImageHelper(() => Effect.succeed(true));
+      const { turn } = yield* agy.thread.turn("draw a red circle");
+      const row = agy.harness.turnItems().find((item) => item.title === "Generate image");
+      assert.equal(row?.threadId, agy.harness.subagents().at(-1)?.childThreadId);
+      assert.deepEqual(row?.type === "dynamic_tool" ? row.output : undefined, {
+        status: "completed",
+        savedPath: GENERATED_IMAGE_PATH,
+      });
+      assert.deepEqual(
+        agy.harness
+          .turnItems(turn)
+          .flatMap((item) =>
+            item.type === "assistant_message" && item.threadId === agy.threadId ? [item.text] : [],
+          ),
+        [helperReplyWithPicture],
+      );
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("holds the run until each helper agent of the turn is read", () =>
+    Effect.gen(function* () {
+      const second = `${IMAGE_GENERATOR_PROMPT} Use blue.`;
+      const secondIsWritten = yield* Deferred.make<boolean>();
+      let turnEnded = false;
+      const agy = yield* openImageHelper(
+        (prompt) =>
+          Effect.suspend(() =>
+            turnEnded && prompt === second
+              ? Deferred.await(secondIsWritten)
+              : Effect.succeed(turnEnded),
+          ),
+        [IMAGE_GENERATOR_PROMPT, second],
+      );
+      yield* agy.thread.turn("draw two circles");
+      turnEnded = true;
+      const replyWith = (path: string) =>
+        agy.harness.awaitEventOf(
+          "turn_item.updated",
+          ({ turnItem }) =>
+            turnItem.type === "assistant_message" && turnItem.text.includes(`![](<${path}>)`),
+        );
+      yield* TestClock.adjust("500 millis");
+      yield* replyWith(GENERATED_IMAGE_PATH);
+      yield* Deferred.succeed(secondIsWritten, true);
+      yield* replyWith(GENERATED_IMAGE_PATH.replace("red_circle_1", "red_circle_2"));
+      yield* agy.harness.awaitEventOf("background_work.updated", (event) => !event.pending);
+      const pictures = agy.harness
+        .events()
+        .map((event) =>
+          event.type === "background_work.updated"
+            ? event.pending
+            : event.type === "turn_item.updated" && event.turnItem.title === "Generate image"
+              ? "picture"
+              : null,
+        );
+      assert.ok(pictures.indexOf(false) > pictures.lastIndexOf("picture"));
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("lets the run go when the agent exits before the late read of a helper agent", () =>
+    Effect.gen(function* () {
+      const agy = yield* openImageHelper(() => Effect.succeed(false));
+      yield* agy.thread.turn("draw a red circle");
+      const workUpdates = () =>
+        agy.harness.eventsOf("background_work.updated").map((event) => event.pending);
+      assert.deepEqual(workUpdates(), [true]);
+      yield* agy.controller().terminate(acpTransportError("agent exited"));
+      yield* agy.harness.awaitEventOf("background_work.updated", (event) => !event.pending);
+      assert.deepEqual(workUpdates(), [true, false]);
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect.each([
+    { when: "its turn", laterReplies: [] },
+    { when: "a later turn", laterReplies: ["Anything else?"] },
+  ])("stores what a helper agent did when it is read after $when ends", ({ laterReplies }) =>
+    Effect.gen(function* () {
+      let written = false;
+      const agy = yield* openImageHelper(() => Effect.sync(() => written));
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = ThreadId.make("thread-late-helper");
+        const stored = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
+          orchestrator.streamDomainEvents.pipe(
+            Stream.filter(matches),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+        const storedReply = (text: string) =>
+          stored(
+            (event) =>
+              event.type === "turn-item.updated" &&
+              event.payload.type === "assistant_message" &&
+              event.payload.text === text,
+          );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create"),
+          threadId,
+          projectId: ProjectId.make("project-late-helper"),
+          title: "Late helper",
+          modelSelection: agy.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        for (const [index, id] of ["draw", ...laterReplies].entries()) {
+          const completed = yield* stored(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.ordinal === index + 1 &&
+              event.payload.status === "completed",
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId,
+            messageId: MessageId.make(id),
+            text: id,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(completed);
+          yield* worker.drain();
+        }
+
+        written = true;
+        const reads = yield* Effect.all([
+          storedReply(helperReplyWithPicture),
+          storedReply("Generated the image and sent the file path to the parent agent."),
+        ]);
+        yield* TestClock.adjust("500 millis");
+        yield* Fiber.joinAll(reads);
+
+        const parent = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          parent.messages.flatMap((message) =>
+            message.role === "assistant" ? [message.text] : [],
+          ),
+          [helperReplyWithPicture, ...laterReplies],
+        );
+        const childThreadId = parent.subagents[0]?.childThreadId;
+        assert.ok(childThreadId);
+        const child = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.deepEqual(
+          child.turnItems.flatMap((item) => (item.type === "dynamic_tool" ? [item.title] : [])),
+          ["Generate image", "send_message"],
+        );
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "late-helper" },
+            ProviderAdapterRegistry.layerSingle(agy.adapter),
+            { runEffectWorker: false },
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layerSession)),
+  );
+});
+
 describe("AntigravityAdapter html_render pages", () => {
   it.effect("shows the page html_render published when the agent reports only a summary", () =>
     Effect.gen(function* () {
@@ -1710,6 +2042,19 @@ describe("AntigravityAdapter html_render pages", () => {
               );
               yield* upd("snapshot", "completed");
 
+              yield* upd(
+                "drawn",
+                "completed",
+                { imageName: "logo", imagePath: "/workspace/brain/logo.png" },
+                {
+                  content: [
+                    {
+                      type: "content",
+                      content: { type: "image", mimeType: "image/png", data: largeShot },
+                    },
+                  ],
+                },
+              );
               for (const tabId of ["tab-1", "tab-2", "tab-3"]) {
                 yield* start(`large-${tabId}`, "preview_snapshot", { tabId });
                 yield* mcpSessions.recordToolResult(
@@ -1718,7 +2063,14 @@ describe("AntigravityAdapter html_render pages", () => {
                   { tabId },
                   { content: [{ type: "image", mimeType: "image/png", data: largeShot }] },
                 );
-                yield* upd(`large-${tabId}`, "completed");
+                yield* upd(`large-${tabId}`, "completed", undefined, {
+                  content: [
+                    {
+                      type: "content",
+                      content: { type: "image", mimeType: "image/png", data: largeShot },
+                    },
+                  ],
+                });
               }
               yield* start("send-unfinished", "send_to_user", { message: unfinishedText });
               yield* recordSend(unfinishedText);
@@ -2844,6 +3196,11 @@ describe("AntigravityAdapter work after the prompt ends", () => {
         );
         yield* TestClock.adjust("5 seconds");
         assert.isFalse(yield* runKeepsIngesting);
+        const events = agy.harness.events();
+        assert.isAbove(
+          events.findIndex((e) => e.type === "background_work.updated" && !e.pending),
+          events.lastIndexOf(assistant),
+        );
       }).pipe(Effect.provide(layerSession)),
   );
 
