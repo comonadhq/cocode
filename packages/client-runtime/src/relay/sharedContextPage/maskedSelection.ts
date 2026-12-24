@@ -10,7 +10,8 @@ const lettersOf = (text: string): Letters => {
 
 const notRendered =
   /!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)|\]\([^)\n]{0,2000}\)|&#?\w{1,32};|^[ \t]*\d{1,9}[.)][ \t]/gm;
-const htmlOrReference = /<\/?[a-z][^>\n]{0,500}>|\]\[[^\]\n]{0,200}\]/gi;
+const htmlOrReference =
+  /<(?![a-z][a-z0-9+.-]*:|[^\s>]+@)\/?[a-z][^>\n]{0,500}>|\]\[[^\]\n]{0,200}\]/gi;
 const blanked = (markup: string) => " ".repeat(markup.length);
 const stars = (hidden: string) => "*".repeat(hidden.length);
 
@@ -74,27 +75,50 @@ const hideWhereFound = (
 const plainText = (word: string) =>
   word.replace(/&#?\w{1,32};/g, "").replace(/[^\p{L}\p{N}]/gu, "");
 
+const isLetterOrDigit = (character: string | undefined) =>
+  character !== undefined && /[\p{L}\p{N}]/u.test(character);
+const hideWholePart = (word: string, hidden: string): string =>
+  occurrences(word, hidden)
+    .filter((at) => !isLetterOrDigit(word[at - 1]) && !isLetterOrDigit(word[at + hidden.length]))
+    .reduce(
+      (shown, at) => shown.slice(0, at) + stars(hidden) + shown.slice(at + hidden.length),
+      word,
+    );
+
 const hideKnownWords = (text: string, masked: string, selected: string, cut: CutWords): string => {
   const hiddenWords = Array.from(masked.matchAll(/\*+/g), ({ 0: mask, index }) =>
     text.slice(index, index + mask.length).split(/\s+/),
   )
     .flat()
-    .map(plainText)
-    .filter((hidden) => hidden !== "");
+    .filter((hidden) => plainText(hidden) !== "");
+  const hiddenPlainWords = hiddenWords.map(plainText);
+  const isHidden = (part: string, startsInside: boolean, endsInside: boolean) => {
+    const plain = plainText(part);
+    const isLong = plain.length >= 8 && /\d/.test(plain);
+    return (
+      plain !== "" &&
+      hiddenPlainWords.some(
+        (hidden) =>
+          plain === hidden ||
+          (isLong || (startsInside && endsInside)
+            ? hidden.includes(plain)
+            : (startsInside && hidden.endsWith(plain)) || (endsInside && hidden.startsWith(plain))),
+      )
+    );
+  };
   return selected.replace(/\S+/g, (word, offset: number) => {
-    const plain = plainText(word);
-    if (plain === "") return word;
     const startsInside = cut.canStartInside && offset === 0;
     const endsInside = cut.canEndInside && offset + word.length === selected.length;
-    const isLong = plain.length >= 8 && /\d/.test(plain);
-    const isHidden = hiddenWords.some(
-      (hidden) =>
-        plain === hidden ||
-        (isLong || (startsInside && endsInside)
-          ? hidden.includes(plain)
-          : (startsInside && hidden.endsWith(plain)) || (endsInside && hidden.startsWith(plain))),
-    );
-    return isHidden ? word.replace(/[^"'(].*?(?=[,.;:)"']*$)/, stars) : word;
+    if (isHidden(word, startsInside, endsInside)) {
+      return word.replace(/[^"'(].*?(?=[,.;:)"']*$)/, stars);
+    }
+    return hiddenWords
+      .reduce(hideWholePart, word)
+      .replace(/[^=:,;"'(){}<>]+/g, (part, at: number) =>
+        isHidden(part, startsInside && at === 0, endsInside && at + part.length === word.length)
+          ? stars(part)
+          : part,
+      );
   });
 };
 

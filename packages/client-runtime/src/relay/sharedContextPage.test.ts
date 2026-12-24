@@ -4543,6 +4543,21 @@ describe("project memory in a thread", () => {
       "password: hunter2 in it",
       "password: ******* in it",
     ],
+    [
+      "Set password=hunter2,next and press <kbd>Enter</kbd> at <https://example.test/a>.",
+      "word=hunter2,next and press Enter at https://example.test/a.",
+      "word=*******,next and press Enter at https://example.test/a.",
+    ],
+    [
+      'Set {"password":"hunter2"} and press <kbd>Enter</kbd> at <https://example.test/a>.',
+      'word":"hunter2"} and press Enter at https://example.test/a.',
+      'word":"*******"} and press Enter at https://example.test/a.',
+    ],
+    [
+      "Set password=zebra\\_lion8,next and press <kbd>Enter</kbd> at [a guide][ref] 1&amp;2.",
+      "word=zebra_lion8,next and press the Enter key",
+      "word=***********,next and press the Enter key",
+    ],
   ])(
     "hides the credential of %s in a selection that starts inside it [control:sc-memory-cut-selection]",
     (text, selection, expected) => {
