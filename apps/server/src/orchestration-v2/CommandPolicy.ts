@@ -170,15 +170,14 @@ export function isActiveRun(run: OrchestrationV2Run): boolean {
   );
 }
 
-const takesPrompts = ({
-  archivedAt,
+export const tookItsLastPrompt = ({
   deletedAt,
   handoff,
 }: OrchestrationV2ThreadProjection["thread"]) =>
-  archivedAt === null &&
-  deletedAt === null &&
-  handoff?.state !== "departing" &&
-  handoff?.state !== "departed";
+  deletedAt !== null || handoff?.state === "departed";
+
+const takesPrompts = (thread: OrchestrationV2ThreadProjection["thread"]) =>
+  !tookItsLastPrompt(thread) && thread.archivedAt === null && thread.handoff?.state !== "departing";
 
 export function stoppedRunToContinue({
   runs,

@@ -49,7 +49,7 @@ import {
   NAMES_UNLISTED_FILE,
   sharedStart,
 } from "./attachmentCount.ts";
-import { stoppedPreparation, stoppedRunToContinue } from "./CommandPolicy.ts";
+import { stoppedPreparation, stoppedRunToContinue, tookItsLastPrompt } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -289,7 +289,8 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
   );
   if (changed.length === 0) return new Set<string>();
   const projections = yield* ProjectionStoreV2;
-  const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+  const { thread, runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+  if (tookItsLastPrompt(thread)) return new Set<string>();
   const latest = latestExecutedRun(runs);
   const ownRuns = runs.filter((run) => changed.some(({ runId }) => runId === run.id));
   const promptRecords = yield* projections.getThreadRecords(

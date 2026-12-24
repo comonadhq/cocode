@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   ContextHandoffId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -25,6 +26,7 @@ import {
 } from "@cocode/contracts/composerContext";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
@@ -897,6 +899,10 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
     { prompt: "never prepared", later: "completed", text: "", result: "refused", accepts: "retry" },
     { prompt: "refused by the provider", text: "/logout", result: "done" },
     { prompt: "dropped by a stop", text: "/logout", result: "refused", accepts: "Continue" },
+    { prompt: "never prepared", blockedBy: "a move", text: "/logout", result: "done" },
+    { prompt: "never prepared", blockedBy: "a delete", text: "/logout", result: "done" },
+    { prompt: "an unread steer", blockedBy: "a delete", text: "", result: "done" },
+    { prompt: "dropped by a stop", blockedBy: "a move", text: "", result: "done" },
     {
       prompt: "dropped by a stop",
       blockedBy: "an archive",
@@ -924,7 +930,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   ] as const satisfies ReadonlyArray<{
     readonly prompt: keyof typeof promptStatus;
     readonly later?: keyof typeof laterStatus;
-    readonly blockedBy?: "an archive" | "a pending request";
+    readonly blockedBy?: "an archive" | "a pending request" | "a move" | "a delete";
     readonly text: string;
     readonly result: "refused" | "done";
     readonly accepts?: "Continue" | "retry";
@@ -981,14 +987,36 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
               attemptEvent(next, { startedAt: null }),
             ]),
       );
-      const archive = (archivedAt: DateTime.Utc | null): OrchestrationV2DomainEvent => ({
-        ...threadCreatedEvent(
-          `event:${threadId}:archived:${archivedAt !== null}`,
-          makeThread(threadId, start, { archivedAt }),
-        ),
-        type: archivedAt === null ? "thread.unarchived" : "thread.archived",
+      const becomes = (
+        type:
+          | "thread.archived"
+          | "thread.unarchived"
+          | "thread.deleted"
+          | "thread.metadata-updated",
+        fields: Partial<OrchestrationV2AppThread> = {},
+      ): OrchestrationV2DomainEvent => ({
+        ...threadCreatedEvent(`event:${threadId}:${type}`, makeThread(threadId, start, fields)),
+        type,
       });
-      if (blockedBy === "an archive") yield* thread.write(archive(start));
+      if (blockedBy === "an archive") {
+        yield* thread.write(becomes("thread.archived", { archivedAt: start }));
+      }
+      if (blockedBy === "a delete") {
+        yield* thread.write(becomes("thread.deleted", { deletedAt: start }));
+      }
+      if (blockedBy === "a move") {
+        yield* thread.write(
+          becomes("thread.metadata-updated", {
+            handoff: {
+              state: "departed",
+              handoffId: "handoff",
+              environmentId: EnvironmentId.make("studio"),
+              label: "Studio",
+              threadId,
+            },
+          }),
+        );
+      }
       if (blockedBy === "a pending request") {
         yield* thread.write(questionEvent(threadId, "pending"));
       }
@@ -1008,8 +1036,9 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         [result === "refused" ? [last] : [], ...(later === undefined ? [] : [[]])],
       );
       if (run.status !== "failed" && run.status !== "interrupted") return;
+      if (blockedBy === "a move" || blockedBy === "a delete") return;
 
-      if (blockedBy === "an archive") yield* thread.write(archive(null));
+      if (blockedBy === "an archive") yield* thread.write(becomes("thread.unarchived"));
       if (blockedBy === "a pending request") {
         yield* thread.write(questionEvent(threadId, "resolved"));
       }
