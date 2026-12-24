@@ -890,7 +890,7 @@ it.effect("output from before a compaction shrinks two days later, once", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("a record's attachment count follows each write, and its previews go when it falls", () =>
+it.effect("[control:attachments-stored-count] count and previews follow each write", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;

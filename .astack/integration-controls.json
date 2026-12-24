@@ -2352,6 +2352,11 @@
       "control": "release-cli-executable",
       "kind": "regression",
       "reason": "ADR 0016 governs it through the release build input controls matrix."
+    },
+    {
+      "control": "attachments-stored-count",
+      "kind": "shared",
+      "reason": "Tracked in .astack/thread-attachments-controls.json."
     }
   ]
 }

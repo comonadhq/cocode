@@ -335,7 +335,7 @@ describe.each(sources)("attachments of a %s", (_name, records) => {
   const options = { arbitrary: { runs: RUNS, size: 12 } };
 
   it.prop(
-    "a removal leaves exactly the other attachments",
+    "[control:attachments-count-law] a removal leaves exactly the other attachments",
     { record: records, picks: chosen },
     ({ record, picks }) => {
       const keys = choose(record, picks);
