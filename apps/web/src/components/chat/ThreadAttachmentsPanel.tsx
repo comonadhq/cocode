@@ -335,6 +335,13 @@ function AttachmentList(props: {
     if (!next.delete(entry.key)) next.add(entry.key);
     setSelectedKeys(next);
   };
+  const deselect = (finished: ReadonlyArray<ThreadAttachmentEntry>) => {
+    const keys = new Set<string>(finished.map((entry) => entry.key));
+    setSelectedKeys((current) => {
+      const left = [...(current ?? [])].filter((key) => !keys.has(key));
+      return left.length === 0 ? null : new Set(left);
+    });
+  };
   const open = (entry: ThreadAttachmentEntry) => {
     if (entry.kind === "image" || entry.kind === "video") {
       const media = entries.filter((other) => other.kind === "image" || other.kind === "video");
@@ -379,16 +386,14 @@ function AttachmentList(props: {
     setPending("delete");
     const deleted = await deleteAttachments(environmentId, chosen);
     setPending(null);
-    if (deleted.length === chosen.length) setSelectedKeys(null);
+    deselect(deleted);
   };
   const addToChat = async () => {
     if (!canAdd || pending !== null || selected.length === 0) return;
     setPending("add");
     const result = await onAddToChat(selected);
     setPending(null);
-    if (result === null) return;
-    const left = [...result.didNotFit, ...result.failed];
-    setSelectedKeys(left.length === 0 ? null : new Set(left.map((entry) => entry.key)));
+    if (result !== null) deselect(result.added);
   };
 
   const leaveSelectMode = (event: KeyboardEvent<HTMLDivElement>) => {

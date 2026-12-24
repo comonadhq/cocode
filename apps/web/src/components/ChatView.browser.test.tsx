@@ -1838,7 +1838,11 @@ describe("Attachments panel", () => {
     await vi.waitFor(() => expect(stops()).toHaveLength(1));
   });
 
-  function answerDeletes(server: Server, inUse: ReadonlySet<string>) {
+  function answerDeletes(
+    server: Server,
+    inUse: ReadonlySet<string>,
+    answered: Promise<void> = Promise.resolve(),
+  ) {
     const removals: Array<
       Pick<ThreadAttachmentEntry, "threadId"> & { readonly keys: ReadonlyArray<string> }
     > = [];
@@ -1861,7 +1865,7 @@ describe("Attachments panel", () => {
         server.entries = server.entries.filter(
           (entry) => !command.keys.some((key) => key === entry.key),
         );
-        return Effect.succeed({ sequence: 2 });
+        return Effect.promise(() => answered).pipe(Effect.as({ sequence: 2 }));
       },
     );
     return { removals, [Symbol.dispose]: () => answer[Symbol.dispose]() };
@@ -2035,6 +2039,42 @@ describe("Attachments panel", () => {
     await expect.element(page.getByText("1 added. 2 did not fit in one message.")).toBeVisible();
     await expect.element(page.getByText("2 selected")).toBeVisible();
     expect(draftOf(thread)?.files).toHaveLength(100);
+  });
+
+  it("keeps the files that a person selects while an action runs", async () => {
+    const thread = threadWithHistory("attachments-meanwhile", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    const loaded = Promise.withResolvers<void>();
+    using _files = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+      Effect.promise(() => loaded.promise).pipe(
+        Effect.as({ relativeUrl: "data:text/plain,hello", expiresAt: URL_EXPIRES_AT }),
+      ),
+    );
+    const deleted = Promise.withResolvers<void>();
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("first"));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await expect.element(page.getByRole("button", { name: "Adding…" })).toBeVisible();
+    await userEvent.click(tile("second"));
+    loaded.resolve();
+    await expect.element(page.getByText("1 added.")).toBeVisible();
+    await expect.element(tile("first")).toHaveAttribute("aria-selected", "false");
+    await expect.element(tile("second")).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await userEvent.click(tile("third"));
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    deleted.resolve();
+    await expect.element(tile("second")).not.toBeInTheDocument();
+    await expect.element(tile("third")).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await expect.element(page.getByText("2 attachments from you")).toBeVisible();
   });
 
   it("says what a session cannot do, and hides the actions that it has no permission for", async () => {
