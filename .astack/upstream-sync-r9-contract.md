@@ -11,3 +11,5 @@ The bodies of installed migrations 1 to 174 stay as they are, and upstream opera
 A host asks to join at most five times a day from one network. The relay applies one activity publish for each proof, and it reads a cached tunnel token only for the tunnel that it was sealed for. [criterion:R9-RELAY]
 
 Shared context delivery, permissions, device approval and managed policy keep their fork behavior on the server and in each client. [criterion:R9-FORK-CONTRACTS]
+
+Each of the 21 device eval cases is built in its own test under the standard time limit. [criterion:R9-EVAL-DEVICE-CASES]
