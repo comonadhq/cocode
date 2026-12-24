@@ -551,7 +551,7 @@ it("keeps the last check of one account when a refresh gets no answer", async ()
   expect(page.text()).toContain("Old nameLinked Oct 2, 2026Unknown");
 });
 
-const NOT_REGISTERED = "This iPhone is not registered for notifications.";
+const NOT_REGISTERED = "This device is not registered for notifications.";
 
 it("lists this phone after Register again, although its status does not change", async () => {
   await using page = await profilePage();
@@ -563,7 +563,7 @@ it("lists this phone after Register again, although its status does not change",
     return "accepted";
   });
   await page.press("Register again");
-  expect(page.text()).toContain("Sam's iPhone");
+  expect(page.text()).toMatch(/Sam's iPhone[^]*Updated Dec 21, 2026This device/);
   expect(page.text()).not.toContain(NOT_REGISTERED);
   expect(page.count(PHONES)).toBe(2);
 });
@@ -572,14 +572,14 @@ it("keeps Register again and says that it failed, although the status stays regi
   await using page = await profilePage();
   page.register.mockResolvedValue("refused");
   await page.press("Register again");
-  expect(page.text()).toContain("CoCode could not register this iPhone.");
+  expect(page.text()).toContain("CoCode could not register this device for notifications.");
   await page.press("Register again");
   expect(page.register).toHaveBeenCalledTimes(2);
 });
 
 it("lists this phone when its first registration ends after the list loaded", async () => {
   await using page = await profilePage({ status: "pending" });
-  expect(page.text()).toContain("Registering this iPhone");
+  expect(page.text()).toContain("Registering this device for notifications");
 
   page.phones.push(phoneRecord(await loadOrCreateAgentAwarenessDeviceId()));
   await page.changeStatus("registered");
