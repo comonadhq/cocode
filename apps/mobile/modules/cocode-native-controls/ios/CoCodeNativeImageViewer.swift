@@ -65,7 +65,7 @@ final class CoCodeNativeImageViewer: NSObject {
     viewer.sourceView = { [weak self] index in self?.sourceView(index) }
     viewer.fileForPage = { [weak self] index in self?.file(at: index) }
     viewer.onRetry = { [weak self] index in self?.retry(index) }
-    viewer.onDismissed = { [weak self] in self?.finish() }
+    viewer.onDismissed = { [weak self] in self?.finishAfterDelivery() }
     viewer.onPageChange = { [weak self] in self?.loadNearPages() }
     viewer.supportsMarkup = { [weak self] index in self?.supportsMarkup.contains(index) == true }
     viewer.onMarkUp = { [weak self] index in self?.markUp(index) }
@@ -237,6 +237,15 @@ final class CoCodeNativeImageViewer: NSObject {
     }
     decodes[index] = task
     decodeQueue = task
+  }
+
+  /// JavaScript stops listening at the finish, so a marked copy that is on its way goes first.
+  private func finishAfterDelivery() {
+    guard let delivery = markup?.delivery else { finish(); return }
+    Task { @MainActor [self] in
+      await delivery.value
+      finish()
+    }
   }
 
   private func finish() {

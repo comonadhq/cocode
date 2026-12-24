@@ -4,19 +4,18 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct CoCodeMarkedImage: Equatable {
-  let file: URL
+  private(set) var file: URL
   let name: String
   let mimeType: String
-  let sizeBytes: Int
+  private(set) var sizeBytes: Int
 
   init?(movingCopyFrom url: URL, title: String) {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
       let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
       let mimeType = type.preferredMIMEType, let fileExtension = type.preferredFilenameExtension,
-      let sizeBytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+      let sizeBytes = Self.sizeBytes(of: url)
     else { return nil }
-    let kept = FileManager.default.temporaryDirectory
-      .appendingPathComponent("cocode-marked-\(UUID().uuidString)").appendingPathExtension(fileExtension)
+    let kept = Self.temporaryFile(fileExtension)
     guard (try? FileManager.default.moveItem(at: url, to: kept)) != nil else { return nil }
     file = kept
     name = "\((title as NSString).deletingPathExtension).\(fileExtension)"
@@ -25,6 +24,43 @@ struct CoCodeMarkedImage: Equatable {
   }
 
   static func remove(_ file: URL) { try? FileManager.default.removeItem(at: file) }
+
+  func withoutEditingModel() -> CoCodeMarkedImage {
+    let light = Self.temporaryFile(file.pathExtension)
+    guard Self.write(file, withoutEditingModelTo: light), let sizeBytes = Self.sizeBytes(of: light) else {
+      Self.remove(light)
+      return self
+    }
+    Self.remove(file)
+    var copy = self
+    copy.file = light
+    copy.sizeBytes = sizeBytes
+    return copy
+  }
+
+  // Quick Look hides its editing model in the metadata, and ImageIO can drop it from a PNG only with a new encode.
+  private static func write(_ file: URL, withoutEditingModelTo light: URL) -> Bool {
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let type = CGImageSourceGetType(source),
+      let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil).flatMap(CGImageMetadataCreateMutableCopy),
+      CGImageMetadataRemoveTagWithPath(metadata, nil, "apple_ppk:enc_model" as CFString),
+      let destination = CGImageDestinationCreateWithURL(light as CFURL, type, 1, nil)
+    else { return false }
+    guard UTType(type as String) == .png else {
+      let options = [kCGImageDestinationMetadata: metadata, kCGImageDestinationMergeMetadata: false] as CFDictionary
+      return CGImageDestinationCopyImageSource(destination, source, options, nil)
+    }
+    CGImageDestinationAddImageFromSource(destination, source, 0, [kCGImageMetadataShouldExcludeXMP: true] as CFDictionary)
+    return CGImageDestinationFinalize(destination)
+  }
+
+  private static func temporaryFile(_ fileExtension: String) -> URL {
+    FileManager.default.temporaryDirectory
+      .appendingPathComponent("cocode-marked-\(UUID().uuidString)").appendingPathExtension(fileExtension)
+  }
+
+  private static func sizeBytes(of file: URL) -> Int? {
+    try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+  }
 }
 
 private final class CoCodeImageMarkupNavigation: UINavigationController {
@@ -67,6 +103,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   private let title: String
   private let onMarkedUp: (CoCodeMarkedImage) -> Void
   private var stage = Stage.open
+  private(set) var delivery: Task<Void, Never>?
 
   init(file: URL, title: String, onMarkedUp: @escaping (CoCodeMarkedImage) -> Void) {
     item.previewItemURL = file
@@ -112,11 +149,15 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   func cancel() {
     if case .saved(let copy) = stage { CoCodeMarkedImage.remove(copy.file) }
     stage = .ended
+    delivery?.cancel()
   }
 
   private func deliver(_ copy: CoCodeMarkedImage) {
     stage = .ended
-    onMarkedUp(copy)
+    delivery = Task { @MainActor [onMarkedUp] in
+      let light = await Task.detached(priority: .userInitiated) { copy.withoutEditingModel() }.value
+      if Task.isCancelled { CoCodeMarkedImage.remove(light.file) } else { onMarkedUp(light) }
+    }
   }
 
   func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }

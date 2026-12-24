@@ -41,10 +41,14 @@ final class ViewerProbe {
   let sources = CoCodePresentationSources()
   var actions: [String] = []
   var closed = false
+  private var waiter: CheckedContinuation<Void, Never>?
   private(set) lazy var viewer = CoCodeNativeImageViewer(
     identifier: "test", sources: sources, sourceIdentifiers: Array(repeating: "", count: pictures),
     actions: labels, onAction: { [weak self] index, action in self?.actions.append("\(action) \(index)") },
-    onFinish: { [weak self] in self?.closed = true }, completion: { _ in })
+    onFinish: { [weak self] in
+      self?.closed = true
+      self?.waiter?.resume()
+    }, completion: { _ in })
   private let pictures: Int
   private let labels: CoCodeImageViewerActionLabels?
 
@@ -54,6 +58,11 @@ final class ViewerProbe {
     viewer.present(
       urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)\(links)") },
       titles: (0..<pictures).map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
+  }
+
+  @MainActor
+  func finished() async {
+    if !closed { await withCheckedContinuation { waiter = $0 } }
   }
 }
 
@@ -71,6 +80,11 @@ extension CoCodeNativeImageViewer {
   }
 
   func turn(to position: Int) { screen.turn(to: position) }
+
+  func saveDrawing(_ file: URL) {
+    markup?.previewController(QLPreviewController(), didSaveEditedCopyOf: FilePreviewItem(), at: file)
+    markup?.didClose()
+  }
 }
 
 extension CoCodeImageViewerController {
@@ -289,7 +303,7 @@ func temporaryFiles(_ prefix: String) -> Set<String> {
 func bytes(of file: URL) -> Data? { FileManager.default.contents(atPath: file.path) }
 
 @MainActor
-func givesTheCopyOfTheFirstSaveOnce() {
+func givesTheCopyOfTheFirstSaveOnce() async {
   let twice = MarkupProbe()
   let originalBytes = bytes(of: twice.original)
   check(twice.markup.previewController(twice.quickLook, editingModeFor: FilePreviewItem()), .createCopy,
@@ -303,6 +317,7 @@ func givesTheCopyOfTheFirstSaveOnce() {
   twice.save(second)
   check(twice.closes, 1, "a second save does not close the screen below Quick Look")
   twice.markup.didClose()
+  await twice.markup.delivery?.value
   check(twice.copyBytes, [firstBytes], "two saves give the first copy, once")
   check(twice.copies.map(\.name), ["Sign in.jpeg"], "the name follows the type of the bytes")
   check(twice.copies.map(\.mimeType), ["image/jpeg"], "the type comes from the bytes and not from the name")
@@ -312,7 +327,7 @@ func givesTheCopyOfTheFirstSaveOnce() {
 
   let untouched = MarkupProbe()
   untouched.markup.didClose()
-  check(untouched.copies, [], "no drawing gives no copy")
+  check(untouched.markup.delivery == nil, true, "no drawing gives no copy")
 
   let late = MarkupProbe()
   let lateFile = pictureFile("late.png", type: .png, color: .green)
@@ -321,6 +336,7 @@ func givesTheCopyOfTheFirstSaveOnce() {
   late.save(lateFile)
   let again = pictureFile("again.png", type: .png, color: .green)
   late.save(again)
+  await late.markup.delivery?.value
   check(late.copyBytes, [lateBytes], "a save that comes after the close still gives one copy")
   check(bytes(of: again), nil, "a save after the copy left does not stay")
 
@@ -334,31 +350,93 @@ func givesTheCopyOfTheFirstSaveOnce() {
     guard FileManager.default.createFile(atPath: written.path, contents: firstBytes) else { fatalError("No disk") }
     unfinished.save(written)
     unfinished.markup.didClose()
+    await unfinished.markup.delivery?.value
     check(unfinished.copyBytes, [firstBytes], "the written file gives one copy")
   }
 
-  let cancelled = MarkupProbe()
-  let copiesBefore = temporaryFiles("cocode-marked-")
-  let lost = pictureFile("lost.png", type: .png)
-  let lostLate = pictureFile("late.png", type: .png)
-  cancelled.save(lost)
-  cancelled.markup.cancel()
-  cancelled.markup.didClose()
-  cancelled.save(lostLate)
-  check(cancelled.copies, [], "a viewer that JavaScript closed gives no copy")
-  check([lost, lostLate].map(bytes(of:)), [nil, nil], "a viewer that JavaScript closed keeps no save")
-  check(temporaryFiles("cocode-marked-").subtracting(copiesBefore), [], "a viewer that JavaScript closed keeps no copy")
+  for closesFirst in [true, false] {
+    let cancelled = MarkupProbe()
+    let copiesBefore = temporaryFiles("cocode-marked-")
+    let lost = pictureFile("lost.png", type: .png)
+    let lostLate = pictureFile("late.png", type: .png)
+    cancelled.save(lost)
+    if closesFirst { cancelled.markup.didClose() }
+    cancelled.markup.cancel()
+    cancelled.markup.didClose()
+    cancelled.save(lostLate)
+    await cancelled.markup.delivery?.value
+    check(cancelled.copies, [], "a viewer that JavaScript closed gives no copy")
+    check([lost, lostLate].map(bytes(of:)), [nil, nil], "a viewer that JavaScript closed keeps no save")
+    check(temporaryFiles("cocode-marked-").subtracting(copiesBefore), [], "a viewer that JavaScript closed keeps no copy")
+  }
+}
+
+func pictureWithEditingModel(_ name: String, type: UTType) -> URL {
+  let plain = pictureFile(name, type: type)
+  let marked = plain.deletingLastPathComponent().appendingPathComponent("marked-\(name)")
+  let model = String((0..<20_000).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" }) as CFString
+  let metadata = CGImageMetadataCreateMutable()
+  guard let source = CGImageSourceCreateWithURL(plain as CFURL, nil),
+    let bitmap = CGImageSourceCreateImageAtIndex(source, 0, nil),
+    CGImageMetadataRegisterNamespaceForPrefix(
+      metadata, "http://ns.apple.com/PaperKit/1.0/" as CFString, "apple_ppk" as CFString, nil),
+    CGImageMetadataSetValueWithPath(metadata, nil, "apple_ppk:enc_model" as CFString, model),
+    let destination = CGImageDestinationCreateWithURL(marked as CFURL, type.identifier as CFString, 1, nil)
+  else { fatalError("Could not mark \(name)") }
+  CGImageDestinationAddImageAndMetadata(destination, bitmap, metadata, nil)
+  guard CGImageDestinationFinalize(destination) else { fatalError("Could not write \(name)") }
+  return marked
+}
+
+func pixels(of file: URL) -> Data? {
+  CGImageSourceCreateWithURL(file as CFURL, nil)
+    .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }?.dataProvider?.data as Data?
+}
+
+func holdsEditingModel(_ file: URL) -> Bool? { bytes(of: file)?.range(of: Data("enc_model".utf8)) != nil }
+
+@MainActor
+func leavesTheEditingModelOut() async {
+  for type in [UTType.png, .jpeg, .heic] {
+    let probe = MarkupProbe()
+    let saved = pictureWithEditingModel("a.\(type.preferredFilenameExtension ?? "")", type: type)
+    let savedPixels = pixels(of: saved)
+    check(holdsEditingModel(saved), true, "the saved \(type) holds an editing model")
+    probe.save(saved)
+    probe.markup.didClose()
+    await probe.markup.delivery?.value
+    guard let copy = probe.copies.first else { check(probe.copies.count, 1, "a \(type) gives one copy"); return }
+    check(holdsEditingModel(copy.file), false, "the copy of a \(type) holds no editing model")
+    check(pixels(of: copy.file), savedPixels, "the copy of a \(type) has the same pixels")
+    check(copy.sizeBytes, bytes(of: copy.file)?.count, "the size of a \(type) is the size of the copy")
+  }
+}
+
+@MainActor
+func deliversADrawingBeforeTheViewerFinishes() async {
+  let probe = ViewerProbe(pictures: 3, at: 1, actions: allActions)
+  await probe.viewer.settle()
+  probe.viewer.screen.press("Draw")
+  probe.viewer.saveDrawing(pictureWithEditingModel("drawn.png", type: .png))
+  probe.viewer.screen.onDismissed()
+  check(probe.actions, [], "the copy is still on its way when the viewer closes")
+  check(probe.closed, false, "the viewer waits for the copy")
+  await probe.finished()
+  check(probe.actions.count, 1, "the viewer gives the copy before it finishes")
+  check(probe.closed, true, "the viewer finishes after the copy")
 }
 
 @MainActor
 func runTests() async {
   URLProtocol.registerClass(OriginalServer.self)
   marksUpOnlyProvenTypes()
-  givesTheCopyOfTheFirstSaveOnce()
+  await givesTheCopyOfTheFirstSaveOnce()
+  await leavesTheEditingModelOut()
   await opensOnlyNearOriginals()
   await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()
   await offersOnlyTheGivenActions()
+  await deliversADrawingBeforeTheViewerFinishes()
 }
 
 Task { @MainActor in
