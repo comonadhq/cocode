@@ -69,7 +69,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import { pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
+import { blackOneBitPng, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
 import * as FeatureFlags from "@cocode/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
@@ -404,9 +404,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     withAssetRoute((get) =>
       Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
-        const tooLarge = Uint8Array.from(screenshotPng);
-        new DataView(tooLarge.buffer).setUint32(16, 6_001);
-        new DataView(tooLarge.buffer).setUint32(20, 4_000);
+        const tooLarge = Uint8Array.from(blackOneBitPng(6_001, 4_000));
         const item = toolImage("tool-too-large", tooLarge);
         yield* eventSink.write({ events: [turnItemUpdatedEvent("event:tool-too-large", item)] });
         const preview = yield* issueAssetUrl({

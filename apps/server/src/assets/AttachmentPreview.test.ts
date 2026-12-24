@@ -29,7 +29,7 @@ import {
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
-import { picture, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
+import { blackOneBitPng, picture, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as AttachmentPreview from "./AttachmentPreview.ts";
@@ -268,20 +268,21 @@ it.effect.each([
 
 it.effect("makes no preview of a picture that it cannot or must not decode", () =>
   Effect.gen(function* () {
-    const names = ["over-24-megapixels", "vector", "cut", "whole"];
+    const names = ["24-megapixels", "over-24-megapixels", "vector", "cut"];
     yield* saveShots(...names.map((name) => makeShot(name)));
     const whole = plainPicture(600, 600, "green");
-    const large = Uint8Array.from(whole);
-    new DataView(large.buffer).setUint32(16, 6_001);
-    new DataView(large.buffer).setUint32(20, 4_000);
     const vector = new TextEncoder().encode(
       '<svg xmlns="http://www.w3.org/2000/svg"><image href="http://127.0.0.1/x.png"/></svg>',
     );
-    expect(yield* preview(shotKey("over-24-megapixels"), large)).toEqual({ _tag: "NoPreview" });
+    expect(yield* preview(shotKey("24-megapixels"), blackOneBitPng(6_000, 4_000))).toMatchObject({
+      _tag: "Preview",
+    });
+    expect(yield* preview(shotKey("over-24-megapixels"), blackOneBitPng(6_001, 4_000))).toEqual({
+      _tag: "NoPreview",
+    });
     expect(yield* preview(shotKey("vector"), vector)).toEqual({ _tag: "NoPreview" });
     expect(yield* preview(shotKey("cut"), whole.subarray(0, 200))).toEqual({ _tag: "NoPreview" });
-    expect(yield* preview(shotKey("whole"), whole)).toMatchObject({ _tag: "Preview" });
-    expect(yield* storedKeys).toEqual([shotKey("whole")]);
+    expect(yield* storedKeys).toEqual([shotKey("24-megapixels")]);
   }).pipe(Effect.provide(layerTest)),
 );
 
