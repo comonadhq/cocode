@@ -10,6 +10,8 @@ type PhotonImage = import("@silvia-odwyer/photon-node").PhotonImage;
 
 const LONG_EDGE_PIXELS = 480;
 const JPEG_QUALITY = 72;
+const MAX_WEBP_BYTES = 40 * 1024;
+const GRAY_BETWEEN_BLACK_AND_WHITE = 117;
 const MAX_SOURCE_PIXELS = 24_000_000;
 const WASM_PAGE_BYTES = 64 * 1024;
 const MAX_DECODER_BYTES = 512 * 1024 * 1024;
@@ -41,6 +43,17 @@ function recolorTranslucent(
       rgba[index] = Math.round(colorOf(rgba[index] ?? 0, alpha));
     }
   }
+}
+
+function encode(
+  photon: Photon,
+  { rgba, width, height }: Pixels,
+  bytesOf: (image: PhotonImage) => Uint8Array,
+): Uint8Array {
+  const image = new photon.PhotonImage(rgba, width, height);
+  const bytes = bytesOf(image);
+  image.free();
+  return bytes;
 }
 
 function turnUpright({ rgba, width, height }: Pixels, orientation: number): Pixels {
@@ -91,12 +104,20 @@ function makePreview(photon: Photon, source: Uint8Array): PreviewReply {
     );
   }
   const upright = turnUpright(small, header.exifOrientation);
-  const preview = new photon.PhotonImage(upright.rgba, upright.width, upright.height);
-  const encoded = isOpaque(upright.rgba)
-    ? { mimeType: "image/jpeg" as const, bytes: preview.get_bytes_jpeg(JPEG_QUALITY) }
-    : { mimeType: "image/webp" as const, bytes: preview.get_bytes_webp() };
-  preview.free();
-  return { _tag: "Preview", width: upright.width, height: upright.height, ...encoded };
+  const size = { width: upright.width, height: upright.height };
+  if (!isOpaque(upright.rgba)) {
+    const bytes = encode(photon, upright, (image) => image.get_bytes_webp());
+    if (bytes.length <= MAX_WEBP_BYTES) {
+      return { _tag: "Preview", ...size, mimeType: "image/webp", bytes };
+    }
+    recolorTranslucent(
+      upright.rgba,
+      (channel, alpha) => (channel * alpha + GRAY_BETWEEN_BLACK_AND_WHITE * (255 - alpha)) / 255,
+    );
+    for (let index = 3; index < upright.rgba.length; index += 4) upright.rgba[index] = 255;
+  }
+  const bytes = encode(photon, upright, (image) => image.get_bytes_jpeg(JPEG_QUALITY));
+  return { _tag: "Preview", ...size, mimeType: "image/jpeg", bytes };
 }
 
 function replyTo(source: unknown): PreviewReply {

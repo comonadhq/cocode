@@ -12,6 +12,7 @@ const COLORS = {
   white: [255, 255, 255, 255],
   glass: [30, 30, 220, 90],
   clear: [0, 0, 0, 0],
+  gray: [117, 117, 117, 255],
 } as const;
 type Color = keyof typeof COLORS;
 

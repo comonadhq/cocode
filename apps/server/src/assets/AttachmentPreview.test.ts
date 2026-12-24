@@ -256,6 +256,22 @@ it.effect("keeps the color of an edge beside transparent pixels", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("puts a transparent picture with a lot of detail on gray, to keep it small", () =>
+  Effect.gen(function* () {
+    yield* saveShots(makeShot("window"));
+    const speckles = ["red", "green", "blue", "white"] as const;
+    const isShadow = (x: number, y: number) => Math.min(x, y, 479 - x, 479 - y) < 40;
+    const window = picture(480, 480, (x, y) =>
+      isShadow(x, y) ? "clear" : (speckles[(x * x * 7 + y * y * 13 + x * y) % 4] ?? "red"),
+    ).get_bytes();
+    const made = yield* preview(shotKey("window"), window);
+    if (made._tag !== "Preview") return yield* Effect.die("The window has a preview.");
+    expect(made.mimeType).toBe("image/jpeg");
+    expect(readImageDimensions(made.bytes)).toEqual({ width: 480, height: 480 });
+    expect(pictureColorAt(made.bytes, 10, 10)).toBe("gray");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 const withOrientation = (jpeg: Uint8Array, orientation: number) => {
   const exif = Buffer.concat([
     Buffer.from("Exif\0\0", "latin1"),
