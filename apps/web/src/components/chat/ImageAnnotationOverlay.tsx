@@ -372,7 +372,7 @@ export function ImageAnnotationOverlay({
   const readMarkedCopy = async (copy: MarkedCopyTarget, next: ReadonlyArray<Mark>) => {
     const file = await copy.load();
     if (next.length === 0) return file;
-    const drawn = { file, name: copy.name, mimeType: file.type };
+    const drawn = { file, name: file.name, mimeType: file.type };
     const marked = await flattenAnnotatedImage(drawn, next, naturalSize);
     if (marked === null) throw new Error(m(msg("The browser cannot draw on this image.")));
     return marked;

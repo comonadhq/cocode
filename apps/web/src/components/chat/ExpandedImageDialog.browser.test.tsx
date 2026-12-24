@@ -30,6 +30,7 @@ import { assetEnvironment } from "../../state/assets";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
+import type { MediaActionSource } from "../media/MediaActions";
 import { PortalContainerContext } from "../ui/portal-container";
 import { toastManager } from "../ui/toast";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
@@ -658,12 +659,19 @@ describe("ExpandedImageDialog", () => {
   it("sends a marked copy of a sent picture to the chat and keeps the picture", async () => {
     using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const src = picture("#ffffff");
+    const name = "Fig 1. Revenue by month";
+    const chart: MediaActionSource = {
+      kind: "image",
+      name,
+      src,
+      reference: { kind: "file", path: "/repo/out/chart.png" },
+    };
     const copies: File[] = [];
     let takesFiles = false;
     const onClose = vi.fn();
     await using _screen = await render(
       <ExpandedImageDialog
-        preview={{ images: [{ src, name: "shot.png", mimeType: "image/png" }], index: 0 }}
+        preview={{ images: [{ src, name, actionsSource: chart }], index: 0 }}
         onClose={onClose}
         actions={{
           currentThreadId: OPEN_THREAD,
@@ -684,20 +692,19 @@ describe("ExpandedImageDialog", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("The picture was not added to the chat. Try again or cancel.");
-    await expect.element(page.getByRole("img", { name: "Draw on shot.png" })).toBeVisible();
+    const drawing = page.getByRole("img", { name: `Draw on ${name}` });
+    await expect.element(drawing).toBeVisible();
 
     takesFiles = true;
     await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
     const draw = page.getByRole("button", { name: "Draw on image" });
     await expect.element(draw).toHaveFocus();
     expect(copies.map(({ name, type }) => [name, type])).toEqual([
-      ["shot.png", "image/png"],
-      ["shot.png", "image/png"],
+      ["chart.png", "image/png"],
+      ["chart.png", "image/png"],
     ]);
     expect(await Promise.all(copies.map(hasMarks))).toEqual([true, true]);
-    await expect
-      .element(page.getByRole("img", { name: "shot.png", exact: true }))
-      .toHaveAttribute("src", src);
+    await expect.element(page.getByRole("img", { name, exact: true })).toHaveAttribute("src", src);
 
     await userEvent.click(draw);
     await drawStroke();
