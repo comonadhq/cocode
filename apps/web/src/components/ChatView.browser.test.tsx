@@ -2260,6 +2260,17 @@ describe("Attachments panel", () => {
     await expect.element(tile("notes.txt")).toBeVisible();
   });
 
+  it("keeps an empty list when the panel becomes a sheet", async () => {
+    const thread = threadWithHistory("attachments-narrow", 1);
+    using _server = serveAttachments(thread, []);
+    await using _app = await openPanel(thread);
+    const empty = page.getByText("No attachments yet");
+    await expect.element(empty).toBeVisible();
+    await page.viewport(800, 1000);
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect.element(empty).toBeVisible();
+  });
+
   it("keeps the files that a person selects while an action runs", async () => {
     const thread = threadWithHistory("attachments-meanwhile", 1);
     using server = serveAttachments(

@@ -83,7 +83,7 @@ export function ThreadAttachmentsSheet(
       access={access}
       list={list}
       hasFailed={query.error !== null}
-      isAnswered={asked.isAnswered}
+      isAnswered={asked.isAnswered || !query.isPending}
       onRefresh={query.refresh}
       onLoadMore={() => threadAttachments.loadMore(registry, request)}
       filter={filter}

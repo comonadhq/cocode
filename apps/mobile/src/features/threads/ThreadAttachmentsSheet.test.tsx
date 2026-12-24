@@ -235,14 +235,14 @@ function InspectorColumn(props: {
 async function openSheet(
   place: "sheet" | "inspector" | "inspector column",
   entries: ReadonlyArray<ThreadAttachmentEntry>,
-  timestamp = now.getTime(),
+  cached: { readonly timestamp?: number; readonly waiting?: boolean } = {},
 ) {
   const navigation = createNavigationContainerRef();
   const calls: unknown[][] = [];
   let hasRead = false;
   await using setup = new AsyncDisposableStack();
   const registry = setup.adopt(AtomRegistry.make(), (made) => made.dispose());
-  const pages = Atom.make(AsyncResult.success([listOf(entries)] as const, { timestamp }));
+  const pages = Atom.make(AsyncResult.success([listOf(entries)] as const, cached));
   setup.use(vi.spyOn(threadAttachments, "pages")).mockImplementation((target) => {
     if (!hasRead) calls.push(["read", target]);
     hasRead = true;
@@ -254,7 +254,7 @@ async function openSheet(
       .mockImplementation((...args: unknown[]) => void calls.push([name, ...args]));
   }
   setup.use(vi.spyOn(AppBar, "AppBar")).mockReturnValue(<></>);
-  setup.use(vi.spyOn(SheetHeader, "SheetHeader")).mockReturnValue(<></>);
+  const header = setup.use(vi.spyOn(SheetHeader, "SheetHeader")).mockReturnValue(<></>);
   setup.use(vi.spyOn(Actions, "useThreadAttachmentAccess")).mockReturnValue(mayAll);
   setup
     .use(vi.spyOn(Actions, "useAddFilesToThreadChat"))
@@ -286,7 +286,22 @@ async function openSheet(
     }),
   );
   const open = setup.move();
-  return { ...sheet, calls, registry, pages, [Symbol.asyncDispose]: () => open.disposeAsync() };
+  const chooseFilter = (title: string) =>
+    act(async () => {
+      const kinds = header.mock.lastCall?.[0].menus?.[0]?.items[0];
+      const choices = kinds && "items" in kinds ? kinds.items : [];
+      const choice = choices.find((item) => item.title === title);
+      if (!choice || !("onPress" in choice)) throw new Error(`No filter "${title}"`);
+      choice.onPress();
+    });
+  return {
+    ...sheet,
+    calls,
+    registry,
+    pages,
+    chooseFilter,
+    [Symbol.asyncDispose]: () => open.disposeAsync(),
+  };
 }
 
 const tile = (name: string, maker = "You") => `${name}, ${maker}, 2:02 PM`;
@@ -516,11 +531,21 @@ it("calls a list empty only after its answer came", async () => {
 });
 
 it("does not trust the empty list of an earlier visit", async () => {
-  await using sheet = await openSheet("sheet", [], now.getTime() - 1000);
+  const cached = { timestamp: now.getTime() - 1000, waiting: true };
+  await using sheet = await openSheet("sheet", [], cached);
   expect(sheet.text()).not.toContain("No attachments yet");
 
   const answer = AsyncResult.success([listOf([])] as const, { timestamp: now.getTime() });
   await act(async () => sheet.registry.set(sheet.pages, answer));
+  expect(sheet.text()).toContain("No attachments yet");
+});
+
+it("keeps the text of an empty list when a person picks the same filter again", async () => {
+  await using sheet = await openSheet("sheet", []);
+  expect(sheet.text()).toContain("No attachments yet");
+  vi.setSystemTime(now.getTime() + 1000);
+  await sheet.chooseFilter("All");
+
   expect(sheet.text()).toContain("No attachments yet");
 });
 

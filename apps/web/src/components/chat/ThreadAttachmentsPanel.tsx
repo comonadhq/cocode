@@ -275,8 +275,7 @@ function AttachmentList(props: {
   const waits = !isCurrent && query.error === null;
   const pages = query.data ?? (waits ? last.pages : null);
   const list = pages === null ? null : loadedThreadAttachments(pages, deleted);
-  const isUnknown =
-    list === null ? waits : list.total === 0 && connected && query.error === null && !isAnswered;
+  const isUnknown = list === null ? waits : list.total === 0 && query.isPending && !isAnswered;
   const threads: ListThreads = list?.threads ?? last.pages?.[0].threads ?? [];
   const entries = list?.entries ?? [];
 
