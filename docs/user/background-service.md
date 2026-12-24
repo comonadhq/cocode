@@ -96,7 +96,7 @@ CoCode automatically prunes old internal history while keeping conversations. To
 - **Other threads:** after 30 days without activity.
 - **Compacted threads:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
 
-Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
+Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Screenshots in the deleted tool calls also leave [Attachments](./attachments.md). Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
 
 With or without it, very long tool input and output is shortened when it is saved.
 

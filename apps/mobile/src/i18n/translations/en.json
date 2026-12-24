@@ -1323,7 +1323,7 @@
   "eaa192350a5a77de": "Fast worktree checkout",
   "075917ecf7104e51": "On a Mac, clone new worktrees from a checkout cached in the CoCode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "5d4bc25be26e6736": "Delete old tool calls",
-  "770555c758a61386": "Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.",
+  "6a3892c746bbe14b": "Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Screenshots in these tool calls also leave Attachments. Runs only when the database is over 1 GiB.",
   "bfe8496c33b2169d": "Background compaction",
   "fdfc9f786879bc15": "These are EXPERIMENTAL features.",
   "97937b2b9801dbbe": "Things here can break, change and disappear at any point",
