@@ -1505,9 +1505,14 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         const threadId = ThreadId.make(`opened-by-${reader}`);
         const readerId = reader === "own" ? threadId : ThreadId.make("opens-a-screenshot");
         const itemId = TurnItemId.make(`${threadId}:shot`);
-        const opened = (name: string, output: unknown) => {
+        const opened = (
+          name: string,
+          output: unknown,
+          status: "completed" | "running" = "completed",
+        ) => {
           const item = makeDynamicToolItem(readerId, TurnItemId.make(`${reader}:${name}`), start, {
             toolName: "Read",
+            status,
             viewedImagePath: saved,
             viewedImageDimensions: { width: 2, height: 1 },
             output,
@@ -1519,6 +1524,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
           opened("with-bytes", { content: [{ ...image, data: "AAAA" }] }),
           opened("without-bytes", { content: [image] }),
           opened("without-image", {}),
+          opened("without-result", {}, "running"),
         ];
         const thread = yield* openThread(
           threadId,
@@ -1556,6 +1562,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
               undefined,
               [{ key: `tool-image:0:${reader}:without-image`, kind: "image" }],
             ],
+            [`${reader}:without-result`, {}, saved, undefined],
           ],
         );
       }),

@@ -11,6 +11,7 @@ import {
 } from "@cocode/contracts/chatAttachment";
 import {
   isDeliveredProviderTurn,
+  isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -157,7 +158,10 @@ const readScreenshotReaders = Effect.fn("attachmentRemoval.readScreenshotReaders
           threadId,
           named.flatMap(({ turn_item_id }) => (turn_item_id === null ? [] : [{ turn_item_id }])),
         ),
-        (replies, opened) => [...replies, ...opened],
+        (replies, opened) => [
+          ...replies,
+          ...opened.filter(({ status }) => !isOrchestrationV2WorkActive(status)),
+        ],
       ),
   );
   return readers.flat();
