@@ -33,6 +33,7 @@ import {
   classifyComposerAttachmentFile,
   composerFileAttachmentMimeType,
   composerFilesHaveSameBytes,
+  composerImageDedupKey,
   composerImageSourceKey,
   readComposerImageBytes,
   normalizeComposerImageFileMimeType,
@@ -76,6 +77,45 @@ export interface LocalFilePathFallbackEntry {
   readonly fallbackError: string;
   /** Set when the path only saves a copy: the file uploads if its path cannot be used. */
   readonly file?: File;
+}
+
+export interface PreparedDraftFile {
+  readonly type: "image" | "file";
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly file: File;
+}
+
+async function prepareComposerImage(file: File) {
+  const result = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+    resize: readResizeImageAttachments(),
+  }).catch(() => ({ ok: false, reason: "unreadable" }) as const);
+  if (!result.ok) return result;
+  await inheritComposerImageThumbnail(file, result.file);
+  await readComposerImageBytes(result.file);
+  rememberComposerImageSource(file, result.file);
+  return result;
+}
+
+function typedComposerFile(file: File): File {
+  const type = composerFileAttachmentMimeType(file);
+  return file.type === type
+    ? file
+    : new File([file], file.name, { type, lastModified: file.lastModified });
+}
+
+export async function prepareDraftFile(file: File): Promise<PreparedDraftFile | null> {
+  const kind = classifyComposerAttachmentFile(file);
+  if (file.size === 0 || kind === "unsupported-image") return null;
+  if (kind === "file") {
+    const typed = typedComposerFile(file);
+    return { type: "file", mimeType: typed.type, sizeBytes: typed.size, file: typed };
+  }
+  if (file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) return null;
+  const image = await prepareComposerImage(normalizeComposerImageFileMimeType(file));
+  return image.ok
+    ? { type: "image", mimeType: image.file.type, sizeBytes: image.file.size, file: image.file }
+    : null;
 }
 
 /**
@@ -171,6 +211,62 @@ export function useComposerAttachmentIntake(input: {
   } = input;
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
 
+  const questionRefusesAttachments =
+    pendingUserInputs.length > 0 &&
+    (!supportsQuestionAttachments ||
+      activePendingProgress?.activeQuestion?.allowCustomAnswer === false ||
+      activePendingIsResponding);
+  const imagesGetChips = () =>
+    pendingUserInputs.length > 0 ||
+    projectSelectionRequired ||
+    stripInlineContextReferences(promptRef.current).trim().length > 0;
+
+  const reservedAttachments = (): ReadonlyArray<Omit<PreparedDraftFile, "file">> => {
+    const draft = getComposerDraft(attachmentDraftTarget);
+    const known = [
+      ...(draft?.images ?? []),
+      ...(draft?.files ?? []),
+      ...getPreparingComposerImages(attachmentTargetKey).map(({ file }) => ({
+        type: "image" as const,
+        mimeType: file.type,
+        sizeBytes: file.size,
+      })),
+    ];
+    const elsewhere = Math.max(0, countReservedAttachments() - known.length);
+    return [
+      ...known,
+      ...Array.from({ length: elsewhere }, () => ({
+        type: "file" as const,
+        mimeType: "",
+        sizeBytes: 0,
+      })),
+    ];
+  };
+
+  const attachPrepared = ({ type, file, mimeType, sizeBytes }: PreparedDraftFile): boolean => {
+    if (!activeThreadId || isRevertingCheckpointRef.current || questionRefusesAttachments)
+      return false;
+    const metadata = { id: randomUUID(), name: file.name, mimeType, sizeBytes, file };
+    if (type === "file") {
+      if (fileStagingLimit === null || sizeBytes > fileStagingLimit) return false;
+      const attachment = { ...metadata, type };
+      if (addComposerFilesToDraft([attachment], { allowDuplicates: true }).addedIds.length === 0)
+        return false;
+      insertAttachmentReferences([fileContextReference(attachment)], undefined, undefined, false);
+      return true;
+    }
+    const image = { ...metadata, type, previewUrl: URL.createObjectURL(file) };
+    if (addComposerImagesToDraft([image]).length === 0) {
+      const key = composerImageDedupKey(image);
+      const held = getComposerDraft(attachmentDraftTarget)?.images ?? [];
+      return held.some((other) => composerImageDedupKey(other) === key);
+    }
+    if (imagesGetChips()) {
+      insertAttachmentReferences([imageContextReference(image)], undefined, undefined, false);
+    }
+    return true;
+  };
+
   /** Resolves with whether inline references were inserted and how many attachments the draft took. */
   const stageComposerAttachments = async (
     files: File[],
@@ -183,12 +279,7 @@ export function useComposerAttachmentIntake(input: {
   ): Promise<{ readonly inserted: boolean; readonly staged: number }> => {
     const notStaged = { inserted: false, staged: 0 };
     if (!activeThreadId || files.length === 0 || isRevertingCheckpointRef.current) return notStaged;
-    if (
-      pendingUserInputs.length > 0 &&
-      (!supportsQuestionAttachments ||
-        activePendingProgress?.activeQuestion?.allowCustomAnswer === false ||
-        activePendingIsResponding)
-    ) {
+    if (questionRefusesAttachments) {
       toastManager.add({
         type: "error",
         title: m(msg("This question cannot accept attachments.")),
@@ -200,11 +291,7 @@ export function useComposerAttachmentIntake(input: {
     // to the thread the paste happened in.
     const threadId = activeThreadId;
     const imageAttachmentsGetChips =
-      !options?.skipImageInlineChip &&
-      (options?.selection !== undefined ||
-        pendingUserInputs.length > 0 ||
-        projectSelectionRequired ||
-        stripInlineContextReferences(promptRef.current).trim().length > 0);
+      !options?.skipImageInlineChip && (options?.selection !== undefined || imagesGetChips());
 
     // Validation happens synchronously so concurrent pastes see each other:
     // accepted files reserve their attachment slots (as preparing images)
@@ -227,16 +314,12 @@ export function useComposerAttachmentIntake(input: {
       msg`You can attach up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files per message.`,
     );
     const fileAttachment = (file: File): ComposerFileAttachment => {
-      const mimeType = composerFileAttachmentMimeType(file);
-      const attachmentFile =
-        file.type === mimeType
-          ? file
-          : new File([file], file.name, { type: mimeType, lastModified: file.lastModified });
+      const attachmentFile = typedComposerFile(file);
       return {
         type: "file",
         id: randomUUID(),
         name: attachmentFile.name.trim() ? attachmentFile.name : "file",
-        mimeType,
+        mimeType: attachmentFile.type,
         sizeBytes: attachmentFile.size,
         file: attachmentFile,
         ...(options?.source ? { source: options.source } : {}),
@@ -521,9 +604,7 @@ export function useComposerAttachmentIntake(input: {
         continue;
       // A rejection must still reach the cleanup below: a leaked
       // placeholder would block sending from this draft for good.
-      const result = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
-        resize: readResizeImageAttachments(),
-      }).catch(() => ({ ok: false, reason: "unreadable" }) as const);
+      const result = await prepareComposerImage(file);
       if (!result.ok) {
         compressionErrors.set(
           id,
@@ -533,9 +614,6 @@ export function useComposerAttachmentIntake(input: {
         );
         continue;
       }
-      await inheritComposerImageThumbnail(file, result.file);
-      await readComposerImageBytes(result.file);
-      rememberComposerImageSource(file, result.file);
       compressed.push({ id, file: result.file });
     }
     pendingInsertion?.dispose();
@@ -743,6 +821,8 @@ It is referenced in your text; removing it also removes every reference.`,
   };
 
   return {
+    attachPrepared,
+    reservedAttachments,
     addComposerAttachments,
     stageComposerAttachments,
     removeComposerImage,
