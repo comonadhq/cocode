@@ -18,7 +18,7 @@ import {
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
 } from "@cocode/contracts/auth";
-import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import { namesHostFile } from "@cocode/contracts/chatAttachment";
 import {
   CLIENT_GUARDED_RPC_SCOPES,
   clientRpcRequiredScopes,
@@ -345,9 +345,6 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
-const previewsHostFile = (key: ThreadAttachmentKey) =>
-  key.startsWith("shown-image:") || key.startsWith("saved-screenshot:");
-
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -361,7 +358,7 @@ const requiredScopesForRpcCall = (
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||
       resource._tag === "draft-workspace-file" ||
-      (resource._tag === "thread-attachment-preview" && previewsHostFile(resource.key)) ||
+      (resource._tag === "thread-attachment-preview" && namesHostFile(resource.key)) ||
       (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,

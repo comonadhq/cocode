@@ -5,6 +5,7 @@ import type {
   AssetResource,
 } from "@cocode/contracts/assets";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { namesHostFile } from "@cocode/contracts/chatAttachment";
 import type { ProjectCloneSnapshot } from "@cocode/contracts/projectClone";
 import { mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@cocode/shared/path";
@@ -74,6 +75,7 @@ export function blockedAssetUrlState(
     (resource._tag !== "workspace-file" &&
       resource._tag !== "media-file" &&
       resource._tag !== "draft-workspace-file" &&
+      !(resource._tag === "thread-attachment-preview" && namesHostFile(resource.key)) &&
       !(resource._tag === "native-app-icon" && resource.app._tag === "app-path"))
   ) {
     return null;

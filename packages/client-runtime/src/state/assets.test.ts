@@ -31,6 +31,7 @@ import * as Story from "../../testkit/story/Story.ts";
 import { type HostRef, makeAtomRuntime } from "../../testkit/story/Runner.ts";
 import {
   AssetUrlMinter,
+  blockedAssetUrlState,
   createAssetEnvironmentAtoms,
   makeRevisionedAssetUrlFamily,
   createProjectFaviconUrlAtomFamily,
@@ -501,6 +502,26 @@ describe("makeRevisionedAssetUrlFamily", () => {
 
     expect(requested).toEqual([resource]);
     expect(result._tag).toBe("Failure");
+  });
+});
+
+describe("blockedAssetUrlState", () => {
+  it("blocks each resource that names a host file for a session without file access", () => {
+    const threadId = ThreadId.make("thread");
+    const preview = { _tag: "thread-attachment-preview", threadId } as const;
+    const stateOf = (resource: AssetResource) =>
+      blockedAssetUrlState(resource, { canReadFiles: false, isPending: false, error: null });
+    const missingAccess = { _tag: "Failure", reason: "missing-file-access" };
+
+    expect(stateOf({ _tag: "media-file", threadId, path: "/repo/chart.png" })).toEqual(
+      missingAccess,
+    );
+    expect(stateOf({ ...preview, key: "shown-image:0a1b2c3d4e5f6071:message" })).toEqual(
+      missingAccess,
+    );
+    expect(stateOf({ ...preview, key: "saved-screenshot:item" })).toEqual(missingAccess);
+    expect(stateOf({ ...preview, key: "tool-image:0:item" })).toBeNull();
+    expect(stateOf({ ...preview, key: "attachment:picture" })).toBeNull();
   });
 });
 

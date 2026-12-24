@@ -55,6 +55,9 @@ export const ThreadAttachmentKey = Schema.Union([
 ]);
 export type ThreadAttachmentKey = typeof ThreadAttachmentKey.Type;
 
+export const namesHostFile = (key: ThreadAttachmentKey): boolean =>
+  key.startsWith("shown-image:") || key.startsWith("saved-screenshot:");
+
 export const SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS = 32_000;
 export const SNAP_SHOT_ACCESSIBILITY_MAX_NODES = 10_000;
 export const SNAP_SHOT_ACCESSIBILITY_MAX_SERIALIZED_CHARS = 32_000;
