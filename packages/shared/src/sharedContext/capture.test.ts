@@ -11,6 +11,7 @@ import {
   classifyDispatch,
   classifySegment,
   decideCapture,
+  maskCapturedText,
   maskCredentials,
   observationOf,
   planChunks,
@@ -116,6 +117,46 @@ describe("shared context capture", () => {
       { start: 90, end: 103, marker: "detected", detector: "credential-assignment" },
       { start: 108, end: 174, marker: "detected", detector: "pem-private-key" },
     ]);
+  });
+
+  it.each([
+    ["PNG", "iVBORw0KGgo"],
+    ["JPEG", "/9j/"],
+    ["GIF", "R0lGODlh"],
+    ["WebP", "UklGR"],
+    ["HEIC", "AAAAGGZ0eXBo"],
+    ["TIFF", "SUkqA"],
+    ["PDF", "JVBERi0"],
+  ])(
+    "[control:sc-capture-media-bodies] drops a %s body at each encoding depth and keeps the text around it",
+    (_name, signature) => {
+      const body = `${signature}${"Ab9+/x7Z".repeat(64)}==`;
+      let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} api_key=secret`;
+      let expected = `before\n[encoded data removed]\nafter {"type":"base64","data":"[encoded data removed]"} api_key=******`;
+      for (let depth = 0; depth < 3; depth += 1) {
+        expect(maskCapturedText(source).text).toBe(expected);
+        source = JSON.stringify({ output: source });
+        expected = JSON.stringify({ output: expected });
+      }
+    },
+  );
+
+  it("[control:sc-capture-media-data-url] drops the body of a data URL or of a cut picture and keeps ordinary long text", () => {
+    const text = `data:image/avif;base64,${"QUJD".repeat(64)} data:audio/mpeg;base64,${"SUQz".repeat(64)}=`;
+    expect(maskCapturedText(text).text).toBe(
+      "data:image/avif;base64,[encoded data removed] data:audio/mpeg;base64,[encoded data removed]",
+    );
+    const cutPicture = "wf2+Dq/9".repeat(1_024);
+    expect(maskCapturedText(JSON.stringify(`head…${cutPicture}\n${cutPicture}\nend`)).text).toBe(
+      JSON.stringify("head…[encoded data removed]\n[encoded data removed]\nend"),
+    );
+    const ordinary = [
+      "a".repeat(5_000),
+      "0123456789abcdef".repeat(8),
+      "/Users/me/Projects/app/src/iVBORw0KGgo/readme",
+      "import {iVBORw0KGgo} from './magic'",
+    ].join("\n");
+    expect(maskCapturedText(ordinary)).toMatchObject({ text: ordinary, ranges: [] });
   });
 
   it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {

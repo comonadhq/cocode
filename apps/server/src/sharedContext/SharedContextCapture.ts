@@ -10,7 +10,7 @@ import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import {
   captureFragments,
   classifySegment,
-  maskCredentials,
+  maskCapturedText,
   planChunks,
   rehydrateMaskedText,
   segmentClass,
@@ -274,7 +274,7 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
                 ),
               ),
             );
-      const masked = item.preMasked ?? maskCredentials(item.text, { detectors: [], marks: [] });
+      const masked = item.preMasked ?? maskCapturedText(item.text);
       const maskedDigest = yield* digest(encoder.encode(masked.text));
       const streamKey = SourceStreamKey.make(
         yield* digest(

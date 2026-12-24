@@ -332,6 +332,33 @@ export const maskCredentials = (
   } satisfies MaskedText);
 };
 
+const base64FileSignatures = {
+  png: "iVBORw0KGgo",
+  jpeg: "/9j/",
+  gif: "R0lGOD",
+  riff: "UklGR",
+  heif: "AAAA[A-Za-z0-9+/]{2}Z0eX",
+  tiffLittleEndian: "SUkqA",
+  tiffBigEndian: "TU0AK",
+  pdf: "JVBERi0",
+} as const;
+const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt]))`;
+const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
+const encodedFileBody = new RegExp(
+  [
+    "(?<=;base64,)[A-Za-z0-9+/]{64,}={0,2}",
+    `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})[A-Za-z0-9+/]{64,}={0,2}`,
+    `${base64Start}${mixedBase64}[A-Za-z0-9+/]{4096,}={0,2}`,
+  ].join("|"),
+  "g",
+);
+
+export const maskCapturedText = (text: string): MaskedText =>
+  maskCredentials(text.replace(encodedFileBody, "[encoded data removed]"), {
+    detectors: [],
+    marks: [],
+  });
+
 export const rehydrateMaskedText = (input: {
   readonly text: string;
   readonly ranges: ReadonlyArray<MaskedRange>;

@@ -1245,6 +1245,10 @@
       "controls": ["sco-s3-fragment-integrity-unit", "sco-s3-fragment-integrity"]
     },
     {
+      "criterion": "SCO-S3-NO-ENCODED-FILES",
+      "controls": ["sc-capture-media-bodies", "sc-capture-media-data-url", "sc-capture-no-pictures"]
+    },
+    {
       "criterion": "SCO-S3-HYDRATE-AUTHORITY",
       "controls": ["sco-s3-hydrate-authority", "sco-s3-hydrate-authority-service"]
     },
