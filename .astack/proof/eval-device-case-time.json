@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "change": "eval-device-case-time",
+  "base": "6cbb6b2c7bf5aa4e260369d53cd008657c3cff8b",
+  "scope": [
+    {
+      "path": ".astack/proof/upstream-sync-r9.json",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": ".astack/proof/eval-device-case-time.json",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": ".astack/models/EvalDeviceCases.tla",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": ".astack/models/EvalDeviceCases.cfg",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-contract.md",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-controls.json",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.test.ts",
+      "obligation": "R9-EVAL-DEVICE-CASES"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "evals/mcp-tool-use/run.test.ts",
+      "symbol": "deviceCases"
+    },
+    "terms": ["Selected snapshot"],
+    "invariants": [
+      {
+        "name": "One device case never spends the time limit of another.",
+        "modelRef": "WithinLimit"
+      },
+      {
+        "name": "A complete run builds each device case.",
+        "modelRef": "EveryCaseBuilt"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D36"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-r9-controls.json",
+      "criteria": ["R9-EVAL-DEVICE-CASES"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The suite keeps its 21 device cases and each assertion, and each case becomes a separate test."
+    },
+    "objects": [
+      {
+        "name": "Device case file",
+        "link": {
+          "path": "evals/mcp-tool-use/run.test.ts",
+          "symbol": "deviceCases"
+        }
+      },
+      {
+        "name": "Decoded device case",
+        "link": {
+          "path": "evals/mcp-tool-use/run.test.ts",
+          "symbol": "decodeDeviceCase"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "deviceCases",
+        "from": "Device case file",
+        "to": "Decoded device case",
+        "link": {
+          "path": "evals/mcp-tool-use/run.test.ts",
+          "symbol": "deviceCases"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Two suites agree if they build the same case ids with the same assertions.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The change splits one test and composes no arrows."
+      }
+    ],
+    "typedWitness": "evals/mcp-tool-use/run.test.ts"
+  },
+  "abstraction": {
+    "hides": "The test runner starts a new time limit for each device case.",
+    "callersKnow": ["A new line in the case file adds a test."],
+    "deletionTest": "One test for all cases spends one limit on their total time, and CI goes over it.",
+    "alternatives": [
+      {
+        "name": "Raise the time limit",
+        "rejectedBecause": "The total time grows with each new case, and a slow case stays hidden."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "evals/mcp-tool-use/run.test.ts",
+          "symbol": "deviceCases"
+        },
+        "modelAction": "Start"
+      },
+      {
+        "concrete": {
+          "path": "evals/mcp-tool-use/run.ts",
+          "symbol": "withDevices"
+        },
+        "modelAction": "Build"
+      }
+    ],
+    "omitted": ["The eval suite checks the case ids, sessions and messages."]
+  },
+  "model": {
+    "module": ".astack/models/EvalDeviceCases.tla",
+    "config": ".astack/models/EvalDeviceCases.cfg",
+    "dependencies": [],
+    "bounds": [
+      "Three cases cost one or two units each. The limit is three units, and all cases together cost five."
+    ],
+    "fairness": [],
+    "invariants": ["WithinLimit", "EveryCaseBuilt"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/EvalDeviceCases.tla",
+      "action": "Start",
+      "original": "  /\\ elapsed' = 0",
+      "replacement": "  /\\ elapsed' = elapsed",
+      "defect": "All cases share one time limit.",
+      "expect": {
+        "kind": "invariant",
+        "name": "WithinLimit"
+      }
+    },
+    {
+      "file": ".astack/models/EvalDeviceCases.tla",
+      "action": "Build",
+      "original": "  /\\ built' = built \\cup {current}",
+      "replacement": "  /\\ built' = {current}",
+      "defect": "The split loses a case.",
+      "expect": {
+        "kind": "invariant",
+        "name": "EveryCaseBuilt"
+      }
+    }
+  ],
+  "limits": [
+    "The model covers the time limit and the set of cases. It does not measure the time of a real case."
+  ]
+}

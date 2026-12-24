@@ -1,4 +1,3 @@
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 // oxlint-disable effecttsgo/node-builtin-import -- reads the case ndjson files synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
@@ -9,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { assert, expect, it } from "@effect/vitest";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 
 import {
   answerToolCall,
@@ -647,7 +647,7 @@ it("keeps one bad native case and one seeded history among 21 device cases", () 
 });
 
 it.effect.each(deviceCases())(
-  "builds device case $id from its product-backed world and synthetic prior turns",
+  "[control:r9-eval-device-case] builds device case $id from its product-backed world and synthetic prior turns",
   (testCase) =>
     Effect.gen(function* () {
       const base = buildBase(
