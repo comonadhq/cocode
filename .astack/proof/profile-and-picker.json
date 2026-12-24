@@ -1,0 +1,811 @@
+{
+  "version": 1,
+  "change": "profile-and-picker",
+  "base": "32410861f61ea6322f42e8e7dcf143f3b0b99609",
+  "scope": [
+    {
+      "path": ".astack/model-picker-contract.md",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": ".astack/model-picker.check.mjs",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": ".astack/models/ProfileAndPicker.cfg",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": ".astack/models/ProfileAndPicker.tla",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": ".astack/profile-and-picker-controls.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": ".astack/proof/profile-and-picker.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": ".astack/proof/upstream-scenarios-170.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": ".astack/upstream-integration-controls.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Notice.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+      "obligation": "PROFILE-UNREGISTER-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.ts",
+      "obligation": "PROFILE-UNREGISTER-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/AccountView.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/CloudAuthProvider.test.ts",
+      "obligation": "PROFILE-UNREGISTER-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/CloudAuthProvider.tsx",
+      "obligation": "PROFILE-UNREGISTER-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/CoCodeConnectProfilePage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/HostRequestsSection.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/cloudAccountService.ts",
+      "obligation": "PROFILE-UNREGISTER-TOKEN"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/managedRelayState.ts",
+      "obligation": "PROFILE-DEREGISTER"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.logic.ts",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/WelcomeRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/account-presentation.android.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/account-presentation.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/CatalogPicker.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/CloudVoiceSection.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/settings-page-targets.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/ProfileSections.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/SettingsProfileRouteScreen.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/SettingsProfileRouteScreen.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/profilePageState.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/useProfileEntry.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/profile/useProfileSources.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextThreadSection.tsx",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.ts",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/lib/moveAccessibilityFocus.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/lib/themeClasses.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/native/nativeModules.test-support.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-remote-environment-registry.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/server/src/cli/connect.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/server/src/cli/connectRequest.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.browser.test.tsx",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.tsx",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/web/src/auth/googleSignIn.browser.test.ts",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/web/src/cloud/managedAuth.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/cloud/managedRelayState.ts",
+      "obligation": "PROFILE-DEREGISTER"
+    },
+    {
+      "path": "apps/web/src/cloud/publicConfig.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/cloud/publicConfig.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/cloud/useCloudLinkController.browser.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/cloud/useCloudLinkController.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.browser.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/auth/ApproveAgentSurface.browser.test.tsx",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/web/src/components/auth/ApproveAgentSurface.tsx",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "apps/web/src/components/clerk/ClerkUserProfilePage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/CoCodeConnectAccountPages.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/CoCodeConnectSidebarSignIn.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/CoCodeConnectUserProfilePage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/RemoveCoCodeConnectEnvironmentDialog.browser.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/clerk/RemoveCoCodeConnectEnvironmentDialog.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/cloud/HostRequests.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/cloud/TunnelUsage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeSentence.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileConfirmDialog.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileRow.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSections.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSettingsPage.browser.test.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSettingsPage.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/phoneUpdatedAt.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/phoneUpdatedAt.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/useOpenRegisteredEnvironments.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/useProfileSources.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/useFocusFallback.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/routeTree.gen.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.settings.profile.tsx",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/adr/README.md",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/user/cocode-connect-troubleshooting.md",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/user/remote-access.md",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "docs/user/shared-context.md",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    },
+    {
+      "path": "knip.jsonc",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/googleSignIn.test.ts",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "packages/client-runtime/src/googleSignIn.ts",
+      "obligation": "PROFILE-SIGN-OUT-FAILURE"
+    },
+    {
+      "path": "packages/client-runtime/src/relativeTime.ts",
+      "obligation": "PROFILE-STATUS-TIME"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/accountProfile.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/accountProfile.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/accountProfileText.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/cloudAccountService.test.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/cloudAccountService.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/index.ts",
+      "obligation": "PROFILE-ONE-ACCOUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
+      "obligation": "PROFILE-DEREGISTER"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.ts",
+      "obligation": "PROFILE-DEREGISTER"
+    },
+    {
+      "path": "scripts/model-picker-control.test.ts",
+      "obligation": "PICKER-LIST-KEEPS-HALF"
+    }
+  ],
+  "domain": {
+    "context": "CoCode Connect",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/client-runtime/src/relay/accountProfile.ts",
+      "symbol": "describeProfile"
+    },
+    "terms": [
+      "Profile page",
+      "Registered environment",
+      "Phone registration",
+      "Trusted device",
+      "Relay"
+    ],
+    "invariants": [
+      {
+        "name": "Every row belongs to the account whose identity shows.",
+        "modelRef": "OneAccountOnScreen"
+      },
+      {
+        "name": "A failed sign-out keeps the session.",
+        "modelRef": "FailureIsNotSignedOut"
+      },
+      {
+        "name": "Cleanup sends the unregister call with the token of the account that left.",
+        "modelRef": "CleanupAsksForTheDeparted"
+      },
+      {
+        "name": "The page says that other devices are signed out only when they are.",
+        "modelRef": "DoneMeansOthersOut"
+      },
+      {
+        "name": "A failed deregister hides no row.",
+        "modelRef": "FailedUnlinkHidesNothing"
+      },
+      {
+        "name": "A fresh list read shows an environment that is linked again.",
+        "modelRef": "ReadShowsTheLink"
+      },
+      {
+        "name": "The model list keeps at least half of the picker column.",
+        "modelRef": "PickerListKeepsHalf"
+      },
+      {
+        "name": "Online and offline always have a check time.",
+        "modelRef": "StatusHasTime"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+        "decision": "D3"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/profile-and-picker-controls.json",
+      "criteria": [
+        "PICKER-LIST-KEEPS-HALF",
+        "PROFILE-ONE-ACCOUNT",
+        "PROFILE-STATUS-TIME",
+        "PROFILE-DEREGISTER",
+        "PROFILE-SIGN-OUT-FAILURE",
+        "PROFILE-SIGN-OUT-RETRY",
+        "PROFILE-UNREGISTER-TOKEN"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The Profile page and the model picker keep each fact of their sources. A failed effect never reads as done."
+    },
+    "objects": [
+      {
+        "name": "Profile sources",
+        "link": {
+          "path": "packages/client-runtime/src/relay/accountProfile.ts",
+          "symbol": "ProfileSources"
+        }
+      },
+      {
+        "name": "Profile view",
+        "link": {
+          "path": "packages/client-runtime/src/relay/accountProfile.ts",
+          "symbol": "ProfileView"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "describeProfile",
+        "from": "Profile sources",
+        "to": "Profile view",
+        "link": {
+          "path": "packages/client-runtime/src/relay/accountProfile.ts",
+          "symbol": "describeProfile"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Two results agree if their values agree and their effects ran in the same order.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The change has one pure arrow. Each effect runs from its own event, and no two of them compose."
+      }
+    ],
+    "typedWitness": "packages/client-runtime/src/relay/accountProfile.test.ts"
+  },
+  "abstraction": {
+    "hides": "One pure model decides which account state, rows and status words show. The auth module knows which Supabase replies hide a refusal. The account source knows whose token a cleanup can use.",
+    "callersKnow": [
+      "A client gives its sources to the model and draws the view that it returns.",
+      "A sign-out returns done or failed, and it never throws.",
+      "The model list keeps at least half of the picker column."
+    ],
+    "deletionTest": "Without the model, each client decides again when a row is offline, unknown or from another account, as both old pages did.",
+    "alternatives": [
+      {
+        "name": "Keep one page model in each client",
+        "rejectedBecause": "The two old pages already disagreed about errors, status and the text of a deregister."
+      },
+      {
+        "name": "Count the height of the shared context section in the pin test",
+        "rejectedBecause": "A new row or larger text would hide the models again."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "endThisDevice"
+        },
+        "modelAction": "SignOutThisDevice"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "endOtherDevices"
+        },
+        "modelAction": "SignOutOtherDevices"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/cloudAccountService.ts",
+          "symbol": "cleanUpCloudAccount"
+        },
+        "modelAction": "CleanUp"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/cloudAccountService.ts",
+          "symbol": "emit"
+        },
+        "modelAction": "SwitchAccount"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/accountProfile.ts",
+          "symbol": "describeProfile"
+        },
+        "modelAction": "ReplyRows"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/accountProfile.ts",
+          "symbol": "describeProfile"
+        },
+        "modelAction": "DrawStatus"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/managedRelayState.ts",
+          "symbol": "deregisterEnvironment"
+        },
+        "modelAction": "Deregister"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/relay/managedRelayState.ts",
+          "symbol": "environmentsAtom"
+        },
+        "modelAction": "ReadLinks"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+          "symbol": "ThreadSettingsMainContent"
+        },
+        "modelAction": "PinPanel"
+      }
+    ],
+    "omitted": [
+      "The model reads the environments in one step. Tests cover a read that started before the unlink.",
+      "The model has no layout, focus or text. Simulator and browser walks show them.",
+      "The model gives an account one phone and one group of other devices."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/ProfileAndPicker.tla",
+    "config": ".astack/models/ProfileAndPicker.cfg",
+    "dependencies": [],
+    "bounds": [
+      "Two accounts, one phone, one group of other devices and one environment.",
+      "Five column heights from 0 to 620 points.",
+      "A sign-in service that accepts, refuses or loses a request."
+    ],
+    "fairness": [],
+    "invariants": [
+      "TypeOK",
+      "OneAccountOnScreen",
+      "FailureIsNotSignedOut",
+      "CleanupAsksForTheDeparted",
+      "DoneMeansOthersOut",
+      "FailedUnlinkHidesNothing",
+      "ReadShowsTheLink",
+      "PickerListKeepsHalf",
+      "StatusHasTime"
+    ],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/ProfileAndPicker.tla",
+      "action": "CleanUp",
+      "original": "  /\\ asked' = asked \\cup {held}",
+      "replacement": "  /\\ asked' = asked \\cup ({session} \\ {none})",
+      "defect": "Cleanup uses the token of the account that is signed in now, so the phone of the account that left keeps its alerts.",
+      "expect": {
+        "kind": "invariant",
+        "name": "CleanupAsksForTheDeparted"
+      }
+    },
+    {
+      "file": ".astack/models/ProfileAndPicker.tla",
+      "action": "SignOutOtherDevices",
+      "original": "       /\\ othersResult' = IF reply = \"accepted\" THEN \"done\" ELSE \"failed\"",
+      "replacement": "       /\\ othersResult' = \"done\"",
+      "defect": "A refused or lost reply reads as done while the other devices are still signed in.",
+      "expect": {
+        "kind": "invariant",
+        "name": "DoneMeansOthersOut"
+      }
+    },
+    {
+      "file": ".astack/models/ProfileAndPicker.tla",
+      "action": "ReplyRows",
+      "original": "  /\\ rows' = IF request = session THEN request ELSE none",
+      "replacement": "  /\\ rows' = request",
+      "defect": "A late reply shows the rows of the previous account under the new identity.",
+      "expect": {
+        "kind": "invariant",
+        "name": "OneAccountOnScreen"
+      }
+    },
+    {
+      "file": ".astack/models/ProfileAndPicker.tla",
+      "action": "ReadLinks",
+      "original": "  /\\ hidden' = FALSE",
+      "replacement": "  /\\ hidden' = hidden",
+      "defect": "An environment that is linked again stays hidden after a fresh list read.",
+      "expect": {
+        "kind": "invariant",
+        "name": "ReadShowsTheLink"
+      }
+    },
+    {
+      "file": ".astack/models/ProfileAndPicker.tla",
+      "action": "PinPanel",
+      "original": "    observation' = [kind |-> \"picker\", column |-> height, cap |-> height \\div 2]",
+      "replacement": "    observation' = [kind |-> \"picker\", column |-> height, cap |-> height]",
+      "defect": "The pinned panel can take the whole column, so the picker shows no models.",
+      "expect": {
+        "kind": "invariant",
+        "name": "PickerListKeepsHalf"
+      }
+    }
+  ],
+  "limits": [
+    "The model proves safety only. It does not say that a cleanup or a reply arrives.",
+    "The tests use the real auth client with a fake network. They do not prove the reply of the hosted sign-in service.",
+    "The picker rule needs a simulator walk, because no mobile test runs a layout."
+  ]
+}
