@@ -3,7 +3,7 @@ import { createContext, use } from "react";
 
 import { resolveMobileSideThreadPresentation } from "@cocode/client-runtime/side-thread";
 
-import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
+import { useWorkspacePaneState } from "../layout/adaptive-workspace-context";
 
 export type ThreadInspectorMode = "route" | "git" | "files" | "agents" | "preview";
 
@@ -12,8 +12,7 @@ export type ThreadInspectorTarget = {
   readonly type: "thread" | "linkedThread" | "device" | "localPreview";
   readonly environmentId: string;
   readonly threadId: string;
-  /** Opened from the Agents inspector pane, so the preview header offers a Back button to Agents. */
-  readonly fromAgents?: boolean;
+  readonly openedFrom?: "agents";
   readonly linked?: {
     readonly viaEnvironmentId: string;
     readonly label: string;

@@ -1067,7 +1067,7 @@ function ThreadRouteContent(
     previewTarget ? (
       <ThreadInspectorPreviewWhileVisible
         target={previewTarget}
-        onBack={previewTarget.fromAgents ? handleOpenAgentsInspector : undefined}
+        onBack={previewTarget.openedFrom === "agents" ? handleOpenAgentsInspector : undefined}
         renderThread={(screen) => <ThreadRouteScreen {...screen} />}
         onClose={toggleAuxiliaryPane}
         onOpen={(inspector) => {
@@ -1081,8 +1081,8 @@ function ThreadRouteContent(
           }
           navigation.setParams({
             inspector:
-              previewTarget.fromAgents && inspector.fromAgents === undefined
-                ? { ...inspector, fromAgents: true }
+              previewTarget.openedFrom && inspector.openedFrom === undefined
+                ? { ...inspector, openedFrom: previewTarget.openedFrom }
                 : inspector,
           });
         }}
