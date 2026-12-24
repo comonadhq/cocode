@@ -295,6 +295,33 @@ const openThread = Effect.fn("test.openThread")(function* (
   };
 });
 
+const questionId = (threadId: ThreadId) => RuntimeRequestId.make(`${threadId}:request`);
+const questionEvent = (
+  threadId: ThreadId,
+  status: "pending" | "resolved",
+): OrchestrationV2DomainEvent => {
+  const nodeId = NodeId.make(`${threadId}:question`);
+  return {
+    id: EventId.make(`event:${threadId}:question:${status}`),
+    type: "runtime-request.updated",
+    threadId,
+    nodeId,
+    occurredAt: start,
+    payload: {
+      id: questionId(threadId),
+      origin: "mcp_tool_call",
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status,
+      responseCapability: { type: "message" },
+      createdAt: start,
+      resolvedAt: status === "resolved" ? start : null,
+    },
+  };
+};
+
 const outcomeOf = <A, E extends { readonly _tag: string }, R>(removal: Effect.Effect<A, E, R>) =>
   removal.pipe(Effect.match({ onSuccess: () => "removed", onFailure: ({ _tag }) => _tag }));
 
@@ -766,30 +793,10 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
     Effect.gen(function* () {
       const threadId = ThreadId.make("questionnaire");
       const file = picture(threadId, 1);
-      const requestId = RuntimeRequestId.make("questionnaire:request");
-      const nodeId = NodeId.make("questionnaire:node");
-      const request = (status: "pending" | "resolved"): OrchestrationV2DomainEvent => ({
-        id: EventId.make(`event:${requestId}:${status}`),
-        type: "runtime-request.updated",
-        threadId,
-        nodeId,
-        occurredAt: start,
-        payload: {
-          id: requestId,
-          origin: "mcp_tool_call",
-          nodeId,
-          providerTurnId: null,
-          nativeRequestRef: null,
-          kind: "user_input",
-          status,
-          responseCapability: { type: "message" },
-          createdAt: start,
-          resolvedAt: status === "resolved" ? start : null,
-        },
-      });
+      const requestId = questionId(threadId);
       const thread = yield* openThread(
         threadId,
-        request("pending"),
+        questionEvent(threadId, "pending"),
         turnItemUpdatedEvent(
           "event:questionnaire:answer",
           makeTurnItem(threadId, TurnItemId.make("questionnaire:answer"), start, {
@@ -804,7 +811,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
           }),
         ),
       );
-      yield* thread.write(request("resolved"));
+      yield* thread.write(questionEvent(threadId, "resolved"));
       yield* thread.store(file);
 
       yield* thread.remove("answer", keyOf(file));
@@ -873,10 +880,37 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
     { prompt: "an unread steer", text: "/logout", result: "refused" },
     { prompt: "cancelled in the queue", text: "/logout", result: "done" },
     { prompt: "never prepared", text: "/logout", result: "refused", accepts: "retry" },
-    { prompt: "never prepared", later: "running", text: "/logout", result: "done" },
+    {
+      prompt: "never prepared",
+      later: "running",
+      text: "/logout",
+      result: "refused",
+      accepts: "retry",
+    },
+    {
+      prompt: "never prepared",
+      blockedBy: "an archive",
+      text: "/logout",
+      result: "refused",
+      accepts: "retry",
+    },
     { prompt: "never prepared", later: "completed", text: "", result: "refused", accepts: "retry" },
     { prompt: "refused by the provider", text: "/logout", result: "done" },
     { prompt: "dropped by a stop", text: "/logout", result: "refused", accepts: "Continue" },
+    {
+      prompt: "dropped by a stop",
+      blockedBy: "an archive",
+      text: "/logout",
+      result: "refused",
+      accepts: "Continue",
+    },
+    {
+      prompt: "dropped by a stop",
+      blockedBy: "a pending request",
+      text: "",
+      result: "refused",
+      accepts: "Continue",
+    },
     { prompt: "dropped by a stop", text: "Read /logout", result: "done", accepts: "Continue" },
     { prompt: "dropped by a stop", later: "completed", text: "/logout", result: "done" },
     {
@@ -890,16 +924,18 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   ] as const satisfies ReadonlyArray<{
     readonly prompt: keyof typeof promptStatus;
     readonly later?: keyof typeof laterStatus;
+    readonly blockedBy?: "an archive" | "a pending request";
     readonly text: string;
     readonly result: "refused" | "done";
     readonly accepts?: "Continue" | "retry";
-  }>)("for the last file of '$text', $prompt, then $later, a removal is $result", (row) =>
+  }>)("the last file of '$text', $prompt, then $later, behind $blockedBy: $result", (row) =>
     Effect.gen(function* () {
       const { prompt, text, result } = row;
       const later = "later" in row ? row.later : undefined;
+      const blockedBy = "blockedBy" in row ? row.blockedBy : undefined;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make(
-        `${prompt}-${later ?? "last"}-${text.length}`.replaceAll(" ", "-"),
+        `${prompt}-${later ?? blockedBy ?? "last"}-${text.length}`.replaceAll(" ", "-"),
       );
       const [first, last] = [picture(threadId, 1), picture(threadId, 2)];
       const run = makeRun(threadId, RunId.make(`${threadId}:run`), start, {
@@ -945,6 +981,17 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
               attemptEvent(next, { startedAt: null }),
             ]),
       );
+      const archive = (archivedAt: DateTime.Utc | null): OrchestrationV2DomainEvent => ({
+        ...threadCreatedEvent(
+          `event:${threadId}:archived:${archivedAt !== null}`,
+          makeThread(threadId, start, { archivedAt }),
+        ),
+        type: archivedAt === null ? "thread.unarchived" : "thread.archived",
+      });
+      if (blockedBy === "an archive") yield* thread.write(archive(start));
+      if (blockedBy === "a pending request") {
+        yield* thread.write(questionEvent(threadId, "pending"));
+      }
       yield* thread.remove("first", keyOf(first));
       const removal = yield* thread.remove("last", keyOf(last)).pipe(
         Effect.match({
@@ -962,6 +1009,19 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       );
       if (run.status !== "failed" && run.status !== "interrupted") return;
 
+      if (blockedBy === "an archive") yield* thread.write(archive(null));
+      if (blockedBy === "a pending request") {
+        yield* thread.write(questionEvent(threadId, "resolved"));
+      }
+      if (later === "running") {
+        yield* thread.write(
+          runEvent(`event:${next.id}:ended`, "run.updated", {
+            ...next,
+            status: "completed",
+            completedAt: start,
+          }),
+        );
+      }
       const retried = yield* outcomeOf(
         orchestrator.dispatch({
           type: "prepared-run.retry",

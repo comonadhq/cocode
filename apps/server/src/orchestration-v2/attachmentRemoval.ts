@@ -46,7 +46,7 @@ import {
   NAMES_UNLISTED_FILE,
   sharedStart,
 } from "./attachmentCount.ts";
-import { canContinueRun, preparationToRetry } from "./CommandPolicy.ts";
+import { stoppedPreparation, stoppedRunToContinue } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -288,19 +288,19 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
   const ownRuns = runs.filter((run) => changed.some(({ runId }) => runId === run.id));
   const promptRecords = yield* projections.getThreadRecords(
     threadId,
-    ["attempts", "nodes", "providerThreads", "providerTurns", "runtimeRequests", "turnItems"],
+    ["attempts", "nodes", "providerThreads", "providerTurns", "turnItems"],
     {
       nodeIds: ownRuns.flatMap((run) => run.rootNodeId ?? []),
-      runtimeRequestStatuses: ["pending"],
       turnItemTypes: ["command_execution", "error"],
       turnItemRunIds: [...ownRuns, ...(latest === null ? [] : [latest])].map((run) => run.id),
     },
   );
   const history = { ...promptRecords, runs };
+  const stopped = stoppedRunToContinue(history);
   const continued =
-    latest !== null && canContinueRun(latest.id, history)
-      ? unsentManualContinuationSource({ manualContinuationOfRunId: latest.id }, history)
-      : undefined;
+    stopped === null
+      ? undefined
+      : unsentManualContinuationSource({ manualContinuationOfRunId: stopped.id }, history);
   const unreadSteers = new Set(
     records.flatMap((record) =>
       !("role" in record) && record.type === "user_message" && isUnreadSteer(record)
@@ -315,7 +315,7 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
       run?.userMessageId === id &&
       (run.status === "queued" ||
         continued?.id === runId ||
-        !("refusal" in preparationToRetry(runId, history)))
+        stoppedPreparation(runId, history) !== null)
     );
   };
   return new Set<string>(changed.filter(isUnsent).map(({ id }) => id));
