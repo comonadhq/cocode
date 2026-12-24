@@ -111,12 +111,14 @@ import {
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type ToolGroupSummaryKind,
+  workEntryStoredImage,
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
 } from "@cocode/client-runtime/work-log/presentation";
 import { notificationChildThreadId } from "@cocode/client-runtime/state/thread-execution";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
+import { DeletedAttachments } from "./DeletedAttachments";
 import { ThreadMarkdownImage } from "./ThreadMarkdownImage";
 import Animated, {
   FadeIn,
@@ -499,6 +501,7 @@ export function collapsedWorkLogHeight(
 export type ViewedImageRenderer = (
   path: string,
   storedSize: AssetImageDimensions | undefined,
+  storedCopy: ReturnType<typeof workEntryStoredImage>,
   /** Defaults to the feed's content width, which an expanded row spans. */
   availableWidth?: number,
 ) => ReactNode;
@@ -1295,6 +1298,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       : null;
   const outputImages = expanded && fetchedItem ? turnItemOutputImages(fetchedItem) : [];
   const viewedImagePath = workEntryViewedImagePath(row.workEntry);
+  const removedAttachments =
+    expanded && "removedAttachments" in shownItem ? shownItem.removedAttachments : undefined;
   const fetchedOutput =
     !expanded || streamsOutput || reasoning !== null
       ? null
@@ -1304,7 +1309,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           ? (turnItemOutputText(fetchedItem) ??
             (fetchedItem.type === "notification"
               ? fetchedItem.summary
-              : fullDetail || outputImages.length > 0 || viewedImagePath
+              : fullDetail ||
+                  outputImages.length > 0 ||
+                  viewedImagePath ||
+                  removedAttachments?.length
                 ? null
                 : gt`No output.`))
           : fetchedDetail.error
@@ -1571,6 +1579,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         fetchedOutput ||
         viewedImagePath ||
         outputImages.length > 0 ||
+        removedAttachments?.length ||
         row.workEntry.questionAnswer) ? (
         <Animated.View
           entering={WORK_LOG_DETAIL_ENTER_TRANSITION}
@@ -1583,7 +1592,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           ) : null}
           {viewedImagePath ? (
             <View className="pb-1.5">
-              {props.renderImage(viewedImagePath, workEntryViewedImageDimensions(row.workEntry))}
+              {props.renderImage(
+                viewedImagePath,
+                workEntryViewedImageDimensions(row.workEntry),
+                workEntryStoredImage(row.workEntry),
+              )}
             </View>
           ) : null}
           <FilePreviewGallery
@@ -1604,6 +1617,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               </View>
             ))}
           </FilePreviewGallery>
+          {removedAttachments?.length ? (
+            <View className="pb-1.5">
+              <DeletedAttachments removed={removedAttachments} />
+            </View>
+          ) : null}
           <ScrollView
             nestedScrollEnabled
             directionalLockEnabled

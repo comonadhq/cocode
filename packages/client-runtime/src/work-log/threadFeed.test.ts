@@ -783,6 +783,35 @@ describe("buildThreadFeed", () => {
     expect(feed).toMatchObject([{ type: "message", message: { text: "Done" } }]);
   });
 
+  it("keeps the place of what a person deleted, also when nothing else is left", () => {
+    const sent = { key: "attachment:photo", kind: "image" };
+    const opened = { key: "tool-image:0:item-read", kind: "image" };
+    const read: OrchestrationV2TurnItem = {
+      ...base("item-read", "2026-06-20T00:00:02.000Z", 1),
+      type: "dynamic_tool",
+      toolName: "Read",
+      input: { file_path: "/tmp/shot.png" },
+      removedAttachments: [opened],
+    };
+    const feed = buildThreadFeed([
+      projected({ ...userMessage(), text: "", removedAttachments: [sent] }, 0),
+      projected(read, 1),
+      projected(assistantMessage(), 2),
+    ]);
+    const rows = deriveThreadFeedPresentation(feed, null, new Set([runId]));
+    expect(
+      rows.flatMap((row) => {
+        if (row.type === "message")
+          return { id: row.message.id, deleted: row.message.removedAttachments };
+        return row.type === "viewed-images" ? { images: row.images, deleted: row.deleted } : [];
+      }),
+    ).toEqual([
+      { id: "message-user", deleted: [sent] },
+      { images: [], deleted: [opened] },
+      { id: "message-assistant", deleted: undefined },
+    ]);
+  });
+
   it("times a run from its own rows when the prompt above it is another run's", () => {
     // After a jump leaves a gap, the rows below it can start mid-run, under an older prompt.
     const later = RunId.make("run-2");

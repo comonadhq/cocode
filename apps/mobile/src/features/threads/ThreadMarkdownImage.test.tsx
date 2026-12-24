@@ -99,7 +99,7 @@ vi.mock("../../components/ui/NativePresentation", () => ({
 }));
 vi.mock("../../state/mediaActions", () => ({ useMediaActions: () => ({ actions: [] }) }));
 vi.mock("../../state/assets", () => ({ useImageAssetUrlState: vi.fn() }));
-import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import { parse, type JsxAST, type XmlAST } from "react-native-svg";
 
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
@@ -457,4 +457,52 @@ it("opens a repeated message image from the tapped copy, inside the message gall
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("shows and opens the stored copy of an opened picture only when its file is lost", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const threadId = ThreadId.make("thread");
+  const file = { _tag: "media-file", threadId, path: "/tmp/shot.png" } as const;
+  const storedCopy = {
+    _tag: "tool-output-image",
+    threadId,
+    itemId: TurnItemId.make("read"),
+    index: 0,
+  } as const;
+  const loaded = { _tag: "Success", url: "https://host/shot.png", expiresAt: 1 } as const;
+  const failure = (reason: "failed" | "disconnected" | "missing-file-access") =>
+    ({ _tag: "Failure", reason }) as const;
+  const openedAfter = async (
+    original: ReturnType<typeof useImageAssetUrlState>,
+    beforePress = () => {},
+  ) => {
+    vi.mocked(useImageAssetUrlState).mockImplementation((_environmentId, resource) =>
+      resource?._tag === "tool-output-image"
+        ? { ...loaded, url: "https://host/stored.png" }
+        : original,
+    );
+    const opened: unknown[] = [];
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <ThreadMarkdownImage
+          environmentId={EnvironmentId.make("env")}
+          resource={file}
+          storedCopy={storedCopy}
+          alt="Shot"
+          onPressPreview={(source) => opened.push("resource" in source && source.resource)}
+        />,
+      ),
+    );
+    await act(async () => beforePress());
+    await act(async () => harness.pressable.onPress?.({ nativeEvent: {} }));
+    await act(async () => root.unmount());
+    return opened;
+  };
+
+  expect(await openedAfter(loaded)).toEqual([file]);
+  expect(await openedAfter(loaded, () => harness.failImage())).toEqual([storedCopy]);
+  expect(await openedAfter(failure("failed"))).toEqual([storedCopy]);
+  expect(await openedAfter(failure("disconnected"))).toEqual([]);
+  expect(await openedAfter(failure("missing-file-access"))).toEqual([]);
 });
