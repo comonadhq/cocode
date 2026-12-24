@@ -74,7 +74,6 @@ import {
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   RUN_STOPPED_BY_USER_REASON,
-  WORKSPACE_MISSING_ERROR_CODE,
 } from "@cocode/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@cocode/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@cocode/contracts/providerInstance";
@@ -173,6 +172,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { OrchestratorAttachmentInUseError, removeAttachments } from "./attachmentRemoval.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "./threadHistoryPaging.ts";
 import { remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
 import {
   isCheckpointRestoreIsolated,
@@ -182,10 +182,13 @@ import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import {
   CanRememberProjectApproval,
   CommandPolicyV2,
+  canContinueRun,
   followUpOwnerRun,
   goalCommandStopsActiveRun,
   isActiveRun,
   isNativeMaintenanceCommand,
+  preparationToRetry,
+  preparedRunState,
   providerSwitchWaitsForTurn,
   providerTurnCapabilities,
   resolveMessageDispatch,
@@ -985,7 +988,6 @@ function delegatedTasksStopEffect(command: {
   };
 }
 
-const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
@@ -8887,26 +8889,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
-    if (command.manualContinuationOfRunId !== undefined) {
-      const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
-      const failure = latestRootProviderFailure(source ?? null, projection.turnItems);
-      if (
-        command.dispatchMode.type !== "start_immediately" ||
-        source === undefined ||
-        (source.status !== "interrupted" &&
-          failure?.class !== "usage_limit" &&
-          failure?.code !== WORKSPACE_MISSING_ERROR_CODE) ||
-        latestExecutedRun(projection.runs)?.id !== source.id ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        projection.runtimeRequests.some((request) => request.status === "pending")
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "This thread can no longer be resumed from that run.",
-        });
-      }
+    if (
+      command.manualContinuationOfRunId !== undefined &&
+      (command.dispatchMode.type !== "start_immediately" ||
+        !canContinueRun(command.manualContinuationOfRunId, projection))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This thread can no longer be resumed from that run.",
+      });
     }
     if (command.usageLimitContinuationOfRunId !== undefined) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
@@ -15410,51 +15402,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return null;
   });
 
-  const preparedRunState = (
-    command: Extract<
-      OrchestrationV2Command,
-      {
-        readonly type:
-          | "prepared-run.release"
-          | "prepared-run.progress"
-          | "prepared-run.fail"
-          | "prepared-run.retry";
-      }
-    >,
-    projection: Pick<
-      OrchestrationV2ThreadProjection,
-      "runs" | "attempts" | "nodes" | "providerThreads" | "turnItems"
-    >,
-  ) => {
-    const run = projection.runs.find((candidate) => candidate.id === command.runId);
-    const attempt = projection.attempts.find((candidate) => candidate.id === run?.activeAttemptId);
-    const rootNode = projection.nodes.find((candidate) => candidate.id === run?.rootNodeId);
-    const providerThread = projection.providerThreads.find(
-      (candidate) => candidate.id === run?.providerThreadId,
-    );
-    const preparationItem = projection.turnItems.find(
-      (
-        candidate,
-      ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }> =>
-        candidate.runId === command.runId &&
-        candidate.type === "command_execution" &&
-        candidate.input === WORKSPACE_PREPARATION_INPUT,
-    );
-    if (
-      run === undefined ||
-      (command.type === "prepared-run.retry"
-        ? run.status !== "failed" && run.status !== "interrupted"
-        : run.status !== "preparing") ||
-      attempt === undefined ||
-      rootNode === undefined ||
-      providerThread === undefined ||
-      preparationItem === undefined
-    ) {
-      return null;
-    }
-    return { run, attempt, rootNode, providerThread, preparationItem } as const;
-  };
-
   const dispatchPreparedRunProgress = Effect.fn("Orchestrator.dispatchPreparedRunProgress")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.progress" }>,
@@ -15465,7 +15412,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
-      const state = preparedRunState(command, projection);
+      const state = preparedRunState(command.runId, ["preparing"], projection);
       if (state === null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -15504,7 +15451,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
-      const state = preparedRunState(command, projection);
+      const state = preparedRunState(command.runId, ["preparing"], projection);
       if (state === null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -15593,7 +15540,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
       { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
     );
-    const state = preparedRunState(command, projection);
+    const state = preparedRunState(command.runId, ["preparing"], projection);
     if (state === null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -15706,44 +15653,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         turnItemRunId: command.runId,
       },
     );
-    const handoff = projection.thread.handoff;
-    if (handoff?.state === "departing" || handoff?.state === "departed") {
-      return yield* new OrchestratorThreadMovedError({
-        commandId: command.commandId,
-        threadId: command.threadId,
-        label: handoff.label,
-        state: handoff.state,
-      });
-    }
-    const state = preparedRunState(command, projection);
-    const failureItem = projection.turnItems.find(
-      (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "error" }> =>
-        candidate.type === "error" &&
-        candidate.status === "failed" &&
-        candidate.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-    );
-    if (
-      state === null ||
-      state.run.workspacePreparation === undefined ||
-      (state.run.status === "interrupted"
-        ? state.run.workspacePreparation.type !== "worktree" ||
-          state.run.startedAt !== null ||
-          state.preparationItem.status !== "interrupted"
-        : failureItem === undefined) ||
-      projection.thread.archivedAt !== null ||
-      projection.thread.deletedAt !== null
-    ) {
+    yield* refuseMovedThread(command, projection.thread.handoff);
+    const state = preparationToRetry(command.runId, projection);
+    if ("refusal" in state) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Run ${command.runId} has no workspace preparation to retry.`,
-      });
-    }
-    if (projection.runs.some((run) => run.id !== state.run.id && isActiveRun(run))) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Another run is active on this thread.",
+        cause: state.refusal,
       });
     }
     const now = yield* DateTime.now;
@@ -15758,7 +15674,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Retry reuses the run, so an earlier Stop must stop applying to it.
     for (const item of projection.turnItems) {
       if (
-        item !== failureItem &&
+        item !== state.failureItem &&
         (state.run.status !== "interrupted" ||
           (item.type !== "run_interrupt_request" && item.type !== "run_interrupt_result"))
       )

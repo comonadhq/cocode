@@ -81,7 +81,10 @@ describe("Spec: Attachment Removal", () => {
       Story.emit(Provider.turnRunning(t1)),
       Story.emit(Provider.turnInterrupted(t1, { promptDropped: true })),
       Story.when(Thread.removeAttachment(t1, key)),
-      Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
+      Story.rejected(
+        "OrchestratorAttachmentInUseError",
+        /This message did not reach the agent yet/,
+      ),
 
       Story.when(Thread.continue(t1)),
       Story.call(codex.startTurn, { threadId: t1, attachments: ["recording.wav"] }),

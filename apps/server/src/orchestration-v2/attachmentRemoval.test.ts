@@ -22,12 +22,13 @@ import {
   ComposerContextId,
   type OrchestrationMessageContext,
 } from "@cocode/contracts/composerContext";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2TurnItem,
+import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2TurnItem,
 } from "@cocode/contracts/orchestrationV2";
 import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -49,11 +50,13 @@ import {
   makeDynamicToolItem,
   makeMessage,
   makeNode,
+  makeProviderThread,
   makeRun,
   makeThread,
   makeTurnItem,
   messageUpdatedEvent,
   nodeUpdatedEvent,
+  providerThreadUpdatedEvent,
   runEvent,
   TEST_PROVIDER_DRIVER,
   TEST_PROVIDER_INSTANCE_ID,
@@ -255,6 +258,67 @@ const outcomeOf = <A, E extends { readonly _tag: string }, R>(removal: Effect.Ef
   removal.pipe(Effect.match({ onSuccess: () => "removed", onFailure: ({ _tag }) => _tag }));
 
 const IN_USE_TEXT = "An agent is using this now. Try again when it finishes.";
+const NOT_SENT_TEXT =
+  "This message did not reach the agent yet. Continue it or send it again first.";
+
+const promptStatus = {
+  queued: "queued",
+  "an unread steer": "completed",
+  "cancelled in the queue": "cancelled",
+  "never prepared": "failed",
+  "refused by the provider": "failed",
+  "dropped by a stop": "interrupted",
+  "read before a stop": "interrupted",
+} as const;
+const laterStatus = {
+  running: "running",
+  completed: "completed",
+  "stopped Continue": "interrupted",
+} as const;
+
+const neverPrepared = (threadId: ThreadId) => ({
+  rootNodeId: NodeId.make(`${threadId}:run:root`),
+  providerThreadId: ProviderThreadId.make(`${threadId}:run:provider-thread`),
+  activeAttemptId: RunAttemptId.make(`${threadId}:run:attempt`),
+  startedAt: null,
+  workspacePreparation: { type: "worktree" as const, baseRef: "main" },
+});
+const failedPreparation = (run: OrchestrationV2Run): ReadonlyArray<OrchestrationV2DomainEvent> => {
+  const item = { runId: run.id, nodeId: run.rootNodeId };
+  return [
+    nodeUpdatedEvent(
+      `event:${run.id}:root`,
+      makeNode(run.threadId, NodeId.make(`${run.id}:root`), start, { runId: run.id }),
+    ),
+    providerThreadUpdatedEvent(
+      `event:${run.id}:provider-thread`,
+      makeProviderThread(run.threadId, ProviderThreadId.make(`${run.id}:provider-thread`), start),
+    ),
+    turnItemUpdatedEvent(
+      `event:${run.id}:preparation`,
+      makeTurnItem(run.threadId, TurnItemId.make(`${run.id}:preparation`), start, {
+        ...item,
+        type: "command_execution",
+        input: "Preparing workspace",
+        status: "failed",
+      }),
+    ),
+    turnItemUpdatedEvent(
+      `event:${run.id}:failure`,
+      makeTurnItem(run.threadId, TurnItemId.make(`${run.id}:failure`), start, {
+        ...item,
+        type: "error",
+        status: "failed",
+        failure: {
+          class: "unknown",
+          code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+          message: "No worktree",
+          retryable: null,
+        },
+      }),
+    ),
+  ];
+};
 
 it.layer(layerTest)("thread.attachments.remove", (it) => {
   it.effect(
@@ -651,27 +715,48 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
     { prompt: "queued", text: "Read /logout", result: "done" },
     { prompt: "queued", text: chipsOf(1, 2), result: "refused" },
     { prompt: "queued", text: `Read ${chipsOf(1, 2)}`, result: "done" },
-    { prompt: "never prepared", text: "/logout", result: "refused" },
-    { prompt: "dropped by a stop", text: "/logout", result: "refused" },
-    { prompt: "dropped by a stop", text: "Read /logout", result: "done" },
-    { prompt: "read before a stop", text: "/logout", result: "done" },
     { prompt: "an unread steer", text: "/logout", result: "refused" },
     { prompt: "cancelled in the queue", text: "/logout", result: "done" },
-  ] as const)("for the last file of '$text', $prompt, a removal is $result", (row) =>
+    { prompt: "never prepared", text: "/logout", result: "refused", accepts: "retry" },
+    { prompt: "never prepared", later: "running", text: "/logout", result: "done" },
+    { prompt: "never prepared", later: "completed", text: "", result: "refused", accepts: "retry" },
+    { prompt: "refused by the provider", text: "/logout", result: "done" },
+    { prompt: "dropped by a stop", text: "/logout", result: "refused", accepts: "Continue" },
+    { prompt: "dropped by a stop", text: "Read /logout", result: "done", accepts: "Continue" },
+    { prompt: "dropped by a stop", later: "completed", text: "/logout", result: "done" },
+    {
+      prompt: "dropped by a stop",
+      later: "stopped Continue",
+      text: "/logout",
+      result: "refused",
+      accepts: "Continue",
+    },
+    { prompt: "read before a stop", text: "/logout", result: "done", accepts: "Continue" },
+  ] as const satisfies ReadonlyArray<{
+    readonly prompt: keyof typeof promptStatus;
+    readonly later?: keyof typeof laterStatus;
+    readonly text: string;
+    readonly result: "refused" | "done";
+    readonly accepts?: "Continue" | "retry";
+  }>)("for the last file of '$text', $prompt, then $later, a removal is $result", (row) =>
     Effect.gen(function* () {
       const { prompt, text, result } = row;
-      const threadId = ThreadId.make(`${prompt}-${text.length}`.replaceAll(" ", "-"));
+      const later = "later" in row ? row.later : undefined;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(
+        `${prompt}-${later ?? "last"}-${text.length}`.replaceAll(" ", "-"),
+      );
       const [first, last] = [picture(threadId, 1), picture(threadId, 2)];
-      const status = {
-        queued: "queued",
-        "never prepared": "failed",
-        "dropped by a stop": "interrupted",
-        "read before a stop": "interrupted",
-        "an unread steer": "completed",
-        "cancelled in the queue": "cancelled",
-      } as const;
       const run = makeRun(threadId, RunId.make(`${threadId}:run`), start, {
-        status: status[prompt],
+        status: promptStatus[prompt],
+        completedAt: prompt === "queued" ? null : start,
+        ...(prompt === "never prepared" ? neverPrepared(threadId) : {}),
+      });
+      const next = makeRun(threadId, RunId.make(`${threadId}:next`), start, {
+        ordinal: 2,
+        status: laterStatus[later ?? "completed"],
+        completedAt: later === "running" ? null : start,
+        ...(later === "stopped Continue" ? { manualContinuationOfRunId: run.id } : {}),
       });
       const started = prompt.endsWith("stop") || prompt === "an unread steer";
       const thread = yield* openThread(
@@ -697,15 +782,63 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         ...(started
           ? [providerTurnEvent(run, prompt === "dropped by a stop" ? { promptDropped: true } : {})]
           : []),
+        ...(prompt === "never prepared" ? failedPreparation(run) : []),
+        ...(later === undefined
+          ? []
+          : [
+              ...userTurn({ run: next, files: [], text: "Go on." }),
+              attemptEvent(next, { startedAt: null }),
+            ]),
       );
       yield* thread.remove("first", keyOf(first));
-      assert.equal(
-        yield* outcomeOf(thread.remove("last", keyOf(last))),
-        result === "refused" ? "OrchestratorAttachmentInUseError" : "removed",
+      const removal = yield* thread.remove("last", keyOf(last)).pipe(
+        Effect.match({
+          onSuccess: () => "removed",
+          onFailure: (error) => ("reason" in error ? [error.reason, error.message] : error._tag),
+        }),
+      );
+      assert.deepEqual(
+        removal,
+        result === "refused" ? ["message-not-sent", NOT_SENT_TEXT] : "removed",
       );
       assert.deepEqual(
         (yield* thread.projection).messages.map((message) => message.attachments),
-        [result === "refused" ? [last] : []],
+        [result === "refused" ? [last] : [], ...(later === undefined ? [] : [[]])],
+      );
+      if (run.status !== "failed" && run.status !== "interrupted") return;
+
+      const retried = yield* outcomeOf(
+        orchestrator.dispatch({
+          type: "prepared-run.retry",
+          commandId: CommandId.make(`${threadId}:retry`),
+          threadId,
+          runId: run.id,
+        }),
+      );
+      const continued = yield* outcomeOf(
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:continue`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:continue`),
+          text: "",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          manualContinuationOfRunId: later === "stopped Continue" ? next.id : run.id,
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      assert.deepEqual(
+        { retried, continued },
+        {
+          retried:
+            "accepts" in row && row.accepts === "retry" ? "removed" : "OrchestratorDispatchError",
+          continued:
+            "accepts" in row && row.accepts === "Continue"
+              ? "removed"
+              : "OrchestratorDispatchError",
+        },
       );
     }),
   );

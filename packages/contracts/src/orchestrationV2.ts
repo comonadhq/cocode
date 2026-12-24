@@ -48,7 +48,11 @@ import {
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
-import { RemovedThreadAttachment, ThreadAttachmentsRemoveCommand } from "./threadAttachments.ts";
+import {
+  RemovedThreadAttachment,
+  ThreadAttachmentInUseReason,
+  ThreadAttachmentsRemoveCommand,
+} from "./threadAttachments.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -5027,6 +5031,7 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
     message: Schema.String,
     detail: Schema.optional(Schema.String),
     attachmentsInUse: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    attachmentsInUseReason: Schema.optional(ThreadAttachmentInUseReason),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}

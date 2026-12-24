@@ -98,6 +98,9 @@ export const ThreadAttachmentsRemoveCommand = Schema.Struct({
 });
 export type ThreadAttachmentsRemoveCommand = typeof ThreadAttachmentsRemoveCommand.Type;
 
+export const ThreadAttachmentInUseReason = Schema.Literals(["agent-running", "message-not-sent"]);
+export type ThreadAttachmentInUseReason = typeof ThreadAttachmentInUseReason.Type;
+
 export const RemovedThreadAttachment = Schema.Struct({
   key: TrimmedNonEmptyString,
   kind: TrimmedNonEmptyString,

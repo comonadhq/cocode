@@ -14,7 +14,10 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
 } from "@cocode/contracts/orchestrationV2";
-import type { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
+import {
+  ThreadAttachmentInUseReason,
+  type ThreadAttachmentsRemoveCommand,
+} from "@cocode/contracts/threadAttachments";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -23,6 +26,7 @@ import {
 import { isSlashCommand } from "@cocode/shared/composerTrigger";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import { unsentManualContinuationSource } from "@cocode/shared/orchestrationV2ManualContinuation";
+import { latestExecutedRun } from "@cocode/shared/orchestrationV2ThreadError";
 import {
   type AttachmentRecord,
   attachmentsOf,
@@ -36,7 +40,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
-import { isActiveRun } from "./CommandPolicy.ts";
+import { canContinueRun, isActiveRun, preparationToRetry } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -44,10 +48,20 @@ import { worksWithoutRun } from "./StepRetention.ts";
 
 export class OrchestratorAttachmentInUseError extends Schema.TaggedError<OrchestratorAttachmentInUseError>()(
   "OrchestratorAttachmentInUseError",
-  { commandId: CommandId, threadId: ThreadId, keys: Schema.Array(StoredThreadAttachmentKey) },
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    keys: Schema.Array(StoredThreadAttachmentKey),
+    reason: ThreadAttachmentInUseReason,
+  },
 ) {
   override get message(): string {
-    return "An agent is using this now. Try again when it finishes.";
+    switch (this.reason) {
+      case "agent-running":
+        return "An agent is using this now. Try again when it finishes.";
+      case "message-not-sent":
+        return "This message did not reach the agent yet. Continue it or send it again first.";
+    }
   }
 }
 
@@ -165,14 +179,6 @@ const becomesAnotherPrompt = (message: OrchestrationV2ConversationMessage, keys:
   );
 };
 
-const canStartAgain = (
-  run: OrchestrationV2Run,
-  history: Parameters<typeof unsentManualContinuationSource>[1],
-) =>
-  run.status === "queued" ||
-  ((run.status === "failed" || run.status === "interrupted") &&
-    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, history)?.id === run.id);
-
 const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(function* (
   threadId: ThreadId,
   records: ReadonlyArray<AttachmentRecord>,
@@ -185,11 +191,24 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
   );
   if (changed.length === 0) return new Set<string>();
   const projections = yield* ProjectionStoreV2;
-  const history = yield* projections.getThreadRecords(
+  const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+  const latest = latestExecutedRun(runs);
+  const ownRuns = runs.filter((run) => changed.some(({ runId }) => runId === run.id));
+  const promptRecords = yield* projections.getThreadRecords(
     threadId,
-    ["runs", "attempts", "providerTurns"],
-    { runIds: changed.map(({ runId }) => runId) },
+    ["attempts", "nodes", "providerThreads", "providerTurns", "runtimeRequests", "turnItems"],
+    {
+      nodeIds: ownRuns.flatMap((run) => run.rootNodeId ?? []),
+      runtimeRequestStatuses: ["pending"],
+      turnItemTypes: ["command_execution", "error"],
+      turnItemRunIds: [...ownRuns, ...(latest === null ? [] : [latest])].map((run) => run.id),
+    },
   );
+  const history = { ...promptRecords, runs };
+  const continued =
+    latest !== null && canContinueRun(latest.id, history)
+      ? unsentManualContinuationSource({ manualContinuationOfRunId: latest.id }, history)
+      : undefined;
   const unreadSteers = new Set(
     records.flatMap((record) =>
       !("role" in record) && record.type === "user_message" && isUnreadSteer(record)
@@ -197,26 +216,27 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
         : [],
     ),
   );
-  return new Set<string>(
-    changed.flatMap(({ id, runId }) => {
-      const run = history.runs.find((candidate) => candidate.id === runId);
-      const isUnsent =
-        unreadSteers.has(id) || (run?.userMessageId === id && canStartAgain(run, history));
-      return isUnsent ? [id] : [];
-    }),
-  );
+  const isUnsent = ({ id, runId }: (typeof changed)[number]) => {
+    if (unreadSteers.has(id)) return true;
+    const run = ownRuns.find((candidate) => candidate.id === runId);
+    return (
+      run?.userMessageId === id &&
+      (run.status === "queued" ||
+        continued?.id === runId ||
+        !("refusal" in preparationToRetry(runId, history)))
+    );
+  };
+  return new Set<string>(changed.filter(isUnsent).map(({ id }) => id));
 });
 
-const isInUse = (
+const isAgentAtWork = (
   record: AttachmentRecord,
   work: { readonly runs: ReadonlyArray<OrchestrationV2Run>; readonly worksWithoutRun: boolean },
-  unsentPrompts: ReadonlySet<string>,
-) => {
-  if (work.runs.some(({ status }) => status === "preparing" || status === "starting")) return true;
-  if (record.runId === null) return work.worksWithoutRun;
-  if ("role" in record && unsentPrompts.has(record.id)) return true;
-  return work.runs.some((run) => run.id === record.runId && isActiveRun(run));
-};
+) =>
+  work.runs.some(({ status }) => status === "preparing" || status === "starting") ||
+  (record.runId === null
+    ? work.worksWithoutRun
+    : work.runs.some((run) => run.id === record.runId && isActiveRun(run)));
 
 export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments")(function* (
   command: ThreadAttachmentsRemoveCommand,
@@ -234,24 +254,24 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
 
   const work = yield* readWork(threadId);
   const unsentPrompts = yield* readUnsentPrompts(threadId, records, requested);
-  const keysInUse = new Set(
-    records.flatMap((record) =>
-      (isInUse(record, work, unsentPrompts)
-        ? heldBy(record)
-        : heldBy(record).filter(
-            ({ kind, asset }) =>
-              kind !== "image" &&
-              asset._tag === "attachment" &&
-              work.handedFiles.has(asset.attachmentId),
-          )
-      ).map(({ key }) => key),
-    ),
+  const keysAtWork = records.flatMap((record) => {
+    const isAtWork = isAgentAtWork(record, work);
+    return heldBy(record).flatMap(({ key, kind, asset }) =>
+      isAtWork ||
+      (kind !== "image" && asset._tag === "attachment" && work.handedFiles.has(asset.attachmentId))
+        ? [key]
+        : [],
+    );
+  });
+  const keysNotSent = records.flatMap((record) =>
+    unsentPrompts.has(record.id) ? heldBy(record).map(({ key }) => key) : [],
   );
-  if (keysInUse.size > 0) {
+  if (keysAtWork.length + keysNotSent.length > 0) {
     return yield* new OrchestratorAttachmentInUseError({
       commandId,
       threadId,
-      keys: [...keysInUse],
+      keys: [...new Set([...keysAtWork, ...keysNotSent])],
+      reason: keysAtWork.length > 0 ? "agent-running" : "message-not-sent",
     });
   }
 

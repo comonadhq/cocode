@@ -3208,7 +3208,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                       message: detail ?? "Failed to dispatch orchestration V2 command",
                       ...(detail === undefined ? {} : { detail }),
                       ...(cause._tag === "OrchestratorAttachmentInUseError"
-                        ? { attachmentsInUse: cause.keys }
+                        ? { attachmentsInUse: cause.keys, attachmentsInUseReason: cause.reason }
                         : {}),
                       cause,
                     });
