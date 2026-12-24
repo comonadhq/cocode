@@ -2,6 +2,7 @@ import {
   CommandId,
   ThreadId,
   type MessageId,
+  type RunAttemptId,
   type TurnItemId,
 } from "@cocode/contracts/baseSchemas";
 import {
@@ -9,6 +10,7 @@ import {
   type ThreadAttachmentKey,
 } from "@cocode/contracts/chatAttachment";
 import {
+  isDeliveredProviderTurn,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -150,10 +152,10 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
   const [runless] = yield* sql<{ readonly works: number }>`
     SELECT ${worksWithoutRun(sql, sql`${threadId}`)} AS works
   `.pipe(NodeSqliteClient.readOnly);
-  const activeRunIds = encodeIds(runs.filter(isActiveRun).map((run) => run.id));
+  const activeRunIds = runs.filter(isActiveRun).map((run) => run.id);
   const continued = yield* sql<{ readonly run_id: string }>`
     WITH RECURSIVE continued(run_id) AS (
-      SELECT value FROM json_each(${activeRunIds})
+      SELECT value FROM json_each(${encodeIds(activeRunIds)})
       UNION
       SELECT COALESCE(
         json_extract(run.payload_json, '$.restartContinuationOfRunId'),
@@ -164,18 +166,27 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
     )
     SELECT run_id FROM continued WHERE run_id IS NOT NULL
   `.pipe(NodeSqliteClient.readOnly);
-  const handedFiles = yield* sql<{ readonly attachment_id: string }>`
-    SELECT file.value AS attachment_id
-    FROM json_each(${activeRunIds}) AS active
+  const handed = yield* sql<{ readonly file: string; readonly attempt_id: RunAttemptId }>`
+    SELECT file.value AS file, attempt.attempt_id
+    FROM json_each(${encodeIds(activeRunIds)}) AS active
     CROSS JOIN orchestration_v2_projection_run_attempts AS attempt
       ON attempt.run_id = active.value,
       json_each(attempt.payload_json, '$.replayedAttachmentIds') AS file
   `.pipe(NodeSqliteClient.readOnly);
+  const { providerTurns } = yield* projections.getThreadRecords(threadId, ["providerTurns"], {
+    providerTurnAttemptIds: handed.map(({ attempt_id }) => attempt_id),
+  });
+  const deliveredAttempts = new Set(
+    providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
+  );
   return {
     startsTurn: runs.some(({ status }) => status === "preparing" || status === "starting"),
     worksWithoutRun: runless?.works === 1,
     runIds: new Set(continued.map((run) => run.run_id)),
-    handedFiles: new Set(handedFiles.map((file) => file.attachment_id)),
+    handedFiles: new Set(handed.map(({ file }) => file)),
+    unreadPictures: new Set(
+      handed.flatMap(({ file, attempt_id }) => (deliveredAttempts.has(attempt_id) ? [] : [file])),
+    ),
   };
 });
 
@@ -268,7 +279,8 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     const isAtWork = isAgentAtWork(record, work);
     return heldBy(record).flatMap(({ key, kind, asset }) =>
       isAtWork ||
-      (kind !== "image" && asset._tag === "attachment" && work.handedFiles.has(asset.attachmentId))
+      (asset._tag === "attachment" &&
+        (kind === "image" ? work.unreadPictures : work.handedFiles).has(asset.attachmentId))
         ? [key]
         : [],
     );

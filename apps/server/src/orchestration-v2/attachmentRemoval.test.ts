@@ -201,7 +201,7 @@ const providerTurnEvent = (
   run: OrchestrationV2Run,
   overrides: Partial<OrchestrationV2ProviderTurn>,
 ): OrchestrationV2DomainEvent => ({
-  id: EventId.make(`event:${run.id}:provider-turn`),
+  id: EventId.make(`event:${overrides.id ?? run.id}:provider-turn`),
   type: "provider-turn.updated",
   threadId: run.threadId,
   runId: run.id,
@@ -565,7 +565,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   );
 
   it.effect(
-    "a running turn uses the files that it got from a failed turn, but not the pictures",
+    "a running turn uses the files that it got from a failed turn, and the pictures until its provider has them",
     () =>
       Effect.gen(function* () {
         const threadId = ThreadId.make("handed-files");
@@ -590,10 +590,21 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
           runEvent("event:handed-files:running", "run.created", running),
           attemptEvent(running, { replayedAttachmentIds: [image.id, recording.id] }),
         );
-        const refusal = yield* thread
-          .remove("all", keyOf(image), keyOf(unsent), keyOf(recording))
-          .pipe(Effect.flip);
-        assert.deepEqual("keys" in refusal && refusal.keys, [keyOf(recording)]);
+        const keysInUse = thread.remove("all", keyOf(image), keyOf(unsent), keyOf(recording)).pipe(
+          Effect.flip,
+          Effect.map((refusal) => "keys" in refusal && refusal.keys),
+        );
+        assert.deepEqual(yield* keysInUse, [keyOf(image), keyOf(recording)]);
+        yield* thread.write(providerTurnEvent(running, { promptDropped: true }));
+        assert.deepEqual(yield* keysInUse, [keyOf(image), keyOf(recording)]);
+        yield* thread.write(
+          providerTurnEvent(running, {
+            id: ProviderTurnId.make("handed-files:delivered"),
+            ordinal: 2,
+            status: "running",
+          }),
+        );
+        assert.deepEqual(yield* keysInUse, [keyOf(recording)]);
         yield* thread.remove("pictures", keyOf(image), keyOf(unsent));
         assert.deepEqual(
           (yield* thread.projection).messages.map((message) => message.attachments),
