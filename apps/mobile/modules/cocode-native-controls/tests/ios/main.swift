@@ -65,6 +65,7 @@ extension CoCodeNativeImageViewer {
 
   var downloadedPages: [Int] { files.indices.filter { files[$0] != nil } }
 
+  @MainActor
   func settle() async {
     while let task = loads.values.first ?? decodes.values.first { await task.value }
   }
