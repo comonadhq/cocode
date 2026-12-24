@@ -1,8 +1,9 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { DraftId } from "../../composerDraftStore";
+import { composerTargetKey, DraftId } from "../../composerDraftStore";
 import { composerCommandKeyHandler } from "./composerCommandKey";
+import type { ComposerPromptHistory } from "./composerPromptHistory";
 
 function setup(prompt: string, composerRichTextEnabled: boolean) {
   const applyPromptReplacement = vi.fn(() => true);
@@ -26,7 +27,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     isSoftwareKeyboardOpen: false,
     hasSoftwareKeyboard: false,
     isLiteralPendingAnswer: false,
-    readPromptHistory: () => ({ entries: [], earlier: null }),
+    readPromptHistory: () => ({ entries: [], earlier: null, sync: null }),
     canRecallPromptHistory: () => false,
     pendingPromptHistoryRef: { current: null },
     promptHistoryPositionRef: { current: null },
@@ -222,4 +223,119 @@ describe("composer menu arrows", () => {
       expect(onSelectComposerItem).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+class FocusedEditor extends EventTarget {
+  readonly ownerDocument: { activeElement: EventTarget | null } = { activeElement: this };
+}
+
+function setupSyncingRecall(cachedPrompts: ReadonlyArray<string>) {
+  vi.stubGlobal("HTMLElement", FocusedEditor);
+  const editor = new FocusedEditor();
+  const { input } = setup("", true);
+  const wait = Promise.withResolvers<void>();
+  const historyOf = (
+    prompts: ReadonlyArray<string>,
+    sync: ComposerPromptHistory["sync"],
+  ): ComposerPromptHistory => ({
+    entries: prompts.map((prompt) => ({
+      id: prompt,
+      prompt,
+      mentions: { threadContexts: [], environmentContexts: [] },
+    })),
+    earlier: null,
+    sync,
+  });
+  let history = historyOf(cachedPrompts, () => wait.promise);
+  const onKey = composerCommandKeyHandler({
+    ...input,
+    promptSuggestion: "Run the tests",
+    canRecallPromptHistory: () => true,
+    readPromptHistory: () => history,
+  });
+  return {
+    input,
+    editor,
+    press: (key: "ArrowUp" | "ArrowDown" | "Tab") =>
+      onKey(key, { ...keyEvent(key, false), target: editor }),
+    finishSync: async (prompts: ReadonlyArray<string>) => {
+      history = historyOf(prompts, null);
+      wait.resolve();
+      await wait.promise;
+    },
+  };
+}
+
+describe("prompt recall while the thread syncs", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { loaded: [], synced: ["Prompt 1", "Prompt 12"], recalled: "Prompt 12" },
+    { loaded: ["Prompt 1"], synced: ["Prompt 1", "Prompt 12"], recalled: "Prompt 12" },
+    { loaded: ["Prompt 1"], synced: ["Prompt 1"], recalled: "Prompt 1" },
+  ])(
+    "[control:r9-prompt-recall-sync] recalls $recalled when the sync turns $loaded into $synced",
+    async ({ loaded, synced, recalled }) => {
+      const { input, press, finishSync } = setupSyncingRecall(loaded);
+
+      expect(press("ArrowUp")).toBe(true);
+      expect(input.setComposerDraftPrompt).not.toHaveBeenCalled();
+      await finishSync(synced);
+
+      expect(input.setComposerDraftPrompt).toHaveBeenCalledExactlyOnceWith(
+        input.composerDraftTarget,
+        recalled,
+      );
+    },
+  );
+
+  it("steps at once in the middle of a recall", () => {
+    const { input, press } = setupSyncingRecall(["Prompt 11", "Prompt 12"]);
+    input.promptRef.current = "Prompt 12";
+    input.promptHistoryPositionRef.current = {
+      targetKey: composerTargetKey(input.composerDraftTarget),
+      position: { entryId: "Prompt 12", recalled: "Prompt 12" },
+    };
+
+    expect(press("ArrowUp")).toBe(true);
+
+    expect(input.promptRef.current).toBe("Prompt 11");
+  });
+
+  it.each([
+    {
+      change: "the user types",
+      act: ({ input }: ReturnType<typeof setupSyncingRecall>) => {
+        input.promptRef.current = "my draft";
+      },
+    },
+    {
+      change: "the composer loses focus",
+      act: ({ editor }: ReturnType<typeof setupSyncingRecall>) => {
+        editor.ownerDocument.activeElement = null;
+      },
+    },
+    {
+      change: "the user presses ArrowDown",
+      act: ({ press }: ReturnType<typeof setupSyncingRecall>) => {
+        press("ArrowDown");
+      },
+    },
+    {
+      change: "the user accepts a suggestion",
+      act: ({ press }: ReturnType<typeof setupSyncingRecall>) => {
+        press("Tab");
+      },
+    },
+  ])("drops the waiting recall when $change", async ({ act }) => {
+    const recall = setupSyncingRecall([]);
+
+    expect(recall.press("ArrowUp")).toBe(true);
+    act(recall);
+    await recall.finishSync(["Prompt 12"]);
+
+    expect(recall.input.setComposerDraftPrompt).not.toHaveBeenCalled();
+  });
 });

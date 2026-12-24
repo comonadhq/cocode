@@ -171,11 +171,7 @@ export function composerCommandKeyHandler(input: {
         : null;
     if (position === null && currentPrompt.length > 0) return false;
 
-    if (direction === "forward") {
-      pendingPromptHistoryRef.current = null;
-    } else if (pendingPromptHistoryRef.current?.targetKey === promptHistoryTargetKey) {
-      return true;
-    }
+    if (pendingPromptHistoryRef.current?.targetKey === promptHistoryTargetKey) return true;
 
     const recallStep = (history: ComposerPromptHistory) => {
       const step = stepComposerPromptHistory({
@@ -192,16 +188,18 @@ export function composerCommandKeyHandler(input: {
       return true;
     };
     const history = readPromptHistory();
-    if (recallStep(history)) return true;
-    if (direction === "forward" || history.earlier === null) return false;
+    // The loaded rows can miss the newest prompts until the thread sync ends.
+    const sync = position === null && direction === "backward" ? history.sync : null;
+    if (sync === null && recallStep(history)) return true;
+    const load = sync ?? history.earlier?.load;
+    if (direction === "forward" || load === undefined) return false;
 
     const target = event.target;
     const request = { targetKey: promptHistoryTargetKey };
     pendingPromptHistoryRef.current = request;
-    const earlier = history.earlier;
     void (async () => {
       // One page per press: a page with no typed prompt leaves the next press to load the one before it.
-      await earlier.load();
+      await load();
       if (
         pendingPromptHistoryRef.current === request &&
         promptHistoryPositionRef.current === recalled &&
@@ -237,6 +235,7 @@ export function composerCommandKeyHandler(input: {
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
+    if (key !== "ArrowUp") pendingPromptHistoryRef.current = null;
     const submissionIntent = composerSubmissionIntentForKey({
       event,
       keybindings,
