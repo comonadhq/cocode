@@ -4,7 +4,7 @@ Drive CoCode from your phone, browser (`code.comonad.co.uk`), or another desktop
 
 ## CoCode Connect (recommended)
 
-CoCode Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster. This needs no setup. On desktop, a direct connection also allows [larger attachments](./composer.md#attach-files).
+CoCode Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster. A background service or CLI host needs no setup for this. A desktop host connects directly only while **Network access** is on. On desktop, a direct connection also allows [larger attachments](./composer.md#attach-files).
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **CoCode Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `cocode up` (or `cocode connect` / `cocode up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `cocode status [--json]`.
@@ -37,7 +37,7 @@ By default, any device signed into your CoCode Connect account can connect. Turn
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode learns LAN and Tailscale routes from any host that has CoCode Connect or network access on. It reconnects over the route that worked last, then moves to a higher-priority route once that one is connected, so switching never interrupts your session. Reorder or add routes in **Settings → Environments** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode learns LAN and Tailscale routes from a desktop host that has **Network access** on, and from any other host that has CoCode Connect or network access on. It reconnects over the route that worked last, then moves to a higher-priority route once that one is connected, so switching never interrupts your session. Reorder or add routes in **Settings → Environments** (**Add route**).
 
 ### Keep a route working during a Connect outage
 

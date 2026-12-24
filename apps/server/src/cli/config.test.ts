@@ -686,6 +686,33 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       }),
   );
 
+  it.effect(
+    "[control:r9-desktop-network-off] keeps the desktop app on loopback when its network access is off",
+    () =>
+      Effect.gen(function* () {
+        const { join } = yield* Path.Path;
+        const baseDir = join(NodeOS.tmpdir(), "cocode-cli-config-desktop-network-off");
+        const fd = yield* openBootstrapFd(
+          makeDesktopBootstrap({ host: "127.0.0.1", cocodeHome: baseDir }),
+        );
+        const resolved = yield* resolveServerConfig(
+          { ...minimalWebFlags(baseDir), mode: Option.none(), bootstrapFd: Option.some(fd) },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+        );
+
+        expect(resolved.mode).toBe("desktop");
+        expect(resolved.host).toBe("127.0.0.1");
+        expect(resolved.loopbackByDefault).toBeUndefined();
+      }),
+  );
+
   it.effect("listens on private networks per COCODE_LAN, else under the service launcher", () =>
     Effect.gen(function* () {
       const { join } = yield* Path.Path;

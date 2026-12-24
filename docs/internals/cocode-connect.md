@@ -99,7 +99,9 @@ answers the metadata check that recognizes a cloud.
 
 The server's own host stays loopback. Session cookies, pairing URLs, and the auth policy follow that
 value, so widening it instead would sign browsers out. An explicit `COCODE_HOST` turns the listener
-off. `COCODE_LAN=false` does not, because every new service is installed with it.
+off. `COCODE_LAN=false` does not, because every new service is installed with it. The desktop app
+always sends its host, so its **Network access** setting decides: off keeps the server on loopback, and
+Connect devices use the tunnel.
 
 ## Mint key rotation uses signed key manifests
 

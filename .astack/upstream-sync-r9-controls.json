@@ -4,6 +4,7 @@
   "tests": [
     ".astack/integration-migrations.test.ts",
     ".astack/integration-selection.test.ts",
+    "apps/server/src/cli/config.test.ts",
     "apps/server/src/persistence/Migrations.test.ts",
     "apps/server/src/sharedContext/SharedContext.test.ts",
     "evals/mcp-tool-use/run.test.ts",
@@ -95,6 +96,10 @@
     {
       "criterion": "R9-EVAL-DEVICE-CASES",
       "controls": ["r9-eval-device-case"]
+    },
+    {
+      "criterion": "R9-DESKTOP-NETWORK-OFF",
+      "controls": ["r9-desktop-network-off"]
     }
   ]
 }
