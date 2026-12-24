@@ -553,6 +553,58 @@ export function savedScreenshotPath(item: {
   );
 }
 
+const textOf = (block: unknown) =>
+  typeof block === "string"
+    ? block
+    : Predicate.isObject(block) && typeof block.text === "string"
+      ? block.text
+      : "";
+
+function parsedObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return Predicate.isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Some providers give a `preview_snapshot` result only as text. Its path goes where each reader looks. */
+export function withSavedScreenshotPath<
+  Item extends {
+    readonly type: string;
+    readonly toolName?: string | null | undefined;
+    readonly output?: unknown;
+  },
+>(item: Item): Item {
+  if (
+    item.type !== "dynamic_tool" ||
+    resolveCoCodeMcpToolId(item.toolName) !== "preview_snapshot" ||
+    savedScreenshotPath({ toolName: item.toolName, output: item.output }) !== undefined
+  ) {
+    return item;
+  }
+  const saved = outputBlocks(item.output)
+    .flatMap((block) => textOf(block).split("\n\n"))
+    .filter((text) => text.includes('"screenshotPath"'))
+    .map(parsedObject)
+    .find((result) => screenshotPathIn(result) !== undefined);
+  if (saved === undefined) return item;
+  const { screenshotPath, title } = saved;
+  const structuredContent = { screenshotPath, ...(title === undefined ? {} : { title }) };
+  return {
+    ...item,
+    output: Predicate.isObject(item.output)
+      ? { ...item.output, structuredContent }
+      : {
+          content: Array.isArray(item.output)
+            ? item.output
+            : [{ type: "text", text: textOf(item.output) }],
+          structuredContent,
+        },
+  };
+}
+
 export function omitSavedScreenshotPath(output: unknown): unknown {
   if (!Predicate.isObject(output)) return output;
   const { screenshotPath: _saved, ...rest } = output;

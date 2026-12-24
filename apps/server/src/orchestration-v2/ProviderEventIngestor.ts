@@ -31,6 +31,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@cocode/shared/AgentScope";
 import { modelSelectionsEqual } from "@cocode/shared/model";
+import { withSavedScreenshotPath } from "@cocode/shared/toolOutput";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -765,7 +766,7 @@ export const layer: Layer.Layer<
                   payload: capToolItemForStorage(
                     boundFileChangeForStorage(
                       stripUnservedToolOutputImageBytes(
-                        input.event.turnItem,
+                        withSavedScreenshotPath(input.event.turnItem),
                         openedOutside(
                           input.event.turnItem,
                           input.workspaceRoot,

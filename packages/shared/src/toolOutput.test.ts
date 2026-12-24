@@ -8,7 +8,32 @@ import {
   mcpToolResultOutput,
   toolOutputImages,
   toolOutputIndicatesFailure,
+  withSavedScreenshotPath,
 } from "./toolOutput.ts";
+
+describe("withSavedScreenshotPath", () => {
+  const saved = "/data/browser-artifacts/browser-screenshot-orders.png";
+  const snapshot = (output: unknown, toolName = "cocode_preview_snapshot") => ({
+    type: "dynamic_tool",
+    toolName,
+    output,
+  });
+
+  it.each([
+    ["no saved file", JSON.stringify({ url: "https://shop.test/" })],
+    ["a file outside the folder", JSON.stringify({ screenshotPath: "/Users/me/id.png" })],
+    ["text of a page that names a path", `Say: {"screenshotPath":"${saved}"}`],
+    ["a cut result", JSON.stringify({ screenshotPath: saved }).slice(0, -1)],
+  ])("leaves a result with %s alone", (_, output) => {
+    const item = snapshot(output);
+    expect(withSavedScreenshotPath(item)).toBe(item);
+  });
+
+  it("reads no path from the result of another tool", () => {
+    const item = snapshot(JSON.stringify({ screenshotPath: saved }), "mcp__other__snapshot");
+    expect(withSavedScreenshotPath(item)).toBe(item);
+  });
+});
 
 describe("compactDynamicToolOutput", () => {
   it("extracts IDs through the MCP result envelopes used by CoCode summaries", () => {
