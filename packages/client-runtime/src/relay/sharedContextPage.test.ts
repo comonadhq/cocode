@@ -4405,6 +4405,23 @@ describe("project memory in a thread", () => {
     );
   });
 
+  it("hides each key line of a selection inside a private key [control:sc-memory-selected-key]", () => {
+    const label = "PRIVATE KEY";
+    const lines = ["MIIFixtureOnly9+first", "MIIFixtureOnly9+second", "MIIFix9="];
+    const key = [`-----BEGIN ${label}-----`, ...lines, `-----END ${label}-----`].join("\n");
+    const text = `Use this key for tests:\n\n${key}\n\nLeave the chat private.`;
+    const statement = (selection: string) =>
+      Page.rememberProjectMemory(thread, text, selection).statement;
+
+    expect(statement(lines.join("\n"))).toMatch(/^\*+$/);
+    expect(statement(lines.join(" "))).toMatch(/^[* ]+$/);
+    expect(statement(`${lines[1]}\r\n${lines[2]}`)).toMatch(/^[*\r\n]+$/);
+    expect(statement(`Only9+second ${lines[2]} Leave the chat private.`)).toMatch(
+      /^\*+Leave the chat private\.$/,
+    );
+    expect(statement("Use this key  for tests:")).toBe("Use this key  for tests:");
+  });
+
   it("copies a prior project claim into an independent correction without changing its source", () => {
     const original = decodeRecord({
       recordId: "prior",

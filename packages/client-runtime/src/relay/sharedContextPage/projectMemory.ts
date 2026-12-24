@@ -48,17 +48,46 @@ const MAX_STATEMENT_CODE_POINTS = 400;
 export const maskedProjectMemory = (text: string) =>
   maskCredentials(text, { detectors: [], marks: [] }).text;
 
+const SHARED_RUN = 6;
+
+function hideRunsOf(hidden: ReadonlyArray<string>, selected: string): string {
+  const spaced = (text: string) => text.replace(/\s/g, " ");
+  const runs = new Set(
+    hidden
+      .map(spaced)
+      .flatMap((text) =>
+        Array.from({ length: Math.max(1, text.length - SHARED_RUN + 1) }, (_, start) =>
+          text.slice(start, start + SHARED_RUN),
+        ),
+      ),
+  );
+  const text = spaced(selected);
+  let shown = "";
+  let hiddenThrough = 0;
+  for (let start = 0; start < text.length; start += 1) {
+    for (let end = start + 1; end <= Math.min(text.length, start + SHARED_RUN); end += 1)
+      if (runs.has(text.slice(start, end))) hiddenThrough = Math.max(hiddenThrough, end);
+    shown += start < hiddenThrough ? "*" : selected[start];
+  }
+  return shown;
+}
+
 export function rememberProjectMemory(
   checkout: Checkout,
   text: string,
   selection?: string,
 ): RememberProjectMemory {
   const selected = selection?.trim();
-  const masked = maskedProjectMemory(text);
+  const { text: masked, ranges } = maskCredentials(text, { detectors: [], marks: [] });
   const start = selected ? text.indexOf(selected) : -1;
   const excerpt = selected
     ? start === -1
-      ? maskedProjectMemory(selected)
+      ? maskedProjectMemory(
+          hideRunsOf(
+            ranges.map((range) => text.slice(range.start, range.end)),
+            selected,
+          ),
+        )
       : masked.slice(start, start + selected.length)
     : (masked.trimStart().match(/^[^\r\n]*?(?:[.!?](?=\s)|$)/mu)?.[0] ?? "");
   const statement = Array.from(excerpt.slice(0, MAX_STATEMENT_CODE_POINTS * 2))

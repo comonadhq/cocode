@@ -578,6 +578,70 @@ it.effect(
 );
 
 it.effect(
+  "masks a published source again when a newer rule finds a credential in it [control:sc-stored-source-masked]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("older-rule");
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "publish",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      const text = "password=hunter2 stays readable for the older rule.";
+      const bytes = new TextEncoder().encode(text);
+      const digest = Hex.encode(sha256(bytes));
+      const older = sourceManifest({
+        ...f.manifest,
+        chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+        contentDigest: digest,
+        byteLength: bytes.byteLength,
+      });
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(Tables.relayScSources)
+        .set({
+          manifest: yield* encodeSourceManifest(older),
+          byteLength: bytes.byteLength,
+        })
+        .where(eq(Tables.relayScSources.accountId, f.actor.accountId));
+      yield* db
+        .update(Tables.relayScStagedChunks)
+        .set({ digest, body: Buffer.from(bytes) })
+        .where(eq(Tables.relayScStagedChunks.accountId, f.actor.accountId));
+
+      const maskedText = "password=******* stays readable for the older rule.";
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: older.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: older, maskedText } });
+      expect(
+        (yield* f.ledger.hydrate(f.env, {
+          refs: [{ _tag: "source", sourceUnitId: older.sourceUnitId }],
+          sourceBodies: "bounded",
+        })).entities.map(({ entity }) => entity),
+      ).toEqual([{ _tag: "source", manifest: older, maskedText }]);
+      const uploaded = sourceManifest({ ...older, sourceUnitId: "older-rule-upload" });
+      expect(
+        yield* Effect.flip(
+          f.ledger.stageChunk(f.env, {
+            manifest: uploaded,
+            index: 0,
+            digest: uploaded.contentDigest,
+            base64: Base64.encode(bytes),
+          }),
+        ),
+      ).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "integrity",
+        }),
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
   "hydrates current tombstones instead of deleted change bodies [control:sc-purgelog-reference-only]",
   () =>
     Effect.gen(function* () {

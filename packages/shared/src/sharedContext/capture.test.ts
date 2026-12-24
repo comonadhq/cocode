@@ -279,6 +279,74 @@ describe("shared context capture", () => {
   const keyBegin = `-----BEGIN ${label}-----`;
   const keyEnd = `-----END ${label}-----`;
 
+  it.each([
+    [
+      "its end is cut",
+      `${keyBegin}\n${keyLine}\n${keyLine}\nMIIFix9`,
+      "\n[90 characters removed]\nDone.",
+    ],
+    ["its end is cut in a line", `${keyBegin}\n${keyLine}\nMIIFixtureOn`, "\u2026 [truncated]"],
+    [
+      "its header and end",
+      `${keyBegin}\nDEK-Info: AES-128-CBC,0A1B\n\n${keyLine}\nMII9`,
+      "\n[cut]",
+    ],
+    ["only its first line stays", `${keyBegin}\n${keyLine}`, ""],
+    ["its end is cut in a removed file", `${keyBegin}\n-${keyLine}\n-MIIFix9`, "\n\n[truncated]"],
+    [
+      "its end is cut in numbered lines",
+      `${keyBegin}\n12\t${keyLine}\n13\tMIIFix9`,
+      "\n[truncated]",
+    ],
+  ])("[control:sc-secret-cut-key-end] masks a private key when %s", (_name, key, after) => {
+    let text = `Key:\n${key}${after}`;
+    let expected = `Key:\n${"*".repeat(key.length)}${after}`;
+    for (let depth = 0; depth < 3; depth += 1) {
+      expect(maskCapturedText(text).text.replace(/\*+/g, "*")).toBe(expected.replace(/\*+/g, "*"));
+      text = JSON.stringify({ output: text });
+      expected = JSON.stringify({ output: expected });
+    }
+  });
+
+  it.each([
+    ["its start is cut", "[90 characters removed]\n", `Only9+MII\n${keyLine}\n${keyEnd}`],
+    ["its start is cut in a line", "[truncated]", `tureOnly9+\n${keyLine}\nMII=\n${keyEnd}`],
+    ["only its last line stays", "Done\n", `${keyLine}\n${keyEnd}`],
+    ["its start is cut in a removed file", "[truncated]\n", `-${keyLine}\n-MIIFix9\n-${keyEnd}`],
+    [
+      "its start is cut in numbered lines",
+      "[truncated]\n",
+      `12\u2192${keyLine}\n13\u2192MIIFix9\n14\u2192${keyEnd}`,
+    ],
+  ])("[control:sc-secret-cut-key-start] masks a private key when %s", (_name, before, key) => {
+    let text = `${before}${key}\nDone.`;
+    let expected = `${before}${"*".repeat(key.length)}\nDone.`;
+    for (let depth = 0; depth < 3; depth += 1) {
+      expect(maskCapturedText(text).text.replace(/\*+/g, "*")).toBe(expected.replace(/\*+/g, "*"));
+      text = JSON.stringify({ output: text });
+      expected = JSON.stringify({ output: expected });
+    }
+  });
+
+  it.each([
+    ["start", [`A key file starts with ${keyBegin}`, "certs/server.pem", "Done"]],
+    ["start alone", [`grep -l "${keyBegin}" certs`, "", "Done"]],
+    ["start before a count", [`Found ${keyBegin}`, "3 files", "Done"]],
+    ["start before many empty lines", [`${keyBegin}${"\n".repeat(6_000_000)}`]],
+    ["end", ["The file ends with", keyEnd, "Done"]],
+    ["end after a version", ["openssl 3.2", keyEnd, "Done"]],
+    ["end after a step", ["Step 3", keyEnd, "Done"]],
+  ])(
+    "[control:sc-secret-cut-key-name] keeps text that only names the %s of a key",
+    (_name, lines) => {
+      const text = lines.join("\n");
+      expect(maskCredentials(text, { detectors: [], marks: [] })).toMatchObject({
+        text,
+        ranges: [],
+      });
+    },
+  );
+
   property.prop(
     "[control:sc-secret-mask-stable] a second masking of any masked text changes nothing",
     [
