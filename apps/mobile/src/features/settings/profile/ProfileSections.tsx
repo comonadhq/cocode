@@ -278,14 +278,23 @@ function EnvironmentItem({
   const gt = useGT();
   const m = useMessages();
   const formatDate = useDateLabel();
+  const word = presenceWord(row.presence, m);
+  const facts = environmentFacts(row, formatDate, m);
   const note = presenceNote(row.presence, m);
+  const deregister = m(PROFILE_LABELS.environments.deregister);
   return (
-    <View>
+    <View
+      accessible
+      accessibilityLabel={[row.name, word, facts, note].filter(Boolean).join(", ")}
+      accessibilityState={{ busy }}
+      accessibilityActions={busy || disabled ? [] : [{ name: "deregister", label: deregister }]}
+      onAccessibilityAction={onDeregister}
+    >
       <ListRowLayout
         leading={<MachineMark row={row} />}
         label={row.name}
-        description={environmentFacts(row, formatDate, m)}
-        detail={presenceWord(row.presence, m)}
+        description={facts}
+        detail={word}
         accessory={
           <View
             pointerEvents={disabled ? "none" : "auto"}
@@ -298,7 +307,7 @@ function EnvironmentItem({
                 actions={[
                   {
                     id: "deregister",
-                    title: m(PROFILE_LABELS.environments.deregister),
+                    title: deregister,
                     image: "trash",
                     attributes: { destructive: true, disabled },
                   },
@@ -493,7 +502,7 @@ function PhoneItem({ phone }: { readonly phone: PhoneRow }) {
       onPress={() => pushSettingsPage(navigation, "SettingsNotifications")}
     />
   ) : (
-    <View accessible>
+    <View accessible accessibilityLabel={[content.label, content.description].join(", ")}>
       <ListRowLayout {...content} />
     </View>
   );
