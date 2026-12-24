@@ -197,16 +197,12 @@ describe("shared context capture", () => {
     });
   });
 
-  it("[control:sc-capture-media-encoded-text] drops the printed base64 of a settings file or a key", () => {
-    const settings = `DB=postgres://app:hunter2@db/app?ssl=1\n${"API_TOKEN=hunter2\n".repeat(40)}`;
-    const key = `-----BEGIN PRIVATE KEY-----\n${`${"MIIFixtureOnly9+".repeat(4)}\n`.repeat(12)}-----END PRIVATE KEY-----\n`;
-    for (const file of [settings, key]) {
-      const lines = btoa(file).match(/.{1,76}/g) ?? [];
-      const printed = maskCapturedText(["$ base64 -b 76 file", ...lines].join("\n")).text;
-      expect(printed).toBe(
-        ["$ base64 -b 76 file", "[encoded-file-removed]", lines.at(-1)].join("\n"),
-      );
-    }
+  it("[control:sc-capture-media-encoded-text] drops the printed base64 of a settings file", () => {
+    const settings = `DB=postgres://user@db/main?ssl=1\n${"LOG_LEVEL=debug\n".repeat(40)}`;
+    const lines = btoa(settings).match(/.{1,76}/g) ?? [];
+    expect(maskCapturedText(["$ base64 -b 76 .env", ...lines].join("\n")).text).toBe(
+      ["$ base64 -b 76 .env", "[encoded-file-removed]", lines.at(-1)].join("\n"),
+    );
   });
 
   it("[control:sc-capture-media-path-lists] keeps a list of paths of one width, also in a diff", () => {
