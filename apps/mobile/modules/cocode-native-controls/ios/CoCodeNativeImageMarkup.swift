@@ -25,6 +25,15 @@ struct CoCodeMarkedImage: Equatable {
   }
 }
 
+private final class CoCodeImageMarkupNavigation: UINavigationController {
+  var onClosed: () -> Void = {}
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed { onClosed() }
+  }
+}
+
 private final class CoCodeImageMarkupController: QLPreviewController {
   private let item = CoCodeImageMarkupNavigationItem()
   override var navigationItem: UINavigationItem { item }
@@ -76,12 +85,13 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
     preview.dataSource = self
     preview.delegate = self
     // Presented on its own, Quick Look opens an image with its bars and the Markup button hidden (iOS 27).
-    let navigation = UINavigationController(rootViewController: preview)
+    let navigation = CoCodeImageMarkupNavigation(rootViewController: preview)
+    navigation.onClosed = { [weak self] in self?.didClose() }
     navigation.modalPresentationStyle = .fullScreen
     navigation.overrideUserInterfaceStyle = .dark
     preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
-      systemItem: .done, primaryAction: UIAction { [weak self, weak navigation] _ in
-        navigation?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { self?.didClose() }
+      systemItem: .done, primaryAction: UIAction { [weak navigation] _ in
+        navigation?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
       })
     presenter.present(navigation, animated: !UIAccessibility.isReduceMotionEnabled)
   }
@@ -116,9 +126,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
       guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
       stage = .saved(copy)
       guard let screen = controller.navigationController, !screen.isBeingDismissed else { return }
-      screen.presentingViewController?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
-        self?.didClose()
-      }
+      screen.presentingViewController?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
     case .closed:
       guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
       deliver(copy)
