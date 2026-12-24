@@ -28,9 +28,11 @@ import {
   phoneAlerts,
   phonesFooter,
   phoneSystem,
+  phoneUpdated,
   presenceNote,
   presenceTone,
   presenceWord,
+  requestFacts,
   signOutFailedText,
   signOutText,
 } from "./accountProfileText.ts";
@@ -594,24 +596,56 @@ describe("profile text", () => {
       linkText("access", client, mSource).detail,
       signOutText("this-device", client, mSource).body[1],
     ]);
+    const accessFooter = [
+      { text: "This list is for notifications only. Trusted devices are in ", link: null },
+      { text: "Sharing & access", link: "access" },
+      { text: ".", link: null },
+    ];
 
     expect(trust).toEqual([
       [
-        "This list is for notifications only. To manage the devices that an environment trusts, open Environments, then the environment, then Connect devices.",
+        [
+          {
+            text: "This list is for notifications only. To manage the devices that an environment trusts, open Environments, then the environment, then Connect devices.",
+            link: null,
+          },
+        ],
         "Pairing links and the clients each environment lets in",
         "Unsent drafts come back when you sign in again.",
       ],
       [
-        "This list is for notifications only. Trusted devices are in Sharing & access.",
+        accessFooter,
         "Pairing links, clients and trusted devices",
         "Command line tools that you approved from this browser can be signed out too.",
       ],
       [
-        "This list is for notifications only. Trusted devices are in Sharing & access.",
+        accessFooter,
         "Pairing links, clients and trusted devices",
         "CoCode cannot download updates while you are signed out.",
       ],
     ]);
+  });
+
+  it("states only the facts that the relay sent", () => {
+    const seen = { city: "Berlin", country: "DE", asOrganization: null };
+    const { phones } = openWith({ phones: loaded(phone("Mine")) });
+    const updated =
+      phones.kind === "loaded" &&
+      phones.rows.flatMap((row) =>
+        ["Nov 12, 2026", null].map((date) => phoneUpdated(row, () => date, mSource)),
+      );
+
+    expect({
+      unseen: requestFacts(hostRequest, NOW, mSource),
+      seen: requestFacts({ ...hostRequest, observed: seen }, NOW, mSource),
+      undated: requestFacts({ ...hostRequest, createdAt: "yesterday" }, NOW, mSource),
+      updated,
+    }).toEqual({
+      unseen: ["Reported: linux x64, CoCode 0.1.33", "Requested 4m ago"],
+      seen: ["Reported: linux x64, CoCode 0.1.33", "Seen from Berlin, DE", "Requested 4m ago"],
+      undated: ["Reported: linux x64, CoCode 0.1.33"],
+      updated: ["Updated Nov 12, 2026", "Update time unavailable"],
+    });
   });
 
   it("claims no more than a failed sign-out proves", () => {

@@ -1,10 +1,16 @@
+import type { RelayHostRequest } from "@cocode/contracts/relay";
 import { BRAND_HOST } from "@cocode/shared/brand";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@cocode/shared/textDirection";
-import { msg, type M } from "gt-i18n";
+import { msg, part, select, type M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { SignOutReach, SignOutResult } from "../googleSignIn.ts";
-import { checkedAgo, formatRelativeTimeSentence } from "../relativeTime.ts";
+import {
+  checkedAgo,
+  type ElapsedUnit,
+  formatRelativeTimeSentence,
+  requestedAgo,
+} from "../relativeTime.ts";
 import type {
   AlertType,
   ConnectView,
@@ -12,8 +18,10 @@ import type {
   ProfileLink,
   ProfileView,
   RegisteredEnvironment,
+  SharedContextHint,
 } from "./accountProfile.ts";
 import { relayOfflineReasonMessage } from "./errorPresentation.ts";
+import { hostRequestObservedLabel } from "./managedRelayState.ts";
 
 export type ProfileClient = "phone" | "browser" | "desktop";
 
@@ -27,7 +35,83 @@ export interface ConfirmText {
   readonly confirm: string;
 }
 
+export interface TextPart {
+  readonly text: string;
+  readonly link: ProfileLink | null;
+}
+
 type Presence = RegisteredEnvironment["presence"];
+
+export const PROFILE_LABELS = {
+  page: {
+    title: msg("Profile"),
+    signIn: msg("Sign in"),
+    retry: msg("Try again"),
+    tryLater: msg("Try again in a moment."),
+    refresh: msg("Refresh"),
+    copy: msg("Copy"),
+    copyTraceId: msg("Copy trace ID"),
+    offline: msg("You are offline. This is what loaded last."),
+  },
+  identity: {
+    signedIn: msg("Signed in"),
+    signsInWithGoogle: msg("Signs in with Google"),
+  },
+  requests: {
+    title: msg("Machines waiting to join"),
+    compareCode: msg("Add it only if the machine shows this code."),
+    keyMismatch: msg("This request's key does not match. Reject it."),
+    approved: msg("Waiting for the machine to connect"),
+    add: msg("Add machine"),
+    addFailed: msg("Could not add machine"),
+    reject: msg("Reject"),
+    rejectFailed: msg("Could not reject machine"),
+  },
+  environments: {
+    title: msg("Registered environments"),
+    loading: msg("Loading your environments"),
+    empty: msg("No environments yet"),
+    runCommand: msg("Run this on the computer"),
+    deregister: msg("Deregister"),
+    deregisterFailed: msg("Could not finish deregistering this environment"),
+  },
+  phones: {
+    title: msg("Phones registered for notifications"),
+    loading: msg("Loading your phones"),
+    empty: msg("No phones yet. Install CoCode on your iPhone and sign in."),
+    liveActivitiesOn: msg("Live Activities on"),
+    liveActivitiesOff: msg("Live Activities off"),
+    registering: msg("Registering this iPhone"),
+    notRegistered: msg("This iPhone is not registered for notifications."),
+    registerFailed: msg("CoCode could not register this iPhone."),
+    registerAgain: msg("Register again"),
+  },
+  links: { title: msg("Related settings") },
+  signOut: {
+    title: msg("Sign out"),
+    thisDevice: msg("Sign out on this device"),
+    otherDevices: msg("Sign out other devices"),
+    otherDevicesDone: msg("Other sign-ins ended. Each device stops when its current session ends."),
+  },
+} as const;
+
+const LINK_LABELS = {
+  environments: msg("Environments"),
+  access: msg("Sharing & access"),
+  "shared-context": msg("Shared context"),
+  usage: msg("Usage"),
+} as const satisfies Record<ProfileLink, string>;
+
+const LINK_SLOT = "\uE000";
+
+function linkedSentence(sentence: string, link: ProfileLink, resolve: M): ReadonlyArray<TextPart> {
+  const [before = "", after = ""] = sentence.split(LINK_SLOT);
+  return [
+    { text: before, link: null },
+    { text: resolve(LINK_LABELS[link]), link },
+    { text: after, link: null },
+  ];
+}
 
 export function pageText(
   view: Exclude<ProfileView, { readonly kind: "signed-in" }>,
@@ -94,6 +178,46 @@ export function connectText(
         ),
       };
   }
+}
+
+const loadedAgo = ({ unit, count }: ElapsedUnit) =>
+  msg`Could not refresh. This list is from ${select(
+    { unit },
+    {
+      now: "less than a minute ago",
+      minutes: part`${{ count }}m ago`,
+      hours: part`${{ count }}h ago`,
+      other: part`${{ count }}d ago`,
+    },
+  )}.`;
+
+export function staleListText(loadedAt: number, nowMs: number, resolve: M): string {
+  return formatRelativeTimeSentence(loadedAt, loadedAgo, resolve, nowMs);
+}
+
+export function requestFacts(
+  request: RelayHostRequest,
+  nowMs: number,
+  resolve: M,
+): ReadonlyArray<string> {
+  const { platform, arch, version } = request.reported;
+  const observed = hostRequestObservedLabel(request);
+  const requested = formatRelativeTimeSentence(request.createdAt, requestedAgo, resolve, nowMs);
+  return [
+    resolve(msg`Reported: ${{ platform }} ${{ arch }}, CoCode ${{ version }}`),
+    ...(observed === null ? [] : [resolve(msg`Seen from ${{ observed }}`)]),
+    ...(requested === "" ? [] : [requested]),
+  ];
+}
+
+export function environmentsNote(resolve: M): ReadonlyArray<TextPart> {
+  return linkedSentence(
+    resolve(
+      msg`Registered to your account. What this device connects to is in ${{ page: LINK_SLOT }}.`,
+    ),
+    "environments",
+    resolve,
+  );
 }
 
 export function presenceWord(presence: Presence, resolve: M): string {
@@ -204,14 +328,33 @@ export function phoneAlerts({ alerts }: PhoneRow, resolve: M): string {
   }
 }
 
-export function phonesFooter(client: ProfileClient, resolve: M): string {
-  return client === "phone"
-    ? resolve(
-        msg(
-          "This list is for notifications only. To manage the devices that an environment trusts, open Environments, then the environment, then Connect devices.",
-        ),
-      )
-    : resolve(msg("This list is for notifications only. Trusted devices are in Sharing & access."));
+export function phoneUpdated(
+  phone: PhoneRow,
+  formatDate: (iso: string) => string | null,
+  resolve: M,
+): string {
+  const time = formatDate(phone.updatedAt);
+  return time === null
+    ? resolve(msg("Update time unavailable"))
+    : resolve(msg`Updated ${{ time }}`);
+}
+
+export function phonesFooter(client: ProfileClient, resolve: M): ReadonlyArray<TextPart> {
+  if (client === "phone") {
+    const text = resolve(
+      msg(
+        "This list is for notifications only. To manage the devices that an environment trusts, open Environments, then the environment, then Connect devices.",
+      ),
+    );
+    return [{ text, link: null }];
+  }
+  return linkedSentence(
+    resolve(
+      msg`This list is for notifications only. Trusted devices are in ${{ page: LINK_SLOT }}.`,
+    ),
+    "access",
+    resolve,
+  );
 }
 
 const JOIN_COMMAND = "cocode connect";
@@ -231,10 +374,11 @@ export function linkText(
   readonly label: string;
   readonly detail: string | null;
 } {
+  const label = resolve(LINK_LABELS[link]);
   switch (link) {
     case "environments":
       return {
-        label: resolve(msg("Environments")),
+        label,
         detail:
           client === "phone"
             ? resolve(msg("What this device connects to, and the devices each one trusts"))
@@ -242,19 +386,30 @@ export function linkText(
       };
     case "access":
       return {
-        label: resolve(msg("Sharing & access")),
+        label,
         detail:
           client === "phone"
             ? resolve(msg("Pairing links and the clients each environment lets in"))
             : resolve(msg("Pairing links, clients and trusted devices")),
       };
     case "shared-context":
-      return { label: resolve(msg("Shared context")), detail: null };
+      return { label, detail: null };
     case "usage":
       return {
-        label: resolve(msg("Usage")),
+        label,
         detail: resolve(msg("Counted by each environment, not by your account")),
       };
+  }
+}
+
+export function sharedContextText(hint: SharedContextHint, resolve: M): string | null {
+  switch (hint) {
+    case "on":
+      return resolve(msg({ context: "setting state" })`On`);
+    case "off":
+      return resolve(msg({ context: "setting state" })`Off`);
+    case "quiet":
+      return null;
   }
 }
 
@@ -288,7 +443,7 @@ export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmT
         msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: JOIN_COMMAND }} there.`,
       ),
     ],
-    confirm: resolve(msg("Deregister")),
+    confirm: resolve(PROFILE_LABELS.environments.deregister),
   };
 }
 
@@ -299,7 +454,7 @@ const CLIENT_SIGN_OUT_TEXT = {
 } as const satisfies Record<ProfileClient, string>;
 
 export function signOutText(reach: SignOutReach, client: ProfileClient, resolve: M): ConfirmText {
-  const confirm = resolve(msg("Sign out"));
+  const confirm = resolve(PROFILE_LABELS.signOut.title);
   switch (reach) {
     case "this-device":
       return {
