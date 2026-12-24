@@ -3111,6 +3111,7 @@
   "9f5a13eed30b66d9": "They leave this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen them.",
   "5e7a83e7777e3200": "The original file stays on your disk.",
   "b8f67d5a3bdb9f72": "The original files stay on your disk.",
+  "55abed7e0ffc298f": [["count", "plural", { "one": [["count"], " original file stays on your disk."], "other": [["count"], " original files stay on your disk."] }]],
   "741a138cbfeed8c9": [["count", "plural", { "one": [["count"], " file is on your disk. CoCode does not delete it."], "other": [["count"], " files are on your disk. CoCode does not delete them."] }]],
   "a7473611d82f57ee": [["count", "plural", { "one": ["It also leaves ", ["count"], " fork of this thread."], "other": ["It also leaves ", ["count"], " forks of this thread."] }]],
   "864a30e0ade02fde": [["count", "plural", { "one": ["They also leave ", ["count"], " fork of this thread."], "other": ["They also leave ", ["count"], " forks of this thread."] }]],

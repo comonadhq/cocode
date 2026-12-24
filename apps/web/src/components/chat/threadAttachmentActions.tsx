@@ -227,6 +227,7 @@ export function DeleteAttachmentsDialog(props: {
   const gt = useGT();
   const count = entries.length;
   const single = count === 1 ? entries[0] : undefined;
+  const originals = entries.filter((entry) => entry.userFilePath !== undefined).length;
   return (
     <AlertDialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
       <AlertDialogPopup overMedia={props.overMedia === true} finalFocus={props.finalFocus}>
@@ -239,11 +240,19 @@ export function DeleteAttachmentsDialog(props: {
               single
                 ? gt`It leaves this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen it.`
                 : gt`They leave this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen them.`,
-              ...(entries.some((entry) => entry.userFilePath !== undefined)
+              ...(originals > 0
                 ? [
                     single
                       ? gt`The original file stays on your disk.`
-                      : gt`The original files stay on your disk.`,
+                      : originals === count
+                        ? gt`The original files stay on your disk.`
+                        : gt`${plural(
+                            { count: originals },
+                            {
+                              one: part`${{ count: originals }} original file stays on your disk.`,
+                              other: part`${{ count: originals }} original files stay on your disk.`,
+                            },
+                          )}`,
                   ]
                 : []),
               ...(keptOnDisk > 0

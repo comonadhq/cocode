@@ -1873,6 +1873,7 @@ describe("Attachments panel", () => {
       attachment("notes.txt", thread.id),
       attachment("busy.txt", thread.id),
       screenshot("photo.png", AGENT, { userFilePath: "/tmp/photo.png" }),
+      screenshot("chart.png", AGENT, { userFilePath: "/tmp/chart.png" }),
       screenshot("reply.png", thread.id, {
         key: "shown-image:hash:message",
         asset: { _tag: "media-file", threadId: thread.id, path: "reply.png" },
@@ -1894,19 +1895,30 @@ describe("Attachments panel", () => {
       useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "attachments"),
     );
     await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    const question = page.getByRole("alertdialog");
+    const leaves =
+      "They leave this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen them.";
+    const askAbout = async (name: string, text: string) => {
+      await userEvent.click(tile(name));
+      await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
+      await expect.element(question).toMatchTextContent(text);
+      await userEvent.click(question.getByRole("button", { name: "Cancel" }));
+    };
+    await userEvent.click(tile("photo.png"));
+    await askAbout("chart.png", `${leaves} The original files stay on your disk.`);
+    await askAbout("busy.txt", `${leaves} 2 original files stay on your disk.`);
+    await askAbout("chart.png", `${leaves} 1 original file stays on your disk.`);
     await userEvent.click(page.getByRole("button", { name: "Select all" }));
     await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
-    const question = page.getByRole("alertdialog");
-    await expect.element(question).toMatchTextContent("Delete 3 attachments?");
-    await expect.element(question).toMatchTextContent("The original files stay on your disk.");
+    await expect.element(question).toMatchTextContent("Delete 4 attachments?");
     await expect
       .element(question)
       .toMatchTextContent("1 file is on your disk. CoCode does not delete it.");
     await userEvent.click(question.getByRole("button", { name: "Delete" }));
 
-    await expect.element(page.getByText("2 of 3 deleted. 1 is in use.")).toBeVisible();
+    await expect.element(page.getByText("3 of 4 deleted. 1 is in use.")).toBeVisible();
     expect(deletes.removals.filter(({ threadId }) => threadId === AGENT)).toEqual([
-      { threadId: AGENT, keys: ["tool-image:0:photo.png"] },
+      { threadId: AGENT, keys: ["tool-image:0:photo.png", "tool-image:0:chart.png"] },
     ]);
     expect(deletes.removals.filter(({ threadId }) => threadId === thread.id)).toEqual([
       { threadId: thread.id, keys: ["attachment:notes.txt", "attachment:busy.txt"] },
