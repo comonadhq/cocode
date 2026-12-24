@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 // oxlint-disable effecttsgo/node-builtin-import -- reads the case ndjson files synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
@@ -636,18 +637,26 @@ const deviceCases = () =>
     .split("\n")
     .map((line) => decodeDeviceCase(line));
 
-it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
-  Effect.gen(function* () {
-    const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 21);
-    const base = buildBase(
-      {
-        ...template,
-        tools: [...template.tools, { name: "Read", input_schema: { type: "object" } }],
-      },
-      { model: "claude-sonnet-5-5", keepUserInstructions: false },
-    );
-    for (const testCase of cases) {
+it("keeps one bad native case and one seeded history among 21 device cases", () => {
+  const cases = deviceCases();
+  assert.equal(new Set(cases.map((c) => c.id)).size, 21);
+  const native = requirePresent(cases.find((c) => c.id === "NAT-01"));
+  assert.equal(native.kind, "bad");
+  assert.equal(native.setup.harness, "claude");
+  assert.isNotEmpty(requirePresent(cases.find((c) => c.id === "SEED-01")).setup.priorTurns);
+});
+
+it.effect.each(deviceCases())(
+  "builds device case $id from its product-backed world and synthetic prior turns",
+  (testCase) =>
+    Effect.gen(function* () {
+      const base = buildBase(
+        {
+          ...template,
+          tools: [...template.tools, { name: "Read", input_schema: { type: "object" } }],
+        },
+        { model: "claude-sonnet-5-5", keepUserInstructions: false },
+      );
       const sample = makeSample(testCase, base);
       yield* withDevices(sample);
       assert.doesNotThrow(() => buildMessages(sample));
@@ -662,14 +671,8 @@ it.effect("builds device cases from product-backed worlds and synthetic prior tu
         )
           ? [{ app: true }]
           : [],
-        testCase.id,
       );
-    }
-    const native = cases.find((c) => c.id === "NAT-01")!;
-    assert.equal(native.kind, "bad");
-    assert.equal(native.setup.harness, "claude");
-    assert.isNotEmpty(cases.find((c) => c.id === "SEED-01")!.setup.priorTurns!);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 const secretCases = () =>
