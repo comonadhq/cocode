@@ -227,6 +227,39 @@ describe("workEntriesViewedImages", () => {
       ]),
     ).toEqual([{ path: "/repo/b.png", pending: false }]);
   });
+
+  it("names the copy in the tool row, from the last finished Read of the file", () => {
+    const readWithItem = (id: string, status: "completed" | "inProgress") => ({
+      ...read(id, "/tmp/shot.png", status),
+      structuredPayload: {
+        id: TurnItemId.make(id),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed" as const,
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        type: "dynamic_tool" as const,
+        toolName: "Read",
+        viewedImagePath: "/tmp/shot.png",
+        input: {},
+      },
+    });
+    expect(
+      workEntriesViewedImages([
+        readWithItem("first", "completed"),
+        readWithItem("second", "completed"),
+        readWithItem("running", "inProgress"),
+      ]).map(({ stored }) => stored),
+    ).toEqual([{ _tag: "tool-output-image", threadId: "thread", itemId: "second", index: 0 }]);
+  });
 });
 
 describe("summarizeToolGroup read counts", () => {

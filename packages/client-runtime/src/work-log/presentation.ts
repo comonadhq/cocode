@@ -682,6 +682,16 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
   );
 }
 
+type StoredImage = Extract<AssetResource, { readonly _tag: "tool-output-image" }>;
+
+/** The copy that a tool row keeps of an image it opened, for when the file is gone. */
+export function workEntryStoredImage(entry: WorkLogPresentationEntry): StoredImage | undefined {
+  const item = entry.structuredPayload;
+  return item?.type === "dynamic_tool" && workEntryViewedImagePath(entry) !== null
+    ? { _tag: "tool-output-image", threadId: item.threadId, itemId: item.id, index: 0 }
+    : undefined;
+}
+
 /** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImagePaths(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
@@ -694,6 +704,7 @@ export interface ViewedImage {
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
   readonly pending: boolean;
   readonly dimensions?: AssetImageDimensions;
+  readonly stored?: StoredImage;
 }
 
 /** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
@@ -708,10 +719,12 @@ export function workEntriesViewedImages(
     const pending = entry.toolLifecycleStatus === "inProgress";
     const earlier = imagesByPath.get(path);
     const dimensions = workEntryViewedImageDimensions(entry) ?? earlier?.dimensions;
+    const stored = workEntryStoredImage(entry) ?? earlier?.stored;
     imagesByPath.set(path, {
       path,
       pending: (earlier?.pending ?? true) && pending,
       ...(dimensions ? { dimensions } : {}),
+      ...(stored ? { stored } : {}),
     });
   }
   return [...imagesByPath.values()];

@@ -35,6 +35,7 @@ import {
   closeGuestShare,
   resolveGuestMessage,
   cancelQueuedRun,
+  removeThreadAttachments,
   confirmSideChatTurn,
   deleteThread,
   editQueuedRun,
@@ -319,6 +320,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     resumeThreadQueue: threadCommand("resume-queue", resumeThreadQueue),
     promoteQueuedRun: threadCommand("promote-queued-run", promoteQueuedRun),
     cancelQueuedRun: threadCommand("cancel-queued-run", cancelQueuedRun),
+    removeAttachments: threadCommand("remove-attachments", removeThreadAttachments),
     reorderQueuedRun: threadCommand("reorder-queued-run", reorderQueuedRun),
     retryWorkspacePreparation: threadCommand(
       "retry-workspace-preparation",

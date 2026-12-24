@@ -38,6 +38,7 @@ import type {
   RuntimeMode,
 } from "@cocode/contracts/providerPolicy";
 import { WS_METHODS } from "@cocode/contracts/rpc";
+import type { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
 import type { ThreadLinkedPullRequest } from "@cocode/contracts/threadPullRequest";
 import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
@@ -315,6 +316,9 @@ export interface PromoteQueuedRunInput extends ThreadCommandInput {
   readonly queuedRunId: RunId;
   readonly targetRunId: RunId;
 }
+
+export type RemoveThreadAttachmentsInput = ThreadCommandInput &
+  Pick<ThreadAttachmentsRemoveCommand, "keys">;
 
 export interface CancelQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
@@ -1332,6 +1336,17 @@ export const promoteQueuedRun = Effect.fn("EnvironmentCommands.promoteQueuedRun"
     }),
   );
 });
+
+export const removeThreadAttachments = Effect.fn("EnvironmentCommands.removeThreadAttachments")(
+  function* (input: RemoveThreadAttachmentsInput) {
+    return yield* dispatch({
+      type: "thread.attachments.remove",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      keys: input.keys,
+    });
+  },
+);
 
 export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(function* (
   input: CancelQueuedRunInput,

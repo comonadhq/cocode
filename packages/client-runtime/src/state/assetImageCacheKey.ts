@@ -16,6 +16,10 @@ export function assetImageCacheKey(
   switch (resource._tag) {
     case "attachment":
       return `cocode-attachment:${JSON.stringify([environmentId, resource.attachmentId])}`;
+    case "thread-attachment-preview":
+      return resource.key.startsWith("shown-image:")
+        ? undefined
+        : `cocode-attachment-preview:${JSON.stringify([environmentId, resource.threadId, resource.key])}`;
     case SOURCE_CONTROL_MEDIA_ASSET: {
       const media = sourceControlClients.mediaUrl(resource.url);
       return media?.immutable
