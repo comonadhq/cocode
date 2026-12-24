@@ -1,6 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeSqlite from "node:sqlite";
-import { createContext, createElement, type ReactNode, type Ref, use } from "react";
+import { createContext, createElement, Fragment, type ReactNode, type Ref, use } from "react";
 
 interface HostProps {
   readonly ref?: Ref<HTMLDivElement>;
@@ -30,7 +30,13 @@ export const Pressable = (props: HostProps) =>
     },
     props.children,
   );
-export const ScrollView = passThrough;
+export const ScrollView = ({
+  children,
+  refreshControl,
+}: HostProps & { readonly refreshControl?: ReactNode }) =>
+  createElement(Fragment, null, refreshControl, children);
+export const RefreshControl = ({ onRefresh }: { readonly onRefresh: () => void }) =>
+  createElement(Pressable, { accessibilityLabel: "RefreshControl", onPress: onRefresh });
 export const ActivityIndicator = drawNothing;
 export const Switch = drawNothing;
 export const TextInput = drawNothing;

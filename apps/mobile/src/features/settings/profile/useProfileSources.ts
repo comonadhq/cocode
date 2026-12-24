@@ -1,12 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   cloudAccountStateAtom,
+  type Discovery,
+  keepLastChecks,
+  managedRelaySessionAtom,
   type ProfileSources,
   type SharedContextAccount,
   type SharedContextHint,
 } from "@cocode/client-runtime/relay";
 import { reportAtomCommandResult, settleAsyncResult } from "@cocode/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Platform } from "react-native";
@@ -45,6 +49,21 @@ const thisPhoneIdAtom = Atom.make(Effect.promise(loadOrCreateAgentAwarenessDevic
   Atom.withLabel("mobile:profile:this-phone-id"),
 );
 
+interface AccountChecks {
+  readonly accountId: string | null;
+  readonly discovery: Discovery.RelayEnvironmentDiscoveryState;
+}
+
+const lastChecksAtom = Atom.make((get): AccountChecks => {
+  const accountId = get(managedRelaySessionAtom)?.accountId ?? null;
+  const current = get(relayEnvironmentDiscovery.stateValueAtom);
+  const last = Option.getOrNull(get.self<AccountChecks>());
+  return {
+    accountId,
+    discovery: last?.accountId === accountId ? keepLastChecks(last.discovery, current) : current,
+  };
+}).pipe(Atom.withLabel("mobile:profile:last-checks"));
+
 const SHARED_CONTEXT_NOT_READ_ATOM = Atom.make<SharedContextAccount.SharedContextAccountOverview>({
   kind: "signed-out",
 }).pipe(Atom.withLabel("mobile:profile:shared-context-not-read"));
@@ -64,7 +83,7 @@ export function useProfileSources({ read }: { readonly read: boolean }): Profile
   const { isLoaded, authConfirmed, session } = useAuth({ treatPendingAsSignedOut: false });
   const account = useAtomValue(cloudAccountStateAtom);
   const lists = useManagedRelayLists({ read });
-  const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
+  const { discovery } = useAtomValue(lastChecksAtom);
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const network = useAtomValue(environmentCatalog.networkStatusValueAtom);
   const sharedContext = useAtomValue(

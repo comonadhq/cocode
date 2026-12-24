@@ -5,7 +5,14 @@ import {
   setManagedRelaySession,
 } from "@cocode/client-runtime/relay";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
-import type { RelayClientDeviceRecord, RelayHostRequest } from "@cocode/contracts/relay";
+import {
+  RelayAccessTokenType,
+  type RelayClientDeviceRecord,
+  type RelayClientEnvironmentRecord,
+  type RelayDpopAccessTokenResponse,
+  type RelayEnvironmentStatusResponse,
+  type RelayHostRequest,
+} from "@cocode/contracts/relay";
 import { hostKeyThumbprint } from "@cocode/shared/hostRequest";
 import * as Navigation from "@react-navigation/native";
 import * as Network from "expo-network";
@@ -58,6 +65,7 @@ const ENVIRONMENTS = "/v1/environments";
 const HOST_REQUESTS = "/v1/client/host-requests";
 const PHONES = "/v2/client/devices";
 const SHARED_CONTEXT = "/v1/shared-context/queries";
+const RELAY_TOKEN = "/v1/client/dpop-token";
 
 type Status = ReturnType<typeof PHONE_REGISTRATION.getStatus>;
 interface Shown {
@@ -103,8 +111,40 @@ const phoneRecord = (deviceId: string): RelayClientDeviceRecord => ({
   updatedAt: "2026-12-21T09:00:00.000Z",
 });
 
+const STUDIO_MAC: RelayClientEnvironmentRecord = {
+  environmentId: EnvironmentId.make("studio-mac"),
+  label: "Old name",
+  endpoint: {
+    httpBaseUrl: "https://studio-mac.example.test",
+    wsBaseUrl: "wss://studio-mac.example.test",
+    providerKind: "cloudflare_tunnel",
+  },
+  linkedAt: "2026-10-02T09:00:00.000Z",
+};
+const STUDIO_MAC_ONLINE: RelayEnvironmentStatusResponse = {
+  environmentId: STUDIO_MAC.environmentId,
+  endpoint: STUDIO_MAC.endpoint,
+  status: "online",
+  checkedAt: "2026-12-24T11:57:00.000Z",
+  descriptor: {
+    environmentId: STUDIO_MAC.environmentId,
+    label: "Studio Mac",
+    platform: { os: "darwin", arch: "arm64" },
+    serverVersion: "0.1.33",
+    capabilities: { repositoryIdentity: true },
+  },
+};
+const RELAY_ACCESS: RelayDpopAccessTokenResponse = {
+  access_token: "relay-token",
+  issued_token_type: RelayAccessTokenType,
+  token_type: "DPoP",
+  expires_in: 1_800,
+  scope: "environment:status environment:connect",
+};
+
 interface Options {
   readonly configured?: false;
+  readonly environments?: ReadonlyArray<RelayClientEnvironmentRecord>;
   readonly session?: "none" | "expired";
   readonly account?: CloudAccountState;
   readonly refused?: true;
@@ -123,10 +163,12 @@ async function profilePage(options: Options = {}) {
   });
 
   let reads: string[] = [];
+  const unreachable = new Set<string>();
   let requests = options.requests ?? [];
   const phones: RelayClientDeviceRecord[] = [];
   internet.answer = (path) => {
     reads.push(path);
+    if (unreachable.has(path)) return null;
     const [, decidedId, verb] =
       /^\/v1\/client\/host-requests\/(\w+)\/(approve|reject)$/.exec(path) ?? [];
     if (decidedId !== undefined) {
@@ -149,7 +191,11 @@ async function profilePage(options: Options = {}) {
               },
               { status: 401 },
             )
-          : Response.json({ environments: [] });
+          : Response.json({ environments: options.environments ?? [] });
+      case `${ENVIRONMENTS}/${STUDIO_MAC.environmentId}/status`:
+        return Response.json(STUDIO_MAC_ONLINE);
+      case RELAY_TOKEN:
+        return Response.json(RELAY_ACCESS);
       case HOST_REQUESTS:
         return Response.json({ requests });
       case PHONES:
@@ -197,10 +243,12 @@ async function profilePage(options: Options = {}) {
     cloudAccountStateAtom,
     options.account ?? { _tag: "Active", accountId: USER_ID },
   );
-  setManagedRelaySession(appAtomRegistry, {
-    accountId: USER_ID,
-    readClerkToken: () => Promise.resolve(ACCESS_TOKEN),
-  });
+  const openRelaySession = (accountId: string) =>
+    setManagedRelaySession(appAtomRegistry, {
+      accountId,
+      readClerkToken: () => Promise.resolve(ACCESS_TOKEN),
+    });
+  openRelaySession(USER_ID);
   appAtomRegistry.mount(relayEnvironmentDiscovery.stateValueAtom);
   await vi.advanceTimersByTimeAsync(10);
   reads = [];
@@ -255,6 +303,12 @@ async function profilePage(options: Options = {}) {
       act(async () => {
         const buttons = alert.mock.lastCall?.[2] ?? [];
         buttons.find(({ text }) => text === label)?.onPress?.();
+        await vi.advanceTimersByTimeAsync(10);
+      }),
+    lose: (path: string) => void unreachable.add(path),
+    switchRelayAccount: (accountId: string) =>
+      act(async () => {
+        openRelaySession(accountId);
         await vi.advanceTimersByTimeAsync(10);
       }),
     changeStatus: (next: Status) =>
@@ -407,6 +461,21 @@ it("tells VoiceOver that an added machine still has to connect", async () => {
   await page.press("Add machine");
   expect(page.text()).toContain("Waiting for the machine to connect");
   expect(page.announcements()).toContain("Waiting for the machine to connect");
+});
+
+it("keeps the last check of one account when a refresh gets no answer", async () => {
+  await using page = await profilePage({ environments: [STUDIO_MAC] });
+  const lastCheck = "Studio MacmacOS · CoCode 0.1.33 · Linked Oct 2, 2026Online";
+  expect(page.text()).toContain(lastCheck);
+
+  page.lose(ENVIRONMENTS);
+  await page.press("RefreshControl");
+  expect(page.text()).toContain("Could not refresh.");
+  expect(page.text()).toContain(lastCheck);
+
+  await page.switchRelayAccount("user-alex");
+  await page.switchRelayAccount(USER_ID);
+  expect(page.text()).toContain("Old nameLinked Oct 2, 2026Unknown");
 });
 
 const NOT_REGISTERED = "This iPhone is not registered for notifications.";
