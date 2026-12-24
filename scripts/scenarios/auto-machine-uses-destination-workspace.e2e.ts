@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
+import { reportIdleMachines } from "./idle-machines.ts";
 
 test(
   "Automatic machine selection uses the chosen project's workspace default",
@@ -28,6 +29,7 @@ test(
         ),
       );
 
+      await reportIdleMachines(browser);
       await cocode.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
       await workspace.getByText("Current checkout").waitFor({ timeout: 60_000 });
