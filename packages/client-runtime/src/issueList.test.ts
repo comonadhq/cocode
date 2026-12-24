@@ -135,6 +135,35 @@ describe("holdIssuePages", () => {
     expect(held.rereading).toBe(refreshed);
   });
 
+  it("[control:r9-issues-late-page] drops a continuation of the list that a refresh already read again", () => {
+    const first = answer({
+      entries: [entry({ key: "4" })],
+      nextCursors: { "github.com acme/api": "old-2" },
+    });
+    const asked = continueIssuePage(
+      hold(first),
+      answer({
+        entries: [entry({ key: "3" })],
+        nextCursors: { "github.com acme/api": "old-3" },
+      }),
+    );
+    const refreshed = answer({
+      entries: [entry({ key: "5" })],
+      nextCursors: { "github.com acme/api": "new-2" },
+    });
+    const pages = new Map([
+      [
+        environmentId,
+        continueIssuePage(hold(refreshed), answer({ entries: [entry({ key: "3" })] })),
+      ],
+    ]);
+    const late = answer({ entries: [entry({ key: "1" })] });
+    const continued = applyIssueContinuations(pages, [[environmentId, refreshed]], "", [
+      { environmentId, page: asked, result: late },
+    ]);
+    expect(continued.get(environmentId)?.entries.map((issue) => issue.key)).toEqual(["5", "3"]);
+  });
+
   it("starts over when the list's filters change", () => {
     const cursors = { "github.com acme/api": "page-2" };
     const first = holdIssuePages(

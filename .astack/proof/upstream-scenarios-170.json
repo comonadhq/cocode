@@ -38,6 +38,14 @@
     {
       "path": "scripts/scenarios/*",
       "obligation": "R9-SCENARIO-MACHINE"
+    },
+    {
+      "path": "packages/client-runtime/src/issueList.ts",
+      "obligation": "R9-ISSUES-LATE-PAGE"
+    },
+    {
+      "path": "packages/client-runtime/src/issueList.test.ts",
+      "obligation": "R9-ISSUES-LATE-PAGE"
     }
   ],
   "domain": {
@@ -66,7 +74,7 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-sync-r9-controls.json",
-      "criteria": ["R9-SCENARIO-MACHINE"]
+      "criteria": ["R9-SCENARIO-MACHINE", "R9-ISSUES-LATE-PAGE"]
     }
   },
   "category": {
@@ -219,6 +227,7 @@
     }
   ],
   "limits": [
+    "The model does not cover the Issues list. Its unit test and one scenario do.",
     "The proof does not cover the behavior that each ported scenario checks. The recorded scenario run covers it.",
     "No Linux or iOS run was made."
   ]
