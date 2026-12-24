@@ -1,11 +1,21 @@
 import { RegistryContext } from "@effect/atom-react";
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
-import { OrchestrationV2DispatchCommandError } from "@cocode/contracts/orchestrationV2";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
+import {
+  OrchestrationV2DispatchCommandError,
+  type OrchestrationV2ThreadShell,
+} from "@cocode/contracts/orchestrationV2";
 import { ServerConfig } from "@cocode/contracts/server";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { Image } from "expo-image";
 import { act } from "react";
@@ -19,7 +29,7 @@ import * as Entities from "./entities";
 import * as Presentation from "./presentation";
 import * as Session from "./session";
 import * as Draft from "./threadAttachmentDraft";
-import { threadEnvironment } from "./threads";
+import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
   takesMessages,
   threadAttachmentAccess,
@@ -69,6 +79,7 @@ async function deleteAll(
     readonly notSent?: string;
     readonly error?: string;
     readonly isConfirmed?: boolean;
+    readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell>;
   } = {},
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -95,6 +106,9 @@ async function deleteAll(
       removed.push(input.keys);
       return Effect.succeed({ sequence: 1 });
     });
+  using _shells = vi
+    .spyOn(environmentThreadShells, "environmentThreadsAtom")
+    .mockReturnValue(Atom.make(options.shells ?? []));
   using clearedMemory = vi.spyOn(Image, "clearMemoryCache").mockResolvedValue(true);
   using clearedDisk = vi.spyOn(Image, "clearDiskCache").mockResolvedValue(true);
   const answers: Promise<ReadonlyArray<ThreadAttachmentEntry>>[] = [];
@@ -230,6 +244,25 @@ describe("useDeleteThreadAttachments", () => {
       [
         "Delete 2 attachments?",
         "They leave this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen them. 1 original file stays on your disk. 1 file is on your disk. CoCode does not delete it.",
+      ],
+    ]);
+  });
+
+  it.each([
+    ["", { createdAt: DateTime.makeUnsafe(-1) }],
+    [" A fork that shows it loses it too.", { createdAt: DateTime.makeUnsafe(1) }],
+  ])("warns about forks that were made after the file:%s", async (warning, fields) => {
+    const fork = makeRawThreadShell({
+      id: ThreadId.make("fork"),
+      forkedFrom: { type: "run", threadId, runId: RunId.make("run") },
+      ...fields,
+    });
+    const { questions } = await deleteAll([entry("/orders")], { shells: [fork] });
+
+    expect(questions).toEqual([
+      [
+        'Delete "/orders"?',
+        `It leaves this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen it.${warning}`,
       ],
     ]);
   });
