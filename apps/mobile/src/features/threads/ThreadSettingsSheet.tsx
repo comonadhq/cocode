@@ -112,6 +112,7 @@ import {
 } from "./thread-settings-options";
 import {
   canCommitPendingModel,
+  FAVORITES_SECTION_KEY,
   favoriteCatalogModels,
   isCatalogModelVisible,
   modelFavoriteKey,
@@ -119,6 +120,7 @@ import {
   pickerPanelMaxHeight,
   searchCatalogModels,
   providerSectionIsCollapsed,
+  useOpeningRail,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@cocode/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -143,7 +145,6 @@ const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
   readonly provider: ProviderInstanceId;
   readonly model: string;
 }> = [];
-const FAVORITES_SECTION_KEY = "section:favorites";
 // Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
@@ -421,17 +422,12 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
-  const [railChoice, setRailChoice] = useState<string>();
-  const rail =
-    railChoice === FAVORITES_SECTION_KEY ||
-    (railChoice !== undefined && providerGroups.some((group) => group.providerKey === railChoice))
-      ? railChoice
-      : favoriteCatalogModels(providerGroups, favoriteKeys).length > 0
-        ? FAVORITES_SECTION_KEY
-        : (providerGroups.find((group) => group.providerKey === props.selectedModel?.instanceId)
-            ?.providerKey ??
-          providerGroups[0]?.providerKey ??
-          FAVORITES_SECTION_KEY);
+  const { rail, setRailChoice } = useOpeningRail({
+    providerGroups,
+    favoriteKeys,
+    selectedProviderKey: props.selectedModel?.instanceId,
+    isProviderLocked: props.lockedProviderInstanceId !== undefined,
+  });
   const toggleFavorite = async (option: ModelOption) => {
     const environmentId = props.environmentId;
     if (!favoritesLoaded || !environmentId) return;
@@ -1219,8 +1215,12 @@ function ThreadSettingsMainContent(props: {
         { paddingTop: props.topInset, paddingBottom: props.bottomInset },
       ]}
     >
-      <ModelRail />
-      <View className="my-2 w-px bg-foreground/[0.08]" />
+      {searching ? null : (
+        <>
+          <ModelRail />
+          <View className="my-2 w-px bg-foreground/[0.08]" />
+        </>
+      )}
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         <View className="flex-1">
           {
