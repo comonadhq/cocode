@@ -77,9 +77,19 @@ private final class CoCodeImageMarkupController: QLPreviewController {
   var markup: CoCodeNativeImageMarkup?
   private let item = CoCodeImageMarkupNavigationItem()
   override var navigationItem: UINavigationItem { item }
+
+  override func setToolbarItems(_ toolbarItems: [UIBarButtonItem]?, animated: Bool) {
+    super.setToolbarItems(toolbarItems?.withoutQuickLookShare, animated: animated)
+  }
 }
 
-// Quick Look saves when its title menu opens, and that ends the drawing.
+private extension [UIBarButtonItem] {
+  var withoutQuickLookShare: [UIBarButtonItem] {
+    filter { $0.accessibilityIdentifier != "QLOverlayDefaultActionButtonAccessibilityIdentifier" }
+  }
+}
+
+// Quick Look saves when a person opens its title menu or its Share sheet, and that ends the drawing.
 private final class CoCodeImageMarkupNavigationItem: UINavigationItem {
   override var documentProperties: UIDocumentProperties? {
     get { nil }
@@ -88,6 +98,10 @@ private final class CoCodeImageMarkupNavigationItem: UINavigationItem {
   override var titleMenuProvider: (([UIMenuElement]) -> UIMenu?)? {
     get { nil }
     set {}
+  }
+
+  override func setRightBarButtonItems(_ items: [UIBarButtonItem]?, animated: Bool) {
+    super.setRightBarButtonItems(items?.withoutQuickLookShare, animated: animated)
   }
 }
 
