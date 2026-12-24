@@ -12,6 +12,7 @@ import {
 import { CommandId, EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import { OrchestrationV2DispatchCommandError } from "@cocode/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -92,12 +93,14 @@ const refused = AsyncResult.fail<Error, AssetCreateUrlResult>(new Error("gone"))
 interface ConnectedEnvironment {
   readonly canOperate?: boolean;
   readonly original?: Atom.Atom<AssetResult>;
+  readonly originals?: Readonly<Record<string, Atom.Atom<AssetResult>>>;
   readonly preview?: Atom.Atom<AssetResult>;
 }
 
 function connectEnvironment({
   canOperate = true,
   original = Atom.make<AssetResult>(signed("original.png")),
+  originals = {},
   preview = Atom.make<AssetResult>(signed("preview.png")),
 }: ConnectedEnvironment = {}): Disposable {
   using spies = new DisposableStack();
@@ -147,8 +150,10 @@ function connectEnvironment({
   spies.use(
     vi
       .spyOn(assetEnvironment, "createUrl")
-      .mockImplementation(({ input }) =>
-        input.resource._tag === "thread-attachment-preview" ? preview : original,
+      .mockImplementation(({ input: { resource } }) =>
+        resource._tag === "thread-attachment-preview"
+          ? preview
+          : (resource._tag === "tool-output-image" && originals[resource.itemId]) || original,
       ),
   );
   return spies.move();
@@ -788,6 +793,71 @@ describe("ExpandedImageDialog", () => {
     );
   });
 
+  it("cannot draw on a picture while its delete runs", async () => {
+    using _environment = connectEnvironment();
+    await using _assets = await serveAssets();
+    const answer = Deferred.makeUnsafe<{ readonly sequence: number }>();
+    using _remove = vi
+      .spyOn(threadEnvironment.removeAttachments, "run")
+      .mockReturnValue(Deferred.await(answer));
+    const images = ["one", "two"].map((name) => storedAttachmentItem(storedPicture(name)));
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images, index: 0 }}
+        onClose={vi.fn()}
+        actions={{ currentThreadId: OPEN_THREAD, canDrawOnCopy: true, addToChat: async () => true }}
+      />,
+      { router: false },
+    );
+    const draw = page.getByRole("button", { name: "Draw on image" });
+    await expect.element(draw).toBeEnabled();
+    await userEvent.click(page.getByRole("button", { name: "Delete" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(draw).toBeDisabled();
+    await act(() => Deferred.doneUnsafe(answer, Effect.succeed({ sequence: 1 })));
+    await expect.element(page.getByRole("dialog").getByText("two", { exact: true })).toBeVisible();
+    await expect.element(draw).toBeEnabled();
+  });
+
+  it("keeps the marks when the link of an earlier picture fails late", async () => {
+    const { relativeUrl, expiresAt } = signed("broken.png").value;
+    const secondLink = Deferred.makeUnsafe<AssetCreateUrlResult, Error>();
+    let links = 0;
+    const one = Atom.make(
+      Effect.suspend(() => {
+        links += 1;
+        return links === 1
+          ? Effect.succeed<AssetCreateUrlResult>({ relativeUrl, expiresAt })
+          : Deferred.await(secondLink);
+      }),
+    );
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    using _environment = connectEnvironment({ originals: { one } });
+    await using _assets = await serveAssets();
+    const copies: File[] = [];
+    const images = ["one", "two"].map((name) => storedAttachmentItem(storedPicture(name)));
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images, index: 0 }}
+        onClose={vi.fn()}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          addToChat: async (readFile) => copies.push(await readFile()) > 0,
+        }}
+      />,
+      { router: false },
+    );
+    await vi.waitFor(() => expect(links).toBe(2));
+    await userEvent.click(page.getByRole("button", { name: "Next media" }));
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await act(() => Deferred.doneUnsafe(secondLink, Effect.failCause(refused.cause)));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
   it.each([
     { file: "exists", fileRevision: "rev-1", note: "This image could not be loaded.", saves: true },
     { file: "is gone", note: "The file is no longer on the disk", saves: false },
@@ -930,8 +1000,13 @@ describe("ExpandedImageDialog", () => {
     await act(() => registry.set(original, signed("orders.png")));
     await vi.waitFor(() => expect(frame()).toEqual({ width: 200, src: large, placeholder: false }));
 
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
     await act(() => registry.set(original, refused));
     await expect.element(page.getByText("The file is no longer on the disk")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Cancel drawing" }))
+      .not.toBeInTheDocument();
     await vi.waitFor(() => expect(frame()).toEqual({ width: 40, src: small, placeholder: false }));
     await expect.element(page.getByRole("button", { name: "Draw on image" })).toBeDisabled();
     await expect

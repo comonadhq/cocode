@@ -285,10 +285,9 @@ function usePicture(item: ExpandedImageItem | undefined) {
       : { reason: gt`This image could not be loaded.`, fileExists: true };
   };
 
-  const reportFailure = (src: string | null, onFailed: () => void) => {
+  const reportFailure = (src: string | null) => {
     const fail = () => {
       if (src !== null) setFailedSrcs((current) => new Set(current).add(src));
-      onFailed();
     };
     const assetKey = JSON.stringify([environmentId, resource]);
     if (asset === undefined || retriedAssets.has(assetKey)) {
@@ -315,7 +314,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const [accessibilityDetailsSrc, setAccessibilityDetailsSrc] = useState<string | null>(null);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
-  const [editing, setEditing] = useState(false);
+  const [drawnPicture, setDrawnPicture] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
     dirty: false,
     saving: false,
@@ -382,6 +381,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
       }
     : source;
   const { picture, reportFailure } = usePicture(item);
+  const pictureKey =
+    picture._tag === "Shown"
+      ? `${index}:${item?.src ?? picture.problem?.reason ?? "asset"}`
+      : undefined;
+  const editing = drawnPicture !== null && drawnPicture === pictureKey;
+  if (drawnPicture !== null && !editing) setDrawnPicture(null);
   const media = useMediaActions(actionsSource);
   const stored = item?.stored;
   const deletion = useStoredAttachmentDelete(stored, (gone) => {
@@ -410,12 +415,13 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     );
   };
 
+  const startEdit = () => {
+    setEditStatus({ dirty: false, saving: false });
+    setDrawnPicture(pictureKey ?? null);
+  };
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
-    flushSync(() => {
-      setEditing(false);
-      setEditStatus({ dirty: false, saving: false });
-    });
+    flushSync(() => setDrawnPicture(null));
     editButtonRef.current?.focus({ preventScroll: true });
   };
   const cancelEdit = () => {
@@ -619,8 +625,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     <Button
                       ref={editButtonRef}
                       aria-label={gt`Draw on image`}
-                      disabled={showingAccessibilityDetails || !originalShows}
-                      onClick={() => setEditing(true)}
+                      disabled={
+                        showingAccessibilityDetails || !originalShows || deletion.isDeleting
+                      }
+                      onClick={startEdit}
                       size="icon"
                       variant="media-action"
                     />
@@ -690,17 +698,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               <>
                 <ZoomableImage
                   ref={zoomableImageRef}
-                  key={`${index}:${item.src ?? picture.problem?.reason ?? "asset"}`}
+                  key={pictureKey}
                   src={picture.src}
                   placeholder={picture.placeholder}
                   name={item.name}
                   mimeType={itemMimeType(item)}
-                  onError={() =>
-                    reportFailure(picture.src, () => {
-                      setEditing(false);
-                      setEditStatus({ dirty: false, saving: false });
-                    })
-                  }
+                  onError={() => reportFailure(picture.src)}
                   overlay={
                     editing && drawTarget ? (
                       <ImageAnnotationOverlay

@@ -102,6 +102,7 @@ export function useStoredAttachmentDelete(
   return {
     canDelete: stored !== undefined && canOperate,
     disabled: !connected || deleting,
+    isDeleting: deleting,
     ask,
     dialog: (
       <DeleteStoredAttachmentDialog
