@@ -1259,6 +1259,135 @@ describe("CursorAdapter", () => {
     }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
   );
 
+  const drawLogo = (filePath: string) =>
+    toolOk(
+      "draw-logo",
+      "generateImage",
+      { description: "A red logo" },
+      { filePath, imageData: "iVBORw0KGgo=" },
+    );
+  const say = (text: string): InteractionUpdate => ({ type: "text-delta", text });
+  it.effect.each([
+    {
+      name: "joins the last reply",
+      updates: () => [say("Drawing it."), drawLogo("assets/logo.png"), say("Here is the logo.")],
+      output: (logo: string) => ({ status: "completed", savedPath: logo }),
+      replies: (logo: string) => ["Drawing it.", `Here is the logo.\n\n![](<${logo}>)`],
+    },
+    {
+      name: "gets its own message when a failed turn has no reply",
+      runStatus: "error" as const,
+      updates: (logo: string) => [drawLogo(logo)],
+      output: (logo: string) => ({ status: "completed", savedPath: logo }),
+      replies: (logo: string) => [`![](<${logo}>)`],
+    },
+    {
+      name: "is not repeated when the reply shows it",
+      updates: (logo: string) => [drawLogo(logo), say(`![Logo](${logo})`)],
+      output: (logo: string) => ({ status: "completed", savedPath: logo }),
+      replies: (logo: string) => [`![Logo](${logo})`],
+    },
+    {
+      name: "made by a subagent joins the reply of the turn",
+      updates: (logo: string) => {
+        const args = {
+          description: "Draw",
+          prompt: "Draw a logo.",
+          subagentType: { kind: "unspecified" },
+          mode: "unspecified",
+        };
+        return [
+          toolOk("draw-task", "task", args, {
+            conversationSteps: [
+              {
+                toolCall: {
+                  toolCallId: "nested-draw",
+                  generateImageToolCall: {
+                    args: { description: "A red logo" },
+                    result: { success: { filePath: logo, imageData: "iVBORw0KGgo=" } },
+                  },
+                },
+              },
+            ],
+            isBackground: false,
+          }),
+          say("The subagent drew it."),
+        ];
+      },
+      output: (logo: string) => ({ status: "completed", savedPath: logo }),
+      replies: (logo: string) => [`The subagent drew it.\n\n![](<${logo}>)`],
+    },
+    {
+      name: "without a saved file adds nothing",
+      updates: () => [drawLogo(""), say("Done.")],
+      output: () => ({ status: "completed" }),
+      replies: () => ["Done."],
+    },
+    {
+      name: "that failed adds nothing",
+      updates: () => [
+        toolDelta("tool-call-completed", "draw-logo", {
+          type: "generateImage",
+          args: { description: "A red logo" },
+          result: { status: "error", error: { message: "The image model refused." } },
+        }),
+        say("I could not draw it."),
+      ],
+      itemStatus: "failed",
+      output: () => ({ status: "failed", failure: "The image model refused." }),
+      replies: () => ["I could not draw it."],
+    },
+  ])(
+    "a generated picture $name",
+    ({ updates, runStatus, itemStatus = "completed", output, replies }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        let logo = "";
+        const { workspace, harness, thread } = yield* openCursorHarness({
+          agentId: "native-cursor-image",
+          onSend: Effect.fn("CursorImage.onSend")(function* ({ emitDelta, agentId, runId }) {
+            for (const update of updates(logo)) yield* emitDelta(update);
+            yield* emitDelta({ type: "turn-ended" });
+            return {
+              agentId,
+              runId,
+              wait: Effect.succeed(cursorRunResult(runStatus)),
+              cancel: Effect.void,
+            };
+          }),
+        });
+        logo = path.join(workspace, "assets", "logo.png");
+        yield* thread.turn("Draw a logo.");
+        const items = harness.turnItems();
+        assert.deepEqual(
+          items.flatMap((item): ReadonlyArray<unknown> =>
+            item.type === "dynamic_tool"
+              ? [
+                  {
+                    title: item.title,
+                    status: item.status,
+                    input: item.input,
+                    output: item.output,
+                  },
+                ]
+              : [],
+          ),
+          [
+            {
+              title: "Generate image",
+              status: itemStatus,
+              input: { description: "A red logo" },
+              output: output(logo),
+            },
+          ],
+        );
+        assert.deepEqual(
+          items.flatMap((item) => (item.type === "assistant_message" ? [item.text] : [])),
+          replies(logo),
+        );
+      }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
+  );
+
   it.effect("streams Cursor Task updates into the child thread before the task completes", () =>
     Effect.gen(function* () {
       const { events, childThreadId } = yield* runCursorTaskTurn(

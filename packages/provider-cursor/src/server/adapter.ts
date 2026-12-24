@@ -9,6 +9,7 @@ import type {
   ToolCall,
 } from "@cursor/sdk";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
+import { appendGeneratedImageEmbeds } from "@cocode/shared/generatedImageMarkdown";
 import { imageMimeTypeFromBytes } from "@cocode/shared/image";
 import { formatReadToolLabel, formatSearchToolLabel } from "@cocode/shared/toolActivity";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -429,8 +430,6 @@ function cursorToolFileName(toolCall: ToolCall): string {
     case "edit":
     case "ls":
       return toolCall.args.path;
-    case "generateImage":
-      return toolCall.args.filePath ?? "generated-image";
     default:
       return cursorToolName(toolCall);
   }
@@ -954,6 +953,7 @@ const CURSOR_TEXT_FLUSH_INTERVAL = "50 millis";
 
 interface ActiveCursorTextStream {
   current: ActiveCursorTextSegment | null;
+  last?: ActiveCursorTextSegment;
   nextSegment: number;
 }
 
@@ -966,6 +966,7 @@ interface ActiveCursorTurn {
   readonly itemOrdinals: Map<string, number>;
   readonly tools: Map<string, ActiveCursorToolCall>;
   readonly subagents: Map<string, ActiveCursorSubagent>;
+  readonly generatedImagePaths: Set<string>;
   readonly assistant: ActiveCursorTextStream;
   assistantReply: CursorTransportFailure;
   readonly reasoning: ActiveCursorTextStream;
@@ -1621,6 +1622,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const segment = stream.current;
               if (segment === null) return Effect.void;
               stream.current = null;
+              stream.last = segment;
               return writeTextSegment(target, kind, segment, true);
             }),
           );
@@ -1653,6 +1655,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           closeTextSegment(parentTarget(context), context.reasoning, "reasoning");
 
         const emitToolArtifacts = Effect.fnUntraced(function* (input: {
+          readonly context: ActiveCursorTurn;
           readonly active: ActiveCursorToolCall;
           readonly completed: boolean;
           readonly unfinishedStatus?: "interrupted" | "failed" | "cancelled";
@@ -1744,7 +1747,6 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             case "write":
             case "delete":
             case "edit":
-            case "generateImage":
               turnItem = {
                 ...base,
                 type: "file_change",
@@ -1784,6 +1786,38 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   : { output: cursorToolOutput(toolCall) }),
               };
               break;
+            case "generateImage": {
+              const filePath =
+                toolCall.result?.status === "success"
+                  ? nestedString(toolCall.result.value, ["filePath"])?.trim()
+                  : undefined;
+              const savedPath = filePath ? path.resolve(session.cwd, filePath) : undefined;
+              if (status === "completed" && savedPath !== undefined) {
+                input.context.generatedImagePaths.add(savedPath);
+              }
+              turnItem = {
+                ...base,
+                title: "Generate image",
+                type: "dynamic_tool",
+                toolName: cursorToolName(toolCall),
+                input: { description: toolCall.args.description },
+                ...(input.completed
+                  ? {
+                      output: {
+                        status,
+                        ...(savedPath === undefined ? {} : { savedPath }),
+                        ...(toolCall.result?.status === "error"
+                          ? {
+                              failure:
+                                nestedString(toolCall.result.error, ["message"]) ?? outputText,
+                            }
+                          : {}),
+                      },
+                    }
+                  : {}),
+              };
+              break;
+            }
             case "glob":
             case "grep":
             case "ls":
@@ -1864,7 +1898,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             streamedOutput: "",
           };
           context.tools.set(callId, active);
-          yield* emitToolArtifacts({ active, completed: false });
+          yield* emitToolArtifacts({ context, active, completed: false });
           return active;
         });
 
@@ -2299,6 +2333,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 tool.toolCall = saved.toolCall;
               }
               yield* emitToolArtifacts({
+                context: input.context,
                 active: tool,
                 completed: true,
                 ...(saved === undefined ? { unfinishedStatus } : {}),
@@ -2325,7 +2360,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 startedAt,
                 streamedOutput: "",
               };
-              yield* emitToolArtifacts({ active, completed: true });
+              yield* emitToolArtifacts({ context: input.context, active, completed: true });
             }
             const unstreamedResult = resultParts
               .filter((part) => !subagent.streamedAssistantText.includes(part.trim()))
@@ -2461,11 +2496,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   streamedOutput: "",
                 };
                 subagent.tools.set(nestedCallId, active);
-                yield* emitToolArtifacts({ active, completed: false });
+                yield* emitToolArtifacts({ context, active, completed: false });
               }
               active.toolCall = taskUpdate.toolCall;
               if (taskUpdate.type !== "tool-call-started") {
-                yield* emitToolArtifacts({ active, completed });
+                yield* emitToolArtifacts({ context, active, completed });
               }
               if (completed) {
                 subagent.tools.delete(nestedCallId);
@@ -2522,7 +2557,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const active = yield* ensureToolStarted(context, update.callId, toolCall);
               active.toolCall = toolCall;
               if (update.type !== "tool-call-started") {
-                yield* emitToolArtifacts({ active, completed });
+                yield* emitToolArtifacts({ context, active, completed });
               }
               if (completed) {
                 context.tools.delete(update.callId);
@@ -2758,6 +2793,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           const completedAt = yield* DateTime.now;
           for (const tool of input.context.tools.values()) {
             yield* emitToolArtifacts({
+              context: input.context,
               active: tool,
               completed: true,
               // No completion event means the tool outcome is unknown.
@@ -2776,6 +2812,22 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             });
           }
           yield* completeReasoning(input.context);
+          const { assistant, generatedImagePaths } = input.context;
+          if (generatedImagePaths.size > 0) {
+            const reply = (assistant.current ?? assistant.last)?.text ?? "";
+            const embeds = appendGeneratedImageEmbeds(reply, generatedImagePaths).slice(
+              reply.length,
+            );
+            if (embeds.length > 0) {
+              assistant.current ??= assistant.last ?? null;
+              yield* appendTextSegment({
+                context: input.context,
+                stream: assistant,
+                kind: "assistant",
+                text: embeds,
+              });
+            }
+          }
           yield* completeAssistant(input.context);
           // The turn's billed totals count every step; only the checkpoint knows the context fill.
           const contextUsage = yield* (
@@ -3377,6 +3429,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               itemOrdinals: new Map(),
               tools: new Map(),
               subagents: new Map(),
+              generatedImagePaths: new Set(),
               assistant: {
                 current: null,
                 nextSegment: 0,
