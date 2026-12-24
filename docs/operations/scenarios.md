@@ -44,6 +44,7 @@ adds one fixture for what e2e cannot know about CoCode:
 - `cocode.thread({ project, title, messages })` starts a thread and plays one replayed turn per
   message before returning, so the thread has real history. `model` picks the recording. It
   returns the thread, which `cocode.open` takes.
+- `cocode.trackProvider(id)` removes a provider that the scenario adds, when the scenario ends.
 - `cocode.open(path)` opens the app, already signed in, at a path. `cocode.open(thread)` opens it on a
   thread.
 

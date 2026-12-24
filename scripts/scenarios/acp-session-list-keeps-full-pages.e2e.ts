@@ -48,6 +48,7 @@ test(
   async ({ cocode, app, screen }) => {
     const project = await cocode.project("demo", { "session-agent.mjs": ACP });
     const instanceId = ProviderInstanceId.make("scenario-large-session-page");
+    cocode.trackProvider(instanceId);
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(COCODE_HOME, app.baseUrl ?? "");

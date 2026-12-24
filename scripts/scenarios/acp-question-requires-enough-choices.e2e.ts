@@ -62,6 +62,7 @@ test(
       "replay/dev-replay/showcase_transcript.ndjson": recording,
     });
     const instanceId = ProviderInstanceId.make("scenario-choice-agent");
+    cocode.trackProvider(instanceId);
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(COCODE_HOME, app.baseUrl ?? "");
