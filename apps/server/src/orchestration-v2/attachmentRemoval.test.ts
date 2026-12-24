@@ -462,13 +462,34 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
     { owner: "failed", other: "starting", result: "refused" },
     { owner: "failed", other: "running", result: "done" },
     { owner: "rolled_back", other: "waiting", result: "done" },
-  ] as const)(
-    "with the file's run $owner and the other run $other, a removal is $result",
-    ({ owner, other, result }) =>
+    { owner: "interrupted", other: "running", continues: ["manual"], result: "refused" },
+    { owner: "interrupted", other: "waiting", continues: ["restart"], result: "refused" },
+    { owner: "failed", other: "running", continues: ["usageLimit"], result: "refused" },
+    { owner: "cancelled", other: "running", continues: ["restart", "manual"], result: "refused" },
+    { owner: "interrupted", other: "completed", continues: ["manual"], result: "done" },
+  ] as const satisfies ReadonlyArray<{
+    readonly owner: OrchestrationV2Run["status"];
+    readonly other: OrchestrationV2Run["status"] | "absent";
+    readonly continues?: ReadonlyArray<"manual" | "restart" | "usageLimit">;
+    readonly result: "refused" | "done";
+  }>)(
+    "with the file's run $owner and the other run $other $continues, a removal is $result",
+    ({ owner, other, result, ...row }) =>
       Effect.gen(function* () {
-        const threadId = ThreadId.make(`in-use-${owner}-${other}`.replace("_", "-"));
+        const continues = "continues" in row ? row.continues : [];
+        const threadId = ThreadId.make(
+          `in-use-${owner}-${other}-${continues.join("-")}`.replace("_", "-"),
+        );
         const file = picture(threadId, 1);
-        const run = makeRun(threadId, RunId.make(`${threadId}:owner`), start, { status: owner });
+        const ownerId = RunId.make(`${threadId}:owner`);
+        const between = continues.slice(1).map((kind) =>
+          makeRun(threadId, RunId.make(`${threadId}:between`), start, {
+            ordinal: 3,
+            status: "interrupted",
+            [`${kind}ContinuationOfRunId`]: ownerId,
+          }),
+        );
+        const run = makeRun(threadId, ownerId, start, { status: owner });
         const thread = yield* openThread(
           threadId,
           ...userTurn({ run, files: [file] }),
@@ -481,9 +502,15 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
                   makeRun(threadId, RunId.make(`${threadId}:other`), start, {
                     ordinal: 2,
                     status: other,
+                    ...(continues[0] === undefined
+                      ? {}
+                      : {
+                          [`${continues[0]}ContinuationOfRunId`]: between[0]?.id ?? ownerId,
+                        }),
                   }),
                 ),
               ]),
+          ...between.map((next) => runEvent(`event:${next.id}`, "run.created", next)),
         );
         assert.equal(
           yield* outcomeOf(thread.remove("first", keyOf(file))),

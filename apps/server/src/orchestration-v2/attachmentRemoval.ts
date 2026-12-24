@@ -12,7 +12,6 @@ import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
 } from "@cocode/contracts/orchestrationV2";
 import {
   ThreadAttachmentInUseReason,
@@ -151,16 +150,31 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
   const [runless] = yield* sql<{ readonly works: number }>`
     SELECT ${worksWithoutRun(sql, sql`${threadId}`)} AS works
   `.pipe(NodeSqliteClient.readOnly);
+  const activeRunIds = encodeIds(runs.filter(isActiveRun).map((run) => run.id));
+  const continued = yield* sql<{ readonly run_id: string }>`
+    WITH RECURSIVE continued(run_id) AS (
+      SELECT value FROM json_each(${activeRunIds})
+      UNION
+      SELECT COALESCE(
+        json_extract(run.payload_json, '$.restartContinuationOfRunId'),
+        json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
+        json_extract(run.payload_json, '$.manualContinuationOfRunId')
+      )
+      FROM continued JOIN orchestration_v2_projection_runs AS run USING (run_id)
+    )
+    SELECT run_id FROM continued WHERE run_id IS NOT NULL
+  `.pipe(NodeSqliteClient.readOnly);
   const handedFiles = yield* sql<{ readonly attachment_id: string }>`
     SELECT file.value AS attachment_id
-    FROM json_each(${encodeIds(runs.filter(isActiveRun).map((run) => run.id))}) AS active
+    FROM json_each(${activeRunIds}) AS active
     CROSS JOIN orchestration_v2_projection_run_attempts AS attempt
       ON attempt.run_id = active.value,
       json_each(attempt.payload_json, '$.replayedAttachmentIds') AS file
   `.pipe(NodeSqliteClient.readOnly);
   return {
-    runs,
+    startsTurn: runs.some(({ status }) => status === "preparing" || status === "starting"),
     worksWithoutRun: runless?.works === 1,
+    runIds: new Set(continued.map((run) => run.run_id)),
     handedFiles: new Set(handedFiles.map((file) => file.attachment_id)),
   };
 });
@@ -230,13 +244,9 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
 });
 
 const isAgentAtWork = (
-  record: AttachmentRecord,
-  work: { readonly runs: ReadonlyArray<OrchestrationV2Run>; readonly worksWithoutRun: boolean },
-) =>
-  work.runs.some(({ status }) => status === "preparing" || status === "starting") ||
-  (record.runId === null
-    ? work.worksWithoutRun
-    : work.runs.some((run) => run.id === record.runId && isActiveRun(run)));
+  { runId }: AttachmentRecord,
+  work: Effect.Success<ReturnType<typeof readWork>>,
+) => work.startsTurn || (runId === null ? work.worksWithoutRun : work.runIds.has(runId));
 
 export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments")(function* (
   command: ThreadAttachmentsRemoveCommand,
