@@ -9789,7 +9789,6 @@
   "242ae8ff7a399a81": ["Could not check ", ["name"], ". Try again."],
   "fbe9b3df590df831": "Add machine to CoCode Connect?",
   "701411adb0226974": "Review",
-  "e68641b96cc3941d": ["Seen from ", { "i": 1, "v": "v" }],
   "b8cdfff5c128f754": "Reject",
   "826346d0d6895dd7": "Add machine",
   "60886391b6fa0380": "This request's key does not match. Reject it.",
@@ -10067,6 +10066,5 @@
   "a5d0450a81e31cfa": "Paste the secret",
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
-  "db97f5806fa2df30": "Reported name",
-  "d0a8310f4b5e57fd": ["Reported: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", CoCode", " ", { "i": 3, "v": "v" }]
+  "db97f5806fa2df30": "Reported name"
 }
