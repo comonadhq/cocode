@@ -954,6 +954,7 @@ function SharedContextRow() {
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerParams>>();
   return (
     <Pressable
+      accessibilityLabel={gt`Shared context`}
       accessibilityRole="button"
       className="min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px] border-t border-border-subtle active:opacity-60"
       onPress={() => navigation.navigate("ThreadSettingsSharedContext")}
@@ -1324,7 +1325,7 @@ function ThreadSettingsSharedContextScreen() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             READABLE_WIDTH_STYLE,
-            { paddingTop: 8, paddingBottom: Math.max(insets.bottom, 18) + 18 },
+            { paddingTop: 24, paddingBottom: Math.max(insets.bottom, 18) + 18 },
           ]}
         >
           {sharedContext ? <SharedContextThreadSection {...sharedContext} /> : null}
