@@ -1293,6 +1293,61 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   );
 
   it.effect.each([
+    {
+      toolName: "mcp__cocode__html_render",
+      outputOf: (attachmentId: string) => ({
+        htmlRender: { attachmentId, title: "Report", height: 400 },
+      }),
+      agents: ["page-checker"],
+    },
+    {
+      toolName: "mcp__cocode__preview_recording_stop",
+      outputOf: (id: string) => ({ id }),
+      agents: ["recorder", "helper-of-the-recorder"],
+    },
+  ])("a provider subagent's file of $toolName leaves the disk ($agents)", (row) =>
+    Effect.gen(function* () {
+      const parentId = ThreadId.make(`drives-${row.agents.join("-")}`);
+      const file = picture(parentId, 1);
+      const parent = yield* openThread(parentId);
+      yield* parent.store(file);
+      const agentIds = row.agents.map((name) => ThreadId.make(name));
+      yield* Effect.forEach(agentIds, (agentId, index) =>
+        parent.write(
+          threadCreatedEvent(
+            `event:${agentId}`,
+            makeThread(agentId, start, {
+              createdBy: "agent",
+              creationSource: "provider",
+              lineage: {
+                parentThreadId: agentIds[index - 1] ?? parentId,
+                relationshipToParent: "subagent",
+                rootThreadId: parentId,
+              },
+            }),
+          ),
+        ),
+      );
+      const agentId = requirePresent(agentIds.at(-1));
+      const item = makeDynamicToolItem(agentId, TurnItemId.make(`${agentId}:item`), start, {
+        toolName: row.toolName,
+        output: row.outputOf(file.id),
+      });
+      yield* parent.write(turnItemUpdatedEvent(`event:${item.id}`, item));
+
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.attachments.remove",
+        commandId: CommandId.make(`${agentId}:remove`),
+        threadId: agentId,
+        keys: [keyOf(file)],
+      });
+      yield* parent.cleanUp;
+      assert.isFalse(yield* parent.isStored(file));
+    }),
+  );
+
+  it.effect.each([
     { held: "path", key: "saved-screenshot", reader: "own" },
     { held: "path and picture", key: "tool-image:0", reader: "own" },
     { held: "path", key: "saved-screenshot", reader: "another" },

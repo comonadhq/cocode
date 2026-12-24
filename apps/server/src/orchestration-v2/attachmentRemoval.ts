@@ -11,6 +11,8 @@ import {
 } from "@cocode/contracts/chatAttachment";
 import {
   isDeliveredProviderTurn,
+  isProviderNativeSubagentThread,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
 } from "@cocode/contracts/orchestrationV2";
@@ -321,6 +323,25 @@ const readUnsentPrompts = Effect.fn("attachmentRemoval.readUnsentPrompts")(funct
   return new Set<string>(changed.filter(isUnsent).map(({ id }) => id));
 });
 
+const readFileMakers = Effect.fn("attachmentRemoval.readFileMakers")(function* (
+  threadId: ThreadId,
+) {
+  const projections = yield* ProjectionStoreV2;
+  const makers = new Set<ThreadId>();
+  let next: ThreadId | null = threadId;
+  while (next !== null && !makers.has(next)) {
+    makers.add(next);
+    const thread: OrchestrationV2AppThread | null = yield* projections.findThread(next);
+    if (thread === null) break;
+    next = isProviderNativeSubagentThread(thread)
+      ? thread.lineage.parentThreadId
+      : thread.forkedFrom?.type === "run"
+        ? thread.forkedFrom.threadId
+        : null;
+  }
+  return [...makers];
+});
+
 const isAgentAtWork = (
   { runId }: AttachmentRecord,
   work: Effect.Success<ReturnType<typeof readWork>>,
@@ -418,8 +439,7 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   const claimedFiles = filesOf(
     records.filter((record) => "role" in record || record.type !== "dynamic_tool"),
   );
-  const { forkedFrom } = yield* projections.getThread(threadId);
-  const makers = [threadId, ...(forkedFrom?.type === "run" ? [forkedFrom.threadId] : [])];
+  const makers = yield* readFileMakers(threadId);
   const attachmentIds = [...filesOf(records)]
     .filter(isDeletableAttachmentId)
     .filter(
