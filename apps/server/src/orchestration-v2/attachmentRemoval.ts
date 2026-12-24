@@ -155,6 +155,7 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
       ...(record.runId === null ? {} : { runId: record.runId }),
       ...(record.nodeId === null ? {} : { nodeId: record.nodeId }),
       cleanup: true as const,
+      removesAttachments: true as const,
       occurredAt: now,
     };
     events.push(

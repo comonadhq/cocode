@@ -186,31 +186,35 @@ const initialize = Effect.gen(function* () {
   return store;
 });
 
+const lostPicture = { removedAttachments: [{ key: "attachment:one", kind: "image" }] };
+
 it.each([
-  { change: "a recovery", cleanup: true as const, removedAttachments: undefined, kind: "terminal" },
+  { change: "a recovery", marks: { cleanup: true as const }, fields: {}, kind: "terminal" },
   {
     change: "an attachment removal",
-    cleanup: true as const,
-    removedAttachments: [{ key: "attachment:one", kind: "image" }],
+    marks: { cleanup: true as const, removesAttachments: true as const },
+    fields: lostPicture,
     kind: "skip",
   },
   {
-    change: "a later edit of a record without its attachment",
-    cleanup: undefined,
-    removedAttachments: [{ key: "attachment:one", kind: "image" }],
+    change: "a recovery of a record without its attachment",
+    marks: { cleanup: true as const },
+    fields: lostPicture,
     kind: "terminal",
   },
-])("$change of a stored record gives the capture decision $kind", (change) => {
+  {
+    change: "a later edit of a record without its attachment",
+    marks: {},
+    fields: lostPicture,
+    kind: "terminal",
+  },
+])("$change of a stored record gives the capture decision $kind", ({ marks, fields, kind }) => {
   const now = DateTime.makeUnsafe(0);
-  const fields =
-    change.removedAttachments === undefined
-      ? {}
-      : { removedAttachments: change.removedAttachments };
   const base = {
     id: EventId.make("event:capture-decision"),
     threadId,
     occurredAt: now,
-    ...(change.cleanup === undefined ? {} : { cleanup: change.cleanup }),
+    ...marks,
   };
   expect([
     committedCaptureDecision({
@@ -223,7 +227,7 @@ it.each([
       type: "turn-item.updated",
       payload: makeDynamicToolItem(threadId, TurnItemId.make("item:capture-decision"), now, fields),
     }).kind,
-  ]).toEqual([change.kind, change.kind]);
+  ]).toEqual([kind, kind]);
 });
 
 it.effect(

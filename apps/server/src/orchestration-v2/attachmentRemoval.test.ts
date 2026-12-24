@@ -268,11 +268,16 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         const after = yield* thread.projection;
         assert.isTrue(yield* thread.isStored(gone));
         assert.deepEqual(
-          storedEvents.map(({ event }) => [event.type, event.cleanup, event.runId]),
+          storedEvents.map(({ event }) => [
+            event.type,
+            event.cleanup,
+            event.removesAttachments,
+            event.runId,
+          ]),
           [
-            ["message.updated", true, run.id],
-            ["turn-item.updated", true, run.id],
-            ["turn-item.updated", true, run.id],
+            ["message.updated", true, true, run.id],
+            ["turn-item.updated", true, true, run.id],
+            ["turn-item.updated", true, true, run.id],
           ],
         );
         assert.deepEqual(after.thread, settled.thread);

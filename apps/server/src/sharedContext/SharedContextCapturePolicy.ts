@@ -228,16 +228,10 @@ const classifyCommittedSource = (event: OrchestrationV2DomainEvent): SourceClass
   }
 };
 
-const removesAttachments = (event: OrchestrationV2DomainEvent) =>
-  event.cleanup === true &&
-  (event.type === "message.updated" || event.type === "turn-item.updated") &&
-  "removedAttachments" in event.payload &&
-  event.payload.removedAttachments !== undefined;
-
 export const committedCaptureDecision = (
   event: OrchestrationV2DomainEvent,
 ): CommittedCaptureDecision => {
-  if (removesAttachments(event)) return { kind: "skip" };
+  if (event.removesAttachments === true) return { kind: "skip" };
   if (event.type === "run.updated") {
     return {
       kind: "seal-run",
