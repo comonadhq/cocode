@@ -85,7 +85,7 @@ test(
     const reply = browser.locator("html[data-scenario-create-reply=ready]");
     await reply.waitFor();
     cocode.trackProject((await reply.getAttribute("data-scenario-create-project-id"))!);
-    await browser.keyboard.press("Escape");
+    await browser.keyboard.press("ControlOrMeta+k");
     await palette.waitFor({ state: "hidden" });
     await browser.keyboard.press("ControlOrMeta+k");
     await palette.getByRole("combobox").fill("Other work");

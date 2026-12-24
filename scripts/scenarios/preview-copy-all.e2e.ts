@@ -39,7 +39,10 @@ test(
       ["events.log", log, 0],
     ] as const) {
       await browser.keyboard.press("ControlOrMeta+p");
+      const readme = screen.getByRole("option", /^README\.md/);
+      await readme.waitFor();
       await screen.getByPlaceholder("Search files…").fill(name);
+      await readme.waitFor({ state: "detached" });
       await screen.getByRole("option", name, { exact: false }).tap();
       const selector = `[data-preview-row="${row}"]`;
       await browser.locator(selector).filter({ hasText: "Event 1" }).waitFor();

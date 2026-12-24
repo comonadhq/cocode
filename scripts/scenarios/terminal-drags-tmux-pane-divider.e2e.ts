@@ -18,6 +18,14 @@ const tmux = (...args: ReadonlyArray<string>) =>
     }),
   );
 
+const tmuxInstalled = () =>
+  runPromise(
+    run("tmux", ["-V"]).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ),
+  );
+
 const paneWidths = async () =>
   (await tmux("list-panes", "-F", "#{pane_width}")).stdout.trim().split("\n").filter(Boolean);
 
@@ -25,6 +33,7 @@ test(
   "Dragging a tmux pane divider in the web terminal resizes the panes",
   WEB,
   async ({ cocode, app, browser, screen }) => {
+    test.skip(!(await tmuxInstalled()), "The tmux command is not installed.");
     const project = await cocode.project("demo");
     const thread = await cocode.thread({ project, title: "Panes", messages: ["hello"] });
     const read = (file: string) =>

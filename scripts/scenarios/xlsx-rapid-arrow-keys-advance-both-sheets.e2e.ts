@@ -55,9 +55,15 @@ test(
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
+    const openFile = async (name: string) => {
+      await browser.keyboard.press("ControlOrMeta+p");
+      const readme = screen.getByRole("option", /^README\.md/);
+      await readme.waitFor();
+      await screen.getByPlaceholder("Search files…").fill(name);
+      await readme.waitFor({ state: "detached" });
+      await screen.getByRole("option", name, { exact: false }).tap();
+    };
+    await openFile("budget.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("budget.xlsx", { exact: true })
@@ -91,9 +97,7 @@ test(
       )
       .toBe("Forecast");
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("wraparound.xlsx");
-    await screen.getByRole("option", "wraparound.xlsx", { exact: false }).tap();
+    await openFile("wraparound.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("wraparound.xlsx", { exact: true })
@@ -103,8 +107,9 @@ test(
 
     const { ok: showSucceeded, selectedAtSecondPress } = await browser.evaluate(async () => {
       const first = document.querySelector<HTMLButtonElement>(
-        '[role="tablist"] [role="tab"][aria-selected="true"]',
-      )!;
+        '[role="tablist"] [role="tab"][aria-selected="true"]:not([inert] *)',
+      );
+      if (!first) throw new Error("The open workbook has no selected sheet");
       const pressRight = () =>
         document.activeElement?.dispatchEvent(
           new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),

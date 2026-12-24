@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "change": "repair-scenarios-176",
+  "base": "32410861f61ea6322f42e8e7dcf143f3b0b99609",
+  "scope": [
+    {
+      "path": ".astack/proof/upstream-scenarios-170.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/proof/repair-scenarios-176.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/models/ScenarioSharedServer.tla",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/models/ScenarioSharedServer.cfg",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-contract.md",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": ".astack/upstream-sync-r9-controls.json",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "docs/operations/scenarios.md",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "scripts/scenarios/*",
+      "obligation": "R9-SCENARIO-CLEAN-END"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "scripts/scenarios/cocode.ts",
+      "symbol": "test"
+    },
+    "terms": ["Selected snapshot"],
+    "invariants": [
+      {
+        "name": "The shared server holds nothing of a scenario after it ends.",
+        "modelRef": "CleanBetween"
+      },
+      {
+        "name": "Each scenario starts on a clean server.",
+        "modelRef": "StartsClean"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D36"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-r9-controls.json",
+      "criteria": ["R9-SCENARIO-CLEAN-END"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "Each repaired scenario keeps the assertion that states its behavior."
+    },
+    "objects": [
+      {
+        "name": "Scenario home",
+        "link": {
+          "path": "scripts/scenarios/cocode.ts",
+          "symbol": "makeState"
+        }
+      },
+      {
+        "name": "Scenario projects",
+        "link": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "makeScenarioProjects",
+        "from": "Scenario home",
+        "to": "Scenario projects",
+        "link": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        },
+        "effects": ["network"]
+      }
+    ],
+    "composites": [],
+    "equality": "Two runs agree if each scenario has the same result.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The change repairs scenarios and composes no arrows."
+      }
+    ],
+    "typedWitness": "scripts/scenarios/projectState.test.ts"
+  },
+  "abstraction": {
+    "hides": "The fixture removes each tracked project and provider when a scenario ends, also after a failure.",
+    "callersKnow": [
+      "Give each project that the app creates to trackProject.",
+      "Restore each setting that a scenario changes."
+    ],
+    "deletionTest": "Without the clean end, the message of a failed clone covers buttons in each later scenario.",
+    "alternatives": [
+      {
+        "name": "Start a new server for each scenario",
+        "rejectedBecause": "A start takes about six seconds, and a full run has more than 300 scenarios."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/scenarios/cocode.ts",
+          "symbol": "makeState"
+        },
+        "modelAction": "Begin"
+      },
+      {
+        "concrete": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        },
+        "modelAction": "End"
+      }
+    ],
+    "omitted": ["The recorded scenario runs check each repaired behavior."]
+  },
+  "model": {
+    "module": ".astack/models/ScenarioSharedServer.tla",
+    "config": ".astack/models/ScenarioSharedServer.cfg",
+    "dependencies": [],
+    "bounds": [
+      "One server and any number of scenarios in sequence. Each one can leave four kinds of state."
+    ],
+    "fairness": [],
+    "invariants": ["CleanBetween", "StartsClean"],
+    "properties": []
+  },
+  "negative": [
+    {
+      "file": ".astack/models/ScenarioSharedServer.tla",
+      "action": "End",
+      "original": "  /\\ left' = {}",
+      "replacement": "  /\\ left' = left \\ {\"project\"}",
+      "defect": "The fixture removes only projects.",
+      "expect": {
+        "kind": "invariant",
+        "name": "CleanBetween"
+      }
+    }
+  ],
+  "limits": [
+    "The model does not prove that each scenario tracks what it creates. Two full runs with equal results check that.",
+    "Two scenarios need Linux or tmux. They did not run."
+  ]
+}

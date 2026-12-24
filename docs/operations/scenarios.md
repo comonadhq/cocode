@@ -62,7 +62,20 @@ Press app shortcuts with `ControlOrMeta`, so the scenario runs on Linux and macO
 for keys that a terminal program reads, such as Ctrl+C.
 
 One server runs all scenarios of a run. Restore each server setting and remove each fake command
-that a scenario changes, or a later scenario sees it.
+that a scenario changes, or a later scenario sees it. Give each project that the app creates or
+clones to `cocode.trackProject`. The message of a failed clone goes away only with its project.
+
+Three waits prevent most random failures:
+
+- The file picker ignores a click while its search is pending. Wait until a row of the old query is
+  gone, then tap.
+- The app never picks a busy machine for a new thread. Call `reportIdleMachines` from
+  [`idle-machines.ts`](../../scripts/scenarios/idle-machines.ts) before a scenario that uses
+  automatic balancing.
+- A chat link opens a file in a dialog, and Markdown shows rendered there. To use the side panel,
+  open the thread with `{ fileLinkOpenTarget: "panel" }`.
+
+When a scenario needs one platform or tool, start its body with `test.skip(condition, reason)`.
 
 Write only `expect` assertions for the thing the bug breaks. A proof counts a failed assertion as
 the bug. A control that cannot be found, or an app that does not start, counts as a scenario that
@@ -233,6 +246,4 @@ result as a pull request comment.
 - Desktop shell behavior (menus, windows, IPC), and Android.
 - Provider-specific behavior. The replay agent speaks generic ACP.
 - State no command can create, such as a run stopped by a usage limit.
-- Load balancing on a busy machine. The app reads the real load, and it skips a machine with 5% or
-  less free memory or with a CPU use of 95% or more.
 - Timing. Replay streaming is simulated, so a scenario cannot show a performance regression.

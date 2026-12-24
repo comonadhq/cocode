@@ -1,53 +1,19 @@
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 
-import { COCODE_HOME } from "../e2e.config.ts";
 import { runPromise, test, WEB } from "./cocode.ts";
+import { enableFailingCodex } from "./failing-codex.ts";
 
 const PREFIX = "Codex CLI command failed: ";
 const KEPT = `${PREFIX}${"The title model refused this request. ".repeat(10)}`.slice(0, 298);
 // The emoji's two UTF-16 units straddle unit 299, where the server cuts the failure message.
-const FAKE_CODEX = `#!/bin/sh
-printf '%s\\n' '${KEPT.slice(PREFIX.length)}😀 and the rest of the error' >&2
-exit 1
-`;
+const ERROR = `${KEPT.slice(PREFIX.length)}😀 and the rest of the error`;
 
 test(
   "A long title regeneration failure ends without a broken character",
   WEB,
   async ({ cocode, app, browser, screen }) => {
-    const { fakeCodex, settingsPath, originalSettings } = await runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        return {
-          fakeCodex: path.join(COCODE_HOME, "bin/fake-codex"),
-          settingsPath: path.join(COCODE_HOME, "userdata/settings.json"),
-          originalSettings: yield* fs.readFileString(
-            path.join(COCODE_HOME, "userdata/settings.json"),
-          ),
-        };
-      }),
-    );
-    const settings = JSON.parse(originalSettings);
-    settings.providerInstances.codex = {
-      driver: "codex",
-      enabled: true,
-      config: { binaryPath: fakeCodex },
-    };
-    const nextSettings = JSON.stringify(settings);
+    const restore = await runPromise(enableFailingCodex(app.baseUrl ?? "", ERROR));
     try {
-      await runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          yield* fs.writeFileString(fakeCodex, FAKE_CODEX);
-          yield* fs.chmod(fakeCodex, 0o755);
-          yield* fs.writeFileString(settingsPath, nextSettings);
-        }),
-      );
-
       const project = await cocode.project("demo");
       const thread = await cocode.thread({ project, title: "Earlier work", messages: ["first"] });
       await cocode.open(thread);
@@ -60,13 +26,7 @@ test(
       await app.screenshot("regenerate-failed");
       expect(message).toBe(`${KEPT}…`);
     } finally {
-      await runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          yield* fs.writeFileString(settingsPath, originalSettings);
-          yield* fs.remove(fakeCodex, { force: true });
-        }),
-      );
+      await runPromise(restore);
     }
   },
 );

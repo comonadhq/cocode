@@ -14,7 +14,8 @@
     "packages/client-runtime/stories/CommandPermissions.story.ts",
     "packages/provider-cursor/src/server/adapter.test.ts",
     "scripts/scenarios/start-app.test.ts",
-    "packages/client-runtime/src/issueList.test.ts"
+    "packages/client-runtime/src/issueList.test.ts",
+    "scripts/scenarios/projectState.test.ts"
   ],
   "links": [
     {
@@ -110,6 +111,10 @@
     {
       "criterion": "R9-ISSUES-LATE-PAGE",
       "controls": ["r9-issues-late-page"]
+    },
+    {
+      "criterion": "R9-SCENARIO-CLEAN-END",
+      "controls": ["scenario-mutation-session"]
     }
   ],
   "exemptions": [

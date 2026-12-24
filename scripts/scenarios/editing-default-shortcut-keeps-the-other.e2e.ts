@@ -1,9 +1,15 @@
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { COCODE_HOME } from "../e2e.config.ts";
 import { runPromise, test, WEB } from "./cocode.ts";
+
+const CHAT_NEW =
+  HostProcess.Platform.defaultValue() === "darwin"
+    ? { kept: "⌘N", edited: "⇧⌘O" }
+    : { kept: "Ctrl+N", edited: "Ctrl+Shift+O" };
 
 test(
   "Editing one inherited shortcut keeps the other shortcut for the same command",
@@ -32,11 +38,13 @@ test(
         .waitFor();
 
       await search.fill("Chat: New");
-      const unchanged = screen.getByRole("button", "Edit shortcut for Chat: New: Ctrl+N", {
-        exact: true,
-      });
+      const unchanged = screen.getByRole(
+        "button",
+        `Edit shortcut for Chat: New: ${CHAT_NEW.kept}`,
+        { exact: true },
+      );
       await unchanged.waitFor();
-      await screen.getByRole("button", "Edit shortcut for Chat: New: Ctrl+Shift+O").tap();
+      await screen.getByRole("button", `Edit shortcut for Chat: New: ${CHAT_NEW.edited}`).tap();
       await screen.getByRole("textbox", "Keybinding for Chat: New", { exact: true }).press("F8");
       await screen.getByRole("button", "Save", { exact: true }).tap();
       await screen

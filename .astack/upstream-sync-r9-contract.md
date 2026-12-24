@@ -19,3 +19,5 @@ With Network access off, the server of the macOS desktop app accepts connections
 The server of a scenario runs the fake commands of that scenario before the tools of the machine, and it never uses an account of the machine. [criterion:R9-SCENARIO-MACHINE]
 
 After a refresh reads the loaded Issues pages again, a late page of the old list does not bring the old rows back. [criterion:R9-ISSUES-LATE-PAGE]
+
+A scenario leaves no project, provider, setting or message on the server that all scenarios of a run share. [criterion:R9-SCENARIO-CLEAN-END]

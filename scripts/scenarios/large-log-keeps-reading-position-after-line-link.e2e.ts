@@ -18,7 +18,7 @@ test(
       title: "Review the log",
       messages: ['See :codex-file-citation{path="app.log" line_range_start="1000"}'],
     });
-    await cocode.open(thread);
+    await cocode.open(thread, { fileLinkOpenTarget: "panel" });
     await browser.locator("button").filter({ hasText: "See :codex-file-citation" }).tap();
     await screen.getByRole("link", /^app\.log/).tap();
     const row = (index: number, text: string) =>
@@ -48,7 +48,10 @@ test(
     const readingLine = await firstVisibleLine();
 
     await browser.keyboard.press("ControlOrMeta+p");
+    const readme = screen.getByRole("option", /^README\.md/);
+    await readme.waitFor();
     await screen.getByPlaceholder("Search files…").fill("notes.txt");
+    await readme.waitFor({ state: "detached" });
     await screen.getByRole("option", "notes.txt", { exact: false }).tap();
     await screen.getByRole("button", "app.log", { exact: true }).tap();
     await screen.getByText(/66,000 lines ·/).waitFor({ timeout: 120_000 });

@@ -27,7 +27,10 @@ test(
 
     const openFile = async (name: string) => {
       await browser.keyboard.press("ControlOrMeta+p");
+      const readme = screen.getByRole("option", /^README\.md/);
+      await readme.waitFor();
       await screen.getByPlaceholder("Search files…").fill(name);
+      await readme.waitFor({ state: "detached" });
       await screen.getByRole("option", name, { exact: false }).tap();
     };
     await openFile("events.csv");
