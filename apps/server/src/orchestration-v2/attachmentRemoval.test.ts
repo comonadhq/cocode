@@ -235,9 +235,9 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         yield* Effect.forEach([gone, kept], thread.store);
         yield* sql`
           INSERT INTO thread_attachment_previews (
-            record_id, entry_key, mime_type, width, height, created_at, bytes
+            record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
           ) VALUES (
-            ${run.userMessageId}, ${keyOf(gone)}, 'image/jpeg', 2, 1,
+            ${run.userMessageId}, ${keyOf(gone)}, 'first', 'image/jpeg', 2, 1,
             ${DateTime.formatIso(start)}, ${new Uint8Array([1])}
           )
         `;

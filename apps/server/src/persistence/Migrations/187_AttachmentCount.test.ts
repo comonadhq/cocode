@@ -168,5 +168,18 @@ it.effect("counts what each stored record holds or shows, over more than one pag
         WHERE ${sql.literal(LOCAL_LAUNCHING_THREAD)} IS NOT NULL`,
       [{ id: "launched" }],
     );
+    assert.deepEqual(
+      yield* sql`SELECT name FROM pragma_table_info('thread_attachment_previews') ORDER BY cid`,
+      [
+        { name: "record_id" },
+        { name: "entry_key" },
+        { name: "source_revision" },
+        { name: "mime_type" },
+        { name: "width" },
+        { name: "height" },
+        { name: "created_at" },
+        { name: "bytes" },
+      ],
+    );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

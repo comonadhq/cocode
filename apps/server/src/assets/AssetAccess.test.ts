@@ -234,6 +234,15 @@ const previewResource = (key: ThreadAttachmentKey) => ({
   key,
 });
 
+const showPicture = Effect.fn("showPicture")(function* (messageId: string, imagePath: string) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const reply = replyShowing(messageId, imagePath);
+  yield* eventSink.write({ events: [messageUpdatedEvent(`event:${messageId}`, reply)] });
+  const resource = previewResource(requirePresent(shownImagesOf(reply)[0]).key);
+  return (workspaceRoot?: string) =>
+    issueAssetUrl({ resource, ...(workspaceRoot === undefined ? {} : { workspaceRoot }) });
+});
+
 const buildAssetServices = Effect.gen(function* () {
   return yield* Layer.build(
     Layer.mergeAll(
@@ -410,7 +419,6 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
   it.effect("guards the preview of a shown picture as the picture itself, and keeps it", () =>
     withAssetRoute((get) =>
       Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const config = yield* ServerConfig.ServerConfig;
@@ -427,45 +435,65 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         );
         yield* fs.makeDirectory(path.dirname(wallpaper), { recursive: true });
         yield* fs.writeFile(wallpaper, plainPicture(960, 480, "red"));
-        const reply = replyShowing("reply-chart", "chart.png");
-        const privateReply = replyShowing("reply-private", wallpaper);
-        yield* eventSink.write({
-          events: [
-            messageUpdatedEvent("event:reply-chart", reply),
-            messageUpdatedEvent("event:reply-private", privateReply),
-          ],
-        });
-        const mint = (message: typeof reply, root?: string) =>
-          issueAssetUrl({
-            resource: previewResource(requirePresent(shownImagesOf(message)[0]).key),
-            ...(root === undefined ? {} : { workspaceRoot: root }),
-          });
+        const mint = yield* showPicture("reply-chart", "chart.png");
+        const mintPrivate = yield* showPicture("reply-private", wallpaper);
         const colorOf = (relativeUrl: string) =>
           Effect.map(get(relativeUrl), ({ bytes }) => pictureColorAt(bytes, 10, 10));
 
-        const refused = yield* mint(privateReply, workspaceRoot).pipe(Effect.flip);
+        const refused = yield* mintPrivate(workspaceRoot).pipe(Effect.flip);
         expect(refused._tag).toBe("AssetWorkspaceAssetNotFoundError");
-        const withoutRoot = yield* mint(reply).pipe(Effect.flip);
+        const withoutRoot = yield* mint().pipe(Effect.flip);
         expect(withoutRoot._tag).toBe("AssetWorkspaceContextNotFoundError");
 
-        const first = yield* mint(reply, workspaceRoot);
+        const first = yield* mint(workspaceRoot);
         expect(yield* colorOf(first.relativeUrl)).toBe("red");
 
-        const later = DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01T00:00:01.000Z"));
+        const inTheFuture = DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01T01:00:00.000Z"));
         yield* fs.writeFile(chart, plainPicture(960, 480, "blue"));
-        yield* fs.utimes(chart, later, later);
-        yield* TestClock.adjust("2 seconds");
-        const changed = yield* mint(reply, workspaceRoot);
+        yield* fs.utimes(chart, inTheFuture, inTheFuture);
+        const changed = yield* mint(workspaceRoot);
         expect(changed.fileRevision).not.toBe(requirePresent(first.fileRevision));
         expect(changed.relativeUrl).not.toBe(first.relativeUrl);
         expect(yield* colorOf(changed.relativeUrl)).toBe("blue");
 
         yield* fs.remove(chart);
-        const gone = yield* mint(reply, workspaceRoot);
+        expect((yield* get(changed.relativeUrl)).status).toBe(200);
+        const gone = yield* mint(workspaceRoot);
         expect(gone.fileRevision).toBeUndefined();
         expect(yield* colorOf(gone.relativeUrl)).toBe("blue");
       }),
     ),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "makes a new preview when a shown link moves to an older picture",
+    () =>
+      withAssetRoute((get) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* TestClock.setTime(
+            DateTime.toEpochMillis(DateTime.makeUnsafe("2100-01-01T00:00:00.000Z")),
+          );
+          const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-latest-" });
+          const latest = path.join(workspaceRoot, "latest.png");
+          const firstRun = path.join(workspaceRoot, "run-1.png");
+          const secondRun = path.join(workspaceRoot, "run-2.png");
+          yield* fs.writeFile(firstRun, plainPicture(960, 480, "red"));
+          yield* fs.writeFile(secondRun, plainPicture(960, 480, "blue"));
+          const mint = yield* showPicture("reply-latest", "latest.png");
+          const colorOfLatest = Effect.gen(function* () {
+            const { relativeUrl } = yield* mint(workspaceRoot);
+            return pictureColorAt((yield* get(relativeUrl)).bytes, 10, 10);
+          });
+
+          yield* fs.symlink(firstRun, latest);
+          expect(yield* colorOfLatest).toBe("red");
+          yield* fs.remove(latest);
+          yield* fs.symlink(secondRun, latest);
+          expect(yield* colorOfLatest).toBe("blue");
+        }),
+      ),
   );
 
   it.effect("issues exact URLs for media and browser documents outside the workspace", () =>

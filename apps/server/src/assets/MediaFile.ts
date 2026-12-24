@@ -106,9 +106,6 @@ export const openMediaFile = Effect.fn("openMediaFile")(function* (
 export const mediaFileRevision = (info: NodeFS.BigIntStats) =>
   `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
 
-export const mediaFileChangedAtMs = (info: NodeFS.BigIntStats) =>
-  Math.max(Number(info.mtimeMs), Number(info.ctimeMs));
-
 /** Follows links, as serving the path does. Null when nothing can be read there. */
 export const readFileRevision = (filePath: string) =>
   Effect.promise(() =>

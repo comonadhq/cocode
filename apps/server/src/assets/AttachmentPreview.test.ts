@@ -81,8 +81,7 @@ const preview = Effect.fn("preview")(function* (
   return yield* previews.previewAttachment({
     threadId,
     key,
-    originalChangedAtMs: -1,
-    readOriginal: Effect.succeed(original),
+    original: { revision: "first", read: Effect.succeed(original) },
   });
 });
 

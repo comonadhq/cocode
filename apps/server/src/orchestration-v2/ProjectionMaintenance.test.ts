@@ -972,9 +972,10 @@ it.effect("a record's attachment count follows each write, and its previews go w
     for (const recordId of ["reply", "sent", "shot"]) {
       yield* sql`
         INSERT INTO thread_attachment_previews (
-          record_id, entry_key, mime_type, width, height, created_at, bytes
+          record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
         ) VALUES (
-          ${recordId}, 'entry', 'image/jpeg', 2, 1, ${DateTime.formatIso(now)}, ${new Uint8Array([1])}
+          ${recordId}, 'entry', 'first', 'image/jpeg', 2, 1, ${DateTime.formatIso(now)},
+          ${new Uint8Array([1])}
         )
       `;
     }

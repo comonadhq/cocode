@@ -64,7 +64,6 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import { extractIcnsPng } from "./icns.ts";
 import {
   HEADER_IMAGE_EXTENSIONS,
-  mediaFileChangedAtMs,
   mediaFileRevision,
   openMediaFile,
   readImageDimensionsFromHeader,
@@ -225,7 +224,7 @@ const PreviewClaimsSchema = Schema.Struct({
     Schema.Struct({
       claims: DirectAssetClaimsSchema,
       fileName: Schema.String,
-      changedAtMs: Schema.Number,
+      revision: Schema.String,
     }),
   ),
   expiresAt: Schema.Number,
@@ -498,7 +497,6 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
               (dimensions) => ({
                 identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
                 fileRevision: mediaFileRevision(file.info),
-                changedAtMs: mediaFileChangedAtMs(file.info),
                 dimensions,
               }),
             ),
@@ -525,7 +523,6 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
       },
       fileName: path.basename(canonicalFile),
       fileRevision: opened.fileRevision,
-      changedAtMs: opened.changedAtMs,
       imageDimensions: opened.dimensions,
     };
   },
@@ -680,7 +677,6 @@ const prepareDirectAsset = Effect.fn("AssetAccess.prepareDirectAsset")(function*
   let sourcePath: string | undefined;
   let imageDimensions: ImageDimensions | null = null;
   let fileRevision: string | undefined;
-  let fileChangedAtMs: number | undefined;
 
   switch (input.resource._tag) {
     case "media-file": {
@@ -712,7 +708,6 @@ const prepareDirectAsset = Effect.fn("AssetAccess.prepareDirectAsset")(function*
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
-      fileChangedAtMs = finalized.changedAtMs;
       break;
     }
     case "workspace-file": {
@@ -1008,7 +1003,7 @@ const prepareDirectAsset = Effect.fn("AssetAccess.prepareDirectAsset")(function*
       break;
     }
   }
-  return { claims, fileName, sourcePath, imageDimensions, fileRevision, fileChangedAtMs };
+  return { claims, fileName, sourcePath, imageDimensions, fileRevision };
 });
 
 const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview")(function* (
@@ -1031,7 +1026,7 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
       AssetWorkspaceAssetNotFoundError: keepStoredPreview,
     }),
   );
-  const changedAtMs = original?.fileChangedAtMs ?? DateTime.toEpochMillis(held.record.updatedAt);
+  const revision = original?.fileRevision ?? DateTime.formatIso(held.record.updatedAt);
   const claims: PreviewClaims = {
     version: 1,
     kind: resource._tag,
@@ -1039,7 +1034,7 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
     key: resource.key,
     ...(original === null
       ? {}
-      : { original: { claims: original.claims, fileName: original.fileName, changedAtMs } }),
+      : { original: { claims: original.claims, fileName: original.fileName, revision } }),
     expiresAt,
   };
   return {
@@ -1047,7 +1042,7 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
     fileName: "preview",
     sourcePath: undefined,
     imageDimensions: original?.imageDimensions ?? null,
-    fileRevision: original === null ? undefined : String(changedAtMs),
+    fileRevision: original === null ? undefined : revision,
   };
 });
 
@@ -1331,8 +1326,10 @@ const resolveAttachmentPreview = Effect.fn("AssetAccess.resolveAttachmentPreview
     .previewAttachment({
       threadId,
       key,
-      originalChangedAtMs: original?.changedAtMs ?? 0,
-      readOriginal: original === undefined ? Effect.succeed(null) : readPreviewOriginal(original),
+      original:
+        original === undefined
+          ? null
+          : { revision: original.revision, read: readPreviewOriginal(original) },
     })
     .pipe(
       Effect.tapError((cause) =>

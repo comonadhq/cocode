@@ -107,6 +107,7 @@ export default Effect.gen(function* () {
     CREATE TABLE thread_attachment_previews (
       record_id TEXT NOT NULL,
       entry_key TEXT NOT NULL,
+      source_revision TEXT NOT NULL,
       mime_type TEXT NOT NULL,
       width INTEGER NOT NULL,
       height INTEGER NOT NULL,

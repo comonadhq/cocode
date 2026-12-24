@@ -135,6 +135,11 @@ interface ImageKey {
   readonly key: ThreadAttachmentKey;
 }
 
+interface PreviewOriginal<R> {
+  readonly revision: string;
+  readonly read: Effect.Effect<Uint8Array | null, PreviewRefusedError, R>;
+}
+
 type AttachmentPreviewResult =
   | { readonly _tag: "Preview"; readonly mimeType: string; readonly bytes: Uint8Array }
   | { readonly _tag: "NoPreview" }
@@ -147,10 +152,7 @@ export class AttachmentPreview extends Context.Service<
       input: ImageKey,
     ) => Effect.Effect<HeldImage | null, AttachmentPreviewStoreError>;
     readonly previewAttachment: <R>(
-      input: ImageKey & {
-        readonly originalChangedAtMs: number;
-        readonly readOriginal: Effect.Effect<Uint8Array | null, PreviewRefusedError, R>;
-      },
+      input: ImageKey & { readonly original: PreviewOriginal<R> | null },
     ) => Effect.Effect<AttachmentPreviewResult, AttachmentPreviewStoreError, R>;
   }
 >()("cocode/assets/AttachmentPreview") {}
@@ -299,12 +301,13 @@ const make = Effect.gen(function* () {
 
   const readStored = Effect.fn("AttachmentPreview.readStored")(function* (
     { record }: HeldImage,
-    { key, originalChangedAtMs }: ImageKey & { readonly originalChangedAtMs: number },
+    key: ThreadAttachmentKey,
+    revision: string | undefined,
   ) {
     const rows = yield* sql<{ readonly mime_type: string; readonly bytes: Uint8Array }>`
       SELECT mime_type, bytes FROM thread_attachment_previews
       WHERE record_id = ${record.id} AND entry_key = ${key}
-        AND created_at > ${DateTime.formatIso(DateTime.makeUnsafe(originalChangedAtMs))}
+        ${revision === undefined ? sql`` : sql`AND source_revision = ${revision}`}
     `.pipe(NodeSqliteClient.readOnly);
     return rows[0];
   });
@@ -312,21 +315,22 @@ const make = Effect.gen(function* () {
   const save = Effect.fn("AttachmentPreview.save")(function* (
     { record, recordKind, attachmentCount }: HeldImage,
     key: ThreadAttachmentKey,
+    revision: string,
     preview: MadePreview,
-    createdAt: DateTime.Utc,
   ) {
     const { table, id } = RECORDS[recordKind];
     const saved = yield* sql`
       INSERT INTO thread_attachment_previews (
-        record_id, entry_key, mime_type, width, height, created_at, bytes
+        record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
       )
-      SELECT ${record.id}, ${key}, ${preview.mimeType}, ${preview.width}, ${preview.height},
-        ${DateTime.formatIso(createdAt)}, ${preview.bytes}
+      SELECT ${record.id}, ${key}, ${revision}, ${preview.mimeType}, ${preview.width},
+        ${preview.height}, ${DateTime.formatIso(yield* DateTime.now)}, ${preview.bytes}
       FROM ${sql(table)}
       WHERE ${sql(id)} = ${record.id} AND attachment_count = ${attachmentCount}
       ON CONFLICT (record_id, entry_key) DO UPDATE SET
-        mime_type = excluded.mime_type, width = excluded.width, height = excluded.height,
-        created_at = excluded.created_at, bytes = excluded.bytes
+        source_revision = excluded.source_revision, mime_type = excluded.mime_type,
+        width = excluded.width, height = excluded.height, created_at = excluded.created_at,
+        bytes = excluded.bytes
       RETURNING record_id
     `;
     return saved.length > 0;
@@ -335,22 +339,19 @@ const make = Effect.gen(function* () {
   const makePreview = Effect.fn("AttachmentPreview.makePreview")(function* <R>(
     held: HeldImage,
     { threadId, key }: ImageKey,
-    readOriginal: Effect.Effect<Uint8Array | null, PreviewRefusedError, R>,
+    { revision, read }: PreviewOriginal<R>,
   ) {
-    const made = yield* Pool.use(decoders, (decode) =>
+    const preview = yield* Pool.use(decoders, (decode) =>
       Effect.gen(function* () {
-        const createdAt = yield* DateTime.now;
-        const original = yield* readOriginal;
+        const original = yield* read;
         if (original === null) return null;
-        const preview = yield* decode(original).pipe(
+        return yield* decode(original).pipe(
           Effect.onError(() => Pool.invalidate(decoders, decode)),
         );
-        return { preview, createdAt };
       }),
     );
-    if (made === null) return { _tag: "NotFound" as const };
-    const { preview, createdAt } = made;
-    const isSaved = yield* save(held, key, preview, createdAt).pipe(storeError("save", threadId));
+    if (preview === null) return { _tag: "NotFound" as const };
+    const isSaved = yield* save(held, key, revision, preview).pipe(storeError("save", threadId));
     return isSaved || (yield* findImage({ threadId, key })) !== null
       ? { _tag: "Preview" as const, mimeType: preview.mimeType, bytes: preview.bytes }
       : { _tag: "NotFound" as const };
@@ -359,17 +360,20 @@ const make = Effect.gen(function* () {
   const previewAttachment: AttachmentPreview["Service"]["previewAttachment"] = Effect.fn(
     "AttachmentPreview.previewAttachment",
   )(function* (input) {
-    const { threadId, key, originalChangedAtMs, readOriginal } = input;
+    const { threadId, key, original } = input;
     const held = yield* findImage(input);
     if (held === null) return { _tag: "NotFound" };
-    const picture = [held.record.id, key, originalChangedAtMs].join("\n");
+    const picture = [held.record.id, key, original?.revision].join("\n");
     const makeOnce = Effect.gen(function* () {
-      const stored = yield* readStored(held, input).pipe(storeError("read", threadId));
+      const stored = yield* readStored(held, key, original?.revision).pipe(
+        storeError("read", threadId),
+      );
       if (stored !== undefined) {
         return { _tag: "Preview" as const, mimeType: stored.mime_type, bytes: stored.bytes };
       }
+      if (original === null) return { _tag: "NotFound" as const };
       if (refused.has(picture)) return { _tag: "NoPreview" as const };
-      const making = yield* makePreview(held, input, readOriginal).pipe(
+      const making = yield* makePreview(held, input, original).pipe(
         Effect.catchTags({
           PreviewRefusedError: ({ reason }) =>
             Effect.sync(() => {
