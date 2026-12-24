@@ -44,15 +44,6 @@ These scroll views set `automaticallyAdjustKeyboardInsets`:
 
 [criterion:KEYBOARD-INSET-REACH] While the keyboard is open, the user can scroll the last text field and the last button of these surfaces above the keyboard.
 
-### D3. The model picker pins at most half of its column
-
-The [model picker](../../apps/mobile/src/features/threads/ThreadSettingsSheet.tsx) pins its options under the model list on a tall sheet.
-The pinned panel takes at most half of the measured column and scrolls inside that height.
-Shared context is one row in the panel and opens its own page in the picker stack.
-An earlier panel also held the shared context section. It could not shrink, so the list had no height and showed no models.
-
-[criterion:PICKER-LIST-KEEPS-HALF] For every column height the pinned panel takes at most half, so the model list keeps the other half.
-
 #### Formal claim
 
 [SheetBottomReach.tla](../../.astack/models/SheetBottomReach.tla) models the sheet host, the root, the keyboard and the scroll inset.
@@ -83,6 +74,19 @@ The [control](../../.astack/sheet-bottom-reach.check.mjs) reads the source of th
 The [matrix](../../.astack/sheet-bottom-reach-controls.json) links each criterion to its control.
 The model and the control do not render layout.
 The iPhone simulator walks before and after the change show the layout.
+
+### D3. The model picker pins at most half of its column
+
+The [model picker](../../apps/mobile/src/features/threads/ThreadSettingsSheet.tsx) pins its options under the model list on a tall sheet.
+The pinned panel takes at most half of the measured column and scrolls inside that height.
+Shared context is one row in the panel and opens its own page in the picker stack.
+An earlier panel also held the shared context section. It could not shrink, so the list had no height and showed no models.
+
+For every column height the pinned panel takes at most half, so the model list keeps the other half.
+
+The [picker contract](../../.astack/model-picker-contract.md) holds the criterion.
+Its [control](../../.astack/model-picker.check.mjs) reads the picker source. It fails when the cap is missing or the panel holds the shared context section.
+[ProfileAndPicker.tla](../../.astack/models/ProfileAndPicker.tla) models the cap. The iPhone simulator walk shows the models.
 
 ## Consequences
 

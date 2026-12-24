@@ -117,7 +117,6 @@ import {
   isCatalogModelVisible,
   modelFavoriteKey,
   pendingModelAfterPress,
-  pickerPanelMaxHeight,
   searchCatalogModels,
   providerSectionIsCollapsed,
   useOpeningRail,
@@ -1265,7 +1264,7 @@ function ThreadSettingsMainContent(props: {
             className="grow-0"
             contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
-            style={{ maxHeight: pickerPanelMaxHeight(height) }}
+            style={{ maxHeight: height / 2 }}
           >
             {options}
           </ScrollView>
