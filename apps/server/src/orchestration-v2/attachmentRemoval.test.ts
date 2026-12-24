@@ -1343,6 +1343,44 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       }),
   );
 
+  it.effect("a screenshot that another thread also saved stays in the replies of that thread", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const saved = yield* storeScreenshot("saved-twice");
+      const threads = yield* Effect.forEach(["first", "second"], (name) => {
+        const threadId = ThreadId.make(`saved-twice-${name}`);
+        const itemId = TurnItemId.make(`${threadId}:shot`);
+        return Effect.map(
+          openThread(
+            threadId,
+            turnItemUpdatedEvent(
+              `event:${itemId}`,
+              makeDynamicToolItem(threadId, itemId, start, {
+                toolName: "mcp__cocode__preview_snapshot",
+                output: { screenshotPath: saved },
+              }),
+            ),
+            ...replyEvents(threadId, MessageId.make(`${threadId}:reply`), {
+              text: "Saved",
+              mediaSizes: { [saved]: size },
+            }),
+          ),
+          (thread) => ({ threadId, remove: thread.remove("shot", `saved-screenshot:${itemId}`) }),
+        );
+      });
+      const shown = Effect.forEach(threads, ({ threadId }) =>
+        Effect.map(orchestrator.getThreadProjection(threadId), ({ messages }) =>
+          messages.map(({ mediaSizes }) => Object.keys(mediaSizes ?? {})),
+        ),
+      );
+      const [first, second] = threads.map(({ remove }) => remove);
+      yield* requirePresent(first);
+      assert.deepEqual(yield* shown, [[[]], [[saved]]]);
+      yield* requirePresent(second);
+      assert.deepEqual(yield* shown, [[[]], [[]]]);
+    }),
+  );
+
   it.effect.each(["own", "another"] as const)(
     "a row of the %s thread that opened a deleted screenshot keeps only its own bytes",
     (reader) =>

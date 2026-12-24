@@ -365,13 +365,27 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     });
   }
 
-  const browserScreenshots = [
-    ...new Set(records.flatMap((record) => savedScreenshotOf(record, requested) ?? [])),
-  ];
-  const readers = yield* readScreenshotReaders(browserScreenshots);
+  const projections = yield* ProjectionStoreV2;
+  const screenshots = new Set(
+    records.flatMap((record) => savedScreenshotOf(record, requested) ?? []),
+  );
+  const savedElsewhere = new Set(
+    yield* projections.getShownFiles(
+      threadId,
+      { attachmentIds: [], browserScreenshots: [...screenshots] },
+      { includeOwnThread: true, withoutRecords: new Set(records.map(({ id }) => id)) },
+    ),
+  );
+  const browserScreenshots = [...screenshots].filter((name) => !savedElsewhere.has(name));
+  const readers = yield* readScreenshotReaders([...screenshots]);
   const removed = new Set<ThreadAttachmentKey>([
     ...requested,
-    ...readers.flatMap((record) => shownScreenshotKeys(record, new Set(browserScreenshots))),
+    ...readers.flatMap((record) =>
+      shownScreenshotKeys(
+        record,
+        record.threadId === threadId ? screenshots : new Set(browserScreenshots),
+      ),
+    ),
   ]);
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const now = yield* DateTime.now;
@@ -404,7 +418,7 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   const claimedFiles = filesOf(
     records.filter((record) => "role" in record || record.type !== "dynamic_tool"),
   );
-  const { forkedFrom } = yield* (yield* ProjectionStoreV2).getThread(threadId);
+  const { forkedFrom } = yield* projections.getThread(threadId);
   const makers = [threadId, ...(forkedFrom?.type === "run" ? [forkedFrom.threadId] : [])];
   const attachmentIds = [...filesOf(records)]
     .filter(isDeletableAttachmentId)

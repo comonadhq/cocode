@@ -134,7 +134,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@cocode/shared/mcpApp";
-import { storedFilesOf } from "@cocode/shared/threadAttachments";
+import { type AttachmentRecord, storedFilesOf } from "@cocode/shared/threadAttachments";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
@@ -927,7 +927,10 @@ export interface ProjectionStoreV2Shape {
   readonly getShownFiles: (
     threadId: ThreadId,
     files: StoredFiles,
-    options: { readonly includeOwnThread: boolean },
+    options: {
+      readonly includeOwnThread: boolean;
+      readonly withoutRecords?: ReadonlySet<string>;
+    },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   /** Deletion keeps a thread's history through the last run a live fork shows. */
   readonly isRunShownByLiveFork: (
@@ -10504,17 +10507,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
         LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = holding.run_id
       `;
-      const held = yield* Effect.forEach(records, ({ kind, payload_json, ...holder }) =>
-        (kind === "message"
-          ? Effect.map(decodeMessagePayload(payload_json), storedFilesOf)
-          : Effect.map(decodeTurnItemPayload(payload_json), storedFilesOf)
-        ).pipe(
-          Effect.orElseSucceed((): ReadonlyArray<string> => []),
-          Effect.map((stored) =>
-            stored.flatMap((file) => (wanted.has(file) ? [{ ...holder, file }] : [])),
-          ),
-        ),
-      );
+      const held = yield* Effect.forEach(records, ({ kind, payload_json, ...holder }) => {
+        const wantedOf = (record: AttachmentRecord) =>
+          storedFilesOf(record).flatMap((file) =>
+            wanted.has(file) ? [{ ...holder, record_id: String(record.id), file }] : [],
+          );
+        return (
+          kind === "message"
+            ? Effect.map(decodeMessagePayload(payload_json), wantedOf)
+            : Effect.map(decodeTurnItemPayload(payload_json), wantedOf)
+        ).pipe(Effect.orElseSucceed((): ReturnType<typeof wantedOf> => []));
+      });
       const waitingForOwner = yield* sql<{ readonly file: string; readonly thread_id: ThreadId }>`
         SELECT json_extract(attachment.value, '$.id') AS file, thread.thread_id
         FROM orchestration_v2_projection_threads AS thread,
@@ -10531,7 +10534,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       `;
       return [
         ...held.flat(),
-        ...waitingForOwner.map((holder) => ({ ...holder, deleted_at: null, run_ordinal: -1 })),
+        ...waitingForOwner.map((holder) => ({
+          ...holder,
+          record_id: holder.thread_id,
+          deleted_at: null,
+          run_ordinal: -1,
+        })),
       ];
     });
 
@@ -10561,10 +10569,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const getShownFiles: ProjectionStoreV2Shape["getShownFiles"] = Effect.fn(
       "ProjectionStore.getShownFiles",
     )(
-      function* (threadId, files, { includeOwnThread }) {
+      function* (threadId, files, { includeOwnThread, withoutRecords }) {
         if (files.attachmentIds.length + files.browserScreenshots.length === 0) return [];
         const shown = yield* Effect.filter(yield* storedFileHolders(files), (holder) =>
-          holder.thread_id === threadId && !includeOwnThread
+          (holder.thread_id === threadId && !includeOwnThread) ||
+          withoutRecords?.has(holder.record_id)
             ? Effect.succeed(false)
             : holder.deleted_at === null
               ? Effect.succeed(true)

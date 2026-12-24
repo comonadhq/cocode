@@ -647,7 +647,8 @@ The messages, answers, tool results, MCP App documents and pending guest message
 The file ID does not decide it, because long thread IDs share its prefix.
 The same rule holds for a saved browser screenshot, which the tool result of its agent names by its file name.
 A reply only shows the screenshot, so it does not keep the file.
-A removal takes the screenshot out of the replies of all threads in the same commit.
+When no other record holds the screenshot, a removal also takes it out of the replies and tool rows of all other threads.
+Both changes are in one commit.
 The right `orchestration:operate` covers each thread of the environment, so the rewrite needs no other right.
 An ID in a tool result does not prove ownership.
 A removal deletes such a file only when the server made it for that thread or for its fork source.
