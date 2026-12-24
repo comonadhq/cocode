@@ -1,6 +1,5 @@
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { expect } from "e2e";
-import type { ServerSettings } from "@cocode/contracts/settings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -19,33 +18,26 @@ test(
       "cocode.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
     };
     await cocode.project("demo", repository);
-    const configure = (
-      home: string,
-      origin: string,
-      patch: Pick<ServerSettings, "newWorktreesStartFromOrigin" | "automaticGitFetchInterval">,
-    ) =>
+    const configure = (home: string, origin: string) =>
       runPromise(
         Effect.scoped(
           Effect.gen(function* () {
             const client = yield* rpcClient(home, origin);
-            const { newWorktreesStartFromOrigin, automaticGitFetchInterval } = yield* client[
-              "server.getSettings"
-            ]({});
-            yield* client["server.updateSettings"]({ patch });
-            return { newWorktreesStartFromOrigin, automaticGitFetchInterval };
+            yield* client["server.updateSettings"]({
+              patch: {
+                newWorktreesStartFromOrigin: false,
+                automaticGitFetchInterval: Duration.zero,
+              },
+            });
           }),
         ),
       );
-    const localBranchesOnly = {
-      newWorktreesStartFromOrigin: false,
-      automaticGitFetchInterval: Duration.zero,
-    };
-    const previous = await configure(COCODE_HOME, app.baseUrl ?? "", localBranchesOnly);
+    await configure(COCODE_HOME, app.baseUrl ?? "");
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
-      await configure(SECOND_HOME, host, localBranchesOnly);
+      await configure(SECOND_HOME, host);
       const destination = await second.state.project("demo", repository);
       const git = (...args: string[]) => runPromise(run("git", args, { cwd: destination }));
       await git("branch", "-m", "destination-base");
@@ -135,7 +127,6 @@ test(
       expect(head.stdout.trim()).toBe("Initial commit");
     } finally {
       await server.stop();
-      await configure(COCODE_HOME, app.baseUrl ?? "", previous);
     }
   },
 );

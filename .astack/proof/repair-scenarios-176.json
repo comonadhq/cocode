@@ -145,10 +145,9 @@
     "typedWitness": "scripts/scenarios/projectState.test.ts"
   },
   "abstraction": {
-    "hides": "The fixture removes each tracked project and provider when a scenario ends, also after a failure.",
+    "hides": "The fixture deletes each project and puts back the settings and fake commands when a scenario ends, also after a failure.",
     "callersKnow": [
-      "Give each project that the app creates to trackProject.",
-      "Restore each setting that a scenario changes."
+      "State outside the projects, the settings and the command folder is for the scenario to remove."
     ],
     "deletionTest": "Without the clean end, the message of a failed clone covers buttons in each later scenario.",
     "alternatives": [
@@ -200,7 +199,7 @@
     }
   ],
   "limits": [
-    "The model does not prove that each scenario tracks what it creates. Two full runs with equal results check that.",
+    "The model covers four kinds of state. Two full runs with equal results check for others.",
     "Two scenarios need Linux or tmux. They did not run."
   ]
 }

@@ -44,7 +44,6 @@ adds one fixture for what e2e cannot know about CoCode:
 - `cocode.thread({ project, title, messages })` starts a thread and plays one replayed turn per
   message before returning, so the thread has real history. `model` picks the recording. It
   returns the thread, which `cocode.open` takes.
-- `cocode.trackProvider(id)` removes a provider that the scenario adds, when the scenario ends.
 - `cocode.open(path)` opens the app, already signed in, at a path. `cocode.open(thread)` opens it on a
   thread.
 
@@ -61,9 +60,9 @@ label. e2e adds a capture at the point of failure itself.
 Press app shortcuts with `ControlOrMeta`, so the scenario runs on Linux and macOS. Keep `Control`
 for keys that a terminal program reads, such as Ctrl+C.
 
-One server runs all scenarios of a run. Restore each server setting and remove each fake command
-that a scenario changes, or a later scenario sees it. Give each project that the app creates or
-clones to `cocode.trackProject`. The message of a failed clone goes away only with its project.
+One server runs all scenarios of a run. When a scenario ends, the fixture deletes every project on
+that server, and it puts back the server settings and the folder with the fake commands. State in
+another place, such as a file in the scenario home, is yours to remove.
 
 Three waits prevent most random failures:
 

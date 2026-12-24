@@ -1,3 +1,4 @@
+import { ProjectId } from "@cocode/contracts/baseSchemas";
 import { ProjectMutation, type Project } from "@cocode/contracts/project";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -41,10 +42,13 @@ const makeFixture = Effect.fn("test.makeScenarioProjectFixture")(function* (stat
   );
   const fetch: typeof globalThis.fetch = async (resource, options) => {
     const request = new Request(resource, options);
-    expect(request.url).toBe(`${origin}/api/projects/mutate`);
-    expect(request.method).toBe("POST");
     expect(request.headers.get("authorization")).toBe("Bearer fixture-token");
     expect(request.redirect).toBe("error");
+    if (request.url === `${origin}/api/projects` && status === 200) {
+      return Response.json({ projects: [...active.values()], updatedAt: startedAt });
+    }
+    expect(request.url).toBe(`${origin}/api/projects/mutate`);
+    expect(request.method).toBe("POST");
     attempts += 1;
     if (status !== 200) return new Response(null, { status });
     const mutation = decode(await request.json());
@@ -70,7 +74,7 @@ const makeFixture = Effect.fn("test.makeScenarioProjectFixture")(function* (stat
     active.delete(previous.id);
     return Response.json({ ...previous, deletedAt: startedAt });
   };
-  return { fixture, commands, requests, fetch, writeRuntime, attempts: () => attempts };
+  return { fixture, active, commands, requests, fetch, writeRuntime, attempts: () => attempts };
 });
 
 it.effect(
@@ -94,6 +98,8 @@ it.effect(
         "--label",
         "scenario",
         "--scope",
+        "orchestration:read",
+        "--scope",
         "orchestration:operate",
         "--ttl",
         "1h",
@@ -109,6 +115,26 @@ it.effect(
         requests.slice(0, 2).map((request) => request.projectId),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("removes a project that the app created itself", () =>
+  Effect.gen(function* () {
+    const { fixture, active, fetch, writeRuntime } = yield* makeFixture();
+    yield* writeRuntime(startedAt);
+    const id = ProjectId.make("made-by-the-app");
+    active.set(id, {
+      id,
+      title: "Made by the app",
+      workspaceRoot: "/fixture/app",
+      scripts: [],
+      defaultModelSelection: null,
+      createdAt: startedAt,
+      updatedAt: startedAt,
+      deletedAt: null,
+    });
+    yield* fixture.cleanup.pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    expect([...active.keys()]).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("uses the CLI for an older server and remembers its missing mutation route", () =>

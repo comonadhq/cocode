@@ -32,21 +32,6 @@ test(
       process.exitCode = 1;
     }).resume();`,
     });
-    const { defaultProjectScripts } = await runPromise(
-      Effect.gen(function* () {
-        const client = yield* rpcClient(COCODE_HOME, app.baseUrl);
-        return yield* client["server.getSettings"]({});
-      }).pipe(Effect.scoped),
-    );
-    await using _settings = {
-      [Symbol.asyncDispose]: () =>
-        runPromise(
-          Effect.gen(function* () {
-            const client = yield* rpcClient(COCODE_HOME, app.baseUrl);
-            yield* client["server.updateSettings"]({ patch: { defaultProjectScripts } });
-          }).pipe(Effect.scoped),
-        ),
-    };
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(COCODE_HOME, app.baseUrl);
