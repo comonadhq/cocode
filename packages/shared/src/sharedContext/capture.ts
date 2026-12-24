@@ -334,7 +334,7 @@ export const maskCredentials = (
 
 const base64FileSignatures = {
   png: "iVBORw0KGgo",
-  jpeg: "/9j/",
+  jpeg: String.raw`\\*/9j\\*/`,
   gif: "R0lGOD",
   riff: "UklGR",
   heif: "AAAA[A-Za-z0-9+/]{2}Z0eX",
@@ -343,27 +343,51 @@ const base64FileSignatures = {
   zip: "UEsDB",
   gzip: "H4sI",
 } as const;
-const base64Start = String.raw`(?:(?<![A-Za-z0-9+/\\])|(?<=\\[nrt]))`;
+const base64Start = `(?:${[
+  String.raw`(?<![A-Za-z0-9+/\\])`,
+  String.raw`(?<=\\[nrt])`,
+  String.raw`(?<=\\u[0-9a-fA-F]{4})`,
+  String.raw`(?<=(?:^|[\n"]|\\n)\+)`,
+].join("|")})`;
 const mixedBase64 = "(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*[0-9])";
 const base64Run = (minimumLength: number) =>
-  `(?=[A-Za-z0-9+/]{${minimumLength}})[A-Za-z0-9+/]*={0,2}`;
+  String.raw`(?=(?:[A-Za-z0-9+/]|\\+/){${minimumLength}})[A-Za-z0-9+/]*(?:\\+/[A-Za-z0-9+/]*)*={0,2}`;
 const encodedFileStart = [
-  `(?<=;base64,)${base64Run(64)}`,
-  `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})${base64Run(64)}`,
+  `(?<=;base64,)${base64Run(60)}`,
+  `${base64Start}(?=${Object.values(base64FileSignatures).join("|")})${base64Run(60)}`,
   `${base64Start}${mixedBase64}${base64Run(512)}`,
 ].join("|");
-const wrappedBase64Line = String.raw`(?:\\+r|\r)?(?:\\+n|\n)[A-Za-z0-9+/]{60,76}(?![A-Za-z0-9+/])={0,2}`;
+
+const lineBreak = String.raw`(?:(?:\\+r|\r)?(?:\\+n|\n)|\\*",\\*")`;
+const linePrefix = String.raw`(?:\\+t|[ \t-]){0,64}(?:\d{1,9}(?:\\+t|[\t:|→]) ?)?`;
+const lineEnd = String.raw`(?=\\+[nr"]|["\r\n]|$)`;
+const nextBase64Line = (diffSign: string) =>
+  new RegExp(`${lineBreak}${linePrefix}${diffSign}([A-Za-z0-9+/]+)(={0,2})${lineEnd}`, "y");
+
+const endOfWrappedFile = (text: string, start: number, firstLine: string): number => {
+  let through = start + firstLine.length;
+  if (firstLine.endsWith("=")) return through;
+  const nextLine = nextBase64Line(text[start - 1] === "+" ? String.raw`\+` : "");
+  nextLine.lastIndex = through;
+  for (let line = nextLine.exec(text); line !== null; line = nextLine.exec(text)) {
+    const [, body = "", padding = ""] = line;
+    const isFullLine = body.length === firstLine.length;
+    const isPaddedLastLine =
+      padding !== "" && body.length < firstLine.length && (body.length + padding.length) % 4 === 0;
+    if (!isFullLine && !isPaddedLastLine) return through;
+    through = nextLine.lastIndex;
+    if (padding !== "") return through;
+  }
+  return through;
+};
 
 const withoutEncodedFiles = (text: string): string => {
-  const wrappedLine = new RegExp(wrappedBase64Line, "y");
   let kept = "";
   let through = 0;
   for (const match of text.matchAll(new RegExp(encodedFileStart, "g"))) {
     if (match.index < through) continue;
     kept += `${text.slice(through, match.index)}[encoded-file-removed]`;
-    through = match.index + match[0].length;
-    wrappedLine.lastIndex = through;
-    while (wrappedLine.test(text)) through = wrappedLine.lastIndex;
+    through = endOfWrappedFile(text, match.index, match[0]);
   }
   return kept + text.slice(through);
 };

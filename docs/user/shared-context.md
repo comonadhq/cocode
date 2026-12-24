@@ -14,7 +14,6 @@ Shared context carries selected memories, accepted plans, and recent work across
 3. Check the destination and edit the text. Include the file name, command, or subject that a future request will mention. Choose **Save memory**.
 
 CoCode shares the approved text across the linked project. You can keep the rest of the conversation private with capture off.
-With capture on, CoCode leaves out the pictures and other encoded files that it recognizes, such as screenshots. It saves the text around them.
 For example, save "Run the integration suite with pnpm test:integration" in Claude Code. Ask Codex to check the integration suite in a new thread.
 
 Updated servers match words and paths locally. They send up to three matching project memories without an extra model call.
@@ -58,7 +57,7 @@ Open **Settings → Shared context** (or jump to any section from Settings searc
 
 You can control shared context per thread from thread details (desktop/web) or thread settings (mobile):
 
-- **Save this thread to shared context (Capture)**: Turns capture on or off for this single thread independently of **Brief delivery**. Pausing stops new uploads right away; new messages stay out of shared context once your devices sync. Saved history stays until you delete it. You can also view paused threads (including deleted threads) and turn capture back on under **Settings → Shared context → Devices and sync → History**.
+- **Save this thread to shared context (Capture)**: Turns capture on or off for this single thread independently of **Brief delivery**. Pausing stops new uploads right away; new messages stay out of shared context once your devices sync. Saved history stays until you delete it. You can also view paused threads (including deleted threads) and turn capture back on under **Settings → Shared context → Devices and sync → History**. Capture saves text only. It leaves out pictures and other encoded files that it recognizes, such as screenshots.
 - **Inherited pause**: If account capture or the project's link capture is paused, re-enabling capture on one thread updates only that thread's policy; actual capture resumes only when the account and project link are also capturing.
 - **Brief delivery**: Enables or disables automatic briefs for this thread without changing whether its history is captured.
 - **Guest links**: When a thread has an active [guest link](./guest-links.md), guests in this shared thread get no personal memories, and automatic briefs stay off unless you explicitly opt in for that thread.
@@ -69,7 +68,7 @@ You can control shared context per thread from thread details (desktop/web) or t
 - **Add or correct memories directly**: Choose **Add memory** or **Correct** under **Overview and memories** to save **Your memory**. Your memories override Day dream suggestions in the same scope.
 - **Triage queues in batches**: On web, desktop, and mobile, select loaded review items, proposals, requests, or memories under **Overview and memories** to accept, dismiss, reject, or forget them together in one review step. On mobile, swipe right on a review item to accept it or swipe left to dismiss or reject it. Pending destructive requests (deleting history or forgetting memories) still require individual preview confirmation before approval.
 - **Memorise open issues**: Open any tracked issue (GitHub, GitLab, Linear, or Jira) and choose **Memorise** to extract editable memory drafts from the issue history and same-project linked threads using your environment's [text generation model](./text-generation.md). Jira Service Management internal notes stay excluded unless you turn them on in the review dialog. Unlinked local projects default to saving once to a chosen destination, with an opt-in option to link the project.
-- **Import existing provider files**: Under **Sources and Day dream → Imports**, scan a linked environment's provider memory or plan files, review the immutable preview, and approve only the items you want to import.
+- **Import existing provider files**: Under **Sources and Day dream → Imports**, scan a linked environment's provider memory or plan files, review the immutable preview, and approve only the items you want to import. The preview and the upload show `[encoded-file-removed]` in place of a picture.
 
 ## Deleting local threads or projects
 

@@ -133,8 +133,9 @@ describe("shared context capture", () => {
     "[control:sc-capture-media-bodies] drops a %s body at each encoding depth and keeps the text around it",
     (_name, signature) => {
       const body = `${signature}${"Ab9+/x7Z".repeat(64)}==`;
-      let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} api_key=secret`;
-      let expected = `before\n[encoded-file-removed]\nafter {"type":"base64","data":"[encoded-file-removed]"} api_key=******`;
+      const slashesEscaped = body.replaceAll("/", String.raw`\/`);
+      let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} {"data":"${slashesEscaped}"} \\u003e${body} api_key=secret`;
+      let expected = `before\n[encoded-file-removed]\nafter {"type":"base64","data":"[encoded-file-removed]"} {"data":"[encoded-file-removed]"} \\u003e[encoded-file-removed] api_key=******`;
       for (let depth = 0; depth < 3; depth += 1) {
         expect(maskCapturedText(source).text).toBe(expected);
         source = JSON.stringify({ output: source });
@@ -150,29 +151,58 @@ describe("shared context capture", () => {
     );
   });
 
-  it("[control:sc-capture-media-wrapped] drops a picture that a command prints in lines", () => {
-    const lines = [`iVBORw0KGgo${"A".repeat(65)}`, "Ab9+".repeat(19), "Zz8/".repeat(19)];
-    const output = JSON.stringify({ output: `${lines.join("\n")}\nDone.` });
-    expect(maskCapturedText(output).text).toBe(
-      JSON.stringify({ output: "[encoded-file-removed]\nDone." }),
-    );
-    expect(maskCapturedText(`${lines.join("\r\n")}\r\nDone.`).text).toBe(
-      "[encoded-file-removed]\r\nDone.",
-    );
+  it.each([
+    ["76 columns", 76, (line: string) => line, "\n"],
+    ["60 columns", 60, (line: string) => line, "\n"],
+    ["120 columns and CRLF", 120, (line: string) => line, "\r\n"],
+    ["indented lines", 76, (line: string) => `\t  ${line}`, "\n"],
+    ["numbered lines", 76, (line: string, index: number) => `  ${index + 1}\t${line}`, "\n"],
+    ["an added diff", 76, (line: string) => `+${line}`, "\n"],
+    ["a list of diff lines", 76, (line: string) => `+${line}`, '","'],
+  ])(
+    "[control:sc-capture-media-wrapped] drops a picture printed as %s and keeps the next line",
+    (_name, width, format, separator) => {
+      const body = `${"iVBORw0KGgo".padEnd(width * 3 + 22, "Ab9+/x7Z")}==`;
+      const lines = body.match(new RegExp(`.{1,${width}}`, "g")) ?? [];
+      const firstLine = format("[encoded-file-removed]", 0);
+      const output = `${lines.map(format).join(separator)}${separator}Done.`;
+      const expected = `${firstLine}${separator}Done.`;
+      expect(maskCapturedText(output).text).toBe(expected);
+      expect(maskCapturedText(JSON.stringify({ output })).text).toBe(
+        JSON.stringify({ output: expected }),
+      );
+    },
+  );
+
+  it("[control:sc-capture-media-next-line] keeps a hash, a path or a word on the line after a picture", () => {
+    const picture = "iVBORw0KGgo".padEnd(400, "Ab9+/x7Z");
+    const next = [
+      "/Users/me/Projects/cocode/apps/server/src/sharedContext/SharedContextStore.ts",
+      `${"0123456789abcdef".repeat(4)}  shot.png`,
+      "0123456789abcdef".repeat(4),
+      "Done",
+    ];
+    for (const line of next) {
+      expect(maskCapturedText(`${picture}\n${line}\n`).text).toBe(
+        `[encoded-file-removed]\n${line}\n`,
+      );
+    }
   });
 
   it("[control:sc-capture-media-limits] drops a picture of any size and an unmarked run from 512 characters, and keeps shorter or ordinary text", () => {
     const signed = (length: number) => "iVBORw0KGgo".padEnd(length, "Ab9+");
     const cut = (length: number) => "wf2+Dq/9".repeat(length / 8);
     expect(maskCapturedText(signed(12_000_000)).text).toBe("[encoded-file-removed]");
-    expect(maskCapturedText(signed(64)).text).toBe("[encoded-file-removed]");
+    expect(maskCapturedText(signed(60)).text).toBe("[encoded-file-removed]");
     expect(maskCapturedText(`head…${cut(512)} tail`).text).toBe("head…[encoded-file-removed] tail");
     const kept = [
-      signed(63),
+      signed(59),
       cut(504),
       "a".repeat(5_000),
-      "0123456789abcdef".repeat(8),
-      "/Users/me/Projects/app/src/iVBORw0KGgo/readme",
+      "0123456789abcdef".repeat(64),
+      "0123456789ABCDEF".repeat(64),
+      "abcdefGHIJKL".repeat(64),
+      `/Users/me/iVBORw0KGgo/${"packages/shared/".repeat(6)}readme`,
     ].join("\n");
     expect(maskCapturedText(kept)).toMatchObject({ text: kept, ranges: [] });
   });
