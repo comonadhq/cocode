@@ -70,6 +70,7 @@ const HOST_REQUESTS = "/v1/client/host-requests";
 const PHONES = "/v2/client/devices";
 const SHARED_CONTEXT = "/v1/shared-context/queries";
 const RELAY_TOKEN = "/v1/client/dpop-token";
+const ACCOUNT_LISTS = [ENVIRONMENTS, HOST_REQUESTS, PHONES];
 
 type Status = ReturnType<typeof PHONE_REGISTRATION.getStatus>;
 interface Shown {
@@ -146,6 +147,13 @@ const RELAY_ACCESS: RelayDpopAccessTokenResponse = {
   scope: "environment:status environment:connect",
 };
 
+const REFUSAL = {
+  _tag: "RelayAuthInvalidError",
+  code: "auth_invalid",
+  reason: "invalid_bearer",
+  traceId: "trace-1",
+};
+
 interface Options {
   readonly screen?: ReactNode;
   readonly configured?: false;
@@ -175,11 +183,13 @@ async function profilePage(options: Options = {}) {
 
   let reads: string[] = [];
   const unreachable = new Set<string>();
+  let isRefused = options.refused ?? false;
   let requests = options.requests ?? [];
   const phones: RelayClientDeviceRecord[] = [];
   internet.answer = (path) => {
     reads.push(path);
     if (unreachable.has(path)) return null;
+    if (isRefused && ACCOUNT_LISTS.includes(path)) return Response.json(REFUSAL, { status: 401 });
     const [, decidedId, verb] =
       /^\/v1\/client\/host-requests\/(\w+)\/(approve|reject)$/.exec(path) ?? [];
     if (decidedId !== undefined) {
@@ -192,17 +202,7 @@ async function profilePage(options: Options = {}) {
     }
     switch (path) {
       case ENVIRONMENTS:
-        return options.refused
-          ? Response.json(
-              {
-                _tag: "RelayAuthInvalidError",
-                code: "auth_invalid",
-                reason: "invalid_bearer",
-                traceId: "trace-1",
-              },
-              { status: 401 },
-            )
-          : Response.json({ environments: options.environments ?? [] });
+        return Response.json({ environments: options.environments ?? [] });
       case `${ENVIRONMENTS}/${STUDIO_MAC.environmentId}/status`:
         return Response.json(STUDIO_MAC_ONLINE);
       case RELAY_TOKEN:
@@ -323,6 +323,9 @@ async function profilePage(options: Options = {}) {
         await vi.advanceTimersByTimeAsync(10);
       }),
     lose: (path: string) => void unreachable.add(path),
+    accept: () => {
+      isRefused = false;
+    },
     switchRelayAccount: (accountId: string) =>
       act(async () => {
         openRelaySession(accountId);
@@ -470,6 +473,15 @@ it("runs a failed account activation again on Try again", async () => {
   await using page = await profilePage({ account: FAILED });
   await page.press("Try again");
   expect(page.retryAccount).toHaveBeenCalledOnce();
+});
+
+it("clears the refusal of every list when the relay accepts the account again", async () => {
+  await using page = await profilePage({ refused: true });
+  page.accept();
+  await page.press("Try again");
+  expect(page.text()).toContain("No environments yet");
+  expect(page.text()).toContain("This device is not registered for notifications.");
+  expect(page.text()).not.toContain("Relay rejected the cloud session token.");
 });
 
 it("reads nothing in a tab that nobody opened, and reads each list once when it opens", async () => {

@@ -26,10 +26,7 @@ import { relayEnvironmentDiscovery } from "../../../state/relay";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { cloudAccountService } from "../../cloud/cloudAccountService";
 import { HostRequestsSection } from "../../cloud/HostRequestsSection";
-import {
-  refreshManagedRelayEnvironments,
-  refreshManagedRelayLists,
-} from "../../cloud/managedRelayState";
+import { refreshManagedRelayLists } from "../../cloud/managedRelayState";
 import { useAuth } from "../../cloud/supabaseAuth";
 import { openSignIn } from "../../layout/account-presentation";
 import { SettingsScreen } from "../components/SettingsScreen";
@@ -209,7 +206,7 @@ function ConnectSections({
                 tone="primary"
                 label={m(PROFILE_LABELS.page.retry)}
                 loading={readingEnvironments}
-                onPress={refreshManagedRelayEnvironments}
+                onPress={refreshManagedRelayLists}
               />
               {connect.traceId === null ? null : <CopyTraceIdButton traceId={connect.traceId} />}
             </View>
