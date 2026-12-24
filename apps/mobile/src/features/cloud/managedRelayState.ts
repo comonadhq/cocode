@@ -10,7 +10,11 @@ import {
   runAtomCommand,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
-import type { RelayClientEnvironmentRecord, RelayHostRequest } from "@cocode/contracts/relay";
+import type {
+  RelayClientDeviceRecord,
+  RelayClientEnvironmentRecord,
+  RelayHostRequest,
+} from "@cocode/contracts/relay";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -53,11 +57,11 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:host-requests:null"));
 
-/** Pending and approved machine requests. Polls while a component reads it. */
-export function useManagedRelayHostRequests() {
+export function useManagedRelayHostRequests({ poll = true }: { readonly poll?: boolean } = {}) {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
   const atom = accountId
-    ? managedRelayQueryManager.hostRequestsAtom(accountId)
+    ? (poll ? hostRequestsAtom : hostRequestListAtom)(accountId)
     : EMPTY_HOST_REQUESTS_ATOM;
   const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
   const refresh = () => {
@@ -89,6 +93,20 @@ export function useManagedRelayEnvironments() {
     accountId,
     refresh,
   };
+}
+
+const EMPTY_DEVICES_ATOM = Atom.make(
+  AsyncResult.success<ReadonlyArray<RelayClientDeviceRecord>>([]),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:devices:null"));
+
+export function useManagedRelayDevices() {
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const atom = accountId ? managedRelayQueryManager.devicesAtom(accountId) : EMPTY_DEVICES_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) managedRelayQueryManager.refreshDevices(appAtomRegistry, accountId);
+  };
+  return { ...snapshot, accountId, refresh };
 }
 
 export function refreshManagedRelayEnvironments(): void {

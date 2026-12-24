@@ -1,4 +1,5 @@
-import { useGT } from "gt-react-native";
+import { signOutFailedText } from "@cocode/client-runtime/relay";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 
@@ -15,6 +16,7 @@ type AuthAction = "google" | "sign-out";
 /** Sign-in or the profile. Signing in or out finishes its job, so it closes. */
 export function AccountView(props: { readonly onClose: () => void }) {
   const gt = useGT();
+  const m = useMessages();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const client = useSupabaseAuthClient();
@@ -82,7 +84,10 @@ export function AccountView(props: { readonly onClose: () => void }) {
               onPress={() =>
                 void run("sign-out", async () => {
                   if (!client) return;
-                  await signOut(client);
+                  const result = await signOut(client);
+                  if (result.kind === "failed") {
+                    setError(signOutFailedText("this-device", result, m));
+                  }
                 })
               }
               tone="secondary"

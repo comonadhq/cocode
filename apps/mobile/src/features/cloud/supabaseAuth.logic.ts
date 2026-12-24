@@ -1,4 +1,5 @@
 import {
+  type AuthChangeEvent,
   isAuthRetryableFetchError,
   type Session,
   type SupabaseClient,
@@ -15,40 +16,63 @@ export interface AuthSessionState {
   readonly authConfirmed: boolean;
 }
 
+type PublishAuthState = (next: AuthSessionState) => void;
+
+type Restoration =
+  | { readonly kind: "idle" }
+  | { readonly kind: "pending"; readonly read: Promise<void> }
+  | { readonly kind: "confirmed" };
+
 export function createSessionReader(auth: Pick<SupabaseClient["auth"], "getSession">) {
   let userId: string | undefined;
   let generation = 0;
-  let restoration: "idle" | "pending" | "confirmed" = "idle";
+  let restoration: Restoration = { kind: "idle" };
 
   const observe = (session: Session | null) => {
-    restoration = "confirmed";
+    restoration = { kind: "confirmed" };
     if (session === null || session.user.id !== userId) {
       userId = session?.user.id;
       generation++;
     }
   };
 
+  const readSession = async (publish: PublishAuthState) => {
+    const owner = generation;
+    const next = await auth.getSession().then(
+      ({ data, error }) => ({
+        session: data.session,
+        authConfirmed: !isAuthRetryableFetchError(error),
+      }),
+      () => ({ session: null, authConfirmed: false }),
+    );
+    if (generation !== owner) return;
+    if (next.authConfirmed) observe(next.session);
+    else restoration = { kind: "idle" };
+    publish(next);
+  };
+
   return {
-    observe,
+    receive(event: AuthChangeEvent, session: Session | null, publish: PublishAuthState) {
+      if (event === "INITIAL_SESSION" && session === null) return;
+      observe(session);
+      publish({ session, authConfirmed: true });
+    },
     reset() {
       observe(null);
-      restoration = "idle";
+      restoration = { kind: "idle" };
     },
-    async restore(publish: (next: AuthSessionState) => void) {
-      if (restoration !== "idle") return;
-      restoration = "pending";
-      const owner = generation;
-      const next = await auth.getSession().then(
-        ({ data, error }) => ({
-          session: data.session,
-          authConfirmed: !isAuthRetryableFetchError(error),
-        }),
-        () => ({ session: null, authConfirmed: false }),
-      );
-      if (generation !== owner) return;
-      if (next.authConfirmed) observe(next.session);
-      else restoration = "idle";
-      publish(next);
+    restore(publish: PublishAuthState): Promise<void> {
+      switch (restoration.kind) {
+        case "confirmed":
+          return Promise.resolve();
+        case "pending":
+          return restoration.read;
+        case "idle": {
+          const read = readSession(publish);
+          restoration = { kind: "pending", read };
+          return read;
+        }
+      }
     },
     async getToken() {
       const owner = generation;
