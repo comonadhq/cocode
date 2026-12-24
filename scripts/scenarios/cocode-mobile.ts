@@ -10,7 +10,6 @@ import { run, ScenarioError } from "./shell.ts";
 import { makeState, runPromise, type CoCodeState } from "./cocode.ts";
 import { rememberServer } from "./serverState.ts";
 
-const APP_ID = "com.cocode.cocode.dev";
 const SCHEME = "cocode-dev";
 
 export interface MobileT3 extends CoCodeState {
@@ -37,12 +36,21 @@ const devClientPath = Effect.gen(function* () {
   );
 });
 
+/** Installs the client. iOS keeps saved connections in the keychain, so each run resets it. */
+const prepareSimulator = Effect.fn("scenario.prepareSimulator")(function* (simulator: string) {
+  const node = yield* HostProcess.ExecutablePath;
+  yield* run(node, ["scripts/mobile-native-client.ts", "ensure", "ios", simulator], {
+    cwd: APP_DIR,
+  });
+  yield* run("xcrun", ["simctl", "keychain", simulator, "reset"]);
+});
+
 // A leased device is wiped when it returns to the pool, so one install and pairing last the run.
 let installed = false;
 let paired = false;
 
 export const test = base.extend<{ cocode: MobileT3 }>({
-  cocode: async ({ device, screen }, use) => {
+  cocode: async ({ app, device, screen }, use) => {
     const { state, cli, cleanup } = makeState(MOBILE_COCODE_HOME, {
       COCODE_PORT: String(MOBILE.serverPort),
     });
@@ -58,12 +66,18 @@ export const test = base.extend<{ cocode: MobileT3 }>({
       ...state,
       open: async () => {
         if (!installed) {
-          await device.installApp(await runPromise(devClientPath));
+          if (MOBILE.device === undefined) {
+            await device.installApp(await runPromise(devClientPath));
+          } else {
+            await runPromise(prepareSimulator(MOBILE.device));
+          }
           installed = true;
         }
+        // Each scenario starts on a clean app. The pairing stays, because it is in the keychain.
+        if (MOBILE.device !== undefined) await app.clearState();
         // iOS asks before a link opens another app.
         const openLink = async (url: string) => {
-          await device.openLink(url, { app: APP_ID });
+          await device.openLink(url, { app: MOBILE.appId });
           await device.alert("accept").catch(() => {});
         };
         const metro = encodeURIComponent(`http://${MOBILE.host}:${MOBILE.metroPort}`);

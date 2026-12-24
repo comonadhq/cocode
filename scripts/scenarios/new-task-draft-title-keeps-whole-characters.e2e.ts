@@ -12,7 +12,6 @@ test(
   async ({ cocode, app, screen, device }) => {
     await cocode.project("demo");
     // A local simulator keeps the last run's drafts.
-    await app.clearState().catch(() => {});
     await cocode.open();
 
     await screen.getByRole("button", "New chat").tap({ timeout: 120_000 });
