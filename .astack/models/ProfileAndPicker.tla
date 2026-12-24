@@ -1,10 +1,10 @@
 -------------------------- MODULE ProfileAndPicker --------------------------
 EXTENDS Naturals
 
-VARIABLES session, held, registered, cleaned, request, rows, leave,
+VARIABLES session, held, registered, cleaned, asked, request, rows, leave,
           others, othersResult, linked, hidden, listed, unlink, observation
 
-account == <<session, held, registered, cleaned, request, rows, leave>>
+account == <<session, held, registered, cleaned, asked, request, rows, leave>>
 otherDevices == <<others, othersResult>>
 links == <<linked, hidden, listed, unlink>>
 vars == <<account, otherDevices, links, observation>>
@@ -17,6 +17,7 @@ Init ==
   /\ held = none
   /\ registered = {"first"}
   /\ cleaned = {}
+  /\ asked = {}
   /\ request = none
   /\ rows = none
   /\ leave = none
@@ -31,13 +32,13 @@ Init ==
 RequestRows ==
   /\ session # none /\ request = none
   /\ request' = session
-  /\ UNCHANGED <<session, held, registered, cleaned, rows, leave>>
+  /\ UNCHANGED <<session, held, registered, cleaned, asked, rows, leave>>
 
 ReplyRows ==
   /\ request # none
   /\ rows' = IF request = session THEN request ELSE none
   /\ request' = none
-  /\ UNCHANGED <<session, held, registered, cleaned, leave>>
+  /\ UNCHANGED <<session, held, registered, cleaned, asked, leave>>
 
 SignOutThisDevice ==
   /\ session # none /\ held = none
@@ -46,7 +47,7 @@ SignOutThisDevice ==
        /\ session' = IF reply = "accepted" THEN none ELSE session
        /\ held' = IF reply = "accepted" THEN session ELSE none
        /\ rows' = IF reply = "accepted" THEN none ELSE rows
-  /\ UNCHANGED <<registered, cleaned, request>>
+  /\ UNCHANGED <<registered, cleaned, asked, request>>
 
 SwitchAccount ==
   /\ session = "first" /\ held = none
@@ -55,11 +56,13 @@ SwitchAccount ==
   /\ registered' = registered \cup {"second"}
   /\ rows' = none
   /\ leave' = none
-  /\ UNCHANGED <<cleaned, request>>
+  /\ UNCHANGED <<cleaned, asked, request>>
 
 CleanUp ==
   /\ held # none
-  /\ registered' = registered \ {held}
+  /\ \E reply \in {"accepted", "lost"} :
+       registered' = IF reply = "accepted" THEN registered \ {held} ELSE registered
+  /\ asked' = asked \cup {held}
   /\ cleaned' = cleaned \cup {held}
   /\ held' = none
   /\ UNCHANGED <<session, request, rows, leave>>
@@ -119,7 +122,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ session \in accounts \cup {none}
   /\ held \in accounts \cup {none}
-  /\ registered \subseteq accounts /\ cleaned \subseteq accounts
+  /\ registered \subseteq accounts /\ cleaned \subseteq accounts /\ asked \subseteq accounts
   /\ request \in accounts \cup {none} /\ rows \in accounts \cup {none}
   /\ leave \in {none, "done", "failed"}
   /\ others \in {"in", "out"} /\ othersResult \in {none, "done", "failed"}
@@ -128,7 +131,7 @@ TypeOK ==
 
 OneAccountOnScreen == rows \in {none, session}
 FailureIsNotSignedOut == leave = "failed" => session # none
-CleanedIsUnregistered == cleaned \cap registered = {}
+CleanupAsksForTheDeparted == cleaned \subseteq asked
 DoneMeansOthersOut == othersResult = "done" => others = "out"
 FailedUnlinkHidesNothing == unlink = "failed" => ~hidden
 ReadShowsTheLink == unlink = "read" => (listed /\ ~hidden) = linked

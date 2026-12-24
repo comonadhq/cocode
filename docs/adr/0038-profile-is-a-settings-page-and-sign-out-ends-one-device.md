@@ -34,6 +34,7 @@ Each client reads its sources and draws the view that it returns.
 
 `endSession` sends the scope `local` or `others`, and never `global`.
 For the other devices it calls `auth.admin.signOut` with the person's own token.
+It cannot end a command line login that the same browser approved, because that login shares the session of the browser. The dialog and the result say so.
 `auth.signOut({ scope: "others" })` reports success for a 401, 403 or 404 and when no session is stored, so its result proves nothing.
 
 [criterion:PROFILE-SIGN-OUT-FAILURE] A sign-out that fails never shows as done, and a failure that keeps the session starts no cleanup.
@@ -78,9 +79,17 @@ rung R2
 A person who signed out to end every session must use the second action.
 Its dialog says that the listed phones keep their notifications, because the relay has no way yet to remove another phone.
 
+When the unregister call fails, nothing repeats it. That phone keeps its alerts until someone signs in on it again.
+A person who wants to end a command line login must sign out on the browser that approved it.
+
 Trusted devices stay in each environment, as ADR 0020 says. The page links to them and never lists them as phones.
 Escape in the sign-out dialog closes that dialog and leaves Settings open, as ADR 0004 requires of account dialogs.
 Later upstream syncs give a delete conflict for the removed account files. Keep them deleted.
+
+## Proof
+
+[ProfileAndPicker.tla](../../.astack/models/ProfileAndPicker.tla) models the leave flow, late replies and a relink.
+The [matrix](../../.astack/profile-and-picker-controls.json) links each criterion to its test.
 
 ## Alternatives considered
 

@@ -150,7 +150,7 @@ Manage pairing links and active client sessions in **Settings → Sharing & acce
 
 - **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `cocode pair`, `cocode auth pairing create`, or `cocode auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`, `relay:configure`). Re-pair with a fresh link to change an existing client's scopes.
 - **Deregister from CoCode Connect**: Open **Settings → Profile → Registered environments → Deregister** (or `cocode connect unlink` / `cocode connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
-- **Sign out of CoCode Connect**: Open **Settings → Profile**. **Sign out on this device** ends only this device. **Sign out other devices** ends your other sign-ins. Devices that you paired directly keep their access, and phones in the notification list keep their alerts.
+- **Sign out of CoCode Connect**: Open **Settings → Profile**. **Sign out on this device** ends this device. In a browser it can also end command line logins that you approved from that browser. A phone that signs out leaves the notification list. **Sign out other devices** ends your other sign-ins, but not command line logins that you approved from this browser. Devices that you paired directly keep their access, and phones in the notification list keep their alerts.
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only
