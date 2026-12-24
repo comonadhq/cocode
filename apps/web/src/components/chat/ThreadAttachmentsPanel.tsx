@@ -271,6 +271,7 @@ function AttachmentList(props: {
   const waits = !isCurrent && query.error === null;
   const pages = query.data ?? (waits ? last.pages : null);
   const list = pages === null ? null : loadedThreadAttachments(pages, deleted);
+  const isUnknown = waits && (list === null || list.total === 0);
   const threads: ListThreads = list?.threads ?? last.pages?.[0].threads ?? [];
   const entries = list?.entries ?? [];
 
@@ -486,98 +487,92 @@ function AttachmentList(props: {
       <T>Retry</T>
     </Button>
   );
-  const body =
-    list === null ? (
-      waits ? (
-        <div
-          role="status"
-          aria-label={gt`Loading attachments`}
-          className="grid content-start gap-2 p-2.5"
-          style={gridStyle}
-        >
-          {PLACEHOLDERS.map((index) => (
-            <span key={index} className="aspect-4/3 rounded-lg bg-muted/50" />
-          ))}
-        </div>
-      ) : connected ? (
-        <PanelMessage title={gt`Could not load attachments`} action={retry} />
-      ) : (
-        <PanelMessage title={gt`You are offline`} />
-      )
-    ) : list.total === 0 ? (
-      isFiltered ? (
-        <PanelMessage
-          title={gt`Nothing matches these filters`}
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setKind(null);
-                setMakerThreadId(null);
-                focusPanel();
-              }}
-            >
-              <T>Clear filters</T>
-            </Button>
-          }
-        />
-      ) : (
-        <PanelMessage
-          title={gt`No attachments yet`}
-          description={gt`Files you attach and screenshots your agents take show up here.`}
-        />
-      )
+  const body = isUnknown ? (
+    <div
+      role="status"
+      aria-label={gt`Loading attachments`}
+      className="grid content-start gap-2 p-2.5"
+      style={gridStyle}
+    >
+      {PLACEHOLDERS.map((index) => (
+        <span key={index} className="aspect-4/3 rounded-lg bg-muted/50" />
+      ))}
+    </div>
+  ) : list === null ? (
+    connected ? (
+      <PanelMessage title={gt`Could not load attachments`} action={retry} />
     ) : (
-      <div
-        ref={attachGrid}
-        data-workspace-focus-default
-        role="listbox"
-        tabIndex={0}
-        aria-label={gt`Attachments`}
-        aria-multiselectable
-        aria-busy={!isCurrent}
-        aria-activedescendant={activeRow < 0 ? undefined : tileId(activeIndex)}
-        className={cn(
-          "group/attachments flex min-h-0 flex-1 flex-col outline-none",
-          !isCurrent && "opacity-60",
-        )}
-        onKeyDown={handleGridKey}
-      >
-        <LegendList
-          key={JSON.stringify(target.input)}
-          ref={listRef}
-          data={rows}
-          keyExtractor={(row) => row.key}
-          extraData={renderTile}
-          estimatedItemSize={136}
-          recycleItems={false}
-          {...(activeRow < 0 ? {} : { alwaysRender: { indices: [activeRow] } })}
-          onEndReached={isCurrent ? () => threadAttachments.loadMore(registry, target) : null}
-          tabIndex={-1}
-          onFocus={(event) => {
-            if (event.target === event.currentTarget) grid.current?.focus({ preventScroll: true });
-          }}
-          className="min-h-0 flex-1 overflow-x-hidden overscroll-y-contain px-2.5"
-          renderItem={({ item: row }) =>
-            row.kind === "day" ? (
-              <div aria-hidden className="pt-2 pb-1.5 text-xs text-muted-foreground">
-                {row.day}
-              </div>
-            ) : (
-              <div
-                role="group"
-                aria-label={row.day}
-                className="grid gap-2 pb-2.5"
-                style={gridStyle}
-              >
-                {Array.from({ length: row.length }, (_, offset) => renderTile(row.start + offset))}
-              </div>
-            )
-          }
-        />
-      </div>
-    );
+      <PanelMessage title={gt`You are offline`} />
+    )
+  ) : list.total === 0 ? (
+    isFiltered ? (
+      <PanelMessage
+        title={gt`Nothing matches these filters`}
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setKind(null);
+              setMakerThreadId(null);
+              focusPanel();
+            }}
+          >
+            <T>Clear filters</T>
+          </Button>
+        }
+      />
+    ) : (
+      <PanelMessage
+        title={gt`No attachments yet`}
+        description={gt`Files you attach and screenshots your agents take show up here.`}
+      />
+    )
+  ) : (
+    <div
+      ref={attachGrid}
+      data-workspace-focus-default
+      role="listbox"
+      tabIndex={0}
+      aria-label={gt`Attachments`}
+      aria-multiselectable
+      aria-busy={!isCurrent}
+      aria-activedescendant={activeRow < 0 ? undefined : tileId(activeIndex)}
+      className={cn(
+        "group/attachments flex min-h-0 flex-1 flex-col outline-none",
+        !isCurrent && "opacity-60",
+      )}
+      onKeyDown={handleGridKey}
+    >
+      <LegendList
+        key={JSON.stringify(target.input)}
+        ref={listRef}
+        data={rows}
+        keyExtractor={(row) => row.key}
+        extraData={renderTile}
+        estimatedItemSize={136}
+        recycleItems={false}
+        {...(activeRow < 0 ? {} : { alwaysRender: { indices: [activeRow] } })}
+        onEndReached={isCurrent ? () => threadAttachments.loadMore(registry, target) : null}
+        tabIndex={-1}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) grid.current?.focus({ preventScroll: true });
+        }}
+        className="min-h-0 flex-1 overflow-x-hidden overscroll-y-contain px-2.5"
+        renderItem={({ item: row }) =>
+          row.kind === "day" ? (
+            <div aria-hidden className="pt-2 pb-1.5 text-xs text-muted-foreground">
+              {row.day}
+            </div>
+          ) : (
+            <div role="group" aria-label={row.day} className="grid gap-2 pb-2.5" style={gridStyle}>
+              {Array.from({ length: row.length }, (_, offset) => renderTile(row.start + offset))}
+            </div>
+          )
+        }
+      />
+    </div>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background" onKeyDown={handleEscape}>
@@ -696,7 +691,7 @@ function AttachmentList(props: {
               <span className="font-medium text-foreground tabular-nums">
                 {gt`${{ count: selected.length }} selected`}
               </span>
-            ) : (
+            ) : isUnknown ? null : (
               <AttachmentsSummary list={list} />
             )}
           </span>

@@ -2070,6 +2070,23 @@ describe("Attachments panel", () => {
     await expect.element(page.getByText("1 attachment")).toBeVisible();
   });
 
+  it("says that nothing matches only after the answer", async () => {
+    const thread = threadWithHistory("attachments-unknown", 1);
+    using server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    await using _app = await openPanel(thread);
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    const nothing = page.getByText("Nothing matches these filters");
+    await expect.element(nothing).toBeVisible();
+    const answered = Promise.withResolvers<void>();
+    server.answered = answered.promise;
+    await userEvent.click(page.getByRole("button", { name: "Pages", exact: true }));
+    await expect.element(page.getByRole("status", { name: "Loading attachments" })).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+    answered.resolve();
+    await expect.element(nothing).toBeVisible();
+  });
+
   it("adds the selected files to the message, and keeps those that fail selected", async () => {
     const thread = threadWithHistory("attachments-add", 1);
     using _server = serveAttachments(thread, [
