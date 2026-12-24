@@ -243,12 +243,15 @@ type AttachmentRemoval = ReturnType<typeof threadAttachmentRemovals>[number];
 export interface DeletedThreadAttachments<Entry, E> {
   readonly deleted: ReadonlyArray<Entry>;
   readonly inUse: ReadonlyArray<Entry>;
+  readonly notSent: ReadonlyArray<Entry>;
   readonly failed: ReadonlyArray<Entry>;
   readonly error: Option.Option<E>;
 }
 
 const refusedKeys = (error: unknown): ReadonlyArray<string> =>
   isDispatchError(error) ? (error.attachmentsInUse ?? []) : [];
+const isNotSentYet = (error: unknown) =>
+  isDispatchError(error) && error.attachmentsInUseReason === "message-not-sent";
 
 export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(function* <
   Entry extends Pick<ThreadAttachmentEntry, "threadId" | "key">,
@@ -259,6 +262,7 @@ export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(fun
   readonly remove: (removal: AttachmentRemoval) => Effect.Effect<unknown, E, R>;
 }) {
   const inUse = new Set<Entry["key"]>();
+  const notSent = new Set<Entry["key"]>();
   const failed = new Set<Entry["key"]>();
   let firstError = Option.none<E>();
   const removeUnused = (removal: AttachmentRemoval): Effect.Effect<void, never, R> =>
@@ -271,8 +275,9 @@ export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(fun
           firstError = Option.orElse(firstError, () => Option.some(error));
           return Effect.void;
         }
-        for (const key of refused) inUse.add(key);
-        const unused = removal.keys.filter((key) => !inUse.has(key));
+        const refusedFor = isNotSentYet(error) ? notSent : inUse;
+        for (const key of refused) refusedFor.add(key);
+        const unused = removal.keys.filter((key) => !refusedFor.has(key));
         return Arr.isArrayNonEmpty(unused)
           ? removeUnused({ ...removal, keys: unused })
           : Effect.void;
@@ -284,8 +289,9 @@ export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(fun
   });
   const entries = input.entries.filter(canDeleteThreadAttachment);
   return {
-    deleted: entries.filter(({ key }) => !inUse.has(key) && !failed.has(key)),
+    deleted: entries.filter(({ key }) => ![inUse, notSent, failed].some((left) => left.has(key))),
     inUse: entries.filter(({ key }) => inUse.has(key)),
+    notSent: entries.filter(({ key }) => notSent.has(key)),
     failed: entries.filter(({ key }) => failed.has(key)),
     error: firstError,
   } satisfies DeletedThreadAttachments<Entry, E>;

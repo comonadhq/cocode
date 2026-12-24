@@ -11,6 +11,7 @@ import {
 } from "@cocode/contracts/auth";
 import { CommandId, EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import { OrchestrationV2DispatchCommandError } from "@cocode/contracts/orchestrationV2";
+import type { ThreadAttachmentInUseReason } from "@cocode/contracts/threadAttachments";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -730,18 +731,20 @@ describe("ExpandedImageDialog", () => {
     await using _assets = await serveAssets();
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const accepted = Effect.succeed({ sequence: 1 });
+    const refusal = (attachmentsInUseReason: ThreadAttachmentInUseReason) =>
+      Effect.fail(
+        new OrchestrationV2DispatchCommandError({
+          commandId: CommandId.make("refused"),
+          commandType: "thread.attachments.remove",
+          message: "Refused",
+          attachmentsInUse: ["tool-image:0:two"],
+          attachmentsInUseReason,
+        }),
+      );
     using remove = vi
       .spyOn(threadEnvironment.removeAttachments, "run")
-      .mockReturnValueOnce(
-        Effect.fail(
-          new OrchestrationV2DispatchCommandError({
-            commandId: CommandId.make("refused"),
-            commandType: "thread.attachments.remove",
-            message: "Refused",
-            attachmentsInUse: ["tool-image:0:two"],
-          }),
-        ),
-      )
+      .mockReturnValueOnce(refusal("agent-running"))
+      .mockReturnValueOnce(refusal("message-not-sent"))
       .mockReturnValue(accepted);
     const opener = document.createElement("button");
     document.body.append(opener);
@@ -770,12 +773,13 @@ describe("ExpandedImageDialog", () => {
       closed: 0,
       removed: 0,
     });
-    await deletePicture("two");
-    await vi.waitFor(() =>
-      expect(toast.mock.calls.map(([shown]) => shown.title)).toEqual([
-        "An agent is using this now. Try again when it finishes.",
-      ]),
-    );
+    for (const reason of [
+      "An agent is using this now. Try again when it finishes.",
+      "This message did not reach the agent yet. Continue it or send it again first.",
+    ]) {
+      await deletePicture("two");
+      await vi.waitFor(() => expect(toast.mock.lastCall?.[0].title).toBe(reason));
+    }
     await shownName("two (2/3)");
     await deletePicture("two");
     await shownName("three (2/2)");
@@ -786,7 +790,7 @@ describe("ExpandedImageDialog", () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(document.activeElement).toBe(opener);
     expect(remove.mock.calls.map(([, { input }]) => input)).toEqual(
-      ["two", "two", "three", "one"].map((name) => ({
+      ["two", "two", "two", "three", "one"].map((name) => ({
         threadId: AGENT_THREAD,
         keys: [`tool-image:0:${name}`],
       })),

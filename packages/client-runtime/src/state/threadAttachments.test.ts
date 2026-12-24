@@ -6,6 +6,7 @@ import {
 } from "@cocode/contracts/orchestrationV2";
 import type {
   ThreadAttachmentEntry,
+  ThreadAttachmentInUseReason,
   ThreadAttachmentsListResult,
 } from "@cocode/contracts/threadAttachments";
 import * as DateTime from "effect/DateTime";
@@ -199,36 +200,53 @@ describe("threadAttachmentRemovals", () => {
 });
 
 describe("deleteThreadAttachments", () => {
-  const refusal = (attachmentsInUse?: ReadonlyArray<string>) =>
+  const refusal = (
+    attachmentsInUse?: ReadonlyArray<string>,
+    attachmentsInUseReason: ThreadAttachmentInUseReason = "agent-running",
+  ) =>
     new OrchestrationV2DispatchCommandError({
       commandId: CommandId.make("command"),
       commandType: "thread.attachments.remove",
       message: "refused",
-      ...(attachmentsInUse === undefined ? {} : { attachmentsInUse }),
+      ...(attachmentsInUse === undefined ? {} : { attachmentsInUse, attachmentsInUseReason }),
     });
 
   it.effect(
-    "removes the files that no agent uses, and names those in use and those that failed",
+    "removes the free files, and names those in use, those not sent yet and those that failed",
     () =>
       Effect.gen(function* () {
         const other = ThreadId.make("other");
+        const waiting = ThreadId.make("waiting");
         const [free, busy, alsoFree] = [entry("free"), entry("busy"), entry("also-free")];
+        const [unsent, sentLater] = [entry("unsent", waiting), entry("sent", waiting)];
         const elsewhere = entry("elsewhere", other);
         const offline = refusal();
         const sent: Array<readonly [string, ReadonlyArray<string>]> = [];
         const result = yield* deleteThreadAttachments({
-          entries: [free, busy, alsoFree, elsewhere, { ...free, key: "shown-image:hash:message" }],
+          entries: [
+            free,
+            busy,
+            alsoFree,
+            elsewhere,
+            unsent,
+            sentLater,
+            { ...free, key: "shown-image:hash:message" },
+          ],
           remove: ({ threadId, keys }) => {
             sent.push([threadId, keys]);
             if (threadId === other) return Effect.fail(offline);
+            if (keys.includes("attachment:unsent")) {
+              return Effect.fail(refusal(["attachment:unsent"], "message-not-sent"));
+            }
             return keys.includes("attachment:busy")
               ? Effect.fail(refusal(["attachment:busy"]))
               : Effect.void;
           },
         });
         assert.deepEqual(result, {
-          deleted: [free, alsoFree],
+          deleted: [free, alsoFree, sentLater],
           inUse: [busy],
+          notSent: [unsent],
           failed: [elsewhere],
           error: Option.some(offline),
         });

@@ -144,7 +144,7 @@ export function useDeleteAttachments() {
   const gt = useGT();
   const m = useMessages();
   return async (environmentId: EnvironmentId, entries: ReadonlyArray<ThreadAttachmentEntry>) => {
-    const { deleted, inUse, failed, error } = await Effect.runPromise(
+    const { deleted, inUse, notSent, failed, error } = await Effect.runPromise(
       deleteThreadAttachments({
         entries,
         remove: (input) =>
@@ -155,13 +155,17 @@ export function useDeleteAttachments() {
       environmentId,
       deleted.map((entry) => entry.key),
     );
-    const total = deleted.length + inUse.length + failed.length;
-    if (total === 1 && inUse.length === 1) {
+    const refused = inUse.length + notSent.length;
+    const total = deleted.length + refused + failed.length;
+    if (total === 1 && refused === 1) {
       toastManager.add({
         type: "warning",
-        title: gt`An agent is using this now. Try again when it finishes.`,
+        title:
+          notSent.length === 1
+            ? gt`This message did not reach the agent yet. Continue it or send it again first.`
+            : gt`An agent is using this now. Try again when it finishes.`,
       });
-    } else if (inUse.length + failed.length > 0) {
+    } else if (refused + failed.length > 0) {
       const reason = thrownErrorMessage(Option.getOrNull(error), m);
       toastManager.add({
         type: failed.length > 0 ? "error" : "warning",
@@ -180,6 +184,9 @@ export function useDeleteAttachments() {
                         },
                       )}`,
                     ]
+                  : []),
+                ...(notSent.length > 0
+                  ? [gt`${{ count: notSent.length }} did not reach the agent yet.`]
                   : []),
               ].join(" "),
         ...(reason ? { description: reason } : {}),
