@@ -73,17 +73,20 @@ const removeShot = Effect.fn("removeShot")(function* (
   yield* projections.apply(turnItemUpdatedEvent(`event:${shot.id}:removed`, emptied));
 });
 
-const preview = Effect.fn("preview")(function* (
+const previewOf = Effect.fn("previewOf")(function* (
   key: StoredThreadAttachmentKey,
-  original: Uint8Array,
+  read: Effect.Effect<Uint8Array>,
 ) {
   const previews = yield* AttachmentPreview.AttachmentPreview;
   return yield* previews.previewAttachment({
     threadId,
     key,
-    original: { revision: "first", read: Effect.succeed(original) },
+    original: { revision: "first", read },
   });
 });
+
+const preview = (key: StoredThreadAttachmentKey, original: Uint8Array) =>
+  previewOf(key, Effect.succeed(original));
 
 const storedKeys = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -312,11 +315,13 @@ it.effect("[control:attachments-preview-race] a delete during a decode leaves no
 );
 
 it.effect(
-  "[control:attachments-preview-timeout] a decoder that never returns does not block the next preview",
+  "[control:attachments-preview-timeout] a decoder or a read that never returns does not block the next preview",
   () =>
     Effect.gen(function* () {
       const gate = yield* makeDecoderGate;
-      yield* saveShots(makeShot("stuck-1"), makeShot("stuck-2"), makeShot("next"));
+      const testEnds = yield* Deferred.make<Uint8Array>();
+      const names = ["stuck-1", "stuck-2", "next", "unread-1", "unread-2", "last"];
+      yield* saveShots(...names.map((name) => makeShot(name)));
       yield* Effect.gen(function* () {
         const picture = plainPicture(600, 600, "red");
         const stuck = yield* Effect.forEach(["stuck-1", "stuck-2"], (name) =>
@@ -333,7 +338,27 @@ it.effect(
         ]);
         expect(yield* storedKeys).toEqual([shotKey("next")]);
         expect(yield* preview(shotKey("stuck-1"), picture)).toEqual({ _tag: "NoPreview" });
-      }).pipe(Effect.provide(gate.layer));
+
+        const reads = yield* Queue.unbounded<void>();
+        const stalledRead = Effect.uninterruptible(
+          Effect.andThen(Queue.offer(reads, undefined), Deferred.await(testEnds)),
+        );
+        const unread = yield* Effect.forEach(["unread-1", "unread-2"], (name) =>
+          previewOf(shotKey(name), stalledRead).pipe(Effect.forkChild),
+        );
+        yield* Queue.takeN(reads, 2);
+        const last = yield* preview(shotKey("last"), picture).pipe(Effect.forkChild);
+        yield* TestClock.adjust("15 seconds");
+        yield* (yield* gate.held).answer("decode");
+        expect(yield* Fiber.join(last)).toMatchObject({ _tag: "Preview" });
+        expect(yield* Effect.forEach(unread, Fiber.join)).toEqual([
+          { _tag: "NoPreview" },
+          { _tag: "NoPreview" },
+        ]);
+      }).pipe(
+        Effect.ensuring(Deferred.succeed(testEnds, new Uint8Array())),
+        Effect.provide(gate.layer),
+      );
     }).pipe(Effect.provide(layerStores)),
 );
 

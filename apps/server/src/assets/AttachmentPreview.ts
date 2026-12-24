@@ -30,7 +30,7 @@ import type * as Statement from "effect/sql/Statement";
 
 const MAX_DECODER_PROCESSES = 2;
 const DECODER_IDLE_TIME = "20 seconds";
-const DECODE_TIME_LIMIT = "15 seconds";
+const PREVIEW_TIME_LIMIT = "15 seconds";
 const MAX_REMEMBERED_REFUSALS = 1024;
 
 const RefusalReason = Schema.Literals(["unsupported", "too-large", "undecodable", "no-decoder"]);
@@ -205,10 +205,6 @@ const makeDecoder = Effect.gen(function* () {
       Effect.catchTags({
         SchemaError: (cause) => Effect.fail(new PreviewProcessError({ cause })),
       }),
-      Effect.timeoutOrElse({
-        duration: DECODE_TIME_LIMIT,
-        orElse: () => Effect.fail(new PreviewRefusedError({ reason: "timeout" })),
-      }),
     );
     if (reply._tag === "Refused") {
       return yield* new PreviewRefusedError({ reason: reply.reason });
@@ -345,12 +341,20 @@ const make = Effect.gen(function* () {
   ) {
     const preview = yield* Pool.use(decoders, (decode) =>
       Effect.gen(function* () {
-        const original = yield* read;
+        const reading = yield* Effect.forkDetach(read);
+        const original = yield* Fiber.join(reading).pipe(
+          Effect.onInterrupt(() => Effect.forkDetach(Fiber.interrupt(reading))),
+        );
         if (original === null) return null;
         return yield* decode(original).pipe(
           Effect.onError(() => Pool.invalidate(decoders, decode)),
         );
-      }),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: PREVIEW_TIME_LIMIT,
+          orElse: () => Effect.fail(new PreviewRefusedError({ reason: "timeout" })),
+        }),
+      ),
     );
     if (preview === null) return { _tag: "NotFound" as const };
     const isSaved = yield* save(held, key, revision, preview).pipe(storeError("save", threadId));
