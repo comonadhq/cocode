@@ -168,7 +168,9 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import type * as SqlClient from "effect/sql/SqlClient";
 
+import { OrchestratorAttachmentInUseError, removeAttachments } from "./attachmentRemoval.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
@@ -444,6 +446,7 @@ export class OrchestratorSteerBlockedByQuestionError extends Schema.TaggedError<
 }
 
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
+const isAttachmentInUseError = Schema.is(OrchestratorAttachmentInUseError);
 
 /** The ceiling refusal under however many dispatch errors wrapped it on the way out. */
 function runtimePolicyCeilingCause(error: unknown) {
@@ -511,6 +514,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
   OrchestratorSteerBlockedByQuestionError,
+  OrchestratorAttachmentInUseError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -2030,6 +2034,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
+  const attachmentRecords = yield* Effect.context<
+    IdAllocator.IdAllocatorV2 | ProjectionStoreV2 | SqlClient.SqlClient
+  >();
   const nextTurnItemOrdinal = (
     projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
       Partial<Pick<OrchestrationV2ThreadProjection, "turnItems">>,
@@ -19961,11 +19968,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchQueuedRunEdit(command, events, effects);
         break;
       case "thread.attachments.remove":
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The removal is not built yet.",
-        });
+        return yield* removeAttachments(command).pipe(
+          Effect.provide(attachmentRecords),
+          Effect.mapError((cause) =>
+            isAttachmentInUseError(cause)
+              ? cause
+              : new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
         break;
@@ -20223,6 +20233,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          command.type === "thread.attachments.remove" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -20236,6 +20247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes or an open question the user can change; a recorded rejection
           // would block the retry.
           if (
+            command.type === "thread.attachments.remove" ||
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
             cause._tag === "OrchestratorSteerBlockedByQuestionError"
@@ -21862,6 +21874,7 @@ export const layer: Layer.Layer<
   | ProjectionStoreV2
   | RuntimePolicyV2
   | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(

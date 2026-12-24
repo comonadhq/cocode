@@ -8,7 +8,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@cocode/contracts/baseSchemas";
-import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import type { ChatAttachment, StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import type {
   OrchestrationV2Command,
@@ -404,6 +404,19 @@ export const Thread = {
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       };
     }),
+  }),
+
+  removeAttachment: (threadId: ThreadId, key: StoredThreadAttachmentKey): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.attachments.remove",
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.attachments.remove",
+        commandId: ctx.nextCommandId("remove-attachment"),
+        threadId: tid,
+        keys: [key],
+      }),
   }),
 
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({

@@ -5025,6 +5025,7 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
     commandType: Schema.String,
     message: Schema.String,
     detail: Schema.optional(Schema.String),
+    attachmentsInUse: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}

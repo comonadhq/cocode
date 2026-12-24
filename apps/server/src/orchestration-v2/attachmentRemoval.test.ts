@@ -1,0 +1,646 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  CommandId,
+  MessageId,
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@cocode/contracts/baseSchemas";
+import type {
+  ChatImageAttachment,
+  StoredThreadAttachmentKey,
+} from "@cocode/contracts/chatAttachment";
+import { ComposerContextId } from "@cocode/contracts/composerContext";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@cocode/contracts/orchestrationV2";
+import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
+import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  makeDynamicToolItem,
+  makeMessage,
+  makeNode,
+  makeRun,
+  makeThread,
+  makeTurnItem,
+  messageUpdatedEvent,
+  nodeUpdatedEvent,
+  runEvent,
+  TEST_PROVIDER_DRIVER,
+  TEST_PROVIDER_INSTANCE_ID,
+  threadCreatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ResourceCleanupService from "./ResourceCleanupService.ts";
+
+const adapter = {
+  instanceId: TEST_PROVIDER_INSTANCE_ID,
+  driver: TEST_PROVIDER_DRIVER,
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("A removal starts no provider"),
+} satisfies ProviderAdapter.ProviderAdapter["Service"];
+
+const layerFileCleanup = Layer.effect(
+  ResourceCleanupService.ResourceCleanupService,
+  Effect.gen(function* () {
+    return {
+      ...(yield* ResourceCleanupService.ResourceCleanupService),
+      cleanupAttachments: yield* ResourceCleanupService.makeAttachmentCleanup,
+    };
+  }),
+);
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerTest = Layer.mergeAll(
+  layerDatabase,
+  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "attachment-removal" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
+  ).pipe(Layer.provide(layerFileCleanup)),
+).pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "cocode-attachment-removal-" }),
+  ),
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const start = DateTime.makeUnsafe(0);
+const decodeCommand = Schema.decodeUnknownOption(ThreadAttachmentsRemoveCommand);
+
+const picture = (threadId: ThreadId, digit: number): ChatImageAttachment => ({
+  type: "image",
+  id: `${threadId}-00000000-0000-4000-8000-00000000000${digit}`,
+  name: `picture-${digit}.png`,
+  mimeType: "image/png",
+  sizeBytes: 5,
+});
+const keyOf = (file: ChatImageAttachment) => `attachment:${file.id}` as const;
+
+const userTurn = (input: {
+  readonly run: OrchestrationV2Run;
+  readonly files: ReadonlyArray<ChatImageAttachment>;
+  readonly text?: string;
+}): ReadonlyArray<OrchestrationV2DomainEvent> => {
+  const { run, files, text = "See the files." } = input;
+  const message = makeMessage(run.threadId, run.userMessageId, start, {
+    role: "user",
+    runId: run.id,
+    text,
+    attachments: [...files],
+  });
+  return [
+    runEvent(`event:${run.id}:${run.status}`, "run.created", run),
+    messageUpdatedEvent(`event:${message.id}`, message),
+    turnItemUpdatedEvent(
+      `event:${message.id}:item`,
+      makeTurnItem(run.threadId, TurnItemId.make(`item:${message.id}`), start, {
+        type: "user_message",
+        runId: run.id,
+        createdBy: "user",
+        creationSource: "web",
+        messageId: message.id,
+        inputIntent: "turn_start",
+        text,
+        attachments: message.attachments,
+      }),
+    ),
+  ];
+};
+
+const openThread = Effect.fn("test.openThread")(function* (
+  threadId: ThreadId,
+  ...events: ReadonlyArray<OrchestrationV2DomainEvent>
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const write = (...next: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+    eventSink.write({ events: next });
+  yield* write(threadCreatedEvent(`event:${threadId}`, makeThread(threadId, start)), ...events);
+  const pathOf = (file: ChatImageAttachment) => path.join(attachmentsDir, `${file.id}.png`);
+  return {
+    write,
+    pathOf,
+    store: (file: ChatImageAttachment) => fileSystem.writeFileString(pathOf(file), "bytes"),
+    isStored: (file: ChatImageAttachment) => fileSystem.exists(pathOf(file)),
+    projection: orchestrator.getThreadProjection(threadId),
+    cleanUp: worker.drain(),
+    remove: (
+      commandId: string,
+      ...keys: readonly [StoredThreadAttachmentKey, ...StoredThreadAttachmentKey[]]
+    ) =>
+      orchestrator.dispatch({
+        type: "thread.attachments.remove",
+        commandId: CommandId.make(`${threadId}:${commandId}`),
+        threadId,
+        keys,
+      }),
+  };
+});
+
+const outcomeOf = <A, E extends { readonly _tag: string }, R>(removal: Effect.Effect<A, E, R>) =>
+  removal.pipe(Effect.match({ onSuccess: () => "removed", onFailure: ({ _tag }) => _tag }));
+
+const IN_USE_TEXT = "An agent is using this now. Try again when it finishes.";
+
+it.layer(layerTest)("thread.attachments.remove", (it) => {
+  it.effect(
+    "a file leaves the message and the answer first, and the disk after the commit [control:attachments-file-after-record]",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("shared-file");
+        const [gone, kept] = [picture(threadId, 1), picture(threadId, 2)];
+        const run = makeRun(threadId, RunId.make("shared-file:run"), start);
+        const [prompt, ...rest] = userTurn({ run, files: [gone, kept] });
+        const next = makeRun(threadId, RunId.make("shared-file:next"), start, {
+          ordinal: 2,
+          status: "starting",
+        });
+        const answerId = TurnItemId.make("shared-file:answer");
+        const requestId = RuntimeRequestId.make("shared-file:request");
+        const thread = yield* openThread(
+          threadId,
+          requirePresent(prompt),
+          ...rest.map((event) =>
+            event.type === "message.updated"
+              ? {
+                  ...event,
+                  payload: {
+                    ...event.payload,
+                    context: {
+                      version: 1 as const,
+                      records: [gone, kept].map((file) => ({
+                        version: 1 as const,
+                        kind: "image" as const,
+                        contextId: ComposerContextId.make(`context-${file.id}`),
+                        label: file.name,
+                        attachmentId: file.id,
+                        name: file.name,
+                        mimeType: file.mimeType,
+                        sizeBytes: file.sizeBytes,
+                      })),
+                    },
+                  },
+                }
+              : event,
+          ),
+          turnItemUpdatedEvent(
+            `event:${answerId}`,
+            makeTurnItem(threadId, answerId, start, {
+              type: "user_input_request",
+              runId: run.id,
+              requestId,
+              questions: [],
+              questionAnswer: {
+                requestId,
+                answers: {},
+                attachmentsByQuestionId: { first: [gone], second: [kept] },
+              },
+            }),
+          ),
+          runEvent("event:shared-file:next", "run.created", next),
+        );
+        yield* Effect.forEach([gone, kept], thread.store);
+        yield* sql`
+          INSERT INTO thread_attachment_previews (
+            record_id, entry_key, mime_type, width, height, created_at, bytes
+          ) VALUES (
+            ${run.userMessageId}, ${keyOf(gone)}, 'image/jpeg', 2, 1,
+            ${DateTime.formatIso(start)}, ${new Uint8Array([1])}
+          )
+        `;
+        const before = yield* thread.projection;
+        yield* TestClock.adjust("1 minute");
+
+        const refusal = yield* thread.remove("while a run starts", keyOf(gone)).pipe(Effect.flip);
+        assert.deepEqual(
+          { tag: refusal._tag, message: refusal.message, keys: "keys" in refusal && refusal.keys },
+          { tag: "OrchestratorAttachmentInUseError", message: IN_USE_TEXT, keys: [keyOf(gone)] },
+        );
+        yield* thread.cleanUp;
+        assert.deepEqual(yield* thread.projection, before);
+        assert.isTrue(yield* thread.isStored(gone));
+
+        yield* thread.write(
+          runEvent("event:shared-file:ended", "run.updated", {
+            ...next,
+            status: "completed",
+            startedAt: start,
+            completedAt: start,
+          }),
+        );
+        const settled = yield* thread.projection;
+        const { storedEvents } = yield* thread.remove("after it", keyOf(gone));
+        const now = yield* DateTime.now;
+        const removedAttachments = [{ key: keyOf(gone), kind: "image" }];
+        const after = yield* thread.projection;
+        assert.isTrue(yield* thread.isStored(gone));
+        assert.deepEqual(
+          storedEvents.map(({ event }) => [event.type, event.cleanup, event.runId]),
+          [
+            ["message.updated", true, run.id],
+            ["turn-item.updated", true, run.id],
+            ["turn-item.updated", true, run.id],
+          ],
+        );
+        assert.deepEqual(after.thread, settled.thread);
+        assert.deepEqual(
+          after.messages,
+          settled.messages.map((message) => ({
+            ...message,
+            attachments: [kept],
+            removedAttachments,
+            ...(message.context === undefined
+              ? {}
+              : {
+                  context: {
+                    ...message.context,
+                    records: message.context.records.filter((record) => record.label === kept.name),
+                  },
+                }),
+          })),
+        );
+        assert.deepEqual(
+          after.turnItems,
+          settled.turnItems.map((item): OrchestrationV2TurnItem =>
+            item.type === "user_message"
+              ? { ...item, attachments: [kept], removedAttachments, updatedAt: now }
+              : item.type === "user_input_request"
+                ? {
+                    ...item,
+                    questionAnswer: {
+                      requestId,
+                      answers: {},
+                      attachmentsByQuestionId: { first: [], second: [kept] },
+                    },
+                    removedAttachments,
+                    updatedAt: now,
+                  }
+                : item,
+          ),
+        );
+        assert.deepEqual(yield* sql`SELECT record_id FROM thread_attachment_previews`, []);
+
+        yield* thread.cleanUp;
+        assert.deepEqual(yield* Effect.forEach([gone, kept], thread.isStored), [false, true]);
+      }),
+  );
+
+  it.effect.each([
+    { owner: "preparing", other: "absent", result: "refused" },
+    { owner: "starting", other: "absent", result: "refused" },
+    { owner: "running", other: "absent", result: "refused" },
+    { owner: "waiting", other: "absent", result: "refused" },
+    { owner: "queued", other: "absent", result: "done" },
+    { owner: "queued", other: "running", result: "done" },
+    { owner: "failed", other: "preparing", result: "refused" },
+    { owner: "failed", other: "starting", result: "refused" },
+    { owner: "failed", other: "running", result: "done" },
+    { owner: "rolled_back", other: "waiting", result: "done" },
+  ] as const)(
+    "with the file's run $owner and the other run $other, a removal is $result",
+    ({ owner, other, result }) =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(`in-use-${owner}-${other}`.replace("_", "-"));
+        const file = picture(threadId, 1);
+        const run = makeRun(threadId, RunId.make(`${threadId}:owner`), start, { status: owner });
+        const thread = yield* openThread(
+          threadId,
+          ...userTurn({ run, files: [file] }),
+          ...(other === "absent"
+            ? []
+            : [
+                runEvent(
+                  `event:${threadId}:other`,
+                  "run.created",
+                  makeRun(threadId, RunId.make(`${threadId}:other`), start, {
+                    ordinal: 2,
+                    status: other,
+                  }),
+                ),
+              ]),
+        );
+        assert.equal(
+          yield* outcomeOf(thread.remove("first", keyOf(file))),
+          result === "refused" ? "OrchestratorAttachmentInUseError" : "removed",
+        );
+        assert.deepEqual(
+          (yield* thread.projection).messages.map((message) => message.attachments),
+          [result === "refused" ? [file] : []],
+        );
+      }),
+  );
+
+  it.effect("the same command passes after the turn that has no run ends", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("native-subagent");
+      const item = makeDynamicToolItem(threadId, TurnItemId.make("native-subagent:shot"), start, {
+        toolName: "mcp__device_screenshot",
+        output: { content: [{ type: "image", mimeType: "image/png", data: "AAAA" }] },
+      });
+      const turn = makeNode(threadId, NodeId.make("native-subagent:turn"), start, {
+        kind: "root_turn",
+      });
+      const thread = yield* openThread(
+        threadId,
+        turnItemUpdatedEvent("event:native-subagent:shot", item),
+        nodeUpdatedEvent("event:native-subagent:turn", turn),
+      );
+      const remove = thread.remove("shot", `tool-image:0:${item.id}`);
+      assert.equal(yield* outcomeOf(remove), "OrchestratorAttachmentInUseError");
+      yield* thread.write(
+        nodeUpdatedEvent("event:native-subagent:ended", {
+          ...turn,
+          status: "completed",
+          completedAt: start,
+        }),
+      );
+      assert.equal(yield* outcomeOf(remove), "removed");
+      const [stored] = (yield* thread.projection).turnItems;
+      assert.deepEqual(stored?.type === "dynamic_tool" ? stored.output : undefined, {
+        content: [{ type: "image", mimeType: "image/png" }],
+      });
+    }),
+  );
+
+  it.effect.each([
+    { text: "/logout", result: "refused" },
+    { text: " ", result: "refused" },
+    { text: "Read /logout", result: "done" },
+  ])("for the last file of the queued message '$text', a removal is $result", ({ text, result }) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`queued-${text.length}`);
+      const [first, last] = [picture(threadId, 1), picture(threadId, 2)];
+      const run = makeRun(threadId, RunId.make(`${threadId}:run`), start, { status: "queued" });
+      const thread = yield* openThread(threadId, ...userTurn({ run, files: [first, last], text }));
+      yield* thread.remove("first", keyOf(first));
+      assert.equal(
+        yield* outcomeOf(thread.remove("last", keyOf(last))),
+        result === "refused" ? "OrchestratorAttachmentInUseError" : "removed",
+      );
+      assert.deepEqual(
+        (yield* thread.projection).messages.map((message) => message.attachments),
+        [result === "refused" ? [last] : []],
+      );
+    }),
+  );
+
+  it.effect(
+    "a retry and an unknown key change nothing more [control:attachments-remove-retry]",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = ThreadId.make("retried");
+        const file = picture(threadId, 1);
+        const run = makeRun(threadId, RunId.make("retried:run"), start);
+        const thread = yield* openThread(threadId, ...userTurn({ run, files: [file] }));
+        const first = yield* thread.remove("one", keyOf(file));
+        const after = yield* thread.projection;
+        yield* TestClock.adjust("1 minute");
+
+        assert.deepEqual(yield* thread.remove("one", keyOf(file)), { ...first, replayed: true });
+        const again = yield* thread.remove(
+          "two",
+          keyOf(file),
+          keyOf(picture(threadId, 2)),
+          "tool-image:0:unknown",
+          "saved-screenshot:unknown",
+        );
+        assert.deepEqual(again.storedEvents, []);
+        assert.deepEqual(yield* thread.projection, after);
+        const queued = yield* Effect.forEach(["one", "two"], (commandId) =>
+          outbox.listByCommandId(CommandId.make(`${threadId}:${commandId}`)),
+        );
+        assert.deepEqual(
+          queued.map((effects) => effects.map(({ request }) => request)),
+          [[{ type: "attachment.cleanup", attachmentIds: [file.id], skipReferenced: true }], []],
+        );
+      }),
+  );
+
+  it.effect(
+    "a removal deletes only the files that CoCode stored for the thread [control:attachments-disk-untouched]",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const threadId = ThreadId.make("own-files");
+        const [own, foreign] = [
+          picture(threadId, 1),
+          picture(ThreadId.make("files-of-another-thread"), 1),
+        ];
+        const run = makeRun(threadId, RunId.make("own-files:run"), start);
+        const userDisk = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-user-disk-" });
+        const screenshot = "browser-screenshot-orders-1-abcdef12.png";
+        const opened = path.join(userDisk, "opened.png");
+        const shown = path.join(userDisk, "shown.png");
+        const outside = path.join(userDisk, "browser-artifacts", screenshot);
+        const saved = path.join(config.browserArtifactsDir, screenshot);
+        const neighbor = path.join(config.browserArtifactsDir, "browser-screenshot-other-2.png");
+        for (const directory of [path.dirname(outside), config.browserArtifactsDir]) {
+          yield* fileSystem.makeDirectory(directory, { recursive: true });
+        }
+        const image = { type: "image", mimeType: "image/png", data: "AAAA" };
+        const tool = (name: string, fields: Parameters<typeof makeDynamicToolItem>[3]) =>
+          makeDynamicToolItem(threadId, TurnItemId.make(`own-files:${name}`), start, {
+            runId: run.id,
+            ...fields,
+          });
+        const openedItem = tool("opened", {
+          toolName: "Read",
+          viewedImagePath: opened,
+          output: { content: [image] },
+        });
+        const savedItem = tool("saved", {
+          toolName: "mcp__cocode__preview_snapshot",
+          output: { screenshotPath: outside, title: "Orders" },
+        });
+        const thread = yield* openThread(
+          threadId,
+          ...userTurn({ run, files: [own, foreign] }),
+          messageUpdatedEvent(
+            "event:own-files:reply",
+            makeMessage(threadId, MessageId.make("own-files:reply"), start, {
+              runId: run.id,
+              text: `![shown](${shown})`,
+              mediaSizes: { [shown]: { width: 1, height: 1 } },
+            }),
+          ),
+          turnItemUpdatedEvent("event:own-files:opened", openedItem),
+          turnItemUpdatedEvent("event:own-files:saved", savedItem),
+        );
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("own-files:archive"),
+          threadId,
+        });
+        yield* Effect.forEach([own, foreign], thread.store);
+        const files = [
+          thread.pathOf(own),
+          saved,
+          thread.pathOf(foreign),
+          opened,
+          shown,
+          outside,
+          neighbor,
+        ];
+        yield* Effect.forEach(files.slice(1), (file) => fileSystem.writeFileString(file, "bytes"));
+
+        yield* thread.remove(
+          "all",
+          keyOf(own),
+          keyOf(foreign),
+          `tool-image:0:${openedItem.id}`,
+          `saved-screenshot:${savedItem.id}`,
+        );
+        yield* thread.cleanUp;
+
+        assert.deepEqual(yield* Effect.forEach(files, fileSystem.exists), [
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+        ]);
+        const { messages, turnItems } = yield* thread.projection;
+        assert.deepEqual(
+          messages.map(({ attachments, mediaSizes }) => ({ attachments, mediaSizes })),
+          [
+            { attachments: [], mediaSizes: undefined },
+            { attachments: [], mediaSizes: { [shown]: { width: 1, height: 1 } } },
+          ],
+        );
+        assert.deepEqual(
+          turnItems.flatMap((item) =>
+            item.type === "dynamic_tool" ? [[item.output, item.viewedImagePath]] : [],
+          ),
+          [
+            [{ content: [{ type: "image", mimeType: "image/png" }] }, undefined],
+            [{ title: "Orders" }, undefined],
+          ],
+        );
+        assert.isTrue(
+          Option.isNone(
+            decodeCommand({
+              type: "thread.attachments.remove",
+              commandId: "shown",
+              threadId,
+              keys: [`shown-image:0123456789abcdef:own-files:reply`],
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect.each(["live", "deleted"] as const)(
+    "a file also leaves the fork that shows it from a %s thread",
+    (source) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make(`forked-${source}`);
+        const forkId = ThreadId.make(`fork-of-${source}`);
+        const file = picture(threadId, 1);
+        const run = makeRun(threadId, RunId.make(`${threadId}:run`), start);
+        const thread = yield* openThread(threadId, ...userTurn({ run, files: [file] }));
+        yield* thread.store(file);
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make(`${threadId}:fork`),
+          sourceThreadId: threadId,
+          targetThreadId: forkId,
+          sourcePoint: { type: "run", runId: run.id },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        if (source === "deleted") {
+          yield* orchestrator.dispatch({
+            type: "thread.delete",
+            commandId: CommandId.make(`${threadId}:delete`),
+            threadId,
+          });
+        }
+        yield* thread.cleanUp;
+        const shownByFork = Effect.map(orchestrator.getThreadProjection(forkId), (fork) =>
+          fork.visibleTurnItems.flatMap(({ item }) =>
+            item.type === "user_message" ? [item.attachments] : [],
+          ),
+        );
+        assert.deepEqual(yield* shownByFork, [[file]]);
+        assert.isTrue(yield* thread.isStored(file));
+
+        yield* thread.remove("shown by the fork", keyOf(file));
+        yield* thread.cleanUp;
+        assert.deepEqual(yield* shownByFork, [[]]);
+        assert.isFalse(yield* thread.isStored(file));
+        assert.equal((yield* thread.projection).thread.deletedAt !== null, source === "deleted");
+      }),
+  );
+
+  it.effect(
+    "a cleanup that failed five times runs again after a server start [control:attachments-cleanup-retry]",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const threadId = ThreadId.make("stuck");
+        const file = picture(threadId, 1);
+        const run = makeRun(threadId, RunId.make("stuck:run"), start);
+        const thread = yield* openThread(threadId, ...userTurn({ run, files: [file] }));
+        const blocker = `${thread.pathOf(file)}/blocker`;
+        yield* fileSystem.makeDirectory(blocker, { recursive: true });
+        yield* thread.remove("stuck", keyOf(file));
+        const effectId = `effect:${threadId}:stuck:attachment.cleanup`;
+        const state = Effect.map(outbox.get(effectId), (effect) =>
+          Option.map(effect, ({ status, attemptCount }) => [status, attemptCount]),
+        );
+        for (let attempt = 1; attempt <= 5; attempt += 1) {
+          yield* thread.cleanUp;
+          yield* TestClock.adjust("30 seconds");
+        }
+        assert.deepEqual(yield* state, Option.some(["failed", 5]));
+
+        yield* fileSystem.remove(thread.pathOf(file), { recursive: true });
+        yield* thread.store(file);
+        yield* outbox.reconcileAfterProcessLoss;
+        yield* thread.cleanUp;
+        assert.isFalse(yield* thread.isStored(file));
+        assert.deepEqual(yield* state, Option.some(["succeeded", 6]));
+      }),
+  );
+});

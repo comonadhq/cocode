@@ -1,0 +1,187 @@
+import {
+  CommandId,
+  ThreadId,
+  type MessageId,
+  type TurnItemId,
+} from "@cocode/contracts/baseSchemas";
+import { StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import {
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+} from "@cocode/contracts/orchestrationV2";
+import type { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachments";
+import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
+import { isSlashCommand } from "@cocode/shared/composerTrigger";
+import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import {
+  type AttachmentRecord,
+  attachmentsOf,
+  savedScreenshotOf,
+  withoutAttachments,
+} from "@cocode/shared/threadAttachments";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { isThreadAttachmentId } from "../attachmentStore.ts";
+import { isActiveRun } from "./CommandPolicy.ts";
+import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import { ProjectionStoreV2 } from "./ProjectionStore.ts";
+import { worksWithoutRun } from "./StepRetention.ts";
+
+export class OrchestratorAttachmentInUseError extends Schema.TaggedError<OrchestratorAttachmentInUseError>()(
+  "OrchestratorAttachmentInUseError",
+  { commandId: CommandId, threadId: ThreadId, keys: Schema.Array(StoredThreadAttachmentKey) },
+) {
+  override get message(): string {
+    return "An agent is using this now. Try again when it finishes.";
+  }
+}
+
+type Keys = ReadonlySet<StoredThreadAttachmentKey>;
+
+const FILE_KEY = /^attachment:(.+)$/s;
+const ITEM_KEY = /^(?:tool-image:\d+|saved-screenshot):(.+)$/s;
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const idsIn = (keys: Keys, pattern: RegExp) =>
+  [...keys].flatMap((key) => pattern.exec(key)?.[1] ?? []);
+
+const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
+  threadId: ThreadId,
+  keys: Keys,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const projections = yield* ProjectionStoreV2;
+  const namesFile = sql`attachment_count > 0 AND EXISTS (
+    SELECT 1 FROM json_each(${encodeIds(idsIn(keys, FILE_KEY))}) AS file
+    WHERE instr(payload_json, file.value) > 0
+  )`;
+  const messageRows = yield* sql<{ readonly message_id: MessageId }>`
+    SELECT message_id FROM orchestration_v2_projection_messages
+      INDEXED BY orchestration_v2_projection_messages_attachment_idx
+    WHERE thread_id = ${threadId} AND ${namesFile}
+    ORDER BY created_at, message_id
+  `.pipe(NodeSqliteClient.readOnly);
+  const messageIds = messageRows.map((row) => row.message_id);
+  const itemRows = yield* sql<{ readonly turn_item_id: TurnItemId }>`
+    SELECT value AS turn_item_id FROM json_each(${encodeIds(idsIn(keys, ITEM_KEY))})
+    UNION
+    SELECT turn_item_id FROM orchestration_v2_projection_turn_items
+      INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
+    WHERE thread_id = ${threadId} AND ${namesFile}
+    UNION
+    SELECT turn_item_id FROM orchestration_v2_projection_turn_items
+      INDEXED BY orchestration_v2_projection_turn_items_message_ordinal_idx
+    WHERE thread_id = ${threadId}
+      AND type IN ('user_message', 'assistant_message') AND json_valid(payload_json)
+      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.messageId') END
+        IN (SELECT value FROM json_each(${encodeIds(messageIds)}))
+    ORDER BY turn_item_id
+  `.pipe(NodeSqliteClient.readOnly);
+  const messages = yield* projections.getMessagesById(threadId, messageIds);
+  const items = yield* Effect.forEach(itemRows, ({ turn_item_id: itemId }) =>
+    projections.getTurnItem({ threadId, itemId }),
+  );
+  return [...messages.values(), ...items].filter((record) => record !== null);
+});
+
+const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: ThreadId) {
+  const sql = yield* SqlClient.SqlClient;
+  const projections = yield* ProjectionStoreV2;
+  const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+    runStatuses: ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  });
+  const [runless] = yield* sql<{ readonly works: number }>`
+    SELECT ${worksWithoutRun(sql, sql`${threadId}`)} AS works
+  `.pipe(NodeSqliteClient.readOnly);
+  return { runs, worksWithoutRun: runless?.works === 1 };
+});
+
+const becomesAnotherPrompt = (record: AttachmentRecord, keys: Keys) => {
+  const rest = withoutAttachments(record, keys);
+  return (
+    "role" in rest &&
+    rest.attachments.length === 0 &&
+    (rest.text.trim() === "" || isSlashCommand(rest))
+  );
+};
+
+const isInUse = (
+  record: AttachmentRecord,
+  keys: Keys,
+  work: { readonly runs: ReadonlyArray<OrchestrationV2Run>; readonly worksWithoutRun: boolean },
+) => {
+  if (work.runs.some(({ status }) => status === "preparing" || status === "starting")) return true;
+  if (record.runId === null) return work.worksWithoutRun;
+  const run = work.runs.find(({ id }) => id === record.runId);
+  return run !== undefined && (isActiveRun(run) || becomesAnotherPrompt(record, keys));
+};
+
+export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments")(function* (
+  command: ThreadAttachmentsRemoveCommand,
+) {
+  const { commandId, threadId } = command;
+  const events: Array<OrchestrationV2DomainEvent> = [];
+  const effects: Array<PendingOrchestrationEffectV2> = [];
+  const requested = new Set(command.keys);
+  const heldKeys = (record: AttachmentRecord) =>
+    attachmentsOf(record).flatMap(({ key }) => (requested.has(key) ? [key] : []));
+  const records = (yield* readRecords(threadId, requested)).filter(
+    (record) => heldKeys(record).length > 0,
+  );
+  if (records.length === 0) return { events, effects };
+
+  const work = yield* readWork(threadId);
+  const keysInUse = new Set(
+    records.filter((record) => isInUse(record, requested, work)).flatMap(heldKeys),
+  );
+  if (keysInUse.size > 0) {
+    return yield* new OrchestratorAttachmentInUseError({
+      commandId,
+      threadId,
+      keys: [...keysInUse],
+    });
+  }
+
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const now = yield* DateTime.now;
+  for (const record of records) {
+    const rest = withoutAttachments(record, requested);
+    const base = {
+      id: yield* idAllocator.allocate.event({ threadId, commandId }),
+      threadId,
+      ...(record.runId === null ? {} : { runId: record.runId }),
+      ...(record.nodeId === null ? {} : { nodeId: record.nodeId }),
+      cleanup: true as const,
+      occurredAt: now,
+    };
+    events.push(
+      "role" in rest
+        ? { ...base, type: "message.updated", payload: rest }
+        : { ...base, type: "turn-item.updated", payload: { ...rest, updatedAt: now } },
+    );
+  }
+
+  const attachmentIds = idsIn(new Set(records.flatMap(heldKeys)), FILE_KEY).filter((id) =>
+    isThreadAttachmentId(threadId, id),
+  );
+  const browserScreenshots = records.flatMap(
+    (record) => savedScreenshotOf(record, requested)?.split(/[\\/]/).at(-1) ?? [],
+  );
+  if (attachmentIds.length > 0 || browserScreenshots.length > 0) {
+    effects.push({
+      id: `effect:${commandId}:attachment.cleanup`,
+      commandId,
+      threadId,
+      request: {
+        type: "attachment.cleanup",
+        attachmentIds,
+        ...(browserScreenshots.length === 0 ? {} : { browserScreenshots }),
+        skipReferenced: true,
+      },
+    });
+  }
+  return { events, effects };
+});
