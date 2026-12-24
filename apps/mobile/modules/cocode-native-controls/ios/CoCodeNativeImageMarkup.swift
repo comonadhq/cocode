@@ -25,6 +25,23 @@ struct CoCodeMarkedImage: Equatable {
   }
 }
 
+private final class CoCodeImageMarkupController: QLPreviewController {
+  private let item = CoCodeImageMarkupNavigationItem()
+  override var navigationItem: UINavigationItem { item }
+}
+
+// Quick Look saves when its title menu opens, and that ends the drawing.
+private final class CoCodeImageMarkupNavigationItem: UINavigationItem {
+  override var documentProperties: UIDocumentProperties? {
+    get { nil }
+    set {}
+  }
+  override var titleMenuProvider: (([UIMenuElement]) -> UIMenu?)? {
+    get { nil }
+    set {}
+  }
+}
+
 final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
   private enum Stage {
     case open
@@ -55,7 +72,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   }
 
   func present(from presenter: UIViewController) {
-    let preview = QLPreviewController()
+    let preview = CoCodeImageMarkupController()
     preview.dataSource = self
     preview.delegate = self
     // Presented on its own, Quick Look opens an image with its bars and the Markup button hidden (iOS 27).
@@ -91,8 +108,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
   func previewController(_ controller: QLPreviewController,
                          editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode { .createCopy }
 
-  // Only the first save has each stroke of the screen in its pixels, so it closes Quick Look (iOS 27).
-  // Quick Look saves again when a file that was still empty is written, and can save after its screen closed.
+  // On iOS 27 only the first readable save has every stroke, and it can come after the screen closed.
   func previewController(_ controller: QLPreviewController, didSaveEditedCopyOf previewItem: QLPreviewItem,
                          at modifiedContentsURL: URL) {
     switch stage {
