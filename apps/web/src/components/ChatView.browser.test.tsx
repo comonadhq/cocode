@@ -2097,16 +2097,16 @@ describe("Attachments panel", () => {
     await expect.element(nothing).toBeVisible();
   });
 
-  it("keeps the active file when a newer one comes, and the select mode that a delete did not end", async () => {
+  it("keeps the active file when a newer one comes, and the select mode after a refused delete", async () => {
     const thread = threadWithHistory("attachments-steady", 1);
     using server = serveAttachments(
       thread,
       ["first", "second"].map((name) => attachment(name, thread.id)),
     );
     await using _app = await openPanel(thread);
-    const deleted = Promise.withResolvers<void>();
-    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    using _deletes = answerDeletes(server, new Set(["attachment:first"]));
     await expect.element(tile("first")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
     await act(() => grid().element().focus());
     server.entries = [attachment("newest", thread.id), ...server.entries];
     const input = { threadId: thread.id, scope: "tree" } as const;
@@ -2118,11 +2118,9 @@ describe("Attachments panel", () => {
     const question = page.getByRole("alertdialog", { name: 'Delete "first"?' });
     await expect.element(question).toBeVisible();
     await userEvent.click(question.getByRole("button", { name: "Delete" }));
-
-    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
-    deleted.resolve();
-    await expect.element(tile("first")).not.toBeInTheDocument();
-    await expect.element(page.getByText("0 selected")).toBeVisible();
+    await expect.element(page.getByText(/^An agent is using this now/)).toBeVisible();
+    await userEvent.click(tile("second"));
+    await expect.element(page.getByText("1 selected")).toBeVisible();
   });
 
   it("adds the selected files to the message, and keeps those that fail selected", async () => {

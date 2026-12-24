@@ -34,6 +34,8 @@ import {
 import { createPortal } from "react-dom";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import { environmentPresentations } from "~/state/presentation";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -133,6 +135,7 @@ interface StubbedAsset {
   url: string;
   failed: boolean;
   goneFromDisk: "before the link" | "after the link" | null;
+  storedCopy: AssetUrlState | null;
   galleryStates: Readonly<Record<string, AssetUrlState>>;
   requested: AssetResource[];
 }
@@ -140,6 +143,7 @@ const stubbedAsset = vi.hoisted((): StubbedAsset => ({
   url: "",
   failed: false,
   goneFromDisk: null,
+  storedCopy: null,
   galleryStates: {},
   requested: [],
 }));
@@ -161,6 +165,9 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
       const resource = args[1];
       if (resource === null) return { _tag: "Loading" };
       stubbedAsset.requested.push(resource);
+      if (resource._tag === "tool-output-image" && stubbedAsset.storedCopy !== null) {
+        return stubbedAsset.storedCopy;
+      }
       const isGone = resource._tag === "media-file" ? stubbedAsset.goneFromDisk : null;
       return stubbedAsset.failed || isGone === "before the link"
         ? { _tag: "Failure" }
@@ -2140,7 +2147,13 @@ describe("MessagesTimeline attachments", () => {
   const dot =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
   function stubAssets(stubs: Partial<StubbedAsset> = {}): Disposable {
-    const none = { url: "", goneFromDisk: null, galleryStates: {}, requested: [] };
+    const none = {
+      url: "",
+      goneFromDisk: null,
+      storedCopy: null,
+      galleryStates: {},
+      requested: [],
+    };
     Object.assign(stubbedAsset, none, { url: dot }, stubs);
     return { [Symbol.dispose]: () => void Object.assign(stubbedAsset, none) };
   }
@@ -2192,6 +2205,37 @@ describe("MessagesTimeline attachments", () => {
           },
         ],
       });
+    },
+  );
+
+  it.each([
+    {
+      answer: "did not find it",
+      reason: "not-found",
+      note: " · The file is no longer on the disk",
+    },
+    { answer: "could not read it", reason: undefined, note: "" },
+  ] as const)(
+    "calls an opened image gone only when the server $answer",
+    async ({ reason, note }) => {
+      setup();
+      using _assets = stubAssets({
+        goneFromDisk: "before the link",
+        storedCopy: { _tag: "Failure", ...(reason ? { reason } : {}) },
+      });
+      using _connected = vi
+        .spyOn(environmentPresentations, "connectionPhaseAtom")
+        .mockReturnValue(Atom.make<EnvironmentConnectionPhase | undefined>("connected"));
+      await using _screen = await renderTimeline(
+        deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [openedImage({ viewedImagePath: "/tmp/shot.png" })],
+          optimisticMessages: [],
+        }),
+        { workspaceRoot: "/repo" },
+      );
+      await expect
+        .element(page.getByText(/^Image unavailable/))
+        .toHaveTextContent(`Image unavailable · shot.png${note}`);
     },
   );
 

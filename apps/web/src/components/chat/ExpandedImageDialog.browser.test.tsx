@@ -3,7 +3,11 @@ import {
   type EnvironmentConnectionPhase,
   PrimaryConnectionTarget,
 } from "@cocode/client-runtime/connection";
-import { AssetAttachmentNotFoundError, type AssetCreateUrlResult } from "@cocode/contracts/assets";
+import {
+  AssetAttachmentNotFoundError,
+  type AssetCreateUrlResult,
+  AssetSigningKeyLoadError,
+} from "@cocode/contracts/assets";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -91,6 +95,13 @@ const signed = (name: string, fields: Partial<AssetCreateUrlResult> = {}) =>
   });
 const refused = AsyncResult.fail<Error, AssetCreateUrlResult>(
   new AssetAttachmentNotFoundError({ resource: { _tag: "attachment", attachmentId: "gone" } }),
+);
+
+const notReadable = AsyncResult.fail<Error, AssetCreateUrlResult>(
+  new AssetSigningKeyLoadError({
+    resource: { _tag: "attachment", attachmentId: "locked" },
+    cause: "broken",
+  }),
 );
 
 interface ConnectedEnvironment {
@@ -866,11 +877,18 @@ describe("ExpandedImageDialog", () => {
 
   it.each([
     { file: "exists", fileRevision: "rev-1", note: "This image could not be loaded.", saves: true },
+    {
+      file: "cannot be read",
+      original: notReadable,
+      fileRevision: "rev-1",
+      note: "This image could not be loaded.",
+      saves: true,
+    },
     { file: "is gone", note: "The file is no longer on the disk", saves: false },
   ])("tells why the original does not show when its file $file", async (row) => {
-    const { fileRevision, note, saves } = row;
+    const { original = signed("broken.png"), fileRevision, note, saves } = row;
     using _environment = connectEnvironment({
-      original: Atom.make<AssetResult>(signed("broken.png")),
+      original: Atom.make<AssetResult>(original),
       preview: Atom.make<AssetResult>(signed("preview.png", fileRevision ? { fileRevision } : {})),
     });
     await using _assets = await serveAssets();
