@@ -121,12 +121,21 @@ export function useAddAttachmentsToChat(input: {
       }),
     ).finally(() => pendingDraftWork.end(draftKey));
     if (result.added.length === 0) invalidatePendingSubmit(draftKey);
-    if (!isOpen()) return result;
     const [added, didNotFit, failed] = [
       result.added.length,
       result.didNotFit.length,
       result.failed.length,
     ];
+    if (!isOpen()) {
+      if (added < entries.length) {
+        toastManager.add({
+          type: "info",
+          title: gt`${{ added }} of ${{ total: entries.length }} added to chat`,
+          description: gt`You left the message before all files were ready.`,
+        });
+      }
+      return result;
+    }
     toastManager.add({
       type: didNotFit + failed > 0 ? "warning" : "success",
       title: [

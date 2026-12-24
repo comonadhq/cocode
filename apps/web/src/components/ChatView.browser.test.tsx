@@ -1755,25 +1755,29 @@ const tile = (name: string) => page.getByRole("option", { name, exact: false });
 
 async function openPanel(
   thread: FakeThread,
-  options: EnvironmentOptions & { readonly width?: number } = {},
+  options: EnvironmentOptions & {
+    readonly width?: number;
+    readonly others?: ReadonlyArray<FakeThread>;
+  } = {},
 ) {
   await page.viewport(options.width ?? 1600, 1000);
   await using stack = new AsyncDisposableStack();
   stack.use(appStyles());
   stack.use(
-    installFakeEnvironment([thread], {
+    installFakeEnvironment([thread, ...(options.others ?? [])], {
       acceptCommands: true,
       ...options,
       capabilities: { threadAttachments: true, ...options.capabilities },
     }),
   );
-  stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
+  const { router } = stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   await act(() => appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID)));
   await act(() =>
     useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "attachments"),
   );
-  return stack.move();
+  const opened = stack.move();
+  return { router, [Symbol.asyncDispose]: () => opened.disposeAsync() };
 }
 
 describe("Attachments panel", () => {
@@ -2203,6 +2207,37 @@ describe("Attachments panel", () => {
     await expect.element(page.getByText("1 added. 2 did not fit in one message.")).toBeVisible();
     await expect.element(page.getByText("2 selected")).toBeVisible();
     expect(draftOf(thread)?.files).toHaveLength(100);
+  });
+
+  it("says how many files are missing when a person leaves the thread during an add", async () => {
+    const [thread, other] = ["attachments-left", "attachments-next"].map((name) =>
+      threadWithHistory(name, 1),
+    );
+    if (!thread || !other) throw new Error("Expected two threads");
+    using _server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    const late = Promise.withResolvers<void>();
+    using _files = answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) =>
+      Effect.promise(() =>
+        resource._tag === "attachment" && resource.attachmentId === "first"
+          ? Promise.resolve()
+          : late.promise,
+      ).pipe(Effect.as({ relativeUrl: "data:text/plain,hello", expiresAt: URL_EXPIRES_AT })),
+    );
+    await using app = await openPanel(thread, { others: [other] });
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await vi.waitFor(() => expect(draftOf(thread)?.files).toHaveLength(1));
+    await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+    await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+    late.resolve();
+
+    await expect.element(page.getByText("1 of 3 added to chat")).toBeVisible();
+    expect(draftOf(thread)?.files).toHaveLength(1);
+    expect(draftOf(other)?.files ?? []).toEqual([]);
   });
 
   it("keeps the files that a person selects while an action runs", async () => {

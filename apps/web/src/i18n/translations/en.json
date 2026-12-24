@@ -3098,6 +3098,8 @@
   "782f53e41d8cb118": "Full access",
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
+  "33fcb8b2f2bcb95f": [["added"], " of ", ["total"], " added to chat"],
+  "beb77dc4e5f937d7": "You left the message before all files were ready.",
   "8729ea379587e65b": [["added"], " added."],
   "d37d6d598db6d645": [["didNotFit"], " did not fit in one message."],
   "e69c4479ce615488": [["failed"], " could not be added."],
