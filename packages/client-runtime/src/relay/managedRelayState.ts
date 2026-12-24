@@ -259,7 +259,7 @@ function requireClerkToken(
   return readSessionClerkToken(session);
 }
 
-function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
+export function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
   readonly message: string;
   readonly i18nMessage?: MarkedText;
   readonly traceId: string | null;
