@@ -15,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import { isPreviewWithoutOriginal } from "@cocode/client-runtime/state/assets";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { cn } from "~/lib/utils";
@@ -277,9 +278,7 @@ function usePicture(item: ExpandedImageItem | undefined) {
         fileExists: false,
       };
     }
-    const isGone =
-      original._tag === "Failure" ||
-      (preview._tag === "Success" && preview.fileRevision === undefined);
+    const isGone = original._tag === "Failure" || isPreviewWithoutOriginal(preview);
     return isGone
       ? { reason: gt`The file is no longer on the disk`, fileExists: false }
       : { reason: gt`This image could not be loaded.`, fileExists: true };

@@ -5,7 +5,7 @@ import {
   scopedThreadKey,
 } from "@cocode/client-runtime/environment";
 import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
-import type { AssetCreateUrlInput } from "@cocode/contracts/assets";
+import type { AssetCreateUrlInput, AssetCreateUrlResult } from "@cocode/contracts/assets";
 import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import {
   type ThreadAttachmentEntry,
@@ -1693,16 +1693,23 @@ function serveAttachments(
   return Object.assign(server, { [Symbol.dispose]: () => answer[Symbol.dispose]() });
 }
 
-function servePictures(gone: ReadonlySet<string> = new Set()): Disposable {
-  return answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) =>
-    resource._tag === "thread-attachment-preview" && gone.has(resource.key)
-      ? Effect.fail(new PictureGone())
-      : Effect.succeed({
-          relativeUrl: resource._tag === "attachment" ? "data:text/plain,hello" : PICTURE,
-          expiresAt: URL_EXPIRES_AT,
-          fileRevision: "1",
-        }),
-  );
+function servePictures(
+  previews: Readonly<Record<string, Pick<AssetCreateUrlResult, "fileRevision"> | "refused">> = {},
+): Disposable {
+  return answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) => {
+    const broken =
+      resource._tag === "thread-attachment-preview" ? previews[resource.key] : undefined;
+    if (broken === "refused") return Effect.fail(new PictureGone());
+    return Effect.succeed(
+      broken === undefined
+        ? {
+            relativeUrl: resource._tag === "attachment" ? "data:text/plain,hello" : PICTURE,
+            expiresAt: URL_EXPIRES_AT,
+            fileRevision: "1",
+          }
+        : { relativeUrl: "data:image/heic;base64,AAAA", expiresAt: URL_EXPIRES_AT, ...broken },
+    );
+  });
 }
 
 function appStyles(): Disposable {
@@ -2020,11 +2027,15 @@ describe("Attachments panel", () => {
     await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
   });
 
-  it("shows an empty thread, a failed read with Retry, and a picture that left the disk", async () => {
+  it("shows an empty thread, a failed read with Retry, and why a picture does not show", async () => {
     const thread = threadWithHistory("attachments-states", 1);
     using server = serveAttachments(thread, []);
     server.fails = true;
-    using _pictures = servePictures(new Set(["tool-image:0:gone.png"]));
+    using _pictures = servePictures({
+      "tool-image:0:refused.png": "refused",
+      "tool-image:0:no-original.png": {},
+      "tool-image:0:photo.heic": { fileRevision: "1" },
+    });
     await using _app = await openPanel(thread);
     await expect.element(page.getByText("Could not load attachments")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
@@ -2035,9 +2046,14 @@ describe("Attachments panel", () => {
       .element(page.getByText("Files you attach and screenshots your agents take show up here."))
       .toBeVisible();
 
-    server.entries = [screenshot("gone.png", thread.id)];
+    server.entries = ["refused.png", "no-original.png", "photo.heic"].map((name) =>
+      screenshot(name, thread.id),
+    );
     await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
-    await expect.element(tile("gone.png")).toMatchTextContent("The file is no longer on the disk");
+    for (const lost of ["refused.png", "no-original.png"]) {
+      await expect.element(tile(lost)).toMatchTextContent("The file is no longer on the disk");
+    }
+    await expect.element(tile("photo.heic")).toMatchTextContent("Image unavailable");
   });
 
   it("keeps the last list without actions when the connection drops", async () => {

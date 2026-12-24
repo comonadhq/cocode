@@ -1,4 +1,7 @@
-import { blockedAssetUrlState } from "@cocode/client-runtime/state/assets";
+import {
+  blockedAssetUrlState,
+  isPreviewWithoutOriginal,
+} from "@cocode/client-runtime/state/assets";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
@@ -64,15 +67,13 @@ function useAttachmentPreview(
     setBroken({ url, mintedAgain: false });
     if (connected) void refresh().then(giveUp, giveUp);
   };
+  const refused = minted._tag === "Failure" && live.waiting !== true;
   return {
     noAccess: blocked?._tag === "Failure" && blocked.reason === "missing-file-access",
-    gone:
-      connected &&
-      blocked === null &&
-      (failed ? broken.mintedAgain : minted._tag === "Failure" && live.waiting !== true),
+    unavailable: connected && blocked === null && (failed ? broken.mintedAgain : refused),
     url: failed ? null : url,
     size: minted._tag === "Success" ? minted.imageDimensions : undefined,
-    originalGone: minted._tag === "Success" && minted.fileRevision === undefined,
+    originalGone: refused || isPreviewWithoutOriginal(minted),
     onError,
   };
 }
@@ -82,6 +83,7 @@ function PicturePreview(props: {
   readonly entry: ThreadAttachmentEntry;
   readonly connected: boolean;
 }) {
+  const gt = useGT();
   const preview = useAttachmentPreview(props.environmentId, props.entry, props.connected);
   const [loadedSize, setLoadedSize] = useState<{ width: number; height: number }>();
   if (preview.noAccess) {
@@ -91,10 +93,10 @@ function PicturePreview(props: {
       </TileNotice>
     );
   }
-  if (preview.gone) {
+  if (preview.unavailable) {
     return (
       <TileNotice icon={<ImageOffIcon aria-hidden className="size-5" />}>
-        <T>The file is no longer on the disk</T>
+        {preview.originalGone ? gt`The file is no longer on the disk` : gt`Image unavailable`}
       </TileNotice>
     );
   }

@@ -86,6 +86,9 @@ export function blockedAssetUrlState(
     : { _tag: "Failure" };
 }
 
+export const isPreviewWithoutOriginal = (preview: AssetUrlState) =>
+  preview._tag === "Success" && preview.fileRevision === undefined;
+
 export function assetUrlStateFromResult(
   result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
   httpBaseUrl: string | null,
