@@ -6,6 +6,7 @@ import { orientationSwapsAxes, readImageHeader } from "@cocode/shared/imageDimen
 import type { PreviewReply } from "./AttachmentPreview.ts";
 
 type Photon = typeof import("@silvia-odwyer/photon-node");
+type PhotonImage = import("@silvia-odwyer/photon-node").PhotonImage;
 
 const LONG_EDGE_PIXELS = 480;
 const JPEG_QUALITY = 72;
@@ -20,6 +21,26 @@ interface Pixels {
   readonly rgba: Uint8Array;
   readonly width: number;
   readonly height: number;
+}
+
+function shrink(photon: Photon, image: PhotonImage, width: number, height: number): Pixels {
+  const small = photon.resize(image, width, height, photon.SamplingFilter.Triangle);
+  const pixels = { rgba: small.get_raw_pixels(), width, height };
+  small.free();
+  return pixels;
+}
+
+function recolorTranslucent(
+  rgba: Uint8Array,
+  colorOf: (channel: number, alpha: number) => number,
+): void {
+  for (let start = 0; start < rgba.length; start += 4) {
+    const alpha = rgba[start + 3] ?? 0;
+    if (alpha === 255) continue;
+    for (let index = start; index < start + 3; index += 1) {
+      rgba[index] = Math.round(colorOf(rgba[index] ?? 0, alpha));
+    }
+  }
 }
 
 function turnUpright({ rgba, width, height }: Pixels, orientation: number): Pixels {
@@ -53,18 +74,23 @@ function makePreview(photon: Photon, source: Uint8Array): PreviewReply {
   const original = photon.PhotonImage.new_from_byteslice(source);
   const [width, height] = [original.get_width(), original.get_height()];
   const scale = Math.min(1, LONG_EDGE_PIXELS / Math.max(width, height));
-  const small = photon.resize(
-    original,
-    Math.max(1, Math.round(width * scale)),
-    Math.max(1, Math.round(height * scale)),
-    photon.SamplingFilter.Triangle,
-  );
-  original.free();
-  const upright = turnUpright(
-    { rgba: small.get_raw_pixels(), width: small.get_width(), height: small.get_height() },
-    header.exifOrientation,
-  );
-  small.free();
+  const smallWidth = Math.max(1, Math.round(width * scale));
+  const smallHeight = Math.max(1, Math.round(height * scale));
+  let small = shrink(photon, original, smallWidth, smallHeight);
+  if (isOpaque(small.rgba)) {
+    original.free();
+  } else {
+    const rgba = original.get_raw_pixels();
+    original.free();
+    recolorTranslucent(rgba, (channel, alpha) => (channel * alpha) / 255);
+    const premultiplied = new photon.PhotonImage(rgba, width, height);
+    small = shrink(photon, premultiplied, smallWidth, smallHeight);
+    premultiplied.free();
+    recolorTranslucent(small.rgba, (channel, alpha) =>
+      alpha === 0 ? 0 : Math.min(255, (channel * 255) / alpha),
+    );
+  }
+  const upright = turnUpright(small, header.exifOrientation);
   const preview = new photon.PhotonImage(upright.rgba, upright.width, upright.height);
   const encoded = isOpaque(upright.rgba)
     ? { mimeType: "image/jpeg" as const, bytes: preview.get_bytes_jpeg(JPEG_QUALITY) }

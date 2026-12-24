@@ -11,6 +11,7 @@ const COLORS = {
   blue: [30, 30, 220, 255],
   white: [255, 255, 255, 255],
   glass: [30, 30, 220, 90],
+  clear: [0, 0, 0, 0],
 } as const;
 type Color = keyof typeof COLORS;
 
@@ -62,4 +63,13 @@ export function pictureColorAt(bytes: Uint8Array, x: number, y: number): string 
   return Object.entries(COLORS)
     .map(([name, color]) => ({ name, distance: distance(color) }))
     .sort((left, right) => left.distance - right.distance)[0]?.name;
+}
+
+export function visibleColors(bytes: Uint8Array): ReadonlyArray<string> {
+  const pixels = photon.PhotonImage.new_from_byteslice(bytes).get_raw_pixels();
+  const colors = new Set<string>();
+  for (let start = 0; start < pixels.length; start += 4) {
+    if (pixels[start + 3] !== 0) colors.add(pixels.subarray(start, start + 3).join());
+  }
+  return [...colors];
 }

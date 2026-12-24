@@ -29,7 +29,13 @@ import {
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
-import { blackOneBitPng, picture, pictureColorAt, plainPicture } from "../../testkit/pictures.ts";
+import {
+  blackOneBitPng,
+  picture,
+  pictureColorAt,
+  plainPicture,
+  visibleColors,
+} from "../../testkit/pictures.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as AttachmentPreview from "./AttachmentPreview.ts";
@@ -237,6 +243,17 @@ it.effect(
       expect(yield* preview("attachment:picture", picture)).toEqual({ _tag: "NotFound" });
       expect(yield* storedKeys).toEqual(keys);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps the color of an edge beside transparent pixels", () =>
+  Effect.gen(function* () {
+    yield* saveShots(makeShot("stripes"));
+    const stripes = picture(960, 480, (x) => (x % 6 < 3 ? "white" : "clear")).get_bytes();
+    const made = yield* preview(shotKey("stripes"), stripes);
+    if (made._tag !== "Preview") return yield* Effect.die("The stripes have a preview.");
+    expect(made.mimeType).toBe("image/webp");
+    expect(visibleColors(made.bytes)).toEqual(["255,255,255"]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 const withOrientation = (jpeg: Uint8Array, orientation: number) => {
