@@ -2,13 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
+import { buildEnvironmentCaptureCommand, extractEnvironmentValues } from "@cocode/shared/shell";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { startApp } from "./start-app.ts";
+import { run } from "./shell.ts";
+import { scenarioMachine, startApp } from "./start-app.ts";
 
 it.live("[control:selected-startup-exit] reports exit before mobile readiness", () =>
   Effect.gen(function* () {
@@ -46,4 +48,28 @@ it.live("[control:selected-startup-exit] reports exit before mobile readiness", 
       ),
     ),
   ),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "[control:r9-scenario-machine] puts fake commands first and keeps the user folder of this machine out",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      for (const accountShell of ["/bin/bash", "/usr/bin/fish"]) {
+        const root = yield* fileSystem.makeTempDirectoryScoped();
+        const { PATH, SHELL = "", ...env } = yield* scenarioMachine(root, accountShell);
+        const inShell = (command: string) =>
+          run(SHELL, ["-ilc", command], { env: { ...env, PATH } });
+        const probe = yield* inShell(buildEnvironmentCaptureCommand(SHELL, ["PATH"]));
+        expect(extractEnvironmentValues(probe.stdout, ["PATH"])).toEqual({ PATH });
+        expect(env.HOME.startsWith(root)).toBe(true);
+        expect((yield* inShell("git config --global user.email")).stdout).toBe(
+          "scenario@example.invalid\n",
+        );
+      }
+      const root = yield* fileSystem.makeTempDirectoryScoped();
+      const { SHELL = "" } = yield* scenarioMachine(root, "/bin/bash");
+      const terminal = yield* run(SHELL, ["-c", 'printf %s "$BASH"']);
+      expect(terminal.stdout).toBe("/bin/bash");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

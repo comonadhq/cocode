@@ -39,6 +39,14 @@ export const holdImageCompression = (browser: Browser) =>
       inFlight: 0,
     };
     window.compressionHold = hold;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (String(url).includes("imageCompression.worker")) {
+          throw new Error("The scenario holds image compression on the main thread.");
+        }
+        super(url, options);
+      }
+    };
     const track = async <T>(work: () => Promise<T>) => {
       hold.inFlight++;
       try {

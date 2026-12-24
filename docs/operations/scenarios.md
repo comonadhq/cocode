@@ -44,6 +44,7 @@ adds one fixture for what e2e cannot know about CoCode:
 - `cocode.thread({ project, title, messages })` starts a thread and plays one replayed turn per
   message before returning, so the thread has real history. `model` picks the recording. It
   returns the thread, which `cocode.open` takes.
+- `cocode.trackProvider(id)` removes a provider that the scenario adds, when the scenario ends.
 - `cocode.open(path)` opens the app, already signed in, at a path. `cocode.open(thread)` opens it on a
   thread.
 
@@ -56,6 +57,12 @@ Write one test per file: a proof runs the file and needs exactly one test in it.
 
 Take an `app.screenshot("label")` where the bug shows. The proof pairs base and head captures by
 label. e2e adds a capture at the point of failure itself.
+
+Press app shortcuts with `ControlOrMeta`, so the scenario runs on Linux and macOS. Keep `Control`
+for keys that a terminal program reads, such as Ctrl+C.
+
+One server runs all scenarios of a run. Restore each server setting and remove each fake command
+that a scenario changes, or a later scenario sees it.
 
 Write only `expect` assertions for the thing the bug breaks. A proof counts a failed assertion as
 the bug. A control that cannot be found, or an app that does not start, counts as a scenario that
@@ -87,6 +94,19 @@ names or prefixes ending in `*`, separated by commas.
 ```sh
 COCODE_SCENARIO_INHERIT_ENV='SHELL,MY_FIXTURE_*' vp run scenarios:prove scripts/scenarios/name.e2e.ts --base main
 ```
+
+### Fake commands and accounts
+
+Put a fake `git`, `glab` or other command in `COCODE_HOME/bin` with `writeFakeCli`. The start script
+gives the server a login shell that reports the scenario's own `PATH`. So a fake command wins over
+the real one on your machine.
+
+The app never uses your accounts. The server gets its own user folder (`HOME`) in the scenario home,
+with only a Git identity in it. So `gh`, `git` and each provider are signed out. A scenario that
+needs a forge must fake its command or its replies.
+
+An ACP v2 agent that a scenario writes must send a `user_message` update for the prompt before it
+reports `idle`. Without it, the server waits for the turn until the scenario times out.
 
 ## Run
 
@@ -213,4 +233,6 @@ result as a pull request comment.
 - Desktop shell behavior (menus, windows, IPC), and Android.
 - Provider-specific behavior. The replay agent speaks generic ACP.
 - State no command can create, such as a run stopped by a usage limit.
+- Load balancing on a busy machine. The app reads the real load, and it skips a machine with 5% or
+  less free memory or with a CPU use of 95% or more.
 - Timing. Replay streaming is simulated, so a scenario cannot show a performance regression.

@@ -123,6 +123,7 @@ export function applyIssueContinuations(
       current?.list === page.list &&
       current.answer !== page.answer &&
       current.rereading === null &&
+      Object.keys(page.depth).length === 0 &&
       !("failure" in result)
     ) {
       // A refresh replaced the first page before "Load more" answered: keep the page under the

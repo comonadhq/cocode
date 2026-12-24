@@ -15,3 +15,7 @@ Shared context delivery, permissions, device approval and managed policy keep th
 Each of the 21 device eval cases is built in its own test under the standard time limit. [criterion:R9-EVAL-DEVICE-CASES]
 
 With Network access off, the server of the macOS desktop app accepts connections only on loopback, also while CoCode Connect is on. `cocode status` then shows the local network as off. [criterion:R9-DESKTOP-NETWORK-OFF]
+
+The server of a scenario runs the fake commands of that scenario before the tools of the machine, and it never uses an account of the machine. [criterion:R9-SCENARIO-MACHINE]
+
+After a refresh reads the loaded Issues pages again, a late page of the old list does not bring the old rows back. [criterion:R9-ISSUES-LATE-PAGE]

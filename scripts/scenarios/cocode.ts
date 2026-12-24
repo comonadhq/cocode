@@ -5,6 +5,7 @@ import { test as base, type Cookie } from "@e2e-dev/web";
 import { ProjectId } from "@cocode/contracts/baseSchemas";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
 import { EnvironmentHttpApi } from "@cocode/contracts/environmentHttp";
+import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { WsRpcGroup } from "@cocode/contracts/rpc";
 import type { ClientSettings } from "@cocode/contracts/settings";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -49,6 +50,7 @@ export interface CoCodeThread {
 
 export interface CoCode extends CoCodeState {
   readonly trackProject: (id: string) => void;
+  readonly trackProvider: (id: ProviderInstanceId) => void;
   readonly open: (
     target?: string | CoCodeThread,
     settings?: Partial<ClientSettings>,
@@ -241,9 +243,23 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
 export const test = base.extend<{ cocode: CoCode }>({
   cocode: async ({ app, browser }, use) => {
     const { state, cleanup, trackProject } = makeState(COCODE_HOME);
+    const providers: Array<ProviderInstanceId> = [];
+    const removeProviders = Effect.gen(function* () {
+      if (providers.length === 0) return;
+      const client = yield* rpcClient(COCODE_HOME, app.baseUrl ?? "");
+      for (const instanceId of providers) {
+        yield* client["server.updateSettings"]({
+          patch: {},
+          providerInstanceMutation: { operation: "remove", instanceId },
+        });
+      }
+    }).pipe(Effect.scoped);
     await use({
       ...state,
       trackProject,
+      trackProvider: (id) => {
+        providers.push(id);
+      },
       open: async (target = "/", settings) => {
         if (settings) {
           await browser.addInitScript(
@@ -259,7 +275,7 @@ export const test = base.extend<{ cocode: CoCode }>({
             : `/${await runPromise(environmentId(baseUrl))}/${target.threadId}`,
         );
       },
-    }).finally(() => runPromise(cleanup));
+    }).finally(() => runPromise(cleanup.pipe(Effect.ensuring(Effect.orDie(removeProviders)))));
   },
 });
 
