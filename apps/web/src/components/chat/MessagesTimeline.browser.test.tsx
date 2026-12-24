@@ -167,13 +167,15 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
         return stubbedAsset.storedCopy;
       }
       const isGone = resource._tag === "media-file" ? stubbedAsset.goneFromDisk : null;
-      return stubbedAsset.failed || isGone === "before the link"
+      return stubbedAsset.failed
         ? { _tag: "Failure" }
-        : isGone === "after the link"
-          ? { _tag: "Success", url: "data:image/png;base64,AAAA" }
-          : stubbedAsset.url
-            ? { _tag: "Success", url: stubbedAsset.url }
-            : actual.useAssetUrlState(...args);
+        : isGone === "before the link"
+          ? { _tag: "Failure", reason: "not-found" }
+          : isGone === "after the link"
+            ? { _tag: "Success", url: "data:image/png;base64,AAAA" }
+            : stubbedAsset.url
+              ? { _tag: "Success", url: stubbedAsset.url }
+              : actual.useAssetUrlState(...args);
     }) as typeof actual.useAssetUrlState,
     useAssetUrls: ((...args: Parameters<typeof actual.useAssetUrls>) =>
       stubbedAsset.url
@@ -2209,17 +2211,29 @@ describe("MessagesTimeline attachments", () => {
 
   it.each([
     {
-      answer: "did not find it",
+      answer: "found neither the file nor a copy",
+      file: "before the link",
       reason: "not-found",
       note: " · The file is no longer on the disk",
     },
-    { answer: "could not read it", reason: undefined, note: "" },
+    {
+      answer: "could not read the copy",
+      file: "before the link",
+      reason: undefined,
+      note: "",
+    },
+    {
+      answer: "found the file, and only its picture is broken",
+      file: "after the link",
+      reason: "not-found",
+      note: "",
+    },
   ] as const)(
-    "calls an opened image gone only when the server $answer",
-    async ({ reason, note }) => {
+    "says why an opened image is missing when the server $answer",
+    async ({ file, reason, note }) => {
       setup();
       using _assets = stubAssets({
-        goneFromDisk: "before the link",
+        goneFromDisk: file,
         storedCopy: { _tag: "Failure", ...(reason ? { reason } : {}) },
       });
       using _connected = vi
@@ -2243,14 +2257,15 @@ describe("MessagesTimeline attachments", () => {
       galleryStates: {
         "/tmp/loading.png": { _tag: "Loading" },
         "/tmp/no-access.png": { _tag: "Failure", reason: "missing-file-access" },
-        "/tmp/gone.png": { _tag: "Failure" },
+        "/tmp/gone.png": { _tag: "Failure", reason: "not-found" },
+        "/tmp/not-read.png": { _tag: "Failure" },
       },
     });
     setup();
     const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
     await using screen = await renderTimeline(
       deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: ["shot", "loading", "no-access", "gone"].map((name) =>
+        visibleTurnItems: ["shot", "loading", "no-access", "gone", "not-read"].map((name) =>
           openedImage({
             id: name,
             input: { file_path: `/tmp/${name}.png` },
@@ -2261,7 +2276,7 @@ describe("MessagesTimeline attachments", () => {
       }),
       { workspaceRoot: "/repo", onImageExpand },
     );
-    await click(screen.button("Read 4 files"));
+    await click(screen.button("Read 5 files"));
     await screen.getByRole("button", { name: "Read /tmp/shot.png" }).click();
     await screen.getByRole("button", { name: "Preview shot.png" }).first().click();
     const gallery = onImageExpand.mock.calls[0]?.[0];

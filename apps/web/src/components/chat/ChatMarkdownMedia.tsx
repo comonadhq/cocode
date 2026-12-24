@@ -499,13 +499,17 @@ function useOriginalOrStoredCopy(
   const originalFailed =
     originalUrl._tag === "Failure" ||
     (originalUrl._tag === "Success" && originalUrl.url === unreadableUrl);
-  const copy = originalFailed && storedCopy !== undefined ? storedCopy : null;
+  const wantedCopy = originalFailed && storedCopy !== undefined ? storedCopy : null;
   const copyUrl = useShownImageAssetUrlState(
     environmentId,
-    copy,
-    useAssetUrlState(environmentId, copy),
+    wantedCopy,
+    useAssetUrlState(environmentId, wantedCopy),
   );
-  const bothAreGone = copy !== null && copyUrl._tag === "Failure" && copyUrl.reason === "not-found";
+  const isWithoutCopy =
+    wantedCopy !== null && copyUrl._tag === "Failure" && copyUrl.reason === "not-found";
+  const copy = isWithoutCopy ? null : wantedCopy;
+  const bothAreGone =
+    isWithoutCopy && originalUrl._tag === "Failure" && originalUrl.reason === "not-found";
   const connected = useEnvironmentConnected(bothAreGone ? environmentId : null);
   const accessIsMissing =
     originalUrl._tag === "Failure" && originalUrl.reason === "missing-file-access";

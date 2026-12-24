@@ -470,7 +470,7 @@ it("shows and opens the stored copy of an opened picture only when its file is l
     index: 0,
   } as const;
   const loaded = { _tag: "Success", url: "https://host/shot.png", expiresAt: 1 } as const;
-  const failure = (reason: "failed" | "disconnected" | "missing-file-access") =>
+  const failure = (reason: "failed" | "not-found" | "disconnected" | "missing-file-access") =>
     ({ _tag: "Failure", reason }) as const;
   const openedAfter = async (
     original: ReturnType<typeof useImageAssetUrlState>,
@@ -503,6 +503,7 @@ it("shows and opens the stored copy of an opened picture only when its file is l
   expect(await openedAfter(loaded)).toEqual([file]);
   expect(await openedAfter(loaded, () => harness.failImage())).toEqual([storedCopy]);
   expect(await openedAfter(failure("failed"))).toEqual([storedCopy]);
+  expect(await openedAfter(failure("not-found"))).toEqual([storedCopy]);
   expect(await openedAfter(failure("disconnected"))).toEqual([]);
   expect(await openedAfter(failure("missing-file-access"))).toEqual([]);
 });

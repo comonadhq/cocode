@@ -345,7 +345,8 @@ export function ThreadMarkdownImage(props: {
   const originalUrl = original._tag === "Success" ? original.url : null;
   const [lostUrl, setLostUrl] = useState<string | null>(null);
   const isLost =
-    (original._tag === "Failure" && original.reason === "failed") ||
+    (original._tag === "Failure" &&
+      (original.reason === "failed" || original.reason === "not-found")) ||
     (originalUrl !== null && lostUrl === originalUrl);
   const storedCopy = isLost ? (props.storedCopy ?? null) : null;
   const storedUrl = useImageAssetUrlState(props.environmentId, storedCopy);

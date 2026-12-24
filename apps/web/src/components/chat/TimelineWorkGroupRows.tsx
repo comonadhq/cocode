@@ -163,12 +163,11 @@ function useWorkGroupViewedImages(
     const assetUrl = assetUrls[index];
     const name = asset.alt.trim() || fallbackName;
     if (assetUrl?._tag !== "Success") {
-      const originalFailed =
-        assetUrl?._tag === "Failure" && assetUrl.reason !== "missing-file-access";
+      const originalIsGone = assetUrl?._tag === "Failure" && assetUrl.reason === "not-found";
       return {
         path,
         item:
-          stored && originalFailed
+          stored && originalIsGone
             ? {
                 src: null,
                 name,
