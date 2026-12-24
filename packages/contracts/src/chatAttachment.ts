@@ -40,6 +40,21 @@ export const ChatAttachmentId = TrimmedNonEmptyString.check(
 );
 export type ChatAttachmentId = typeof ChatAttachmentId.Type;
 
+/** Names bytes that CoCode stores, so two records that hold one file share one key. */
+export const StoredThreadAttachmentKey = Schema.Union([
+  Schema.TemplateLiteral(["attachment:", Schema.String]),
+  Schema.TemplateLiteral(["tool-image:", Schema.Int, ":", Schema.String]),
+  Schema.TemplateLiteral(["saved-screenshot:", Schema.String]),
+]);
+export type StoredThreadAttachmentKey = typeof StoredThreadAttachmentKey.Type;
+
+/** `shown-image` names a file on the user's disk that a reply shows. */
+export const ThreadAttachmentKey = Schema.Union([
+  ...StoredThreadAttachmentKey.members,
+  Schema.TemplateLiteral(["shown-image:", Schema.String, ":", Schema.String]),
+]);
+export type ThreadAttachmentKey = typeof ThreadAttachmentKey.Type;
+
 export const SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS = 32_000;
 export const SNAP_SHOT_ACCESSIBILITY_MAX_NODES = 10_000;
 export const SNAP_SHOT_ACCESSIBILITY_MAX_SERIALIZED_CHARS = 32_000;

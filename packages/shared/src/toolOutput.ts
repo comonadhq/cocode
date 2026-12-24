@@ -474,16 +474,75 @@ export function mcpToolResultOutput(result: {
   return structuredContent ?? result.content;
 }
 
-export function omitToolOutputImageData(value: unknown): unknown {
+export function omitToolOutputImageData(
+  value: unknown,
+  omitsIndex: (index: number) => boolean = () => true,
+): unknown {
+  let index = -1;
   const omit = (block: unknown) => {
     const image = readToolOutputImage(block);
-    return image?.data === undefined ? block : { type: "image", mimeType: image.mimeType };
+    if (image === null) return block;
+    index += 1;
+    return image.data === undefined || !omitsIndex(index)
+      ? block
+      : { type: "image", mimeType: image.mimeType };
   };
   if (Array.isArray(value)) return value.map(omit);
   if (Predicate.isObject(value) && Array.isArray(value.content)) {
     return { ...value, content: value.content.map(omit) };
   }
   return omit(value);
+}
+
+const MAX_FILE_REFERENCE_DEPTH = 32;
+
+/** Drops a stored file's reference from each envelope that `readResult` can read it in. */
+export function omitToolOutputFile(value: unknown, attachmentId: string, depth = 0): unknown {
+  if (depth > MAX_FILE_REFERENCE_DEPTH) return value;
+  const next = (nested: unknown) => omitToolOutputFile(nested, attachmentId, depth + 1);
+  if (typeof value === "string") {
+    if (!value.includes(attachmentId)) return value;
+    const marker = value.indexOf(TERMINAL_OUTPUT_MARKER);
+    const start = marker === -1 ? 0 : marker + TERMINAL_OUTPUT_MARKER.length;
+    const body = value.slice(start);
+    if (!JSON_ENVELOPE_START.test(body)) return value;
+    try {
+      return value.slice(0, start) + JSON.stringify(next(JSON.parse(body)));
+    } catch {
+      return value;
+    }
+  }
+  if (Array.isArray(value)) return value.map(next);
+  if (!Predicate.isObject(value)) return value;
+  if (value.id === attachmentId) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, entry]) =>
+      key === "htmlRender" && Predicate.isObject(entry) && entry.attachmentId === attachmentId
+        ? []
+        : [[key, next(entry)]],
+    ),
+  );
+}
+
+const screenshotPathIn = (value: unknown) =>
+  Predicate.isObject(value) && typeof value.screenshotPath === "string"
+    ? value.screenshotPath.trim() || undefined
+    : undefined;
+
+/** The browser screenshot an agent saved, which stays on the disk beside the image in the result. */
+export function savedScreenshotPath(output: unknown): string | undefined {
+  return (
+    screenshotPathIn(output) ??
+    (Predicate.isObject(output) ? screenshotPathIn(output.structuredContent) : undefined)
+  );
+}
+
+export function omitSavedScreenshotPath(output: unknown): unknown {
+  if (!Predicate.isObject(output)) return output;
+  const { screenshotPath: _saved, ...rest } = output;
+  return Predicate.isObject(rest.structuredContent)
+    ? { ...rest, structuredContent: omitSavedScreenshotPath(rest.structuredContent) }
+    : rest;
 }
 
 /** The widget `cocode_widget_set` saved, which clients show as a card the user can place. */
