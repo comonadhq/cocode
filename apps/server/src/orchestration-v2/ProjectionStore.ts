@@ -88,6 +88,7 @@ import {
   canHoldStoredFile,
   ITEM_IMAGE_PATH,
   ITEM_TOOL_NAME,
+  sharedStart,
 } from "./attachmentCount.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -900,6 +901,11 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
+interface StoredFiles {
+  readonly attachmentIds: ReadonlyArray<string>;
+  readonly browserScreenshots: ReadonlyArray<string>;
+}
+
 export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -919,7 +925,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   readonly getShownFiles: (
     threadId: ThreadId,
-    files: ReadonlyArray<string>,
+    files: StoredFiles,
     options: { readonly includeOwnThread: boolean },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   /** Deletion keeps a thread's history through the last run a live fork shows. */
@@ -10440,10 +10446,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
 
-    const storedFileHolders = Effect.fn("ProjectionStore.storedFileHolders")(function* (
-      files: ReadonlyArray<string>,
-    ) {
-      const wanted = new Set(files);
+    const storedFileHolders = Effect.fn("ProjectionStore.storedFileHolders")(function* ({
+      attachmentIds,
+      browserScreenshots,
+    }: StoredFiles) {
+      const wanted = new Set([...attachmentIds, ...browserScreenshots]);
+      const mayNameAttachment = sql`instr(payload_json, ${sharedStart(attachmentIds)}) > 0`;
       const indexed = yield* sql<{
         readonly turn_item_id: string;
         readonly type: string;
@@ -10456,14 +10464,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
         WHERE attachment_count > 0
       `;
-      const itemIds = indexed.flatMap((row) => {
-        const screenshot =
-          typeof row.image_path === "string" ? savedScreenshotName(row.image_path) : undefined;
-        return canHoldStoredFile(row.type, row.tool_name) ||
-          (screenshot !== undefined && wanted.has(screenshot))
-          ? [row.turn_item_id]
-          : [];
+      const fileRows = indexed.filter((row) => canHoldStoredFile(row.type, row.tool_name));
+      const screenshotRows = indexed.filter(({ image_path }) => {
+        const file = typeof image_path === "string" ? savedScreenshotName(image_path) : undefined;
+        return file !== undefined && wanted.has(file);
       });
+      const idsOf = (rows: typeof indexed) => encodeIdList(rows.map((row) => row.turn_item_id));
       const records = yield* sql<{
         readonly kind: "message" | "item";
         readonly payload_json: string;
@@ -10475,22 +10481,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT 'message', thread_id, run_id, payload_json
           FROM orchestration_v2_projection_messages
             INDEXED BY orchestration_v2_projection_messages_attachment_idx
-          WHERE attachment_count > 0
+          WHERE attachment_count > 0 AND ${mayNameAttachment}
           UNION ALL
-          SELECT 'item', item.thread_id, item.run_id, item.payload_json
-          FROM json_each(${encodeIdList(itemIds)}) AS indexed
-          CROSS JOIN orchestration_v2_projection_turn_items AS item
-            ON item.turn_item_id = indexed.value
+          SELECT 'item', thread_id, run_id, payload_json
+          FROM json_each(${idsOf(fileRows)}) AS indexed
+          CROSS JOIN orchestration_v2_projection_turn_items ON turn_item_id = indexed.value
+          WHERE ${mayNameAttachment}
+          UNION ALL
+          SELECT 'item', thread_id, run_id, payload_json
+          FROM json_each(${idsOf(screenshotRows)}) AS indexed
+          CROSS JOIN orchestration_v2_projection_turn_items ON turn_item_id = indexed.value
         )
         SELECT holding.kind, holding.payload_json, holding.thread_id, thread.deleted_at,
           COALESCE(run.ordinal, -1) AS run_ordinal
         FROM holding
         JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
         LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = holding.run_id
-        WHERE EXISTS (
-          SELECT 1 FROM json_each(${encodeIdList([...wanted])}) AS file
-          WHERE instr(holding.payload_json, file.value) > 0
-        )
       `;
       const held = yield* Effect.forEach(records, ({ kind, payload_json, ...holder }) =>
         (kind === "message"
@@ -10529,7 +10535,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       function* (threadId, attachmentIds) {
         if (attachmentIds.length === 0) return [];
         const heldElsewhere = new Set(
-          (yield* storedFileHolders(attachmentIds)).flatMap((holder) =>
+          (yield* storedFileHolders({ attachmentIds, browserScreenshots: [] })).flatMap((holder) =>
             holder.thread_id === threadId ? [] : [holder.file],
           ),
         );
@@ -10550,7 +10556,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       "ProjectionStore.getShownFiles",
     )(
       function* (threadId, files, { includeOwnThread }) {
-        if (files.length === 0) return [];
+        if (files.attachmentIds.length + files.browserScreenshots.length === 0) return [];
         const shown = yield* Effect.filter(yield* storedFileHolders(files), (holder) =>
           holder.thread_id === threadId && !includeOwnThread
             ? Effect.succeed(false)

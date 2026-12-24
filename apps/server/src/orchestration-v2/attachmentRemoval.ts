@@ -38,9 +38,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as Statement from "effect/sql/Statement";
 
-import { canHoldStoredFile, ITEM_TOOL_NAME, NAMES_UNLISTED_FILE } from "./attachmentCount.ts";
+import {
+  canHoldStoredFile,
+  ITEM_TOOL_NAME,
+  NAMES_UNLISTED_FILE,
+  sharedStart,
+} from "./attachmentCount.ts";
 import { canContinueRun, preparationToRetry } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
@@ -71,13 +75,8 @@ type Keys = ReadonlySet<StoredThreadAttachmentKey>;
 const FILE_KEY = /^attachment:(.+)$/s;
 const ITEM_KEY = /^(?:tool-image:\d+|saved-screenshot):(.+)$/s;
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-const namesOneOf = (
-  sql: SqlClient.SqlClient,
-  payload: Statement.Fragment,
-  files: ReadonlyArray<string>,
-) => sql`EXISTS (
-  SELECT 1 FROM json_each(${encodeIds(files)}) AS file WHERE instr(${payload}, file.value) > 0
-)`;
+const mayNameOneOf = (sql: SqlClient.SqlClient, files: ReadonlyArray<string>) =>
+  sql`instr(payload_json, ${sharedStart(files)}) > 0`;
 const idsIn = (keys: Keys, pattern: RegExp) =>
   [...keys].flatMap((key) => pattern.exec(key)?.[1] ?? []);
 
@@ -102,7 +101,7 @@ const readMessages = Effect.fn("attachmentRemoval.readMessages")(function* (
     SELECT message_id FROM orchestration_v2_projection_messages
       INDEXED BY orchestration_v2_projection_messages_attachment_idx
     WHERE thread_id = ${threadId} AND attachment_count > 0
-      AND ${namesOneOf(sql, sql`payload_json`, files)}
+      AND ${mayNameOneOf(sql, files)}
     ORDER BY created_at, message_id
   `.pipe(NodeSqliteClient.readOnly);
   const messageIds = messageRows.map((row) => row.message_id);
@@ -124,7 +123,7 @@ const readScreenshotReaders = Effect.fn("attachmentRemoval.readScreenshotReaders
 ) {
   if (screenshots.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const namesScreenshot = namesOneOf(sql, sql`payload_json`, screenshots);
+  const mayNameScreenshot = mayNameOneOf(sql, screenshots);
   const rows = yield* sql<{
     readonly thread_id: ThreadId;
     readonly turn_item_id: TurnItemId | null;
@@ -133,11 +132,11 @@ const readScreenshotReaders = Effect.fn("attachmentRemoval.readScreenshotReaders
     reader(thread_id, turn_item_id) AS (
       SELECT thread_id, NULL FROM orchestration_v2_projection_messages
         INDEXED BY orchestration_v2_projection_messages_attachment_idx
-      WHERE attachment_count > 0 AND ${namesScreenshot}
+      WHERE attachment_count > 0 AND ${mayNameScreenshot}
       UNION
       SELECT thread_id, turn_item_id FROM orchestration_v2_projection_turn_items
         INDEXED BY orchestration_v2_projection_turn_items_unlisted_file_idx
-      WHERE ${sql.literal(NAMES_UNLISTED_FILE)} AND ${namesScreenshot}
+      WHERE ${sql.literal(NAMES_UNLISTED_FILE)} AND ${mayNameScreenshot}
     )
     SELECT reader.thread_id, reader.turn_item_id
     FROM reader
@@ -184,7 +183,7 @@ const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
     SELECT item.turn_item_id
     FROM json_each(${encodeIds(fileRows.map((row) => row.turn_item_id))}) AS wanted
     CROSS JOIN orchestration_v2_projection_turn_items AS item ON item.turn_item_id = wanted.value
-    WHERE ${namesOneOf(sql, sql`item.payload_json`, files)}
+    WHERE ${mayNameOneOf(sql, files)}
     ORDER BY turn_item_id
   `.pipe(NodeSqliteClient.readOnly);
   return [...(yield* readMessages(threadId, files)), ...(yield* readItems(threadId, itemRows))];

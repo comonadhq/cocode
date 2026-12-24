@@ -699,19 +699,18 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           case "attachment.cleanup": {
-            const request = effect.request;
-            const screenshots = request.browserScreenshots ?? [];
+            const { attachmentIds, browserScreenshots = [], skipReferenced } = effect.request;
             return Effect.gen(function* () {
               const shown = new Set(
                 yield* projectionStore.getShownFiles(
                   effect.threadId,
-                  [...request.attachmentIds, ...screenshots],
-                  { includeOwnThread: request.skipReferenced === true },
+                  { attachmentIds, browserScreenshots },
+                  { includeOwnThread: skipReferenced === true },
                 ),
               );
               yield* resourceCleanup.cleanupAttachments(
-                request.attachmentIds.filter((id) => !shown.has(id)),
-                screenshots.filter((name) => !shown.has(name)),
+                attachmentIds.filter((id) => !shown.has(id)),
+                browserScreenshots.filter((name) => !shown.has(name)),
               );
             }).pipe(
               Effect.mapError(

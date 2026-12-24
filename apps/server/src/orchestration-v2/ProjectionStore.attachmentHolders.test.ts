@@ -177,9 +177,11 @@ const shownElsewhere = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     yield* Effect.forEach([thread(cleaned), ...events], store.apply, { discard: true });
-    return yield* store.getShownFiles(cleaned, [file.id, screenshot, "file-of-nobody"], {
-      includeOwnThread: false,
-    });
+    return yield* store.getShownFiles(
+      cleaned,
+      { attachmentIds: [file.id, "file-of-nobody"], browserScreenshots: [screenshot] },
+      { includeOwnThread: false },
+    );
   });
 
 it.effect.each([
@@ -259,7 +261,8 @@ it.effect("rows that SQLite cannot parse do not stop the search in the other thr
     yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = ${cut} WHERE thread_id = ${broken}`;
     yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${cut} WHERE thread_id = ${broken}`;
     yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = ${cut} WHERE thread_id = ${holder}`;
-    assert.deepEqual(yield* store.getShownFiles(cleaned, [file.id], { includeOwnThread: false }), [
+    const files = { attachmentIds: [file.id], browserScreenshots: [] };
+    assert.deepEqual(yield* store.getShownFiles(cleaned, files, { includeOwnThread: false }), [
       file.id,
     ]);
     assert.deepEqual(yield* store.getForeignAttachmentIds(cleaned, [file.id]), [file.id]);

@@ -18,6 +18,14 @@ export const canHoldStoredFile = (type: string, toolName: string | null) =>
   type === "user_input_request" ||
   (type === "dynamic_tool" && attachmentKindFromToolName(toolName) !== "image");
 
+export function sharedStart(files: ReadonlyArray<string>): string | null {
+  const sorted = files.toSorted();
+  const [first, last] = [sorted[0], sorted.at(-1)];
+  if (first === undefined || last === undefined) return null;
+  const end = [...first].findIndex((character, index) => character !== last[index]);
+  return end === -1 ? first : first.slice(0, end);
+}
+
 const payloadText = (path: string) =>
   `CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '${path}') END`;
 
