@@ -8,6 +8,7 @@ import {
   type RelayCloudEnvironmentHealthRequest,
   RelayCloudMintCredentialProofPayload,
   type RelayCloudMintCredentialRequest,
+  RelayClientEnvironmentRecord,
   type RelayEnvironmentConfigRequest,
   type RelayEnvironmentHealthResponse,
   type RelayEnvironmentHealthResponseProofPayload,
@@ -53,6 +54,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -83,6 +85,7 @@ import {
   AGENT_ACTIVITY_PENDING_REMOVALS_SECRET,
   CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REQUESTED,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_KEY_MANIFEST,
@@ -191,7 +194,7 @@ export class CloudLinkAuthorizationMissingError extends Schema.TaggedError<Cloud
   {},
 ) {
   override get message(): string {
-    return "Run `cocode connect link` to authorize this environment.";
+    return "Run `cocode connect login` to authorize this environment.";
   }
 }
 
@@ -318,6 +321,12 @@ const requireRelayUrl = relayUrlConfig.pipe(
     (cause) => new CloudLinkInternalError({ operation: "relay-url-unconfigured", cause }),
   ),
 );
+
+const RegisteredEnvironments = Schema.Struct({
+  environments: Schema.Array(
+    RelayClientEnvironmentRecord.mapFields(Struct.pick(["environmentId"])),
+  ),
+});
 
 function bytesToString(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
@@ -879,6 +888,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
         yield* secrets.set(CLOUD_ENDPOINT_RUNTIME_CONFIG, stringToBytes(endpointRuntimeJson));
       }
       yield* secrets.set(CLOUD_LINKED_USER_ID, stringToBytes(payload.cloudUserId));
+      yield* secrets.remove(CLOUD_LINK_REQUESTED);
       yield* requestAwarenessCatchUp();
       yield* requestMcpClientMirrorCatchUp();
       if (payload.endpointRuntime === null || options?.confirmedOrigin === undefined) {
@@ -959,6 +969,35 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       { lockHeld: true, ...options },
     );
 
+  // The relay revokes the old credential on each link, so a rejected one can also mean a lost response.
+  const isInstalledLinkDeregistered = Effect.fn("environment.cloud.isInstalledLinkDeregistered")(
+    function* (relayUrl: string, accessToken: string) {
+      const [requested, linkedUserId, installedRelayUrl] = yield* Effect.all([
+        secrets.get(CLOUD_LINK_REQUESTED),
+        secrets.get(CLOUD_LINKED_USER_ID),
+        secrets.get(RELAY_URL_SECRET),
+      ]);
+      if (
+        Option.isSome(requested) ||
+        Option.isNone(linkedUserId) ||
+        Option.isNone(installedRelayUrl) ||
+        normalizeSecureRelayUrl(bytesToString(installedRelayUrl.value)) !== relayUrl
+      ) {
+        return false;
+      }
+      const { environments } = yield* HttpClientRequest.get(`${relayUrl}/v1/environments`).pipe(
+        HttpClientRequest.bearerToken(accessToken),
+        httpClient.execute,
+        Effect.flatMap(filterRelayResponse),
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(RegisteredEnvironments)),
+        Effect.timeout("10 seconds"),
+        Effect.mapError(relayRequestError),
+      );
+      const installedId = yield* environment.getEnvironmentId;
+      return !environments.some(({ environmentId }) => environmentId === installedId);
+    },
+  );
+
   const reconcileDesiredCloudLinkWith = Effect.fn("environment.cloud.reconcileDesiredLinkWith")(
     function* (localOrigin: string) {
       const parsedOrigin = yield* Effect.try({
@@ -976,6 +1015,13 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       const mode = yield* readCliDesiredLinkMode.pipe(withSecrets);
       const managedTunnelsEnabled = mode !== "publish_only";
       const relayUrl = yield* requireRelayUrl;
+      if (yield* isInstalledLinkDeregistered(relayUrl, token.accessToken)) {
+        yield* Effect.logWarning(
+          `CoCode Connect no longer lists this environment. Run \`cocode connect link${managedTunnelsEnabled ? "" : " --publish-only"}\` to link it again.`,
+        );
+        yield* secrets.set(CLOUD_LINK_REVOKED, stringToBytes("true"));
+        return null;
+      }
       const challenge = yield* relayClientRequest({
         url: `${relayUrl}/v1/client/environment-link-challenges`,
         token: token.accessToken,
@@ -1206,6 +1252,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
           return false;
         }
         yield* secrets.remove(CLOUD_LINK_REVOKED);
+        yield* secrets.remove(CLOUD_LINK_REQUESTED);
         return true;
       }),
     );

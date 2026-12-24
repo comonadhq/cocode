@@ -6,6 +6,7 @@ import {
   AGENT_ACTIVITY_PENDING_REMOVALS_SECRET,
   CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REQUESTED,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_KEY_MANIFEST,
@@ -52,6 +53,7 @@ export const setCliDesiredCloudLink = Effect.fn("cloud.cli_state.set_desired")(f
     );
   } else {
     yield* secrets.remove(CLOUD_CLI_DESIRED_LINK_SECRET);
+    yield* secrets.remove(CLOUD_LINK_REQUESTED);
   }
 });
 
@@ -84,6 +86,7 @@ export const clearPersistedCloudLink = Effect.gen(function* () {
   yield* Effect.all(
     [
       secrets.remove(CLOUD_CLI_DESIRED_LINK_SECRET),
+      secrets.remove(CLOUD_LINK_REQUESTED),
       secrets.remove(CLOUD_LINKED_USER_ID),
       secrets.remove(RELAY_URL_SECRET),
       secrets.remove(RELAY_ISSUER_SECRET),

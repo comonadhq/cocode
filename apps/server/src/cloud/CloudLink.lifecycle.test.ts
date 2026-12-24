@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -41,6 +42,7 @@ import {
 import {
   CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REQUESTED,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   decodeRuntimeConfig,
@@ -52,6 +54,7 @@ import * as ConnectReachability from "./ConnectReachability.ts";
 import { consumeCloudReplayGuards } from "./CloudLink.ts";
 import { managedTunnelStartupAction } from "./managedTunnelStartup.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
+import { isRelayUnavailable } from "./relayResponse.ts";
 
 const idleHttpServer = HttpServer.HttpServer.of({
   address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
@@ -447,9 +450,10 @@ describe("releaseManagedTunnelOnShutdown", () => {
   });
 
   it.effect("registers an existing tunnel and starts the confirmed connector", () => {
-    const { applyConfigCalls, requests, run } = makeReleaseHarness([tunnelSecret, ...linkSecrets], {
-      respond: () => Response.json({ status: "ready" }),
-    });
+    const { values, applyConfigCalls, requests, run } = makeReleaseHarness(
+      [tunnelSecret, ...linkSecrets, [CLOUD_LINK_REQUESTED, "true"]],
+      { respond: () => Response.json({ status: "ready" }) },
+    );
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
@@ -474,6 +478,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         });
       }
       expect(applyConfigCalls).toHaveLength(1);
+      expect(values.has(CLOUD_LINK_REQUESTED)).toBe(false);
     }).pipe(run);
   });
 
@@ -629,6 +634,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
             relayIssuer: "https://relay.example.test",
             environmentCredential: "fresh-credential",
             cloudMintPublicKey,
+            environments: [{ environmentId: "env_123" }],
           }),
       },
     );
@@ -679,6 +685,125 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(values.has(CLOUD_CLI_DESIRED_LINK_SECRET)).toBe(true);
         expect(awarenessLinkForgets).toBe(0);
       }
+    }).pipe(run);
+  });
+
+  const registered = [{ environmentId: "env_123" }];
+  it.effect.each([
+    {
+      name: "a deregistered publish-only link stays unlinked at the next start",
+      mode: "publish_only",
+      secrets: linkSecrets,
+      environments: [],
+      result: null,
+      posts: 0,
+      revoked: true,
+      advises: ["`cocode connect link --publish-only`"],
+    },
+    {
+      name: "a deregistered managed link stays unlinked after its tunnel config was released",
+      mode: "managed",
+      secrets: linkSecrets,
+      environments: [],
+      result: null,
+      posts: 0,
+      revoked: true,
+      advises: ["`cocode connect link`"],
+    },
+    {
+      name: "a registered publish-only link is refreshed and loses a false revoked mark",
+      mode: "publish_only",
+      secrets: [...linkSecrets, [CLOUD_LINK_REVOKED, "true"]],
+      environments: registered,
+      result: "publish_only",
+      posts: 2,
+      revoked: false,
+      advises: [],
+    },
+    {
+      name: "the connect command links a deregistered environment again",
+      mode: "publish_only",
+      secrets: [...linkSecrets, [CLOUD_LINK_REQUESTED, "true"]],
+      environments: [],
+      result: "publish_only",
+      posts: 2,
+      revoked: false,
+      advises: [],
+    },
+    {
+      name: "a first link that never completed is finished",
+      mode: "publish_only",
+      secrets: [],
+      environments: [],
+      result: "publish_only",
+      posts: 2,
+      revoked: false,
+      advises: [],
+    },
+    {
+      name: "a link to a former relay is replaced, not read as a deregistration",
+      mode: "publish_only",
+      secrets: [...linkSecrets, [RELAY_URL_SECRET, "https://old-relay.example.test"]],
+      environments: [],
+      result: "publish_only",
+      posts: 2,
+      revoked: false,
+      advises: [],
+    },
+  ] as const)("$name", ({ mode, secrets, environments, result, posts, revoked, advises }) => {
+    const logs: Array<unknown> = [];
+    const { values, requests, run } = makeReleaseHarness(
+      [...secrets, [CLOUD_CLI_DESIRED_LINK_SECRET, mode]],
+      {
+        respond: () =>
+          Response.json(
+            requests.at(-1)?.method === "GET"
+              ? { environments }
+              : {
+                  challenge: "challenge-1",
+                  expiresAt: "2099-01-01T00:00:00.000Z",
+                  ok: true,
+                  cloudUserId: "user-123",
+                  environmentId: "env_123",
+                  endpoint: {
+                    httpBaseUrl: "http://127.0.0.1:3773",
+                    wsBaseUrl: "ws://127.0.0.1:3773",
+                    providerKind: "manual",
+                  },
+                  endpointRuntime: null,
+                  relayIssuer: "https://relay.example.test",
+                  environmentCredential: "fresh-credential",
+                  cloudMintPublicKey,
+                },
+          ),
+      },
+    );
+
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      expect(yield* link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773")).toBe(result);
+      expect(requests.filter((request) => request.method === "POST")).toHaveLength(posts);
+      expect(yield* link.linkState()).toMatchObject({ linked: true, linkRevoked: revoked });
+      expect(values.has(CLOUD_CLI_DESIRED_LINK_SECRET)).toBe(true);
+      expect(values.has(CLOUD_LINK_REQUESTED)).toBe(false);
+      expect(logs.join("\n").match(/`cocode .+?`/gu) ?? []).toEqual(advises);
+    }).pipe(run, Effect.provide(Logger.layer([Logger.make(({ message }) => logs.push(message))])));
+  });
+
+  it.effect("an unreachable relay does not count as a deregistration", () => {
+    const { requests, run } = makeReleaseHarness(
+      [...linkSecrets, [CLOUD_CLI_DESIRED_LINK_SECRET, "publish_only"]],
+      { respond: () => Response.json({}, { status: 503 }) },
+    );
+
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      const error = yield* Effect.flip(
+        link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"),
+      );
+      expect(isRelayUnavailable(error)).toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(yield* link.linkState()).toMatchObject({ linked: true, linkRevoked: false });
     }).pipe(run);
   });
 

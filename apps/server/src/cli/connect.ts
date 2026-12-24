@@ -48,6 +48,7 @@ import { formatReachabilityFailure, PUBLICATION_WAIT } from "../cloud/ConnectRea
 import { filterRelayResponse } from "../cloud/relayResponse.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REQUESTED,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   isAgentActivityPublishingEnabledValue,
@@ -578,6 +579,13 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
   return yield* run.pipe(Effect.provide(layerRuntime));
 });
 
+const resolveLinkHint = Effect.fn("cloud.cli.resolve_link_hint")(function* (
+  baseDir: Option.Option<string>,
+) {
+  const publishOnly = (yield* CliState.readCliDesiredLinkMode) === "publish_only";
+  return yield* resolveHostCliHint("connect link", baseDir, publishOnly ? ["--publish-only"] : []);
+});
+
 const connectedAs = (identity: string | null): string => (identity ? ` as ${identity}` : "");
 
 function formatRelayClientReady(version: string): string {
@@ -613,12 +621,13 @@ const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(functi
   }
 
   const identity = yield* authorizeCli(options);
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  yield* secrets.set(CLOUD_LINK_REQUESTED, stringToBytes("true"));
   yield* CliState.setCliDesiredCloudLink(true, publishOnly ? "publish_only" : "managed");
   if (yield* CliState.dropRevokedCloudLink) {
     yield* Console.log("Replacing the link CoCode Connect revoked.");
   }
   if (publishOnly) {
-    const secrets = yield* ServerSecretStore.ServerSecretStore;
     yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, stringToBytes("true"));
   }
   return { identity } as const;
@@ -822,7 +831,7 @@ const connectStatusCommand = Command.make("status", {
           yield* Console.log(formatCloudStatus(status, { format: "json" }));
           return;
         }
-        const link = yield* resolveHostCliHint("connect link", flags.baseDir);
+        const link = yield* resolveLinkHint(flags.baseDir);
         const serviceStatus = yield* resolveHostCliHint("service status", flags.baseDir);
         yield* Console.log(formatCloudStatus(status, { format: "table", link, serviceStatus }));
       }),
@@ -870,6 +879,11 @@ const connectPublishCommand = Command.make("publish", {
         yield* Console.log("Publishing agent activity enabled.");
         const linked = Option.isSome(yield* secrets.get(CLOUD_LINKED_USER_ID));
         if (linked) {
+          if (Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED))) {
+            yield* Console.log(
+              `This environment is no longer linked to CoCode Connect, so nothing is published. Run \`${yield* resolveLinkHint(flags.baseDir)}\` to link it again.`,
+            );
+          }
           return;
         }
 
