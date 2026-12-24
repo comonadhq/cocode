@@ -139,6 +139,18 @@ function ResolvedFilePreview(
     else Dialog.alert(gt`Could not open preview`, error.fallbackMessage);
     props.onRequestClose();
   });
+  const onReloadImage = (index: number) => {
+    const item = items[index];
+    if (!item || !("resource" in item)) return;
+    void refreshAssetUrl(item.environmentId, item.resource).then(
+      (url) => {
+        if (!url) return;
+        const uri = url + (item.srcFragment ?? "");
+        setUris((current) => current.map((value, at) => (at === index ? uri : value)));
+      },
+      () => undefined,
+    );
+  };
   // Resolves once per presentation and holds local file leases until it closes.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- resolves preview files and holds their local file leases until the preview closes
   useEffect(() => {
@@ -194,6 +206,7 @@ function ResolvedFilePreview(
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
         imageActions={props.imageActions}
+        onReloadImage={onReloadImage}
         onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
       />

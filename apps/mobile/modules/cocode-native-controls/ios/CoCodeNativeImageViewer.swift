@@ -13,6 +13,7 @@ enum CoCodeImageViewerAction {
   case addToChat
   case delete
   case openThread
+  case reload
   case markedUp(CoCodeMarkedImage)
 }
 
@@ -81,13 +82,14 @@ final class CoCodeNativeImageViewer: NSObject {
 
   /// Delivers a URL that was still resolving when the gallery opened, or nil when it never will.
   func update(index: Int, url: URL?) {
-    guard !finished, urls.indices.contains(index), urls[index] == nil else { return }
+    guard !finished, files.indices.contains(index), files[index] == nil else { return }
     guard let url else {
-      fail(index, retryable: false)
+      if urls[index] == nil { fail(index, retryable: false) }
       return
     }
     urls[index] = url
-    load(index)
+    awaitingRetry.remove(index)
+    if let load = loads[index] { load.cancel() } else { load(index) }
   }
 
   func remove(index: Int) {
@@ -158,6 +160,7 @@ final class CoCodeNativeImageViewer: NSObject {
     awaitingRetry.remove(index)
     removeFile(at: index)
     load(index)
+    onAction(index, .reload)
   }
 
   private func fail(_ index: Int, retryable: Bool) {

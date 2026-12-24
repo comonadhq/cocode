@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => ({
   previews: [] as unknown[],
   mounts: 0,
   presentationFinished: false,
+  reloadImage: (_index: number): void => {},
 }));
 
 vi.mock("../../state/assets", () => ({
@@ -128,7 +129,10 @@ import { FilePreviewSession } from "./FilePreviewSession";
 function Viewer(props: FilePreviewViewerProps) {
   useState(() => harness.mounts++);
   harness.previews.push(props.source);
-  const { onPresent } = props;
+  const { onPresent, onReloadImage } = props;
+  useEffect(() => {
+    harness.reloadImage = (index) => onReloadImage?.(index);
+  }, [onReloadImage]);
   // Stands in for the native presentation starting.
   useEffect(() => onPresent?.(() => harness.presentationFinished), [onPresent]);
   return null;
@@ -241,6 +245,24 @@ it.each([
     });
   },
 );
+
+it("gives the viewer a new link for an image whose link expired", async () => {
+  const links = ["https://signed.test/a.png?1", "https://signed.test/a.png?2"].values();
+  harness.refreshAssetUrl.mockImplementation(async () => links.next().value ?? null);
+  const selected = image("https://github.com/a.png");
+  await using _preview = await openGallery(selected, [selected], true);
+
+  await act(async () => harness.reloadImage(0));
+  expect(harness.previews.at(-1)).toMatchObject({
+    images: [{ uri: "https://signed.test/a.png?2" }],
+  });
+
+  await act(async () => harness.reloadImage(0));
+  expect(harness.previews.at(-1)).toMatchObject({
+    images: [{ uri: "https://signed.test/a.png?2" }],
+  });
+  expect(harness.mounts).toBe(1);
+});
 
 it("closes the preview when the selected image cannot be resolved", async () => {
   harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {

@@ -386,6 +386,7 @@ public final class CoCodeNativeControlsModule: Module {
     case .addToChat: event["type"] = "add-to-chat"
     case .delete: event["type"] = "delete"
     case .openThread: event["type"] = "open-thread"
+    case .reload: event["type"] = "reload"
     case .markedUp(let copy):
       event["type"] = "marked-up"
       event["uri"] = copy.file.absoluteString

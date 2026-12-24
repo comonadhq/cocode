@@ -26,7 +26,8 @@ final class OriginalServer: URLProtocol {
   override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
     guard let url = request.url, let page = Int(url.lastPathComponent),
-      let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+      let response = HTTPURLResponse(url: url, statusCode: url.query == "expired" ? 403 : 200,
+                                     httpVersion: nil, headerFields: nil)
     else { return }
     Self.lock.withLock { Self.asked.append(page) }
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -47,11 +48,11 @@ final class ViewerProbe {
   private let pictures: Int
   private let labels: CoCodeImageViewerActionLabels?
 
-  init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil) {
+  init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil, links: String = "") {
     self.pictures = pictures
     labels = actions
     viewer.present(
-      urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)") },
+      urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)\(links)") },
       titles: (0..<pictures).map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
   }
 }
@@ -141,6 +142,27 @@ func opensOnlyNearOriginals() async {
   check(probe.viewer.downloadedPages, [9, 10, 11, 29, 30, 31, 32],
         "a page that was left and reached again during its download still loads")
   _ = OriginalServer.takeAsked()
+}
+
+@MainActor
+func loadsWithANewLinkAfterTheOldOneExpired() async {
+  for oldLinkFailsFirst in [true, false] {
+    let probe = ViewerProbe(pictures: 1, at: 0, links: "?expired")
+    await probe.viewer.settle()
+    check(probe.viewer.downloadedPages, [], "an expired link gives no picture")
+
+    probe.viewer.screen.onRetry(0)
+    check(probe.actions, ["reload 0"], "Try Again asks JavaScript for a new link")
+    if oldLinkFailsFirst { await probe.viewer.settle() }
+    probe.viewer.update(index: 0, url: URL(string: "https://originals.test/0"))
+    await probe.viewer.settle()
+    check(probe.viewer.downloadedPages, [0], "the new link loads the picture")
+
+    _ = OriginalServer.takeAsked()
+    probe.viewer.update(index: 0, url: URL(string: "https://originals.test/0?expired"))
+    await probe.viewer.settle()
+    check(OriginalServer.takeAsked(), [], "a loaded picture ignores a later link")
+  }
 }
 
 @MainActor
@@ -302,6 +324,7 @@ func runTests() async {
   marksUpOnlyProvenTypes()
   givesTheLastCopyOnce()
   await opensOnlyNearOriginals()
+  await loadsWithANewLinkAfterTheOldOneExpired()
   await keepsItsPlaceAfterDelete()
   await offersOnlyTheGivenActions()
 }

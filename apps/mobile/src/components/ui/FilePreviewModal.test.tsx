@@ -102,7 +102,6 @@ it.each([undefined, {}])("opens the viewer of today for a caller with %j", async
   await using _preview = await openGallery(actions);
 
   expect(viewer.calls.opened[0]).toHaveLength(5);
-  expect(viewer.listeners.size).toBe(0);
 });
 
 it("reports the picture of each action and gives the marked copy to the caller", async () => {

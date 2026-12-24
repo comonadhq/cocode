@@ -28,7 +28,7 @@ interface NativeImageActionLabels {
 }
 
 type NativeImageAction = { readonly identifier: string; readonly index: number } & (
-  | { readonly type: "add-to-chat" | "delete" | "open-thread" }
+  | { readonly type: "add-to-chat" | "delete" | "open-thread" | "reload" }
   | ({ readonly type: "marked-up" } & Omit<MarkedUpImage, "dispose">)
 );
 
@@ -93,6 +93,8 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         return onAddToChat?.(item);
       case "open-thread":
         return onOpenThread?.(item);
+      case "reload":
+        return props.onReloadImage?.(index);
       case "marked-up": {
         const { uri, name, mimeType, sizeBytes } = action;
         const dispose = () => void removeTemporaryCapture(uri);
@@ -128,11 +130,9 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   useEffect(() => {
     let canceled = false;
     let presentation: Promise<void>;
-    const actionLabels = readActionLabels();
-    const actions =
-      actionLabels.length > 0
-        ? NativeControls.addListener("imageViewerAction", onImageAction)
-        : undefined;
+    const actions = supportsImagePreviewActions
+      ? NativeControls.addListener("imageViewerAction", onImageAction)
+      : undefined;
     // Images hand over before every URL resolves; other files must download first so Quick Look can refuse them.
     if (presented.kind === "image") {
       const { images, selectedIndex } = presented;
@@ -146,7 +146,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         selectedIndex,
         images.map((image) => image.sourceIdentifier ?? ""),
         identifier,
-        ...actionLabels,
+        ...readActionLabels(),
       );
     } else {
       const { uri, name, sourceIdentifier } = presented;
