@@ -88,6 +88,7 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
 });
 
 const ACCOUNT_CLIS = ["gh", "glab", "az"];
+const POSIX_SHELLS = ["bash", "dash", "ksh", "sh", "zsh"];
 
 /**
  * The machine that a scenario's server sees. The server puts the PATH of its login shell first, so
@@ -95,7 +96,7 @@ const ACCOUNT_CLIS = ["gh", "glab", "az"];
  */
 export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
   home: string,
-  shell = readUserLoginShell() ?? "/bin/sh",
+  accountShell = readUserLoginShell() ?? "/bin/sh",
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -109,6 +110,7 @@ export const scenarioMachine = Effect.fn("startApp.scenarioMachine")(function* (
       source: 'process.stderr.write("scenarios have no account\\n");\nprocess.exit(1);',
     });
   }
+  const shell = POSIX_SHELLS.includes(path.basename(accountShell)) ? accountShell : "/bin/sh";
   const loginShell = path.join(home, "login-shell", path.basename(shell));
   if (!isWindows) {
     yield* fs.makeDirectory(path.dirname(loginShell), { recursive: true });

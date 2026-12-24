@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
+import { buildEnvironmentCaptureCommand, extractEnvironmentValues } from "@cocode/shared/shell";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -54,15 +55,19 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
+      for (const accountShell of ["/bin/bash", "/usr/bin/fish"]) {
+        const root = yield* fileSystem.makeTempDirectoryScoped();
+        const { PATH, SHELL = "", ...env } = yield* scenarioMachine(root, accountShell);
+        const inShell = (command: string, allowExit = [0]) =>
+          run(SHELL, ["-ilc", command], { env: { ...env, PATH }, allowExit });
+        const probe = yield* inShell(buildEnvironmentCaptureCommand(SHELL, ["PATH"]));
+        expect(extractEnvironmentValues(probe.stdout, ["PATH"])).toEqual({ PATH });
+        expect((yield* inShell("gh auth token", [1])).stdout).toBe("");
+        expect((yield* inShell("git config --get-all credential.helper")).stdout).toMatch(/\n$/);
+      }
       const root = yield* fileSystem.makeTempDirectoryScoped();
-      const { PATH, SHELL = "", ...env } = yield* scenarioMachine(root, "/bin/bash");
-      const inShell = (flag: string, command: string, allowExit = [0]) =>
-        run(SHELL, [flag, command], { env: { ...env, PATH }, allowExit });
-      expect((yield* inShell("-ilc", 'printf %s "$PATH"')).stdout).toBe(PATH);
-      expect((yield* inShell("-c", 'printf %s "$BASH"')).stdout).toBe("/bin/bash");
-      expect((yield* inShell("-ilc", "gh auth token", [1])).stdout).toBe("");
-      expect((yield* inShell("-ilc", "git config --get-all credential.helper")).stdout).toMatch(
-        /\n$/,
-      );
+      const { SHELL = "" } = yield* scenarioMachine(root, "/bin/bash");
+      const terminal = yield* run(SHELL, ["-c", 'printf %s "$BASH"']);
+      expect(terminal.stdout).toBe("/bin/bash");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
