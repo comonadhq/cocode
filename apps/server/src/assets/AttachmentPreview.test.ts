@@ -184,43 +184,59 @@ it.effect("stores one small picture and gives it back without a new decode", () 
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("previews a sent picture, also when only the answer to a question holds it", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const file = (id: string, type: "image" | "file") =>
-      ({ type, id, name: `${id}.png`, mimeType: "image/png", sizeBytes: 3 }) as const;
-    yield* saveShots();
-    yield* projections.apply(
-      messageUpdatedEvent(
-        "event:sent",
-        makeMessage(threadId, MessageId.make("sent"), shotAt, {
-          role: "user",
-          attachments: [file("sent-picture", "image"), file("sent-document", "file")],
-        }),
-      ),
-    );
-    yield* projections.apply(
-      turnItemUpdatedEvent(
-        "event:answer",
-        makeTurnItem(threadId, TurnItemId.make("answer"), shotAt, {
-          type: "user_input_request",
-          requestId: RuntimeRequestId.make("request"),
-          questions: [],
-          questionAnswer: {
-            requestId: "request",
-            answers: {},
-            attachmentsByQuestionId: { which: [file("answer-picture", "image")] },
-          },
-        }),
-      ),
-    );
-    const picture = plainPicture(600, 600, "red");
-    expect(yield* preview("attachment:sent-picture", picture)).toMatchObject({ _tag: "Preview" });
-    expect(yield* preview("attachment:answer-picture", picture)).toMatchObject({ _tag: "Preview" });
-    expect(yield* preview("attachment:sent-document", picture)).toEqual({ _tag: "NotFound" });
-    expect(yield* preview("attachment:picture", picture)).toEqual({ _tag: "NotFound" });
-    expect(yield* storedKeys).toEqual(["attachment:answer-picture", "attachment:sent-picture"]);
-  }).pipe(Effect.provide(layerTest)),
+it.effect(
+  "previews a picture only for the thread that holds it, also in the answer to a question",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const file = (id: string, type: "image" | "file") =>
+        ({ type, id, name: `${id}.png`, mimeType: "image/png", sizeBytes: 3 }) as const;
+      yield* saveShots(makeShot("shot"));
+      yield* projections.apply(
+        messageUpdatedEvent(
+          "event:sent",
+          makeMessage(threadId, MessageId.make("sent"), shotAt, {
+            role: "user",
+            attachments: [file("sent-picture", "image"), file("sent-document", "file")],
+          }),
+        ),
+      );
+      yield* projections.apply(
+        turnItemUpdatedEvent(
+          "event:answer",
+          makeTurnItem(threadId, TurnItemId.make("answer"), shotAt, {
+            type: "user_input_request",
+            requestId: RuntimeRequestId.make("request"),
+            questions: [],
+            questionAnswer: {
+              requestId: "request",
+              answers: {},
+              attachmentsByQuestionId: { which: [file("answer-picture", "image")] },
+            },
+          }),
+        ),
+      );
+      const picture = plainPicture(600, 600, "red");
+      const keys = [
+        "attachment:answer-picture",
+        "attachment:sent-picture",
+        shotKey("shot"),
+      ] as const;
+      const previews = yield* AttachmentPreview.AttachmentPreview;
+      for (const key of keys) {
+        expect(yield* preview(key, picture)).toMatchObject({ _tag: "Preview" });
+        expect(
+          yield* previews.previewAttachment({
+            threadId: ThreadId.make("thread-other"),
+            key,
+            original: { revision: "first", read: Effect.succeed(picture) },
+          }),
+        ).toEqual({ _tag: "NotFound" });
+      }
+      expect(yield* preview("attachment:sent-document", picture)).toEqual({ _tag: "NotFound" });
+      expect(yield* preview("attachment:picture", picture)).toEqual({ _tag: "NotFound" });
+      expect(yield* storedKeys).toEqual(keys);
+    }).pipe(Effect.provide(layerTest)),
 );
 
 const withOrientation = (jpeg: Uint8Array, orientation: number) => {
