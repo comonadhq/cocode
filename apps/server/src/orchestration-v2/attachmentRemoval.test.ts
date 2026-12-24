@@ -432,6 +432,47 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       }),
   );
 
+  it.effect("one file in use keeps the whole batch, and the error names only that file", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("mixed-batch");
+      const [free, busy] = [picture(threadId, 1), picture(threadId, 2)];
+      const ended = makeRun(threadId, RunId.make("mixed-batch:ended"), start);
+      const running = makeRun(threadId, RunId.make("mixed-batch:running"), start, {
+        ordinal: 2,
+        status: "running",
+      });
+      const messageId = MessageId.make("mixed-batch:reply");
+      const reply = { runId: ended.id, text: "Done", attachments: [free] };
+      const thread = yield* openThread(
+        threadId,
+        ...userTurn({ run: ended, files: [] }),
+        messageUpdatedEvent(
+          "event:mixed-batch:reply",
+          makeMessage(threadId, messageId, start, reply),
+        ),
+        turnItemUpdatedEvent(
+          "event:mixed-batch:reply:item",
+          makeTurnItem(threadId, TurnItemId.make("mixed-batch:reply:item"), start, {
+            ...reply,
+            type: "assistant_message",
+            messageId,
+            streaming: false,
+          }),
+        ),
+        ...userTurn({ run: running, files: [busy] }),
+      );
+      const held = Effect.map(thread.projection, ({ messages, turnItems }) =>
+        [...messages, ...turnItems].flatMap(attachmentsOf).map(({ key }) => key),
+      );
+
+      const refusal = yield* thread.remove("both", keyOf(free), keyOf(busy)).pipe(Effect.flip);
+      assert.deepEqual("keys" in refusal && refusal.keys, [keyOf(busy)]);
+      assert.sameMembers(yield* held, [keyOf(free), keyOf(free), keyOf(busy), keyOf(busy)]);
+      yield* thread.remove("free", keyOf(free));
+      assert.deepEqual(yield* held, [keyOf(busy), keyOf(busy)]);
+    }),
+  );
+
   it.effect(
     "a running turn uses the files that it got from a failed turn, but not the pictures",
     () =>
@@ -825,7 +866,14 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       }),
   );
 
-  it.effect.each([{ held: "path", key: "saved-screenshot", content: [] }] as const)(
+  it.effect.each([
+    { held: "path", key: "saved-screenshot", content: [] },
+    {
+      held: "path-and-picture",
+      key: "tool-image:0",
+      content: [{ type: "image", mimeType: "image/png", data: "AAAA" }],
+    },
+  ] as const)(
     "a screenshot whose row holds the $held also leaves the reply that shows it",
     ({ held, key, content }) =>
       Effect.gen(function* () {
