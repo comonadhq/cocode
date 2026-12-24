@@ -266,7 +266,7 @@
   ],
   "limits": [
     "A base64 run with no signature stays below 512 characters, or below 8 printed lines. The short last line of a printed file stays.",
-    "Base64url, quoted-printable text, colored diffs and line breaks written as XML entities are not recognized.",
+    "The rule does not recognize base64url, quoted-printable text, colored diffs, XML line entities, pretty JSON arrays of lines, joined strings, lines under 60 or over 200 characters, or lines with escaped slashes. Capture keeps those, as it did before.",
     "The local import preview keeps the original file, because a grant binds to its fingerprint. It never uploads.",
     "An import that starts inside a wrapped file or a private key is masked without its first lines. This is older than the change.",
     "Pieces that the archive already holds are out of scope. The owner removes them with the delete flow.",

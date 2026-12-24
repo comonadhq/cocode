@@ -360,7 +360,7 @@ const encodedFileStart = [
   `(?<=;base64,)${hasBase64(60)}`,
   String.raw`${base64Start}(?=\+{0,2}(?:${Object.values(base64FileSignatures).join("|")}))${hasBase64(60)}`,
   `${base64Start}${mixedBase64}${hasBase64(512)}`,
-  `(?<unsignedLine>${base64Start}${mixedBase64}${noHexHash}(?=[A-Za-z0-9+/]{60,${longestPrintedLine}}${lineBreak}))`,
+  `(?<unsignedLine>${base64Start}${mixedBase64}(?=[A-Za-z0-9+/]{60,${longestPrintedLine}}${lineBreak}))`,
 ].join("|");
 
 const endOfBase64 = (text: string, start: number): number => {
@@ -372,29 +372,41 @@ const endOfBase64 = (text: string, start: number): number => {
   return padding.lastIndex;
 };
 
-const readEncodedFile = (text: string, start: number) => {
+const readEncodedFile = (text: string, start: number, mostLines = Infinity) => {
   let end = endOfBase64(text, start);
   let lines = 1;
   const width = end - start;
   if (width > longestPrintedLine || text[end - 1] === "=") return { end, lines };
   const nextLine = new RegExp(nextPrintedLine, "y");
   nextLine.lastIndex = end;
-  for (let line = nextLine.exec(text); line?.[1]?.length === width; line = nextLine.exec(text)) {
+  while (lines < mostLines) {
+    const line = nextLine.exec(text)?.[1];
+    if (line?.length !== width) break;
     end = nextLine.lastIndex;
     lines += 1;
-    if (line[1].endsWith("=")) break;
+    if (line.endsWith("=")) break;
   }
   return { end, lines };
+};
+
+const plusInsideLine = /(?<=[A-Za-z0-9/])(?<!\\n)\+/;
+
+const isCutFile = (text: string, start: number): boolean => {
+  const { end, lines } = readEncodedFile(text, start, fewestUnsignedLines);
+  return lines === fewestUnsignedLines && plusInsideLine.test(text.slice(start, end));
 };
 
 const encodedFilesIn = (text: string) => {
   const files: Array<{ readonly start: number; readonly end: number }> = [];
   const fileStart = new RegExp(encodedFileStart, "g");
   for (let match = fileStart.exec(text); match !== null; match = fileStart.exec(text)) {
-    const { end, lines } = readEncodedFile(text, match.index);
-    const isFile = match.groups?.["unsignedLine"] === undefined || lines >= fewestUnsignedLines;
-    if (isFile) files.push({ start: match.index, end });
-    fileStart.lastIndex = isFile ? end : match.index + 1;
+    if (match.groups?.["unsignedLine"] !== undefined && !isCutFile(text, match.index)) {
+      fileStart.lastIndex = match.index + 1;
+      continue;
+    }
+    const { end } = readEncodedFile(text, match.index);
+    files.push({ start: match.index, end });
+    fileStart.lastIndex = end;
   }
   return files;
 };

@@ -132,7 +132,7 @@ describe("shared context capture", () => {
   ])(
     "[control:sc-capture-media-bodies] drops a %s body at each encoding depth and keeps the text around it",
     (_name, signature) => {
-      const body = `${signature}${"Ab9+/x7Z".repeat(64)}==`;
+      const body = `${signature}${"Ab9+/x7Z".repeat(16)}==`;
       const slashesEscaped = body.replaceAll("/", String.raw`\/`);
       let source = `before\n${body}\nafter {"type":"base64","data":"${body}"} {"data":"${slashesEscaped}"} \\u003e${body} api_key=secret`;
       let expected = `before\n[encoded-file-removed]\nafter {"type":"base64","data":"[encoded-file-removed]"} {"data":"[encoded-file-removed]"} \\u003e[encoded-file-removed] api_key=******`;
@@ -197,20 +197,28 @@ describe("shared context capture", () => {
     });
   });
 
-  it("[control:sc-capture-media-hash-paths] keeps a list of paths that end in a hash", () => {
-    const paths = Array.from(
+  it("[control:sc-capture-media-path-lists] keeps a list of paths of one width, also in a diff", () => {
+    const folders = Array.from(
+      { length: 12 },
+      (_, index) =>
+        `warehouse/productionAnalytics/events/europeWest/year2026/month${10 + index}/Day1`,
+    );
+    const hashed = Array.from(
       { length: 10 },
       (_, index) => `CCqK1MQUAekfYNUa51kXl/ssr/${`${index}b6ea0b0`.repeat(5)}`,
     );
-    const list = JSON.stringify({ files: paths, printed: paths.join("\n") });
-    expect(maskCapturedText(list).text).toBe(list);
+    for (const paths of [folders, folders.map((path) => `+${path}`), hashed]) {
+      const list = JSON.stringify({ files: paths, printed: paths.join("\n") });
+      expect(maskCapturedText(list).text).toBe(list);
+      expect(maskCapturedText(paths.join("\n")).text).toBe(paths.join("\n"));
+    }
   });
 
   it("[control:sc-capture-media-json-key] keeps an object key that follows a picture", () => {
     const picture = "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z");
-    const hash = "0123456789abcdef".repeat(4);
-    expect(maskCapturedText(JSON.stringify({ thumb: picture, [hash]: "shot.png" })).text).toBe(
-      JSON.stringify({ thumb: "[encoded-file-removed]", [hash]: "shot.png" }),
+    const key = "Ab9+/x7Z".repeat(8);
+    expect(maskCapturedText(JSON.stringify({ thumb: picture, [key]: "shot.png" })).text).toBe(
+      JSON.stringify({ thumb: "[encoded-file-removed]", [key]: "shot.png" }),
     );
   });
 
