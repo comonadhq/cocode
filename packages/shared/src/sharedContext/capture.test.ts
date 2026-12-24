@@ -542,6 +542,7 @@ describe("shared context capture", () => {
     ["starts before backslashes", `${keyBegin}${"\\".repeat(300)}`],
     ["ends after many backslashes", `${"\\".repeat(300)}${keyEnd}`],
     ["empty lines before ends", `${"\n \t".repeat(100)}x${keyEnd}`],
+    ["backslashes in a password", "\\", "password=", "x"],
     ["starts before empty headers", `${keyBegin}${"\n%0A".repeat(20)}x-`],
   ])(
     "[control:sc-secret-mask-speed] masks one megabyte of %s, and once is enough",

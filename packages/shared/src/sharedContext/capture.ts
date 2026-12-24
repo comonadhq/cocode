@@ -217,7 +217,7 @@ const credentialDetectors: ReadonlyArray<CredentialDetector> = [
   {
     name: "credential-assignment",
     pattern: new RegExp(
-      String.raw`(?<prefix>${credentialAssignment})(?:(?!\\+(?:["'nr]|$))[^\s"'\x60;,])+`,
+      String.raw`(?<prefix>${credentialAssignment})(?:(?!(?<!\\)\\+(?:["'nr]|$))[^\s"'\x60;,])+`,
       "gi",
     ),
     preservedPrefixGroup: "prefix",
