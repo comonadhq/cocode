@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "linux-arm64-release",
-  "base": "77f3b832f951b880fb9e3f5c486b2f596b7e7d82",
+  "base": "f3575fe6f47c7349d4dac7a0cb0b235f063b10b7",
   "scope": [
     {
       "path": ".astack/linux-arm64-release-contract.md",
@@ -20,15 +20,11 @@
       "obligation": "RELEASE-LINUX-ARM64"
     },
     {
+      "path": ".astack/proof/import-range-masking.json",
+      "obligation": "RELEASE-LINUX-ARM64"
+    },
+    {
       "path": ".astack/proof/linux-arm64-release.json",
-      "obligation": "RELEASE-LINUX-ARM64"
-    },
-    {
-      "path": ".astack/proof/profile-and-picker.json",
-      "obligation": "RELEASE-LINUX-ARM64"
-    },
-    {
-      "path": ".astack/proof/shared-context-capture-text.json",
       "obligation": "RELEASE-LINUX-ARM64"
     },
     {
