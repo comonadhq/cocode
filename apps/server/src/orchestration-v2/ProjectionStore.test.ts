@@ -70,6 +70,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
+import { projectTurnItemForWire } from "./WireProjection.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
@@ -5778,27 +5779,40 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         projectionStore.apply(
           turnItemUpdatedEvent(`event:bounded-sql-history:item-2:${item.type}`, item, now),
         );
+      const openedImage = "A".repeat(100_000);
       for (const inline of [
         { toolName: "cocode.delegate_task" },
         { toolName: "mcp__cocode__delegate_task" },
         { toolName: "mcp__docs__search", output: { next: "Delegate-Task" } },
         { toolName: "view_image", viewedImagePath: "/repo/screenshot.png" },
+        {
+          toolName: "view_image",
+          viewedImagePath: "/tmp/screenshot.png",
+          output: { content: [{ type: "image", mimeType: "image/png", data: openedImage }] },
+        },
         { toolName: "mcp__docs__chart", output: { [MCP_APP_OUTPUT_KEY]: { uri: "ui://chart" } } },
         { toolName: "mcp__cocode__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
         { toolName: "execute", output: JSON.stringify({ sentMessage: "Draft" }) },
       ]) {
-        yield* writeSecondItem({
+        const inlineToolItem: OrchestrationV2TurnItem = {
           ...secondItem,
           type: "dynamic_tool",
           input: {},
           ...inline,
-        });
+        };
+        yield* writeSecondItem(inlineToolItem);
         const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,
           userTurnLimit: 10,
           deferWork: true,
         });
+        const windowItems = window.projection.turnItems.filter((item) => item.id === secondItemId);
+        assert.isFalse(JSON.stringify(windowItems).includes(openedImage));
+        assert.deepEqual(
+          windowItems.map((item) => projectTurnItemForWire(item)),
+          [projectTurnItemForWire(inlineToolItem)],
+        );
         assert.isUndefined(
           window.projection.visibleTurnItems.find((row) => row.item.ordinal === 2)?.item
             .deferredWork,

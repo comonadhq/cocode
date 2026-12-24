@@ -41,6 +41,7 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@cocode/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { openedOutsideWorkspace } from "./openedImages.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { capToolItemForStorage } from "./toolItemStorage.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
@@ -220,6 +221,7 @@ export interface ProviderEventIngestInput {
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
   readonly rawEventId?: RawEventId;
+  readonly workspaceRoot?: string;
   readonly event: ProviderAdapter.ProviderAdapterEvent;
 }
 
@@ -761,7 +763,10 @@ export const layer: Layer.Layer<
                   threadId: input.event.turnItem.threadId,
                   payload: capToolItemForStorage(
                     boundFileChangeForStorage(
-                      stripUnservedToolOutputImageBytes(input.event.turnItem),
+                      stripUnservedToolOutputImageBytes(
+                        input.event.turnItem,
+                        openedOutsideWorkspace(input.event.turnItem, input.workspaceRoot),
+                      ),
                     ),
                   ),
                   runId: input.event.turnItem.runId,

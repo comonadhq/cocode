@@ -3397,6 +3397,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       /** Where the window read found the row, so later reads skip its key. Never sent. */
       readonly rowid?: number;
     };
+    // The wire drops these bytes, so the read leaves them in SQLite.
+    const timelinePayload = sql`CASE
+      WHEN item.inline_work_output AND octet_length(item.payload_json) > 65536
+        AND item.payload_json -> '$.viewedImagePath' IS NOT NULL
+      THEN json_set(item.payload_json, '$.output', json('{"content":[]}'))
+      ELSE item.payload_json END AS payload_json`;
     // A row the window read already found is fetched by rowid: its text key costs an index seek
     // per row, a disk read each on a cold page. A rowid that no longer holds the row falls back.
     const timelineItemRow = (wanted: Statement.Fragment) => sql`COALESCE(
@@ -5905,7 +5911,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 -- CROSS JOIN keeps the sorted IDs as the outer loop, so SQLite
                 -- skips sorting again once the payloads are attached. Carry the
                 -- rowid through selection to avoid a second string-key index lookup.
-                SELECT item.payload_json, tail.turn_item_id AS work_last_id,
+                SELECT ${timelinePayload}, tail.turn_item_id AS work_last_id,
                   deferred.last_ordinal AS work_last_ordinal, deferred.item_count AS work_item_count
                 FROM retained
                 CROSS JOIN orchestration_v2_projection_turn_items AS item
@@ -12107,7 +12113,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 turn_item_id: string;
                 payload_json: string;
               }>`
-          SELECT item.thread_id, item.turn_item_id, item.payload_json
+          SELECT item.thread_id, item.turn_item_id, ${timelinePayload}
           FROM json_each(${sources}) AS wanted
           CROSS JOIN orchestration_v2_projection_turn_items AS item
             ON item.rowid = ${timelineItemRow(sql`wanted`)}
