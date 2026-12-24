@@ -1174,13 +1174,16 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       transcript: imageGeneratorTranscript.replace(/"media":\[[^\]]*\]/, '"media":null'),
       expected: false,
     },
-  ])("reads the image path of a child's tool call only from $media", ({ transcript, expected }) => {
-    const [draw] = transcriptToSubagentEntries(transcript, {
-      prompt: IMAGE_GENERATOR_PROMPT,
-    }).filter((entry) => entry.kind === "tool");
-    expect(draw?.toolCall.data.imagePath).toBe(expected ? GENERATED_IMAGE_PATH : undefined);
-    expect(draw?.toolCall.status).toBe("completed");
-  });
+  ])(
+    "[control:generated-picture-path] reads the image path of a child's tool call only from $media",
+    ({ transcript, expected }) => {
+      const [draw] = transcriptToSubagentEntries(transcript, {
+        prompt: IMAGE_GENERATOR_PROMPT,
+      }).filter((entry) => entry.kind === "tool");
+      expect(draw?.toolCall.data.imagePath).toBe(expected ? GENERATED_IMAGE_PATH : undefined);
+      expect(draw?.toolCall.status).toBe("completed");
+    },
+  );
 
   it("does not project a swarm worker's opening board wake and assignment as follow-up user messages", () => {
     const brief = "Assigned slice: files 1-10. Fix the lint errors.";

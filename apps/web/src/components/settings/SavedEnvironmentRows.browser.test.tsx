@@ -294,7 +294,7 @@ it("keeps the device approval switch inert with the reason when the policy locks
   await expect.element(page.getByText("Managed by Example Corp.")).toBeVisible();
 });
 
-it("asks for a sign-in only when it knows that the person is signed out", async () => {
+it("[control:sign-in-unconfirmed] asks for a sign-in only when it knows that the person is signed out", async () => {
   const launch = Promise.withResolvers<SessionResult>();
   using fixture = setup(() => launch.promise);
   await using screen = await fixture.renderRow();

@@ -185,10 +185,12 @@ it.effect.each([
     ],
     shown: false,
   },
-])("a file in $holder counts as shown elsewhere: $shown", ({ events, shown }) =>
-  Effect.gen(function* () {
-    assert.deepEqual(yield* shownElsewhere(events), shown ? [file.id] : []);
-  }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
+])(
+  "[control:attachment-holders] a file in $holder counts as shown elsewhere: $shown",
+  ({ events, shown }) =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* shownElsewhere(events), shown ? [file.id] : []);
+    }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
 );
 
 it.effect("rows that SQLite cannot parse do not stop the search in the other threads", () =>

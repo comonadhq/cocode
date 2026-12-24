@@ -38,13 +38,16 @@ describe("built-in palettes", () => {
         palette,
       })),
     ),
-  )("draw $name danger text at 4.5:1 or more on cards and menus", ({ palette }) => {
-    const danger = themeColorToNativeColor(palette.errorForeground);
-    for (const surface of ["surface", "surfaceOverlay"] as const) {
-      expect(
-        contrast(danger, themeColorToNativeColor(palette[surface])),
-        surface,
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-  });
+  )(
+    "[control:danger-text-contrast] draw $name danger text at 4.5:1 or more on cards and menus",
+    ({ palette }) => {
+      const danger = themeColorToNativeColor(palette.errorForeground);
+      for (const surface of ["surface", "surfaceOverlay"] as const) {
+        expect(
+          contrast(danger, themeColorToNativeColor(palette[surface])),
+          surface,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });

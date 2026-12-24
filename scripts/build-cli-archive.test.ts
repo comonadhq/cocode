@@ -227,7 +227,7 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses an arm64 program that fails the page check", () =>
+  it.effect("[control:arm64-page-check] refuses an arm64 program that fails the page check", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const repoRoot = yield* path.fromFileUrl(new URL("..", import.meta.url));

@@ -5,7 +5,7 @@ import { makeState, runPromise } from "./cocode.ts";
 import { IOS, test } from "./cocode-mobile.ts";
 
 test(
-  "Opening a thread on iOS soon after its checkout failed shows the worktree setup failure",
+  "[control:scenario-local-simulator] Opening a thread on iOS soon after its checkout failed shows the worktree setup failure",
   IOS,
   async ({ cocode, app, screen }) => {
     const project = await cocode.project("failed-checkout", {

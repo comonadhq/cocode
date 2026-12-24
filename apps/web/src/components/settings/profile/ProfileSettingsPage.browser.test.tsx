@@ -485,7 +485,7 @@ it("removes a deregistered environment and keeps focus in its section", async ()
   ]);
 });
 
-it("removes a lost phone after it says that a signed-in phone can come back", async () => {
+it("[control:remove-lost-phone] removes a lost phone after it says that a signed-in phone can come back", async () => {
   using profile = setup({
     environments: [],
     phones: [phone, { ...phone, deviceId: "phone-2", label: "Work iPhone" }],

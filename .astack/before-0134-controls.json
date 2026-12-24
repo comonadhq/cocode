@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "specs": [".astack/before-0134-contract.md"],
+  "tests": [
+    "apps/server/src/cloud/CloudLink.lifecycle.test.ts",
+    "infra/relay/src/environments/EnvironmentLinks.test.ts",
+    "apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx",
+    "packages/shared/src/themePalettes.test.ts",
+    "packages/shared/src/sharedContext/capture.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.attachmentHolders.test.ts",
+    "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+    "apps/web/src/components/settings/profile/ProfileSettingsPage.browser.test.tsx",
+    "apps/mobile/src/lib/modelOptions.test.ts",
+    "scripts/scenarios/mobile-checkout-failure-details-on-open.e2e.ts",
+    "scripts/lib/server-compile-cache.test.ts",
+    "scripts/build-cli-archive.test.ts",
+    "scripts/sheet-bottom-reach-control.test.ts",
+    "apps/server/src/provider/acp/AntigravityChildWork.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "HOST-STAYS-DEREGISTERED",
+      "controls": ["host-stays-deregistered", "host-unreachable-relay"]
+    },
+    {
+      "criterion": "TUNNEL-LIMIT-OF-ACCOUNT",
+      "controls": ["tunnel-limit-of-account"]
+    },
+    {
+      "criterion": "SIGN-IN-UNCONFIRMED",
+      "controls": ["sign-in-unconfirmed"]
+    },
+    {
+      "criterion": "DANGER-TEXT-CONTRAST",
+      "controls": ["danger-text-contrast"]
+    },
+    {
+      "criterion": "MASKED-KEY",
+      "controls": ["sc-secret-cut-key", "sc-secret-mask-stable"]
+    },
+    {
+      "criterion": "FILE-OF-ONE-THREAD",
+      "controls": ["attachment-holders"]
+    },
+    {
+      "criterion": "PHONE-LEAVES-LIST",
+      "controls": ["profile-unregister-repeat", "remove-lost-phone"]
+    },
+    {
+      "criterion": "IOS-MODEL-VISIBILITY",
+      "controls": ["ios-model-visibility"]
+    },
+    {
+      "criterion": "IOS-SCENARIO-LOCAL",
+      "controls": ["scenario-local-simulator"]
+    },
+    {
+      "criterion": "SERVER-CACHE-FILES",
+      "controls": ["release-server-cache"]
+    },
+    {
+      "criterion": "GENERATED-PICTURE-PATH",
+      "controls": ["generated-picture-path"]
+    },
+    {
+      "criterion": "ARM64-PAGE-CHECK",
+      "controls": ["arm64-page-check"]
+    },
+    {
+      "criterion": "SHEET-REACH-IN-CI",
+      "controls": ["sheet-reach-in-ci"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-device-ready",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "policy-ios-disallowed-provider",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-author-commit-time-class",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-capture-media-bodies",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-credentials",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-cut-lines",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-data-url",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-encoded-text",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-json-key",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-limits",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-next-line",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-path-lists",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-capture-media-wrapped",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-echo-retrieval-copy",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-import-prefix-selection",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-noenv-paused-queue-held",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-partial-chunks",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-runtime-classify",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-field",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-headers",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-label",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-last-line",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-lines",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-lone-piece",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-name",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-narrow",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-stop",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-cut-key-two",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-empty-assignment-boundary",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-explicit-mark-overlap",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-invalid-mark-boundaries",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-mask-fragments",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-mask-import-range",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-mask-speed",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-mask-stable-password",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-secret-mask-table",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-quoted-values",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sc-secret-serialized-source",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "sco-s3-fragment-integrity-unit",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s3-provenance-boundary-unit",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sync-fix-48754-mobile",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    },
+    {
+      "control": "sync-fix-50235",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    },
+    {
+      "control": "sync-fix-51320",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    },
+    {
+      "control": "sync-fix-52113-mobile",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    },
+    {
+      "control": "sync-fix-52163-activity",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    },
+    {
+      "control": "sync-fix-53650",
+      "kind": "shared",
+      "reason": "Tracked in .astack/upstream-integration-controls.json."
+    }
+  ]
+}

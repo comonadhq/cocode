@@ -701,7 +701,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
       advises: ["`cocode connect link --publish-only`"],
     },
     {
-      name: "a deregistered managed link stays unlinked after its tunnel config was released",
+      name: "[control:host-stays-deregistered] a deregistered managed link stays unlinked after its tunnel config was released",
       mode: "managed",
       secrets: linkSecrets,
       environments: [],
@@ -790,22 +790,25 @@ describe("releaseManagedTunnelOnShutdown", () => {
     }).pipe(run, Effect.provide(Logger.layer([Logger.make(({ message }) => logs.push(message))])));
   });
 
-  it.effect("an unreachable relay does not count as a deregistration", () => {
-    const { requests, run } = makeReleaseHarness(
-      [...linkSecrets, [CLOUD_CLI_DESIRED_LINK_SECRET, "publish_only"]],
-      { respond: () => Response.json({}, { status: 503 }) },
-    );
-
-    return Effect.gen(function* () {
-      const link = yield* CloudLink.CloudLink;
-      const error = yield* Effect.flip(
-        link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"),
+  it.effect(
+    "[control:host-unreachable-relay] an unreachable relay does not count as a deregistration",
+    () => {
+      const { requests, run } = makeReleaseHarness(
+        [...linkSecrets, [CLOUD_CLI_DESIRED_LINK_SECRET, "publish_only"]],
+        { respond: () => Response.json({}, { status: 503 }) },
       );
-      expect(isRelayUnavailable(error)).toBe(true);
-      expect(requests).toHaveLength(1);
-      expect(yield* link.linkState()).toMatchObject({ linked: true, linkRevoked: false });
-    }).pipe(run);
-  });
+
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        const error = yield* Effect.flip(
+          link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"),
+        );
+        expect(isRelayUnavailable(error)).toBe(true);
+        expect(requests).toHaveLength(1);
+        expect(yield* link.linkState()).toMatchObject({ linked: true, linkRevoked: false });
+      }).pipe(run);
+    },
+  );
 
   it.effect("a relink that fails partway leaves the machine unlinked, not half replaced", () => {
     let storageFails = true;

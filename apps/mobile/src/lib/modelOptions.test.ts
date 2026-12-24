@@ -421,7 +421,7 @@ describe("synchronized mobile model visibility", () => {
     ).toEqual(["hidden", "first", "second", "custom"]);
   });
 
-  it("turns a model hidden on another client back on and hides another one", () => {
+  it("[control:ios-model-visibility] turns a model hidden on another client back on and hides another one", () => {
     const { settings } = config;
     const rows = (from: ServerSettings, query = "", choices = new Map()) =>
       modelVisibilityRows({
