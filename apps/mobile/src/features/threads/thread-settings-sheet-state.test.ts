@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 
 import type { ProviderOptionSelection } from "@cocode/contracts/model";
@@ -14,8 +16,11 @@ import {
 } from "../../state/use-model-option-memory";
 import {
   canCommitPendingModel,
+  FAVORITES_SECTION_KEY,
   favoriteCatalogModels,
+  openingRail,
   pendingModelAfterPress,
+  useOpeningRail,
 } from "./thread-settings-sheet-state";
 
 function modelOption(
@@ -71,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   appAtomRegistry.set(modelOptionMemoryAtom, {});
 });
 
@@ -124,5 +130,72 @@ describe("thread settings sheet state", () => {
         },
       ]),
     ).toBe(false);
+  });
+
+  describe("openingRail", () => {
+    const codex = { providerKey: "codex", providerLabel: "Codex", models: [modelOption("gpt")] };
+    const claude = {
+      providerKey: "claude",
+      providerLabel: "Claude",
+      models: [modelOption("opus")],
+    };
+    const favorite = new Set(["codex:gpt"]);
+    const picker = {
+      chosenRail: undefined,
+      providerGroups: [codex, claude],
+      favoriteKeys: favorite,
+      selectedProviderKey: "claude",
+      isProviderLocked: false,
+    };
+
+    it.each([
+      ["opens a locked thread on its provider", { isProviderLocked: true }, "claude"],
+      ["opens other threads on Favorites", {}, FAVORITES_SECTION_KEY],
+      [
+        "opens the thread's provider without favorites",
+        { favoriteKeys: new Set<string>() },
+        "claude",
+      ],
+      [
+        "opens the first provider when the thread's provider has no models",
+        { favoriteKeys: new Set<string>(), selectedProviderKey: "cursor" },
+        "codex",
+      ],
+      ["waits until the picker has models", { providerGroups: [] }, undefined],
+      ["keeps the chosen provider when favorites exist", { chosenRail: "claude" }, "claude"],
+      [
+        "keeps a tapped provider in a locked thread",
+        { chosenRail: "codex", isProviderLocked: true },
+        "codex",
+      ],
+      [
+        "keeps Favorites after the last favorite goes",
+        { chosenRail: FAVORITES_SECTION_KEY, favoriteKeys: new Set<string>() },
+        FAVORITES_SECTION_KEY,
+      ],
+      [
+        "chooses again when the chosen provider leaves the picker",
+        { chosenRail: "claude", providerGroups: [codex] },
+        FAVORITES_SECTION_KEY,
+      ],
+    ])("%s", (_, change, rail) => {
+      expect(openingRail({ ...picker, ...change })).toBe(rail);
+    });
+
+    it("chooses the tab when models arrive and keeps it after an unlock", () => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+      const Rail = (props: Parameters<typeof useOpeningRail>[0]) => useOpeningRail(props).rail;
+      const locked = { ...picker, isProviderLocked: true };
+
+      const rails = [{ ...locked, providerGroups: [] }, locked, picker].map((props) => {
+        act(() => root.render(createElement(Rail, props)));
+        return container.textContent;
+      });
+
+      expect(rails).toEqual([FAVORITES_SECTION_KEY, "claude", "claude"]);
+    });
   });
 });

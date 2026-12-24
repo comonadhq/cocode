@@ -122,7 +122,7 @@
       "ignoreDependencies": ["geist"],
     },
     "apps/mobile": {
-      // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
+      // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView; vite.config.ts aliases the native modules by string.
       "entry": [
         "index.ts!",
         "fingerprint.config.js",
@@ -130,6 +130,7 @@
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
+        "src/native/nativeModules.test-support.ts",
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [

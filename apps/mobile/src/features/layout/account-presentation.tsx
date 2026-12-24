@@ -1,27 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
 import * as Atom from "effect/reactivity/Atom";
 
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AccountView } from "../cloud/AccountView";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { useProfileEntry } from "../settings/profile/useProfileEntry";
+import { openSettings } from "../settings/settings-navigation";
 
-// iOS shows the account in a sheet of its own: the iPhone Duo's side rail never takes the bars
-// of Clerk's navigation stack inside a native-stack screen.
 const accountSheetAtom = Atom.make<"closed" | "open" | "closing">("closed").pipe(Atom.keepAlive);
 
 export const accountSheetPresentedAtom = Atom.make((get) => get(accountSheetAtom) !== "closed");
 
-/** Opens sign-in, or the account profile when signed in. */
-export function openAccount() {
+export function openSignIn() {
   appAtomRegistry.set(accountSheetAtom, "open");
 }
 
-function closeAccount() {
+function closeSignIn() {
   appAtomRegistry.set(accountSheetAtom, "closing");
 }
 
@@ -55,23 +55,24 @@ export function AccountSheetHost() {
       onNativeDismiss={onDismiss}
     >
       <View collapsable={false} className="absolute inset-0">
-        <AccountView onClose={closeAccount} />
+        <AccountView onClose={closeSignIn} />
       </View>
     </FormSheet>
   );
 }
 
-/**
- * A `settings/auth` link lands on this route; it leaves and hands off to the sheet. The sheet
- * opens on unmount, which native-stack delays until the route's dismissal has finished, so it
- * never presents over the closing route.
- */
+// native-stack unmounts this route only after its dismissal has finished, so the sheet never
+// presents over the closing route.
 export function AccountRouteScreen() {
   const navigation = useNavigation();
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a deep link landed on this route; leave it and open the account sheet once it is gone
+  const { opensSignIn } = useProfileEntry();
+  const openEntry = useEffectEvent(() =>
+    opensSignIn ? openSignIn() : openSettings(rootNavigationRef, "SettingsProfile"),
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a deep link landed on this route; leave it and open sign-in or the Profile page once it is gone
   useEffect(() => {
     navigation.goBack();
-    return openAccount;
+    return () => openEntry();
   }, [navigation]);
   return null;
 }

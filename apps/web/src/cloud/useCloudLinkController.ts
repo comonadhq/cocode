@@ -171,7 +171,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
             relayKeptLink
               ? m(
                   msg(
-                    "Disconnected here, but CoCode Connect still lists it. Remove it in Account.",
+                    "Disconnected here, but CoCode Connect still lists it. Deregister it in Profile.",
                   ),
                 )
               : undefined,

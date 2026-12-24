@@ -34,15 +34,17 @@ export function Notice(props: {
   readonly floating?: boolean;
   readonly onDismiss?: () => void;
   readonly dismissLabel?: string;
+  readonly live?: boolean;
 }) {
   const gt = useGT();
+  const live = props.live ?? true;
   const tone = TONES[props.tone ?? "default"];
   const announcement = props.title ? `${props.title} ${props.message}` : props.message;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
   useEffect(() => {
     // Live regions reach TalkBack; VoiceOver needs an explicit announcement.
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(announcement);
-  }, [announcement]);
+    if (live && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(announcement);
+  }, [announcement, live]);
 
   const content = (
     <View className="flex-row items-start gap-3">
@@ -64,7 +66,7 @@ export function Notice(props: {
         <AppText
           selectable
           textRole="footnote"
-          accessibilityLiveRegion="polite"
+          accessibilityLiveRegion={live ? "polite" : "none"}
           className={cn(tone.text, !props.floating && !props.title && "font-cocode-medium")}
         >
           {props.message}

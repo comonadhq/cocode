@@ -22,12 +22,14 @@ const secureStoreAuthStorage = {
 interface AuthSnapshot extends AuthSessionState {
   readonly supabase: SupabaseClient | null;
   readonly getToken: () => Promise<string | null>;
+  readonly recheck: () => Promise<void>;
   readonly isLoaded: boolean;
 }
 
 const SIGNED_OUT_AUTH: AuthSnapshot = {
   supabase: null,
   getToken: async () => null,
+  recheck: async () => undefined,
   isLoaded: true,
   session: null,
   authConfirmed: true,
@@ -52,11 +54,6 @@ export async function signInWithGoogle(client: GoogleSignInClient): Promise<void
     createRedirectUrl: (path) => Linking.createURL(path),
     openAuthSession: (url, redirectUri) => WebBrowser.openAuthSessionAsync(url, redirectUri),
   });
-}
-
-export async function signOut(client: SupabaseClient): Promise<void> {
-  const { error } = await client.auth.signOut();
-  if (error) throw error;
 }
 
 export function SupabaseAuthProvider(props: {
@@ -89,14 +86,9 @@ export function SupabaseAuthProvider(props: {
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to Supabase auth state changes for the session this provider exposes
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      if (event === "INITIAL_SESSION" && next === null) {
-        setState((current) => current ?? { session: null, authConfirmed: false });
-        return;
-      }
-      reader.observe(next);
-      setState({ session: next, authConfirmed: true });
-    });
+    const { data } = supabase.auth.onAuthStateChange((event, next) =>
+      reader.receive(event, next, setState),
+    );
     void reader.restore(setState);
     return () => {
       reader.reset();
@@ -123,6 +115,7 @@ export function SupabaseAuthProvider(props: {
     () => ({
       supabase,
       getToken: reader.getToken,
+      recheck: () => reader.restore(setState),
       isLoaded: state !== undefined,
       session: state?.session ?? null,
       authConfirmed: state?.authConfirmed ?? false,
@@ -138,24 +131,12 @@ export function useAuth(options?: { readonly treatPendingAsSignedOut?: boolean }
   const userId = auth.session?.user.id ?? null;
   return {
     getToken: auth.getToken,
+    recheck: auth.recheck,
     session: auth.session,
     isLoaded: treatPendingAsSignedOut || auth.isLoaded,
     isSignedIn: auth.isLoaded ? userId !== null : treatPendingAsSignedOut ? false : undefined,
     userId: auth.isLoaded ? userId : null,
     authConfirmed: auth.authConfirmed,
-  };
-}
-
-export function useUser() {
-  const auth = useContext(AuthContext);
-  const user = auth.session?.user;
-  if (!user) return { user: null };
-  const emailAddress = user.email ?? null;
-  return {
-    user: {
-      id: user.id,
-      primaryEmailAddress: emailAddress ? { emailAddress } : null,
-    },
   };
 }
 

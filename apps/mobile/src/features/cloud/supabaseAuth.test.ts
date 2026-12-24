@@ -63,20 +63,40 @@ it("keeps a valid read on refocus but discards it after sign-out and sign-in", a
     .mockReturnValueOnce(late.promise)
     .mockResolvedValueOnce({ data: { session: next }, error: null });
   const reader = createSessionReader({ getSession });
-  reader.observe(session);
+  const publish = () => undefined;
+  reader.receive("SIGNED_IN", session, publish);
   const refocus = reader.getToken();
-  reader.observe(session);
+  reader.receive("SIGNED_IN", session, publish);
   await expect(refocus).resolves.toBe(session.access_token);
   const pending = reader.getToken();
-  reader.observe(null);
-  reader.observe(next);
+  reader.receive("SIGNED_OUT", null, publish);
+  reader.receive("SIGNED_IN", next, publish);
   late.resolve(signedIn);
   await expect(pending).resolves.toBeNull();
   await expect(reader.getToken()).resolves.toBe("next-token");
 });
 
+it("reports no state for an empty first event until the session read answers", async () => {
+  const read = Promise.withResolvers<typeof signedIn>();
+  const reader = createSessionReader({ getSession: () => read.promise });
+  const states: AuthSessionState[] = [];
+  const publish = (state: AuthSessionState) => states.push(state);
+
+  const restored = reader.restore(publish);
+  reader.receive("INITIAL_SESSION", null, publish);
+  expect(states).toEqual([]);
+
+  read.resolve(signedIn);
+  await restored;
+  reader.receive("SIGNED_OUT", null, publish);
+  expect(states).toEqual([
+    { session, authConfirmed: true },
+    { session: null, authConfirmed: true },
+  ]);
+});
+
 it.each(["active", "signed out"] as const)(
-  "requests one session on overlapping wakeups and publishes only while current (%s)",
+  "requests one session on overlapping wakeups, keeps each caller waiting and publishes only while current (%s)",
   async (account) => {
     const late = Promise.withResolvers<typeof signedIn>();
     const getSession = vi
@@ -92,15 +112,16 @@ it.each(["active", "signed out"] as const)(
     const publish = (state: AuthSessionState) => states.push(state);
     await reader.restore(publish);
     const first = reader.restore(publish);
-    const second = reader.restore(publish);
-    if (account === "signed out") reader.observe(null);
+    const second = reader.restore(publish).then(() => [...states]);
+    if (account === "signed out") reader.receive("SIGNED_OUT", null, publish);
     late.resolve(signedIn);
-    await Promise.all([first, second]);
+    await first;
+    expect(await second).toEqual(states);
     await reader.restore(publish);
     expect(getSession).toHaveBeenCalledTimes(2);
     expect(states).toEqual([
       { session: null, authConfirmed: false },
-      ...(account === "active" ? [{ session, authConfirmed: true }] : []),
+      { session: account === "active" ? session : null, authConfirmed: true },
     ]);
   },
 );

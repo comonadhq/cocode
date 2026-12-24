@@ -1,9 +1,10 @@
-import { Discovery } from "@cocode/client-runtime/relay";
+import { Discovery, PROFILE_LABELS } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
-import { T, useGT, Var } from "gt-react";
+import { T, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useRelayEnvironmentDiscovery } from "../../state/environments";
+import { useOpenRegisteredEnvironments } from "../settings/profile/useOpenRegisteredEnvironments";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -14,7 +15,6 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button, InlineButton } from "../ui/button";
-import { useCoCodeConnectAccountPage } from "./CoCodeConnectAccountPages";
 
 export function RemoveCoCodeConnectEnvironmentDialog({
   environmentLabel,
@@ -27,8 +27,8 @@ export function RemoveCoCodeConnectEnvironmentDialog({
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }) {
-  const gt = useGT();
-  const accountPage = useCoCodeConnectAccountPage();
+  const m = useMessages();
+  const openRegisteredEnvironments = useOpenRegisteredEnvironments();
   const discovery = useRelayEnvironmentDiscovery();
   const registration = environmentId
     ? Discovery.relayEnvironmentRegistration(discovery, environmentId)
@@ -40,65 +40,62 @@ export function RemoveCoCodeConnectEnvironmentDialog({
   ) {
     setShown({ label: environmentLabel, registration });
   }
-  const openAccountPage = accountPage.open;
-  const accountPageLink = openAccountPage ? (
+  const profileTitle = m(PROFILE_LABELS.page.title);
+  const profileLink = openRegisteredEnvironments ? (
     <InlineButton
       onClick={() => {
         onCancel();
-        openAccountPage();
+        openRegisteredEnvironments();
       }}
     >
-      <T>CoCode Connect settings</T>
+      {profileTitle}
     </InlineButton>
   ) : (
-    gt`CoCode Connect settings`
+    profileTitle
   );
 
   return (
-    <>
-      <AlertDialog
-        open={environmentLabel !== null}
-        onOpenChange={(open) => {
-          if (!open) onCancel();
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
+    <AlertDialog
+      open={environmentLabel !== null}
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            <T>
+              Remove <Var>{shown.label}</Var> from this device?
+            </T>
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            <T>This forgets its pairing, credentials, and cached threads here.</T>
+          </AlertDialogDescription>
+          <AlertDialogDescription>
+            {shown.registration === "registered" ? (
               <T>
-                Remove <Var>{shown.label}</Var> from this device?
+                It stays on your CoCode Connect account and keeps its host space. Deregister it in{" "}
+                <Var>{profileLink}</Var> to free it.
               </T>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>This forgets its pairing, credentials, and cached threads here.</T>
-            </AlertDialogDescription>
-            <AlertDialogDescription>
-              {shown.registration === "registered" ? (
-                <T>
-                  It stays on your CoCode Connect account and keeps its host space. Deregister it in{" "}
-                  <Var>{accountPageLink}</Var> to free it.
-                </T>
-              ) : shown.registration === "unregistered" ? (
-                <T>It's no longer on your CoCode Connect account.</T>
-              ) : (
-                <T>
-                  This doesn't change your CoCode Connect account. To deregister it there, use{" "}
-                  <Var>{accountPageLink}</Var>.
-                </T>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button variant="destructive" onClick={onConfirm}>
-              <T>Remove from this device</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-      {accountPage.portals}
-    </>
+            ) : shown.registration === "unregistered" ? (
+              <T>It's no longer on your CoCode Connect account.</T>
+            ) : (
+              <T>
+                This doesn't change your CoCode Connect account. To deregister it there, use{" "}
+                <Var>{profileLink}</Var>.
+              </T>
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button variant="destructive" onClick={onConfirm}>
+            <T>Remove from this device</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }

@@ -5,12 +5,14 @@ import "vite-plus/test/config";
 
 const reactTests = [
   "src/features/settings/SettingsNotificationsRouteScreen.test.tsx",
+  "src/features/settings/profile/SettingsProfileRouteScreen.test.tsx",
   "src/features/browser/BrowserPreviewRouteScreen.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/settings/ReadAloudSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
   "src/features/threads/useHandoffProject.test.tsx",
+  "src/features/threads/thread-settings-sheet-state.test.ts",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
   "src/features/threads/git/GitConfirmSheet.test.tsx",
   "src/features/threads/git/GitCommitSheet.test.tsx",
@@ -72,6 +74,17 @@ const babel: {
 } = require("@babel/core");
 const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.COCODE_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
+const nativePackage = new RegExp(
+  `^(${[
+    "react-native(?:-gesture-handler|-safe-area-context|-screens)?",
+    "@react-native-menu/menu",
+    "@react-navigation/native",
+    "@tabler/icons-react-native/.+",
+    "@expo/ui/swift-ui(?:/modifiers)?",
+    "expo(?:-.+)?",
+    "uniwind",
+  ].join("|")})$`,
+);
 
 export default defineConfig({
   resolve: {
@@ -98,6 +111,15 @@ export default defineConfig({
       },
       {
         extends: true,
+        resolve: {
+          // Node cannot load these packages. The query gives each one its own module, so a test can still mock one alone.
+          alias: [
+            {
+              find: nativePackage,
+              replacement: `${sourceRoot}native/nativeModules.test-support.ts?package=$1`,
+            },
+          ],
+        },
         plugins: [
           {
             name: `mobile-release-react-compiler-${testPlatform}`,

@@ -14,9 +14,8 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { useAuth, useUser } from "../cloud/supabaseAuth";
 import { sharedContextAccount } from "../cloud/sharedContextState";
-import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
+import { managedRelaySessionAtom, PROFILE_LABELS } from "@cocode/client-runtime/relay";
 import { useAtomMount } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -46,7 +45,8 @@ import {
 import { requestSharedContextFocus, sharedContextSessionKey } from "./sharedContext/screenState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
-import { openAccount } from "../layout/account-presentation";
+import { openSignIn } from "../layout/account-presentation";
+import { useProfileEntry } from "./profile/useProfileEntry";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -127,27 +127,28 @@ interface SettingsListSection {
 
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const { user } = useUser();
+  const m = useMessages();
+  const { phase, email, opensSignIn } = useProfileEntry();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   useAtomMount(tabActive ? sharedContextAccount.accountAtom : IDLE_ATOM);
-  const accountLabel = !isLoaded
-    ? gt`Checking`
-    : !isSignedIn
-      ? gt`Sign in`
-      : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
+  const profileValues = {
+    checking: gt`Checking`,
+    unconfirmed: gt`Not confirmed`,
+    "signed-out": m(PROFILE_LABELS.page.signIn),
+    "signed-in": email ?? m(PROFILE_LABELS.identity.signedIn),
+  } satisfies Record<typeof phase, string>;
 
   return (
     <SettingsList
       connections={[
         {
-          id: "account",
+          id: "SettingsProfile",
           icon: "person.crop.circle",
-          label: gt`CoCode Account`,
-          value: accountLabel,
-          disabled: !isLoaded,
-          onPress: openAccount,
+          label: m(PROFILE_LABELS.page.title),
+          value: profileValues[phase],
+          target: opensSignIn ? undefined : "SettingsProfile",
+          onPress: openSignIn,
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
@@ -156,7 +157,7 @@ function ConfiguredSettingsRouteScreen() {
           icon: "brain",
           label: gt`Shared context`,
           target: "SettingsSharedContext",
-          value: isSignedIn ? gt`Manage` : gt`Sign in`,
+          value: phase === "signed-in" ? gt`Manage` : gt`Sign in`,
         },
         {
           id: "SettingsNotifications",

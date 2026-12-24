@@ -1,9 +1,19 @@
-import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  type CloudAccountState,
+  ManagedRelay,
+  managedRelaySessionAtom,
+} from "@cocode/client-runtime/relay";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import { afterEach, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { restoreCloudComposerDrafts } from "../../state/use-composer-drafts";
 import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRegistration";
+import { removeCloudEnvironments } from "./cloud-drafts";
 import { requestConnectOnboarding } from "./connectOnboarding";
 import {
   activateCloudRelayAccount,
@@ -15,12 +25,22 @@ import {
 vi.mock("./supabaseAuth", () => ({
   SupabaseAuthProvider: (props: { readonly children?: unknown }) => props.children,
   useAuth: vi.fn(),
-  useUser: vi.fn(),
+}));
+
+interface RelayJob {
+  readonly operation: Effect.Effect<void, never, ManagedRelay.ManagedRelayClient>;
+  readonly resolve: (exit: Exit.Exit<void>) => void;
+}
+
+const relay = vi.hoisted(() => ({
+  effects: new Array<string>(),
+  submit: (_job: RelayJob): void => undefined,
 }));
 
 vi.mock("../../lib/runtime", () => ({
   runtime: {
-    runPromiseExit: vi.fn(),
+    runPromiseExit: (operation: RelayJob["operation"]) =>
+      new Promise<Exit.Exit<void>>((resolve) => relay.submit({ operation, resolve })),
   },
 }));
 
@@ -30,7 +50,9 @@ vi.mock("../../connection/catalog", () => ({
   },
 }));
 
-vi.mock("./cloud-drafts", () => ({ removeCloudEnvironments: {} }));
+vi.mock("./cloud-drafts", () => ({
+  removeCloudEnvironments: { label: "remove-cloud-environments", run: vi.fn(() => Effect.void) },
+}));
 vi.mock("./connectOnboarding", () => ({
   clearConnectOnboardingRequest: vi.fn(),
   requestConnectOnboarding: vi.fn(),
@@ -50,8 +72,32 @@ vi.mock("./publicConfig", () => ({
 vi.mock("../agent-awareness/remoteRegistration", () => ({
   releaseAgentAwarenessRelayTokenProvider: vi.fn(),
   setAgentAwarenessRelayTokenProvider: vi.fn(),
-  unregisterAgentAwarenessDeviceForCurrentUser: vi.fn(),
+  unregisterAgentAwarenessDeviceForCurrentUser: (readToken: () => Promise<string | null>) =>
+    Effect.promise(readToken).pipe(
+      Effect.map((token) => {
+        relay.effects.push(`unregister with ${token}`);
+      }),
+    ),
 }));
+
+const relayClientTest = Layer.mock(ManagedRelay.ManagedRelayClient, {
+  relayUrl: "https://relay.example.test",
+  resetTokenCache: Effect.sync(() => {
+    relay.effects.push("clear relay tokens");
+  }),
+});
+
+const watchRelayCleanup = Effect.map(Queue.unbounded<RelayJob>(), (jobs) => {
+  relay.submit = (job) => void Queue.offerUnsafe(jobs, job);
+  return Effect.gen(function* () {
+    const { operation, resolve } = yield* Queue.take(jobs);
+    resolve(yield* Effect.exit(operation));
+    return relay.effects.splice(0);
+  }).pipe(Effect.provide(relayClientTest));
+});
+
+const stateIs = (state: CloudAccountState["_tag"]) =>
+  Effect.promise(() => vi.waitFor(() => expect(cloudAccountService.getState()._tag).toBe(state)));
 
 afterEach(() => {
   deactivateCloudRelayAccount();
@@ -78,7 +124,7 @@ describe("cloudAccountService", () => {
     const source = createSupabaseAccountSource();
     using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
 
-    source.emit({ id: "account-1" }, true);
+    source.emit({ id: "account-1", token: "token-1" }, true);
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
     await vi.waitFor(() =>
@@ -94,13 +140,124 @@ describe("cloudAccountService", () => {
     using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
     vi.mocked(restoreCloudComposerDrafts).mockRejectedValueOnce(new Error("Storage busy."));
 
-    source.emit({ id: "account-1" }, true);
+    source.emit({ id: "account-1", token: "token-1" }, true);
     await vi.waitFor(() => expect(cloudAccountService.getState()._tag).toBe("Failed"));
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
-    source.emit({ id: "account-1" }, true);
+    source.emit({ id: "account-1", token: "token-1" }, true);
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
     );
   });
+});
+
+describe("cloud account cleanup", () => {
+  const accountB = { id: "account-b", token: "b-token" };
+  const restored = async () => undefined;
+  const removed = Effect.void;
+
+  it.effect.each([
+    { when: "it signs out", restore: restored, state: "Active", removal: removed, next: null },
+    {
+      when: "it signs out after its activation failed",
+      restore: () => Promise.reject(new Error("Storage busy.")),
+      state: "Failed",
+      removal: removed,
+      next: null,
+    },
+    {
+      when: "it signs out while its activation runs",
+      restore: (signedOut: Promise<void>) => signedOut,
+      state: "Activating",
+      removal: removed,
+      next: null,
+    },
+    {
+      when: "another account replaces it",
+      restore: restored,
+      state: "Active",
+      removal: removed,
+      next: accountB,
+    },
+    {
+      when: "its environments cannot be removed",
+      restore: restored,
+      state: "Active",
+      removal: Effect.die(new Error("Storage is full.")),
+      next: null,
+    },
+  ] as const)(
+    "[control:profile-unregister-token] unregisters with the last token of the account that left when $when",
+    ({ restore, state, removal, next }) =>
+      Effect.gen(function* () {
+        const relayCleanup = yield* watchRelayCleanup;
+        const source = createSupabaseAccountSource();
+        using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+        const signedOut = Promise.withResolvers<void>();
+        vi.mocked(restoreCloudComposerDrafts).mockImplementation(() => restore(signedOut.promise));
+        vi.mocked(removeCloudEnvironments.run).mockReturnValueOnce(removal);
+
+        for (const token of ["a-launch-token", "a-refreshed-token"]) {
+          source.setTokenReader(async () => token);
+          source.emit({ id: "account-a", token }, true);
+          yield* stateIs(state);
+        }
+        source.setTokenReader(async () => next?.token ?? null);
+        source.emit(next, true);
+        signedOut.resolve();
+
+        expect(yield* relayCleanup).toEqual([
+          "unregister with a-refreshed-token",
+          "clear relay tokens",
+        ]);
+      }),
+  );
+
+  it.effect("fails an account switch until the old environments are removed", () =>
+    Effect.gen(function* () {
+      const relayCleanup = yield* watchRelayCleanup;
+      const source = createSupabaseAccountSource();
+      using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+      vi.mocked(restoreCloudComposerDrafts).mockImplementation(restored);
+      vi.mocked(removeCloudEnvironments.run).mockReturnValueOnce(
+        Effect.die(new Error("Storage is full.")),
+      );
+
+      source.emit({ id: "account-a", token: "a-token" }, true);
+      yield* stateIs("Active");
+      source.emit(accountB, true);
+      const failedCleanup = yield* relayCleanup;
+      yield* stateIs("Failed");
+      source.emit(accountB, true);
+      const retriedCleanup = yield* relayCleanup;
+      yield* stateIs("Active");
+
+      expect([failedCleanup, retriedCleanup]).toEqual([
+        ["unregister with a-token", "clear relay tokens"],
+        ["clear relay tokens"],
+      ]);
+    }),
+  );
+
+  it.effect("keeps the new token when the same account returns before its cleanup starts", () =>
+    Effect.gen(function* () {
+      const relayCleanup = yield* watchRelayCleanup;
+      const source = createSupabaseAccountSource();
+      using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+      vi.mocked(restoreCloudComposerDrafts).mockImplementation(restored);
+
+      source.emit({ id: "account-a", token: "first-token" }, true);
+      yield* stateIs("Active");
+      source.emit(null, true);
+      source.emit({ id: "account-a", token: "second-token" }, true);
+      const firstCleanup = yield* relayCleanup;
+      yield* stateIs("Active");
+      source.emit(null, true);
+
+      expect([firstCleanup, yield* relayCleanup]).toEqual([
+        ["unregister with first-token", "clear relay tokens"],
+        ["unregister with second-token", "clear relay tokens"],
+      ]);
+    }),
+  );
 });

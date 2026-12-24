@@ -13,7 +13,7 @@ CoCode Connect links your host to your other devices without router port-forward
 ### Add a host from a signed-in device
 
 1. On the host, run `cocode connect --for you@example.com` with your CoCode Connect account email.
-2. On a signed-in device, open your CoCode Connect profile. Find the host under **Machines waiting to join**.
+2. On a signed-in device, open **Settings → Profile**. Find the host under **Machines waiting to join**.
 3. Compare the code with the one shown on the host. Select **Add machine** when the codes match.
 
 Use `cocode connect request status` to see the request status on the host. Use `cocode connect request cancel` to withdraw it.
@@ -149,7 +149,8 @@ Scheduled tasks for the thread stay on the source machine. CoCode turns them off
 Manage pairing links and active client sessions in **Settings → Sharing & access** (or **Settings → Outside agents** for MCP clients and access tokens), or via `cocode auth --help`.
 
 - **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `cocode pair`, `cocode auth pairing create`, or `cocode auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`, `relay:configure`). Re-pair with a fresh link to change an existing client's scopes.
-- **Deregister from CoCode Connect**: Open your account menu → **CoCode Connect → Deregister** (or `cocode connect unlink` / `cocode connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
+- **Deregister from CoCode Connect**: Open **Settings → Profile → Registered environments → Deregister** (or `cocode connect unlink` / `cocode connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
+- **Sign out of CoCode Connect**: Open **Settings → Profile**. **Sign out on this device** ends this device. In a browser it can also end command line logins that you approved from that browser. A phone that signs out leaves the notification list. **Sign out other devices** ends your other sign-ins, but not command line logins that you approved from this browser. Devices that you paired directly keep their access, and phones in the notification list keep their alerts.
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only

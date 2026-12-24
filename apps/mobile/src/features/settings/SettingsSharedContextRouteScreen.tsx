@@ -37,6 +37,7 @@ import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { readManagedRelayLinkedAtByEnvironment } from "../cloud/managedRelayState";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
+import { openSignIn } from "../layout/account-presentation";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import {
@@ -47,6 +48,8 @@ import {
   SharedContextFlowSheet,
   SharedContextFlowToast,
 } from "./sharedContext/SharedContextFlowSheet";
+import { useProfileEntry } from "./profile/useProfileEntry";
+import { pushSettingsPage } from "./settings-navigation";
 import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
 import {
   INITIAL_FOCUS_HANDOFF_STATE,
@@ -337,6 +340,7 @@ function AccountState({
 
 function SignedOutState({ state }: { readonly state: ViewState<"signed-out"> }) {
   const navigation = useNavigation();
+  const { opensSignIn } = useProfileEntry();
   return (
     <EmptyState
       title={state.title}
@@ -346,7 +350,9 @@ function SignedOutState({ state }: { readonly state: ViewState<"signed-out"> }) 
           label={SharedContextPage.LABELS.signIn}
           tone="primary"
           disabled={state.signInBlocked !== null}
-          onPress={() => navigation.navigate("SettingsAuth")}
+          onPress={() =>
+            opensSignIn ? openSignIn() : pushSettingsPage(navigation, "SettingsProfile")
+          }
         />
       }
     />

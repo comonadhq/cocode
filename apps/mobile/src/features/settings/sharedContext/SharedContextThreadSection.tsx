@@ -7,6 +7,7 @@ import {
 import type { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { AccountId } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
@@ -39,47 +40,46 @@ interface CapturedThreadStatus {
   readonly status: SharedContextStatusResult;
 }
 
-export function SharedContextThreadSection(props: {
+export interface SharedContextThreadSectionProps {
   readonly thread: SharedContextPage.ThreadTarget;
   readonly onManageSharedContext: (focus: SharedContextPage.SectionFocus) => void;
-}) {
-  if (!hasCloudPublicConfig()) return null;
-  return <ConfiguredSharedContextThreadSection {...props} />;
 }
 
-function ConfiguredSharedContextThreadSection(props: {
-  readonly thread: SharedContextPage.ThreadTarget;
-  readonly onManageSharedContext: (focus: SharedContextPage.SectionFocus) => void;
-}) {
-  const view = useAtomValue(sharedContextAccount.accountAtom);
+const signedInAccountAtom = Atom.make((get) => {
+  if (!hasCloudPublicConfig()) return null;
+  const account = get(sharedContextAccount.accountAtom);
+  return account.kind === "signed-out" ? null : account;
+});
+
+export function useHasSharedContextThreadSection(): boolean {
+  return useAtomValue(signedInAccountAtom, (account) => account !== null);
+}
+
+export function SharedContextThreadSection(props: SharedContextThreadSectionProps) {
+  const view = useAtomValue(signedInAccountAtom);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- revalidates stale overview cache on mount
   useEffect(() => {
     sharedContextAccount.revalidate(appAtomRegistry);
   }, []);
 
-  if (view.kind === "signed-out") return null;
+  if (view === null) return null;
 
   return (
-    <View>
-      <Text className="px-5 pb-2 pt-7 text-sm font-cocode-medium text-foreground-muted">
-        {SharedContextPage.VOCABULARY.sharedContext.term}
-      </Text>
-      <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
-        {view.kind === "ready" ? (
-          <ReadyThreadControls
-            key={`${view.sessionKey}:${props.thread.environmentId}:${props.thread.threadId}`}
-            view={view}
-            thread={props.thread}
-            onManageSharedContext={props.onManageSharedContext}
-          />
-        ) : (
-          <InactiveThreadControls
-            view={view}
-            thread={props.thread}
-            onManageSharedContext={props.onManageSharedContext}
-          />
-        )}
-      </View>
+    <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+      {view.kind === "ready" ? (
+        <ReadyThreadControls
+          key={`${view.sessionKey}:${props.thread.environmentId}:${props.thread.threadId}`}
+          view={view}
+          thread={props.thread}
+          onManageSharedContext={props.onManageSharedContext}
+        />
+      ) : (
+        <InactiveThreadControls
+          view={view}
+          thread={props.thread}
+          onManageSharedContext={props.onManageSharedContext}
+        />
+      )}
     </View>
   );
 }

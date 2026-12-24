@@ -175,6 +175,12 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 
 **Trusted device**: A CoCode Connect device key that the environment lets in without asking. It stays trusted until someone revokes it.
 
+**Profile page**: The Settings page where a signed-in person sees and manages their CoCode Connect account. _Avoid_: Account page, CoCode Account. A **Browser profile** is a different thing.
+
+**Registered environment**: An environment that is linked to a CoCode Connect account. _Avoid_: Server, machine.
+
+**Phone registration**: The relay record that lets one phone get alerts. It gives no access. A **Trusted device** is a different thing. _Avoid_: Mobile client, device.
+
 **Verification code**: The eight-character code from a device key's DPoP thumbprint that a waiting device and its approver both show.
 
 **Waiting credential**: The 10-minute CoCode Connect credential that an untrusted device gets while it waits for approval. The device spends it again on each try and mints a new one only after it expires or the host refuses it.

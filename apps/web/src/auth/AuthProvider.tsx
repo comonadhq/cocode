@@ -4,13 +4,19 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { completeAuthCallback } from "@cocode/client-runtime/google-sign-in";
+import {
+  completeAuthCallback,
+  endSession,
+  type SignOutReach,
+  type SignOutResult,
+} from "@cocode/client-runtime/google-sign-in";
 import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
 import {
   createContext,
   useContext,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -35,8 +41,8 @@ export interface AuthState {
   readonly isSignedIn: boolean;
   readonly authConfirmed: boolean;
   readonly userId: string | null;
-  readonly email: string | null;
-  readonly signOut: (options?: Parameters<SupabaseClient["auth"]["signOut"]>[0]) => Promise<void>;
+  readonly signOut: (reach: SignOutReach) => Promise<SignOutResult>;
+  readonly recheck: () => Promise<void>;
 }
 
 const signedOut: AuthState = {
@@ -47,8 +53,8 @@ const signedOut: AuthState = {
   isSignedIn: false,
   authConfirmed: true,
   userId: null,
-  email: null,
-  signOut: async () => {},
+  signOut: async () => ({ kind: "done" }),
+  recheck: async () => {},
 };
 
 const AuthContext = createContext<AuthState>(signedOut);
@@ -163,34 +169,43 @@ export function AuthProvider({
     };
   }, []);
 
+  const authEventCount = useRef(0);
+
+  const readSession = (from: SupabaseClient): Promise<void> => {
+    const countBefore = authEventCount.current;
+    return from.auth
+      .getSession()
+      .then(
+        ({ data, error }) => ({
+          stored: data.session,
+          confirmed: !isAuthRetryableFetchError(error),
+        }),
+        () => ({ stored: null, confirmed: false }),
+      )
+      .then(({ stored, confirmed }) => {
+        if (authEventCount.current !== countBefore) return;
+        if (confirmed) {
+          setSession(stored);
+          setAuthConfirmed(true);
+        }
+        setLoaded(true);
+      });
+  };
+  const onSessionRead = useEffectEvent(readSession);
+
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Subscribes to Supabase auth state for the provider's lifetime.
   useEffect(() => {
     if (!client) return;
-    let active = true;
-    let settledByAuthEvent = false;
     const { data } = client.auth.onAuthStateChange((event, next) => {
-      if (next !== null || event !== "INITIAL_SESSION") {
-        settledByAuthEvent = true;
-        setAuthConfirmed(true);
-      }
+      if (event === "INITIAL_SESSION" && next === null) return;
+      authEventCount.current += 1;
       setSession(next);
+      setAuthConfirmed(true);
       setLoaded(true);
     });
-    void client.auth.getSession().then(
-      ({ data: result, error }) => {
-        if (!active || settledByAuthEvent) return;
-        setSession(result.session);
-        setAuthConfirmed(!isAuthRetryableFetchError(error));
-        setLoaded(true);
-      },
-      () => {
-        if (!active || settledByAuthEvent) return;
-        setAuthConfirmed(false);
-        setLoaded(true);
-      },
-    );
+    void onSessionRead(client);
     return () => {
-      active = false;
+      authEventCount.current += 1;
       data.subscription.unsubscribe();
     };
   }, [client]);
@@ -198,19 +213,7 @@ export function AuthProvider({
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Retries an unconfirmed launch session read when connectivity or window focus returns.
   useEffect(() => {
     if (!client || !loaded || session !== null || authConfirmed) return;
-    let active = true;
-    const retry = () => {
-      void client.auth.getSession().then(
-        ({ data: result, error }) => {
-          if (!active) return;
-          setSession(result.session);
-          if (result.session !== null || !isAuthRetryableFetchError(error)) {
-            setAuthConfirmed(true);
-          }
-        },
-        () => undefined,
-      );
-    };
+    const retry = () => void onSessionRead(client);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") retry();
     };
@@ -218,7 +221,6 @@ export function AuthProvider({
     window.addEventListener("focus", retry);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      active = false;
       window.removeEventListener("online", retry);
       window.removeEventListener("focus", retry);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -282,10 +284,8 @@ export function AuthProvider({
         isSignedIn: session !== null,
         authConfirmed,
         userId: session?.user.id ?? null,
-        email: session?.user.email ?? null,
-        signOut: async (options) => {
-          await client.auth.signOut(options);
-        },
+        signOut: (reach) => endSession(client, reach),
+        recheck: () => readSession(client),
       }
     : signedOut;
 

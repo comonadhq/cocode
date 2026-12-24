@@ -1,6 +1,7 @@
 import { ConnectionTransientError } from "@cocode/client-runtime/connection";
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
-import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
+import type { SignOutResult } from "@cocode/client-runtime/google-sign-in";
+import { managedRelaySessionAtom, signOutFailedText } from "@cocode/client-runtime/relay";
 import {
   type ConnectMcpApprovalCall,
   ConnectMcpApprovalUnavailableError,
@@ -11,11 +12,12 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { getMessages, msg, T, useGT } from "gt-react";
+import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
 import { runConnectMcpApproval } from "../../state/connectMcpApproval";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -103,7 +105,7 @@ export function ApproveAgentSurface() {
   const [transport] = useState(() =>
     request === null ? null : connectTransport(request.environmentId, setEnvironment),
   );
-  const { isLoaded, isSignedIn, userId, signOut } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
   const session = useAtomValue(managedRelaySessionAtom);
 
   if (request === null || transport === null) {
@@ -154,29 +156,52 @@ export function ApproveAgentSurface() {
       requireLevelChoice
       environmentLabel={environment?.label}
       footer={
-        <div className="mt-6 flex flex-wrap gap-2">
-          {environment === null ? null : (
-            <Button
-              size="sm"
-              variant="link"
-              render={
-                <a href={`${new URL("/connect-agent", environment.url).toString()}?${search}`} />
-              }
-            >
-              <T>Use a sign-in code instead</T>
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="link"
-            type="button"
-            onClick={() => void signOut({ scope: "local" })}
-          >
-            <T>Use another account</T>
-          </Button>
-        </div>
+        <ApprovalFooter
+          codeUrl={
+            environment === null
+              ? null
+              : `${new URL("/connect-agent", environment.url).toString()}?${search}`
+          }
+        />
       }
     />
+  );
+}
+
+function ApprovalFooter({ codeUrl }: { readonly codeUrl: string | null }) {
+  const m = useMessages();
+  const { signOut } = useAuth();
+  const [accountSwitch, setAccountSwitch] = useState<
+    { readonly kind: "idle" | "running" } | SignOutResult
+  >({ kind: "idle" });
+  const switchAccount = async () => {
+    setAccountSwitch({ kind: "running" });
+    setAccountSwitch(await signOut("this-device"));
+  };
+  return (
+    <div className="mt-6 space-y-3">
+      {accountSwitch.kind === "failed" ? (
+        <Alert variant="error">
+          <AlertDescription>{signOutFailedText("this-device", accountSwitch, m)}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {codeUrl === null ? null : (
+          <Button size="sm" variant="link" render={<a href={codeUrl} />}>
+            <T>Use a sign-in code instead</T>
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="link"
+          type="button"
+          disabled={accountSwitch.kind === "running"}
+          onClick={() => void switchAccount()}
+        >
+          <T>Use another account</T>
+        </Button>
+      </div>
+    </div>
   );
 }
 

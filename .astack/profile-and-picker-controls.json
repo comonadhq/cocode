@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "specs": [
+    "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+    ".astack/model-picker-contract.md"
+  ],
+  "tests": [
+    "packages/client-runtime/src/relay/accountProfile.test.ts",
+    "packages/client-runtime/src/relay/managedRelayState.test.ts",
+    "packages/client-runtime/src/googleSignIn.test.ts",
+    "apps/mobile/src/features/cloud/CloudAuthProvider.test.ts",
+    ".astack/model-picker.check.mjs"
+  ],
+  "links": [
+    {
+      "criterion": "PROFILE-ONE-ACCOUNT",
+      "controls": ["profile-one-account"]
+    },
+    {
+      "criterion": "PROFILE-STATUS-TIME",
+      "controls": ["profile-status-time"]
+    },
+    {
+      "criterion": "PROFILE-DEREGISTER",
+      "controls": ["profile-deregister-failure"]
+    },
+    {
+      "criterion": "PROFILE-SIGN-OUT-FAILURE",
+      "controls": ["profile-sign-out-failure"]
+    },
+    {
+      "criterion": "PROFILE-SIGN-OUT-RETRY",
+      "controls": ["profile-sign-out-retry"]
+    },
+    {
+      "criterion": "PROFILE-UNREGISTER-TOKEN",
+      "controls": ["profile-unregister-token"]
+    },
+    {
+      "criterion": "PICKER-LIST-KEEPS-HALF",
+      "controls": ["picker-list-keeps-half"]
+    }
+  ]
+}

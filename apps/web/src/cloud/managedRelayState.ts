@@ -1,7 +1,6 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
-  deregisterManagedRelayEnvironment,
   HOST_REQUEST_MUTE_MS,
   hostRequestNotice,
   hostRequestPollMs,
@@ -50,7 +49,7 @@ const managedRelayAtomRuntime = Atom.runtime(
 );
 
 const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime, {
-  onHostLinked: (registry) =>
+  refreshDiscovery: (registry) =>
     void runAtomCommand(registry, relayEnvironmentDiscovery.refreshAfterMutation, undefined),
 });
 
@@ -66,7 +65,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
       key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
         input.accountId,
     },
-    execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
+    execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),
   },
 );
 
@@ -146,17 +145,13 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:host-requests:null"));
 
-/** Pending and approved machine requests. Polls while a component reads it. */
-export function useManagedRelayHostRequests() {
+export function useManagedRelayHostRequests({ poll }: { readonly poll: boolean }) {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
   const atom = accountId
-    ? managedRelayQueryManager.hostRequestsAtom(accountId)
+    ? (poll ? hostRequestsAtom : hostRequestListAtom)(accountId)
     : EMPTY_HOST_REQUESTS_ATOM;
-  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  const refresh = () => {
-    if (accountId) managedRelayQueryManager.refreshHostRequests(appAtomRegistry, accountId);
-  };
-  return { ...snapshot, accountId, refresh };
+  return { accountId, refresh: useAtomRefresh(atom) };
 }
 
 const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
@@ -174,37 +169,30 @@ export function useManagedRelayEnvironments() {
     ? managedRelayQueryManager.environmentsAtom(accountId)
     : EMPTY_ENVIRONMENTS_ATOM;
   const result = useAtomValue(atom);
-  const snapshot = readManagedRelaySnapshotState(result);
-  const refresh = () => {
-    if (accountId) {
-      managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
-    }
-  };
+  return { ...readManagedRelaySnapshotState(result), accountId };
+}
 
+export function useManagedRelayAccountLists() {
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const { hostRequestListAtom, environmentsAtom, devicesAtom } = managedRelayQueryManager;
   return {
-    ...snapshot,
     accountId,
-    refresh,
+    requests: useAtomValue(accountId ? hostRequestListAtom(accountId) : EMPTY_HOST_REQUESTS_ATOM),
+    environments: useAtomValue(accountId ? environmentsAtom(accountId) : EMPTY_ENVIRONMENTS_ATOM),
+    phones: useAtomValue(accountId ? devicesAtom(accountId) : EMPTY_DEVICES_ATOM),
   };
 }
 
-export function useManagedRelayDevices() {
-  const session = useAtomValue(managedRelaySessionAtom);
-  const accountId = session?.accountId ?? null;
-  const atom = accountId ? managedRelayQueryManager.devicesAtom(accountId) : EMPTY_DEVICES_ATOM;
-  const result = useAtomValue(atom);
-  const snapshot = readManagedRelaySnapshotState(result);
-  const refresh = () => {
-    if (accountId) {
-      managedRelayQueryManager.refreshDevices(appAtomRegistry, accountId);
-    }
+export function refreshManagedRelayAccountLists(
+  accountId: string,
+  lists: ReadonlyArray<"requests" | "environments" | "phones">,
+) {
+  const refresh = {
+    requests: managedRelayQueryManager.refreshHostRequests,
+    environments: managedRelayQueryManager.refreshEnvironments,
+    phones: managedRelayQueryManager.refreshDevices,
   };
-
-  return {
-    ...snapshot,
-    accountId,
-    refresh,
-  };
+  for (const list of lists) refresh[list](appAtomRegistry, accountId);
 }
 
 export function refreshManagedTunnelUsage() {

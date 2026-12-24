@@ -8,17 +8,17 @@ interface FocusedControl {
 }
 
 /**
- * Single parent focus-fallback handler for Shared Context sections.
- * Moves focus to the owning section when a focused control unmounts, avoiding N per-item effects.
+ * Single parent focus-fallback handler for settings sections, avoiding N per-item effects.
+ * Moves focus to the owning section, else to `fallbackId`, when a focused control unmounts.
  */
-export function useFocusFallback() {
+export function useFocusFallback(fallbackId?: string) {
   const tracked = useRef<FocusedControl | null>(null);
 
   const onFocusCapture = useStableCallback((event: FocusEvent<HTMLElement>) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const section = target.closest("section");
-    if (section !== null) {
+    if (section !== null || fallbackId !== undefined) {
       tracked.current = { element: target, section };
     }
   });
@@ -47,9 +47,9 @@ export function useFocusFallback() {
     tracked.current = null;
     const focused = document.activeElement;
     if (focused !== null && focused !== document.body) return;
-    if (current.section?.isConnected) {
-      current.section.focus({ preventScroll: true });
-    }
+    const fallback = fallbackId === undefined ? null : document.getElementById(fallbackId);
+    const target = current.section?.isConnected ? current.section : fallback;
+    target?.focus({ preventScroll: true });
   });
 
   return { onFocusCapture, onBlurCapture };

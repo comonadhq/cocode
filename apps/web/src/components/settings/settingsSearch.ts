@@ -5,7 +5,7 @@ import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@cocode/contracts/keybindings";
 import { languageSearchTerms } from "@cocode/client-runtime/locales";
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
-import { SharedContextPage } from "@cocode/client-runtime/relay";
+import { PROFILE_LABELS, SharedContextPage } from "@cocode/client-runtime/relay";
 import {
   sourceControlClients,
   type SourceControlDefinition,
@@ -38,6 +38,7 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/profile"
   | "/settings/connections"
   | "/settings/shared-context"
   | "/settings/access"
@@ -123,6 +124,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/profile": PROFILE_LABELS.page.title,
   "/settings/connections": msg("Environments"),
   "/settings/shared-context": msg("Shared context"),
   "/settings/access": msg("Sharing & access"),
@@ -180,6 +182,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("Connections"),
     paths: [
+      "/settings/profile",
       "/settings/connections",
       "/settings/shared-context",
       "/settings/access",
@@ -277,6 +280,12 @@ const SHARED_CONTEXT_SECTION_SEARCH_ITEMS = SharedContextPage.searchEntries().ma
 }));
 
 const SETTINGS_SEARCH_ITEMS = [
+  {
+    id: "profile",
+    title: PROFILE_LABELS.page.title,
+    to: "/settings/profile",
+    searchTerms: [msg("my account name email google sign in signin login cocode connect")],
+  },
   {
     id: "shared-context",
     targetId: SharedContextPage.SECTION_IDS.summary,
@@ -1716,6 +1725,33 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "registered-environments",
+    title: PROFILE_LABELS.environments.title,
+    to: "/settings/profile",
+    searchTerms: [
+      msg(
+        "deregister unregister remove unlink machines waiting to join hosts servers computers manage tunnels limit host space online offline",
+      ),
+    ],
+    cloudOnly: true,
+  },
+  {
+    id: "registered-phones",
+    title: PROFILE_LABELS.phones.title,
+    to: "/settings/profile",
+    searchTerms: [msg("mobile clients iphone devices push alerts live activities")],
+    cloudOnly: true,
+  },
+  {
+    id: "sign-out",
+    title: PROFILE_LABELS.signOut.title,
+    to: "/settings/profile",
+    searchTerms: [
+      msg("signout log out logout sign off switch account other devices everywhere session"),
+    ],
+    cloudOnly: true,
+  },
+  {
     id: "linked-environments",
     peerLinksOnly: true,
     title: msg("Linked environments"),
@@ -1790,6 +1826,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/profile": null,
   "/settings/connections": "connections",
   "/settings/shared-context": null,
   "/settings/access": "connections",

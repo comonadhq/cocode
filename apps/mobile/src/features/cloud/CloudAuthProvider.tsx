@@ -27,7 +27,10 @@ function CloudAuthBridge(props: { readonly children: ReactNode }) {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pushes the loaded Supabase user to the cloud account service listeners
   useEffect(() => {
     if (!isLoaded) return;
-    source.current.emit(session ? { id: session.user.id } : null, authConfirmed);
+    source.current.emit(
+      session ? { id: session.user.id, token: session.access_token } : null,
+      authConfirmed,
+    );
   }, [authConfirmed, isLoaded, session]);
 
   return props.children;
