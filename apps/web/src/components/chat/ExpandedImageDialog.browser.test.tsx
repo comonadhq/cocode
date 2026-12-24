@@ -706,8 +706,11 @@ describe("ExpandedImageDialog", () => {
     expect(await Promise.all(copies.map(hasMarks))).toEqual([true, true]);
     await expect.element(page.getByRole("img", { name, exact: true })).toHaveAttribute("src", src);
 
-    await userEvent.click(draw);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(drawing).toBeVisible();
+    await userEvent.keyboard("{Enter}");
     await drawStroke();
+    expect(copies).toHaveLength(2);
     await userEvent.keyboard("{Escape}");
     await expect.element(draw).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();

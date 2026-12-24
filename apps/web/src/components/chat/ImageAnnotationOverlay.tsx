@@ -371,7 +371,6 @@ export function ImageAnnotationOverlay({
 
   const readMarkedCopy = async (copy: MarkedCopyTarget, next: ReadonlyArray<Mark>) => {
     const file = await copy.load();
-    if (next.length === 0) return file;
     const drawn = { file, name: file.name, mimeType: file.type };
     const marked = await flattenAnnotatedImage(drawn, next, naturalSize);
     if (marked === null) throw new Error(m(msg("The browser cannot draw on this image.")));
@@ -381,8 +380,8 @@ export function ImageAnnotationOverlay({
   const done = async () => {
     if (saving || activeStrokeRef.current) return;
     const next = finishLabel();
-    if (next.length === 0 && !addsCopy) {
-      onExit();
+    if (next.length === 0) {
+      if (!addsCopy) onExit();
       return;
     }
     setSaving(true);
@@ -735,7 +734,13 @@ export function ImageAnnotationOverlay({
             <Undo2Icon />
             <span className="max-sm:sr-only">{gt`Undo`}</span>
           </Button>
-          <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
+          <Button
+            ref={doneButtonRef}
+            size="sm"
+            onClick={() => void done()}
+            disabled={saving}
+            aria-disabled={addsCopy && marks.length === 0 && !labelDraft?.mark ? true : undefined}
+          >
             {addsCopy ? gt`Add to chat` : gt`Done`}
           </Button>
         </div>
