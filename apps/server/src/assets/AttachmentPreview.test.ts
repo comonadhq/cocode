@@ -149,7 +149,6 @@ const makeDecoderGate = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   return {
     held: Queue.take(held),
-    heldCount: Queue.size(held),
     layer: Layer.fresh(AttachmentPreview.layer).pipe(
       Layer.provide(
         Layer.succeed(HostProcess.Environment, {
@@ -333,20 +332,22 @@ it.effect(
     }).pipe(Effect.provide(layerStores)),
 );
 
-it.effect("decodes a picture once for two clients that ask at the same time", () =>
+it.effect("decodes a picture once for all its clients, also when the first one leaves", () =>
   Effect.gen(function* () {
     const gate = yield* makeDecoderGate;
     yield* saveShots(makeShot("shared"));
     yield* Effect.gen(function* () {
-      const picture = plainPicture(600, 600, "red");
-      const clients = yield* Effect.forEach(["desktop", "phone"], () =>
-        preview(shotKey("shared"), picture).pipe(Effect.forkChild),
+      const ask = preview(shotKey("shared"), plainPicture(600, 600, "red")).pipe(Effect.forkChild);
+      const leaves = yield* ask;
+      const decoding = yield* gate.held;
+      yield* Fiber.interrupt(leaves);
+      const clients = [yield* ask, yield* ask];
+      yield* decoding.answer("decode");
+      const shown = yield* Effect.raceFirst(
+        Effect.forEach(clients, Fiber.join),
+        Effect.as(gate.held, "decoded again"),
       );
-      yield* (yield* gate.held).answer("decode");
-      const [desktop, phone] = yield* Effect.forEach(clients, Fiber.join);
-      expect(desktop).toMatchObject({ _tag: "Preview" });
-      expect(phone).toEqual(desktop);
-      expect(yield* gate.heldCount).toBe(0);
+      expect(shown).toMatchObject([{ _tag: "Preview" }, { _tag: "Preview" }]);
     }).pipe(Effect.provide(gate.layer));
   }).pipe(Effect.provide(layerStores)),
 );

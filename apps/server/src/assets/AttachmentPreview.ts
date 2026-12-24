@@ -373,7 +373,7 @@ const make = Effect.gen(function* () {
       }
       if (original === null) return { _tag: "NotFound" as const };
       if (refused.has(picture)) return { _tag: "NoPreview" as const };
-      const making = yield* makePreview(held, input, original).pipe(
+      return yield* makePreview(held, input, original).pipe(
         Effect.catchTags({
           PreviewRefusedError: ({ reason }) =>
             Effect.sync(() => {
@@ -388,11 +388,10 @@ const make = Effect.gen(function* () {
               Effect.as({ _tag: "NoPreview" as const }),
             ),
         }),
-        Effect.forkIn(scope),
       );
-      return yield* Fiber.join(making);
     });
-    return yield* pictureLocks.withLock(picture, makeOnce);
+    const making = yield* pictureLocks.withLock(picture, makeOnce).pipe(Effect.forkIn(scope));
+    return yield* Fiber.join(making);
   });
 
   return AttachmentPreview.of({ findImage, previewAttachment });
