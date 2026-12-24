@@ -609,6 +609,7 @@ function AttachmentList(props: {
         </div>
         <ToggleGroup
           aria-label={gt`Kinds to list`}
+          className="flex-wrap"
           value={[kind ?? "all"]}
           onValueChange={([value]) => {
             const chosen = KINDS.find((option) => option.value === value)?.value;
@@ -636,8 +637,8 @@ function AttachmentList(props: {
         </div>
       ) : null}
       {list && isCurrent ? (
-        <div className="flex min-h-10 shrink-0 items-center gap-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate" role="status">
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-end gap-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-auto truncate" role="status">
             {!connected ? (
               <T>You are offline</T>
             ) : query.error !== null ? (

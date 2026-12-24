@@ -2140,6 +2140,37 @@ describe("Attachments panel", () => {
     await expect.element(tile("file-69.txt")).toBeVisible();
   });
 
+  it.each([
+    { viewport: 319, width: 280 },
+    { viewport: 360, width: 316 },
+  ])("cuts no control and no count in a panel of $width px", async ({ viewport, width }) => {
+    const thread = threadWithHistory("attachments-narrow", 1);
+    using _server = serveAttachments(thread, [
+      attachment("one.txt", thread.id),
+      attachment("two.txt", AGENT),
+    ]);
+    await using _app = await openPanel(thread, { width: viewport });
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    for (const name of ["Cancel", "Delete", "Add to chat"]) {
+      await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+
+    const panel = document.querySelector("[data-right-panel-surface-content]");
+    if (panel === null) throw new Error("Expected the panel");
+    const edge = panel.getBoundingClientRect();
+    const cut = [...panel.querySelectorAll("button")].filter((control) => {
+      const { left, right } = control.getBoundingClientRect();
+      return left < edge.left || right > edge.right;
+    });
+    const count = page.getByRole("status").filter({ hasText: "2 selected" }).element();
+    expect({
+      width: Math.round(edge.width),
+      cut: cut.map((control) => control.textContent),
+      countIsWhole: count.clientWidth > 0 && count.scrollWidth === count.clientWidth,
+    }).toEqual({ width, cut: [], countIsWhole: true });
+  });
+
   it("opens from Thread details with a count, and from the command palette", async () => {
     const thread = threadWithHistory("attachments-entry", 1);
     using _server = serveAttachments(thread, [
