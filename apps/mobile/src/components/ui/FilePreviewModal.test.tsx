@@ -1,3 +1,8 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -131,6 +136,42 @@ it("reports the picture of each action and gives the marked copy to the caller",
     ["thread", "a.png"],
     ["marked", "b.png", copy],
   ]);
+});
+
+it("removes a marked copy when its caller is done, or when no caller takes it", async () => {
+  using folder = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "marked-copy-"));
+  const markedCopy = (name: string) => {
+    const path = NodePath.join(folder.path, name);
+    NodeFS.writeFileSync(path, "a picture");
+    const uri = NodeURL.pathToFileURL(path).href;
+    return { uri, name: "b.png", mimeType: "image/png", sizeBytes: 9 };
+  };
+  const files = () => NodeFS.readdirSync(folder.path);
+  const copies: { readonly dispose: () => void }[] = [];
+  const taker = await installNativeViewer({ supportsActions: true });
+  {
+    await using _preview = await openGallery({ onMarkedUp: (_item, copy) => copies.push(copy) });
+    await taker.press(1, "marked-up", markedCopy("taken.png"));
+    expect(files()).toEqual(["taken.png"]);
+    copies[0]?.dispose();
+    await vi.dynamicImportSettled();
+    expect(files()).toEqual([]);
+  }
+
+  const other = await installNativeViewer({ supportsActions: true });
+  await using _preview = await openGallery({ onAddToChat: () => {} });
+  await other.press(1, "marked-up", markedCopy("unclaimed.png"));
+  await vi.dynamicImportSettled();
+  expect(files()).toEqual([]);
+});
+
+it("stops listening when it closes", async () => {
+  const viewer = await installNativeViewer({ supportsActions: true });
+  {
+    await using _preview = await openGallery();
+    expect(viewer.listeners.size).toBe(1);
+  }
+  expect(viewer.listeners.size).toBe(0);
 });
 
 it("drops a page only after its picture is deleted, and asks once", async () => {

@@ -18,7 +18,24 @@ const harness = vi.hoisted(() => ({
   previews: [] as unknown[],
   mounts: 0,
   presentationFinished: false,
-  reloadImage: (_index: number): void => {},
+  native: {
+    opened: "",
+    linked: new Array<readonly [index: number, uri: string | null]>(),
+    act: (_action: { identifier: string; index: number; type: string }): void => {},
+    removeFile: async () => {},
+    dismissFile: async () => {},
+    presentFiles(...args: readonly unknown[]) {
+      harness.native.opened = String(args[4]);
+      return new Promise<void>(() => {});
+    },
+    async updateFile(_identifier: string, index: number, uri: string | null) {
+      harness.native.linked.push([index, uri]);
+    },
+    addListener(_event: string, listener: typeof harness.native.act) {
+      harness.native.act = listener;
+      return { remove: () => {} };
+    },
+  },
 }));
 
 vi.mock("../../state/assets", () => ({
@@ -87,7 +104,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => AsyncResult.success(grant) },
 }));
-vi.mock("expo", () => ({ requireNativeModule: vi.fn() }));
+vi.mock("expo", () => ({ requireNativeModule: () => harness.native }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-haptics", () => ({ notificationAsync: vi.fn() }));
 vi.mock("react-native", () => ({
@@ -122,6 +139,7 @@ vi.mock("react-native-image-viewing", () => ({
   },
 }));
 
+import { FilePreviewModal as IosFilePreviewModal } from "./FilePreviewModal";
 import { FilePreviewModal as AndroidFilePreviewModal } from "./FilePreviewModal.android";
 import type { FilePreviewItem, FilePreviewViewerProps } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
@@ -129,10 +147,7 @@ import { FilePreviewSession } from "./FilePreviewSession";
 function Viewer(props: FilePreviewViewerProps) {
   useState(() => harness.mounts++);
   harness.previews.push(props.source);
-  const { onPresent, onReloadImage } = props;
-  useEffect(() => {
-    harness.reloadImage = (index) => onReloadImage?.(index);
-  }, [onReloadImage]);
+  const { onPresent } = props;
   // Stands in for the native presentation starting.
   useEffect(() => onPresent?.(() => harness.presentationFinished), [onPresent]);
   return null;
@@ -246,22 +261,28 @@ it.each([
   },
 );
 
-it("gives the viewer a new link for an image whose link expired", async () => {
-  const links = ["https://signed.test/a.png?1", "https://signed.test/a.png?2"].values();
-  harness.refreshAssetUrl.mockImplementation(async () => links.next().value ?? null);
-  const selected = image("https://github.com/a.png");
-  await using _preview = await openGallery(selected, [selected], true);
+it("gives the viewer a new link for the one image that a person loads again", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let signature = 0;
+  harness.refreshAssetUrl.mockImplementation(
+    async (_environmentId, resource) =>
+      `https://signed.test/${resource.url.split("/").pop()}?${++signature}`,
+  );
+  const selected = image("https://github.com/b.png");
+  const gallery = [image("https://github.com/a.png"), selected, image("https://github.com/c.png")];
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <IosFilePreviewModal source={{ ...selected, gallery }} onRequestClose={() => {}} />,
+    ),
+  );
+  harness.native.linked.length = 0;
 
-  await act(async () => harness.reloadImage(0));
-  expect(harness.previews.at(-1)).toMatchObject({
-    images: [{ uri: "https://signed.test/a.png?2" }],
-  });
+  const identifier = harness.native.opened;
+  await act(async () => harness.native.act({ identifier, index: 2, type: "reload" }));
+  expect(harness.native.linked).toEqual([[2, "https://signed.test/c.png?4"]]);
 
-  await act(async () => harness.reloadImage(0));
-  expect(harness.previews.at(-1)).toMatchObject({
-    images: [{ uri: "https://signed.test/a.png?2" }],
-  });
-  expect(harness.mounts).toBe(1);
+  await act(async () => root.unmount());
 });
 
 it("closes the preview when the selected image cannot be resolved", async () => {

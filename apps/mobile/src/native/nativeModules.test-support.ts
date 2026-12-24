@@ -1,5 +1,7 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import { createContext, createElement, Fragment, type ReactNode, type Ref, use } from "react";
 
 interface HostProps {
@@ -159,6 +161,16 @@ export const digest = async (algorithm: string, data: Uint8Array) =>
   NodeCrypto.createHash(algorithm).update(data).digest();
 export const randomUUID = NodeCrypto.randomUUID;
 export const getRandomBytes = (size: number) => new Uint8Array(NodeCrypto.randomBytes(size));
+
+export class File {
+  constructor(readonly uri: string) {}
+  get exists() {
+    return NodeFS.existsSync(NodeURL.fileURLToPath(this.uri));
+  }
+  delete() {
+    NodeFS.rmSync(NodeURL.fileURLToPath(this.uri));
+  }
+}
 
 export async function openDatabaseAsync() {
   const sqlite = new NodeSqlite.DatabaseSync(":memory:");
