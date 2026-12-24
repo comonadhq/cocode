@@ -81,13 +81,28 @@ export const readThreadAttachmentPages = Effect.fn("ThreadAttachments.readPages"
   return pages;
 });
 
-export function loadedThreadAttachments(pages: ThreadAttachmentPages): Page {
+type AttachmentOfThread = Pick<ThreadAttachmentEntry, "threadId" | "key">;
+
+export const attachmentIdentity = ({ threadId, key }: AttachmentOfThread) => `${threadId}/${key}`;
+
+export const deletedAttachmentsAtom = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive),
+);
+
+export function loadedThreadAttachments(
+  pages: ThreadAttachmentPages,
+  deleted: ReadonlyArray<string> = [],
+): Page {
+  const hidden = new Set(deleted);
+  const first = Arr.headNonEmpty(pages);
+  const loaded = new Map(
+    pages.flatMap((page) => page.entries).map((entry) => [attachmentIdentity(entry), entry]),
+  );
+  const entries = [...loaded].flatMap(([identity, entry]) => (hidden.has(identity) ? [] : [entry]));
   return {
-    ...Arr.headNonEmpty(pages),
-    entries: Arr.dedupeWith(
-      pages.flatMap((page) => page.entries),
-      (left, right) => left.threadId === right.threadId && left.key === right.key,
-    ),
+    ...first,
+    entries,
+    total: first.total - (loaded.size - entries.length),
     nextCursor: Arr.lastNonEmpty(pages).nextCursor,
   };
 }
@@ -128,10 +143,6 @@ export function threadTreeActivity(
       .join(),
   };
 }
-
-export const attachmentDeletesAtom = Atom.family((_environmentId: EnvironmentId) =>
-  Atom.make(0).pipe(Atom.keepAlive),
-);
 
 const everyTenSecondsWhile = (running: Atom.Atom<boolean>) =>
   Atom.make((get): number => {
@@ -200,7 +211,7 @@ export function createThreadAttachmentAtoms<R, E>(
           get(ticks),
           get(running),
           get(activity).signature,
-          get(attachmentDeletesAtom(target.environmentId)),
+          get(deletedAttachmentsAtom(target.environmentId)).length,
         ]),
       );
     },

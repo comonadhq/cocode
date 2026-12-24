@@ -2046,6 +2046,30 @@ describe("Attachments panel", () => {
     await expect.element(page.getByRole("button", { name: "This thread" })).toHaveFocus();
   });
 
+  it("shows a deleted file in no other filter, also before the next answer", async () => {
+    const thread = threadWithHistory("attachments-cached", 1);
+    using server = serveAttachments(thread, [
+      attachment("notes.txt", thread.id),
+      screenshot("cart.png", thread.id),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set());
+    await expect.element(tile("cart.png")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await expect.element(tile("notes.txt")).not.toBeInTheDocument();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+
+    server.answered = Promise.withResolvers<void>().promise;
+    await userEvent.click(page.getByRole("button", { name: "All", exact: true }));
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await expect.element(tile("cart.png")).not.toBeInTheDocument();
+    await expect.element(page.getByText("1 attachment")).toBeVisible();
+  });
+
   it("adds the selected files to the message, and keeps those that fail selected", async () => {
     const thread = threadWithHistory("attachments-add", 1);
     using _server = serveAttachments(thread, [

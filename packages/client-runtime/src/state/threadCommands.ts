@@ -82,7 +82,7 @@ import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentNotRegisteredError, EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
-import { attachmentDeletesAtom, forksOf } from "./threadAttachments.ts";
+import { attachmentIdentity, deletedAttachmentsAtom, forksOf } from "./threadAttachments.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
@@ -221,7 +221,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     const result = yield* removeThreadAttachments(input);
     const forks = forksOf(registry.get(snapshotAtom(environmentId))?.threads ?? [], input.threadId);
     yield* Effect.forEach(forks, (threadId) => threads.reloadSnapshot({ environmentId, threadId }));
-    registry.update(attachmentDeletesAtom(environmentId), (count) => count + 1);
+    const removed = input.keys.map((key) => attachmentIdentity({ threadId: input.threadId, key }));
+    registry.update(deletedAttachmentsAtom(environmentId), (deleted) => [...deleted, ...removed]);
     return result;
   });
 

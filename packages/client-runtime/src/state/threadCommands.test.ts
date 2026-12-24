@@ -53,7 +53,7 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
-import { attachmentDeletesAtom, createThreadAttachmentAtoms } from "./threadAttachments.ts";
+import { createThreadAttachmentAtoms, deletedAttachmentsAtom } from "./threadAttachments.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -358,11 +358,13 @@ describe("thread attachments", () => {
         { startImmediately: true },
       );
       const request = yield* Queue.take(h.requests);
-      expect(h.registry.get(attachmentDeletesAtom(ENVIRONMENT_ID))).toBe(0);
+      expect(h.registry.get(deletedAttachmentsAtom(ENVIRONMENT_ID))).toEqual([]);
       yield* Deferred.succeed(request.reply, { sequence: 1 });
       expect(yield* Fiber.join(removing)).toEqual({ sequence: 1 });
       expect(yield* Queue.takeAll(h.reloaded)).toEqual([forkId]);
-      expect(h.registry.get(attachmentDeletesAtom(ENVIRONMENT_ID))).toBe(1);
+      expect(h.registry.get(deletedAttachmentsAtom(ENVIRONMENT_ID))).toEqual([
+        `${owner.id}/attachment:file`,
+      ]);
     }),
   );
 

@@ -1,7 +1,8 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import {
+  deletedAttachmentsAtom,
   loadedThreadAttachments,
   type ThreadAttachmentPages,
   type ThreadAttachmentsTarget,
@@ -88,8 +89,8 @@ const PLACEHOLDERS = Array.from({ length: 6 }, (_, index) => index);
 type ListThreads = ThreadAttachmentsListResult["threads"];
 type RemoteTask = ThreadAttachmentsListResult["remoteTasks"][number];
 
-const entryKeys = (pages: ThreadAttachmentPages) =>
-  loadedThreadAttachments(pages).entries.map((entry) => entry.key);
+const entryKeys = (pages: ThreadAttachmentPages, deleted: ReadonlyArray<string>) =>
+  loadedThreadAttachments(pages, deleted).entries.map((entry) => entry.key);
 
 const withInlineVideo = (entry: ThreadAttachmentEntry): ThreadAttachmentEntry =>
   entry.kind === "video" && entry.asset._tag === "attachment"
@@ -256,19 +257,21 @@ function AttachmentList(props: {
     key: `thread-attachments:${JSON.stringify(target)}`,
     intervalMs: null,
   });
-  const [lastPages, setLastPages] = useState(query.data);
-  if (query.data !== null && query.data !== lastPages) {
-    setLastPages(query.data);
-    if (lastPages !== null) {
-      setActiveKey(neighborKey(entryKeys(lastPages), entryKeys(query.data), activeKey));
+  const deleted = useAtomValue(deletedAttachmentsAtom(environmentId));
+  const [last, setLast] = useState({ pages: query.data, deleted });
+  if (query.data !== null && (query.data !== last.pages || deleted !== last.deleted)) {
+    setLast({ pages: query.data, deleted });
+    if (last.pages !== null) {
+      setActiveKey(
+        neighborKey(entryKeys(last.pages, last.deleted), entryKeys(query.data, deleted), activeKey),
+      );
     }
   }
   const isCurrent = query.data !== null;
   const waits = !isCurrent && query.error === null;
-  const pages = query.data ?? (waits ? lastPages : null);
-  const list = pages === null ? null : loadedThreadAttachments(pages);
-  const threads: ListThreads =
-    (lastPages === null ? list : loadedThreadAttachments(lastPages))?.threads ?? [];
+  const pages = query.data ?? (waits ? last.pages : null);
+  const list = pages === null ? null : loadedThreadAttachments(pages, deleted);
+  const threads: ListThreads = list?.threads ?? last.pages?.[0].threads ?? [];
   const entries = list?.entries ?? [];
 
   const asked = threads.find((thread) => thread.threadId === threadId);
@@ -400,9 +403,9 @@ function AttachmentList(props: {
   const confirmDelete = async ({ entries: chosen }: AttachmentDeleteRequest) => {
     setDeleting((current) => current && { ...current, open: false });
     setPending("delete");
-    const deleted = await deleteAttachments(environmentId, chosen);
+    const finished = await deleteAttachments(environmentId, chosen);
     setPending(null);
-    deselect(deleted);
+    deselect(finished);
   };
   const addToChat = async () => {
     if (!canAdd || !isReady || selected.length === 0) return;
