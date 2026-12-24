@@ -105,6 +105,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
+import { useThreadAttachmentAccess } from "../../state/use-thread-attachment-actions";
 
 const SIGNED_OUT_SHARED_CONTEXT_ATOM = Atom.make<SharedContextAccount.SharedContextAccountOverview>(
   {
@@ -149,6 +150,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
+  attachments: "paperclip",
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
@@ -358,6 +360,7 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const { isSupported: canListAttachments } = useThreadAttachmentAccess(activeThreadRef);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const cloudConfigured = hasCloudPublicConfig();
@@ -575,6 +578,15 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      if (canListAttachments) {
+        actions.push({
+          key: "attachments",
+          kind: "action",
+          title: gt`Attachments`,
+          searchTerms: ["files", "images", "pictures", "screenshots", "photos"],
+          run: () => runCommand("attachments"),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -686,6 +698,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canListAttachments,
     canMoveThreads,
     canMoveWorkspace,
     navigation,
