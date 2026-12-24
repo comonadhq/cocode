@@ -118,8 +118,9 @@ const listedImage = (record: AttachmentRecord, key: ThreadAttachmentKey) =>
 
 interface HeldImage {
   readonly image: ThreadAttachment;
-  readonly record: AttachmentRecord;
+  readonly recordId: string;
   readonly recordKind: RecordKind;
+  readonly recordUpdatedAt: DateTime.Utc;
   readonly attachmentCount: number;
   readonly hasPreview: boolean;
 }
@@ -259,8 +260,9 @@ const make = Effect.gen(function* () {
       if (image === undefined) continue;
       held.push({
         image,
-        record,
+        recordId: record.id,
         recordKind,
+        recordUpdatedAt: record.updatedAt,
         attachmentCount: row.attachment_count,
         hasPreview: row.has_preview === 1,
       });
@@ -300,20 +302,20 @@ const make = Effect.gen(function* () {
   );
 
   const readStored = Effect.fn("AttachmentPreview.readStored")(function* (
-    { record }: HeldImage,
+    { recordId }: HeldImage,
     key: ThreadAttachmentKey,
     revision: string | undefined,
   ) {
     const rows = yield* sql<{ readonly mime_type: string; readonly bytes: Uint8Array }>`
       SELECT mime_type, bytes FROM thread_attachment_previews
-      WHERE record_id = ${record.id} AND entry_key = ${key}
+      WHERE record_id = ${recordId} AND entry_key = ${key}
         ${revision === undefined ? sql`` : sql`AND source_revision = ${revision}`}
     `.pipe(NodeSqliteClient.readOnly);
     return rows[0];
   });
 
   const save = Effect.fn("AttachmentPreview.save")(function* (
-    { record, recordKind, attachmentCount }: HeldImage,
+    { recordId, recordKind, attachmentCount }: HeldImage,
     key: ThreadAttachmentKey,
     revision: string,
     preview: MadePreview,
@@ -323,10 +325,10 @@ const make = Effect.gen(function* () {
       INSERT INTO thread_attachment_previews (
         record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
       )
-      SELECT ${record.id}, ${key}, ${revision}, ${preview.mimeType}, ${preview.width},
+      SELECT ${recordId}, ${key}, ${revision}, ${preview.mimeType}, ${preview.width},
         ${preview.height}, ${DateTime.formatIso(yield* DateTime.now)}, ${preview.bytes}
       FROM ${sql(table)}
-      WHERE ${sql(id)} = ${record.id} AND attachment_count = ${attachmentCount}
+      WHERE ${sql(id)} = ${recordId} AND attachment_count = ${attachmentCount}
       ON CONFLICT (record_id, entry_key) DO UPDATE SET
         source_revision = excluded.source_revision, mime_type = excluded.mime_type,
         width = excluded.width, height = excluded.height, created_at = excluded.created_at,
@@ -361,10 +363,10 @@ const make = Effect.gen(function* () {
     "AttachmentPreview.previewAttachment",
   )(function* (input) {
     const { threadId, key, original } = input;
-    const held = yield* findImage(input);
-    if (held === null) return { _tag: "NotFound" };
-    const picture = [held.record.id, key, original?.revision].join("\n");
+    const picture = [threadId, key, original?.revision].join("\n");
     const makeOnce = Effect.gen(function* () {
+      const held = yield* findImage(input);
+      if (held === null) return { _tag: "NotFound" as const };
       const stored = yield* readStored(held, key, original?.revision).pipe(
         storeError("read", threadId),
       );

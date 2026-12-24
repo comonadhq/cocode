@@ -1055,7 +1055,7 @@ const prepareAttachmentPreview = Effect.fn("AssetAccess.prepareAttachmentPreview
       AssetWorkspaceContextNotFoundError: keepStoredPreview,
     }),
   );
-  const revision = original?.fileRevision ?? DateTime.formatIso(held.record.updatedAt);
+  const revision = original?.fileRevision ?? DateTime.formatIso(held.recordUpdatedAt);
   const claims: PreviewClaims = {
     version: 1,
     kind: resource._tag,

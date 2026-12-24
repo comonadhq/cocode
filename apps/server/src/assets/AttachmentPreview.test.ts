@@ -290,11 +290,16 @@ it.effect("[control:attachments-preview-race] a delete during a decode leaves no
     yield* saveShots(deleted, sibling);
     yield* Effect.gen(function* () {
       const picture = plainPicture(600, 600, "red");
-      const ofDeleted = yield* preview(shotKey("deleted"), picture).pipe(Effect.forkChild);
+      const ask = preview(shotKey("deleted"), picture).pipe(Effect.forkChild);
+      const ofDeleted = [yield* ask, yield* ask];
       const whileDeleted = yield* gate.held;
       yield* removeShot(deleted, shotKey("deleted"));
       yield* whileDeleted.answer("decode");
-      expect(yield* Fiber.join(ofDeleted)).toEqual({ _tag: "NotFound" });
+      const answers = yield* Effect.raceFirst(
+        Effect.forEach(ofDeleted, Fiber.join),
+        Effect.as(gate.held, "decoded again"),
+      );
+      expect(answers).toEqual([{ _tag: "NotFound" }, { _tag: "NotFound" }]);
 
       const ofSibling = yield* preview(shotKey("sibling", 1), picture).pipe(Effect.forkChild);
       const whileSiblingDeleted = yield* gate.held;
