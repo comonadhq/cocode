@@ -1267,6 +1267,13 @@
       "controls": [
         "sc-secret-cut-key",
         "sc-secret-cut-key-lines",
+        "sc-secret-cut-key-last-line",
+        "sc-secret-cut-key-lone-piece",
+        "sc-secret-cut-key-field",
+        "sc-secret-cut-key-label",
+        "sc-secret-cut-key-two",
+        "sc-secret-cut-key-headers",
+        "sc-secret-cut-key-narrow",
         "sc-secret-cut-key-name",
         "sc-secret-cut-key-stop",
         "sc-capture-cut-key",
@@ -1274,6 +1281,9 @@
         "sc-memory-selected-key",
         "sc-memory-ordinary-selection",
         "sc-memory-rendered-credential",
+        "sc-memory-short-line",
+        "sc-memory-longer-words",
+        "sc-memory-cut-selection",
         "sc-stored-source-masked",
         "sc-unmasked-upload-refused"
       ]
@@ -1284,6 +1294,7 @@
         "sc-secret-mask-stable",
         "sc-secret-mask-stable-password",
         "sc-secret-mask-fragments",
+        "sc-secret-mask-import-range",
         "sc-secret-mask-speed",
         "sc-queue-stable-mask",
         "sc-upload-stable-mask"
