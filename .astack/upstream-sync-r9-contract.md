@@ -20,4 +20,8 @@ The server of a scenario runs the fake commands of that scenario before the tool
 
 After a refresh reads the loaded Issues pages again, a late page of the old list does not bring the old rows back. [criterion:R9-ISSUES-LATE-PAGE]
 
-A scenario leaves no project, provider, setting or message on the server that all scenarios of a run share. [criterion:R9-SCENARIO-CLEAN-END]
+A scenario leaves no project, provider, setting, message or machine link on the server that all scenarios of a run share. [criterion:R9-SCENARIO-CLEAN-END]
+
+A key in the composer acts at the caret that the browser shows. This is also true when the key arrives before the browser reports the last caret move. [criterion:R9-COMPOSER-CARET]
+
+While a thread synchronizes, the first Up arrow press waits for the sync and then recalls the newest prompt. Typed text, another command key or a lost focus stops the wait. [criterion:R9-PROMPT-RECALL-SYNC]

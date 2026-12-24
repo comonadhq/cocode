@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "Widening the side panel reveals all tabs that fit",
@@ -31,9 +32,7 @@ test(
     await screen.getByRole("button", "Toggle right panel", { exact: true }).tap();
     await screen.getByRole("button", "Files F", { exact: true }).tap();
     for (const name of names) {
-      await browser.keyboard.press("ControlOrMeta+p");
-      await screen.getByPlaceholder("Search files…").fill(name);
-      await screen.getByRole("option", name, { exact: false }).tap();
+      await openProjectFile(browser, screen, name);
       await screen
         .getByRole("button", `Close ${name}`, { exact: true })
         .waitFor({ state: "attached" });

@@ -1,31 +1,8 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
-import { COCODE_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { environmentId, makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
-
-const decodePairing = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ credential: Schema.String })),
-);
-
-const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
-  primaryOrigin: string,
-  secondOrigin: string,
-  fallback: string,
-) {
-  const primary = yield* rpcClient(COCODE_HOME, primaryOrigin);
-  const pairing = yield* makeState(SECOND_HOME).cli(["auth", "pairing", "create", "--json"]);
-  const { credential } = yield* decodePairing(pairing.stdout);
-  yield* primary["peerLinks.link"]({
-    url: secondOrigin,
-    alternateUrls: [fallback],
-    pairingCode: credential,
-    access: "full-access",
-  });
-}, Effect.scoped);
+import { environmentId, makeState, runPromise, test, WEB } from "./cocode.ts";
 
 test(
   "Connect to interact opens the editable thread before a silent fallback times out",
@@ -38,7 +15,7 @@ test(
       const { host } = await secondServer.ready;
       const alternate = new URL(host);
       alternate.hostname = "127.0.0.2";
-      await runPromise(linkEnvironments(primary, host, alternate.origin));
+      await secondServer.link({ alternateUrls: [alternate.origin], access: "full-access" });
 
       const second = makeState(SECOND_HOME).state;
       const project = await second.project("linked");

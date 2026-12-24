@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const csv = [
   "Event,Details",
@@ -25,15 +26,7 @@ test(
     await cocode.open(thread);
     await screen.getByRole("textbox", "Message Review events").waitFor();
 
-    const openFile = async (name: string) => {
-      await browser.keyboard.press("ControlOrMeta+p");
-      const readme = screen.getByRole("option", /^README\.md/);
-      await readme.waitFor();
-      await screen.getByPlaceholder("Search files…").fill(name);
-      await readme.waitFor({ state: "detached" });
-      await screen.getByRole("option", name, { exact: false }).tap();
-    };
-    await openFile("events.csv");
+    await openProjectFile(browser, screen, "events.csv");
     await screen.getByText(/6,500 rows · 2 columns ·/).waitFor({ timeout: 120_000 });
     await browser.locator('[data-preview-row="1"]').filter({ hasText: "Event 1" }).waitFor({
       timeout: 120_000,
@@ -54,7 +47,7 @@ test(
       }, lastRow);
     await expect.poll(lastRowInView).toBe(true);
 
-    await openFile("notes.txt");
+    await openProjectFile(browser, screen, "notes.txt");
     await screen.getByRole("button", "events.csv", { exact: true }).tap();
     try {
       await expect.poll(lastRowInView).toBe(true);

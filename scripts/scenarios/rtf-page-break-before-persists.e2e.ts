@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const CHAPTERS = String.raw`{\rtf1\ansi\pard\pagebb Chapter one\par
 Chapter two\par
@@ -16,12 +17,7 @@ test(
     await cocode.open(thread);
     await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    const readme = screen.getByRole("option", "README.md", { exact: false });
-    await readme.waitFor();
-    await screen.getByPlaceholder("Search files…").fill("chapters.rtf");
-    await readme.waitFor({ state: "hidden" });
-    await screen.getByRole("option", "chapters.rtf", { exact: false }).tap();
+    await openProjectFile(browser, screen, "chapters.rtf");
 
     // The first document preview loads its worker, which a cold Vite cache optimizes on demand.
     const document = browser.frameLocator('iframe[title^="chapters.rtf"]');

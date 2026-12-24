@@ -1,15 +1,8 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
-import { COCODE_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { environmentId, makeState, rpcClient, runPromise, test, WEB } from "./cocode.ts";
-
-const decodePairing = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ credential: Schema.String })),
-);
+import { environmentId, makeState, runPromise, test, WEB } from "./cocode.ts";
 
 test(
   "Try again immediately reads a linked thread once it is reachable",
@@ -20,23 +13,7 @@ test(
     const server = startSecondServer(origin);
     try {
       const { host } = await server.ready;
-      await runPromise(
-        Effect.gen(function* () {
-          const primary = yield* rpcClient(COCODE_HOME, origin);
-          const pairing = yield* makeState(SECOND_HOME).cli([
-            "auth",
-            "pairing",
-            "create",
-            "--json",
-          ]);
-          const { credential } = yield* decodePairing(pairing.stdout);
-          yield* primary["peerLinks.link"]({
-            url: host,
-            pairingCode: credential,
-            access: "approval-required",
-          });
-        }).pipe(Effect.scoped),
-      );
+      await server.link({ access: "approval-required" });
 
       const remote = makeState(SECOND_HOME).state;
       const project = await remote.project("linked");

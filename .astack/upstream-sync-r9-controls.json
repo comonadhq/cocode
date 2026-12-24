@@ -16,7 +16,9 @@
     "scripts/scenarios/start-app.test.ts",
     "packages/client-runtime/src/issueList.test.ts",
     "scripts/scenarios/projectState.test.ts",
-    "scripts/scenarios/serverState.test.ts"
+    "scripts/scenarios/serverState.test.ts",
+    "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+    "apps/web/src/components/chat/composerCommandKey.test.ts"
   ],
   "links": [
     {
@@ -116,6 +118,14 @@
     {
       "criterion": "R9-SCENARIO-CLEAN-END",
       "controls": ["scenario-mutation-session", "r9-scenario-clean-end"]
+    },
+    {
+      "criterion": "R9-COMPOSER-CARET",
+      "controls": ["r9-composer-caret"]
+    },
+    {
+      "criterion": "R9-PROMPT-RECALL-SYNC",
+      "controls": ["r9-prompt-recall-sync"]
     }
   ],
   "exemptions": [
@@ -133,6 +143,26 @@
       "control": "sync-ios-project",
       "kind": "regression",
       "reason": "An earlier sync contract owns this Issues check."
+    },
+    {
+      "control": "sync-drop-literal",
+      "kind": "regression",
+      "reason": "An earlier sync contract owns this composer check."
+    },
+    {
+      "control": "sync-fix-49818",
+      "kind": "regression",
+      "reason": "An earlier sync contract owns this composer check."
+    },
+    {
+      "control": "sync-fix-49874",
+      "kind": "regression",
+      "reason": "An earlier sync contract owns this composer check."
+    },
+    {
+      "control": "sync-fix-51427",
+      "kind": "regression",
+      "reason": "An earlier sync contract owns this composer check."
     }
   ]
 }

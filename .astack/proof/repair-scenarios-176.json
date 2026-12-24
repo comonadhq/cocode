@@ -34,6 +34,34 @@
     {
       "path": "scripts/scenarios/*",
       "obligation": "R9-SCENARIO-CLEAN-END"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+      "obligation": "R9-COMPOSER-CARET"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+      "obligation": "R9-COMPOSER-CARET"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.test.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerPromptHistory.test.ts",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
     }
   ],
   "domain": {
@@ -62,7 +90,7 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-sync-r9-controls.json",
-      "criteria": ["R9-SCENARIO-CLEAN-END"]
+      "criteria": ["R9-SCENARIO-CLEAN-END", "R9-COMPOSER-CARET", "R9-PROMPT-RECALL-SYNC"]
     }
   },
   "category": {
@@ -200,6 +228,7 @@
   ],
   "limits": [
     "The model covers four kinds of state. Two full runs with equal results check for others.",
-    "Two scenarios need Linux or tmux. They did not run."
+    "Two scenarios need Linux or tmux. They did not run.",
+    "The two composer fixes have browser and unit tests and a forced run of their scenarios. The model does not cover them."
   ]
 }

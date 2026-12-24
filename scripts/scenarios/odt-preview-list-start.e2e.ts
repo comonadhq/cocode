@@ -2,6 +2,7 @@ import { expect } from "e2e";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "An ODT preview keeps the first item's explicit number",
@@ -25,9 +26,7 @@ test(
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor({ state: "visible" });
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("steps.odt");
-    await screen.getByRole("option", "steps.odt", { exact: false }).tap();
+    await openProjectFile(browser, screen, "steps.odt");
 
     const preview = browser.frameLocator('iframe[title^="steps.odt"]');
     const firstItem = preview.getByRole("listitem").first();

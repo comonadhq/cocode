@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import JSZip from "jszip";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 const SHEETS = ["Overview", "Actuals", "Forecast"];
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -55,15 +56,7 @@ test(
     await cocode.open(thread);
     await screen.getByText("fixture turn complete", { exact: false }).waitFor();
 
-    const openFile = async (name: string) => {
-      await browser.keyboard.press("ControlOrMeta+p");
-      const readme = screen.getByRole("option", /^README\.md/);
-      await readme.waitFor();
-      await screen.getByPlaceholder("Search files…").fill(name);
-      await readme.waitFor({ state: "detached" });
-      await screen.getByRole("option", name, { exact: false }).tap();
-    };
-    await openFile("budget.xlsx");
+    await openProjectFile(browser, screen, "budget.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("budget.xlsx", { exact: true })
@@ -97,7 +90,7 @@ test(
       )
       .toBe("Forecast");
 
-    await openFile("wraparound.xlsx");
+    await openProjectFile(browser, screen, "wraparound.xlsx");
     await browser
       .locator('[data-active-tab="true"]')
       .getByText("wraparound.xlsx", { exact: true })

@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openProjectFile } from "./file-picker.ts";
 
 test(
   "An explicitly opened HTML report in a dot-prefixed folder renders its contents",
@@ -13,9 +14,7 @@ test(
     await cocode.open(thread);
     await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
 
-    await browser.keyboard.press("ControlOrMeta+p");
-    await screen.getByPlaceholder("Search files…").fill("report.html");
-    await screen.getByRole("option", "report.html", { exact: false }).tap();
+    await openProjectFile(browser, screen, "report.html");
 
     const document = browser.frameLocator('iframe[title=".reports/report.html"]');
     try {

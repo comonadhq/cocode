@@ -2,6 +2,7 @@
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openAddProject } from "./add-project.ts";
 
 test(
   "Adding a folder does not take over the thread opened while it was pending",
@@ -76,9 +77,7 @@ test(
     await cocode.open(thread);
     await screen.getByText("Start", { exact: true }).waitFor({ timeout: 30_000 });
     const palette = screen.getByRole("dialog", "Command palette");
-    await browser.keyboard.press("ControlOrMeta+k");
-    await palette.getByRole("combobox").fill("> Add project");
-    await palette.getByText("Add project", { exact: true }).tap();
+    await openAddProject(screen);
     await palette.getByText("Local folder", { exact: true }).tap();
     await palette.getByRole("combobox").fill(`${project}/next`);
     await browser.keyboard.press("Enter");

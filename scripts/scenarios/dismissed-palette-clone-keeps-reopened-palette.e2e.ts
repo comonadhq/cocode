@@ -4,6 +4,7 @@ import * as NodeHttp from "node:http";
 import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
+import { openAddProject } from "./add-project.ts";
 
 test(
   "A clone reply leaves a newly opened command palette open",
@@ -94,9 +95,7 @@ test(
       await cocode.open(thread);
       await screen.getByText("Start", { exact: true }).waitFor({ timeout: 30_000 });
       const palette = screen.getByRole("dialog", "Command palette");
-      await browser.keyboard.press("ControlOrMeta+k");
-      await palette.getByRole("combobox").fill("> Add project");
-      await palette.getByText("Add project", { exact: true }).tap();
+      await openAddProject(screen);
       await palette.getByRole("option", /^Git URL/).tap();
       await palette.getByRole("combobox").fill(`http://127.0.0.1:${address.port}/clone.git`);
       await screen.getByRole("button", "Continue (Enter)").tap();

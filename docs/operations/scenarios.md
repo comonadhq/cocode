@@ -64,10 +64,12 @@ One server runs all scenarios of a run. When a scenario ends, the fixture delete
 that server, and it puts back the server settings and the folder with the fake commands. State in
 another place, such as a file in the scenario home, is yours to remove.
 
-Three waits prevent most random failures:
+These waits prevent most random failures:
 
-- The file picker ignores a click while its search is pending. Wait until a row of the old query is
-  gone, then tap.
+- The file picker ignores a click while its search is pending. Open a file with `openProjectFile`
+  from [`file-picker.ts`](../../scripts/scenarios/file-picker.ts), which waits for the result.
+- A Git command that a scenario runs reaches the page later. Wait until Thread details shows the new
+  branch before the next step depends on it.
 - The app never picks a busy machine for a new thread. Call `reportIdleMachines` from
   [`idle-machines.ts`](../../scripts/scenarios/idle-machines.ts) before a scenario that uses
   automatic balancing.

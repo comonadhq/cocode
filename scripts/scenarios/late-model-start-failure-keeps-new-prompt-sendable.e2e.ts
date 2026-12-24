@@ -79,6 +79,10 @@ test(
     await screen.getByRole("option", /^Multi turn/).tap();
     await browser.keyboard.up("Shift");
     await browser.keyboard.press("Escape");
+    // The app refuses a send to several models until the draft has a base branch.
+    await expect(
+      screen.getByRole("combobox", "Branch: From main", { exact: true }).first(),
+    ).toBeEnabled();
 
     const composer = screen.getByRole("textbox");
     const send = async (prompt: string) => {
