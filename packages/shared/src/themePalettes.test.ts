@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { COCODE_DARK_THEME_COLORS, COCODE_LIGHT_THEME_COLORS } from "./themePalettes.ts";
+import { themeColorToNativeColor } from "./mobileTheme.ts";
+import {
+  BUILT_IN_THEMES,
+  COCODE_DARK_THEME_COLORS,
+  COCODE_LIGHT_THEME_COLORS,
+} from "./themePalettes.ts";
 
 function channel(hex: string, start: number): number {
   const value = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
@@ -22,5 +27,24 @@ describe("CoCode standard palettes", () => {
     ["dark", COCODE_DARK_THEME_COLORS],
   ])("draw the %s focus ring at 3:1 or more on the canvas", (_name, colors) => {
     expect(contrast(colors.focus, colors.canvas)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("built-in palettes", () => {
+  it.each(
+    BUILT_IN_THEMES.flatMap(({ id, colors, variants }) =>
+      Object.entries({ light: colors, ...variants }).map(([appearance, palette]) => ({
+        name: `${id} ${appearance}`,
+        palette,
+      })),
+    ),
+  )("draw $name danger text at 4.5:1 or more on cards and menus", ({ palette }) => {
+    const danger = themeColorToNativeColor(palette.errorForeground);
+    for (const surface of ["surface", "surfaceOverlay"] as const) {
+      expect(
+        contrast(danger, themeColorToNativeColor(palette[surface])),
+        surface,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
