@@ -155,6 +155,8 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 
 ## Release delivery
 
+**CLI archive**: The file that installs the `cocode` command on one platform. A release publishes one each for macOS arm64, Linux x64 and Linux arm64.
+
 **Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
 
 **Action pin**: A remote `uses:` ref in `.github` that names a 40-character commit followed by a `# <tag>` comment. CI Lint fails any other remote ref.

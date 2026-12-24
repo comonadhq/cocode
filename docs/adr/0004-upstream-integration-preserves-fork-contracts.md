@@ -1416,17 +1416,22 @@ Upstream patches do not disable the analytics of the SDK, so each new version al
 
 The server stores at most 128 Ki characters of one tool text and marks the cut in that text. Capture reads the stored form. The Claude, Codex and ACP adapters capture the full output before that point.
 
+Node 26.13 built Linux arm64 programs that fail on 16 and 64 KiB pages, so the build injected the bundle into a copy of Node. With Node 26.15.1 that injection breaks the lookup of `napi_` symbols, and Node's own builder is correct.
+Upstream retired the injection, and CoCode does too. The page check stays and guards each Node update.
+
 Upstream operations 170 to 181 are CoCode migrations 175 to 186. The control of installed migrations compares their bodies without import lines, because upstream removed the contracts barrel.
 
 #### Formal claim
 
 [UpstreamSyncR9.tla](../../.astack/models/UpstreamSyncR9.tla) appends the operations in two actions. `AppendReadIndexes` adds 175 to 184. `AppendSearchRefresh` adds the new search triggers at 185 and the refresh at 186.
 `InstalledIdentitiesStable` holds in each state. `TriggersPrecedeRefresh` states that the refresh runs only after the triggers exist, because the refresh writes through them.
+[LinuxCliArchive.tla](../../.astack/models/LinuxCliArchive.tla) covers the arm64 archive. `PublishedLoads` and `PublishedFitsPages` hold for both Node versions, and `CurrentNodePublishes` says that Node 26.15 never stops a release.
 `ExcludedArtifactsStayOut` comes from the shared selection model. Its [config](../../.astack/models/UpstreamSyncR9.cfg) names these invariants.
 
 #### Category composition
 
 `findTrackingViolations` maps repository files to vendor findings. It is a pure function, and it composes with no other arrow of this record.
+`assertLinuxArm64PageCompatibility` maps the bytes of a program to a verdict. It is pure too, and it composes with no other arrow.
 Equality compares the lists of findings and the migration registry by value.
 
 #### Implementation correspondence
