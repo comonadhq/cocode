@@ -25,6 +25,7 @@ import {
 import {
   classifyDispatch,
   decideCapture,
+  maskCapturedText,
   maskCredentials,
   observationOf,
   rehydrateMaskedText,
@@ -404,7 +405,7 @@ const maskDispatchSegments = (
   segments: ReadonlyArray<DispatchSegment>,
 ): ReadonlyArray<MaskedDispatchSegment> =>
   segments.map((segment) => {
-    const masked = maskCredentials(segment.text, { detectors: [], marks: [] });
+    const masked = maskCapturedText(segment.text);
     return segment.kind === "authored"
       ? { kind: "authored", text: masked.text, ranges: masked.ranges }
       : { kind: "injected", source: segment.source, text: masked.text, ranges: masked.ranges };
@@ -522,7 +523,7 @@ export const recordPendingCapture = Effect.fn("SharedContextCapturePolicy.record
       rawSegments === undefined ? undefined : maskDispatchSegments(rawSegments);
     const masked =
       stamp._tag === "capture" && maskedSegments === undefined
-        ? maskCredentials(yield* encodeDomainEvent(input.event), { detectors: [], marks: [] })
+        ? maskCapturedText(yield* encodeDomainEvent(input.event))
         : null;
     const header = yield* encodeHeader({
       sequence: input.sequence,

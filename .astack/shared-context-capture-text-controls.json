@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "specs": [".astack/shared-context-capture-text-contract.md"],
+  "tests": [
+    "packages/shared/src/sharedContext/capture.test.ts",
+    "apps/server/src/sharedContext/SharedContextCapture.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "CAPTURE-NO-ENCODED-FILES",
+      "controls": [
+        "sc-capture-media-bodies",
+        "sc-capture-media-data-url",
+        "sc-capture-media-wrapped",
+        "sc-capture-media-next-line",
+        "sc-capture-media-cut-lines",
+        "sc-capture-media-encoded-text",
+        "sc-capture-media-credentials",
+        "sc-capture-media-path-lists",
+        "sc-capture-media-json-key",
+        "sc-capture-media-limits",
+        "sc-capture-no-pictures"
+      ]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "sc-author-commit-time-class",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-partial-chunks",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-mask-table",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-explicit-mark-overlap",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-invalid-mark-boundaries",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-quoted-values",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-serialized-source",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-secret-empty-assignment-boundary",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-import-prefix-selection",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-noenv-paused-queue-held",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-runtime-classify",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-echo-retrieval-copy",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-provenance-boundary-unit",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-fragment-integrity-unit",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-receipt-lineage",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-source-committed-header",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "int-capture-persisted-after-batch",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-committed-queue",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-frozen-header",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-pretruncate",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-fresh-live-capture",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-policy-time",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sc-capture-wired",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-capture-dedup-recovery",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-interrupted-prune",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-provenance-boundary",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    },
+    {
+      "control": "sco-s3-fragment-integrity",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix, which keeps its criterion."
+    }
+  ]
+}
