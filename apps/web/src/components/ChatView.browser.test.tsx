@@ -1986,6 +1986,57 @@ describe("Attachments panel", () => {
     expect(active()?.textContent).toMatch(/fourth/);
   });
 
+  it("keeps the keyboard in the panel when the focused control goes away", async () => {
+    const thread = threadWithHistory("attachments-focus", 1);
+    using server = serveAttachments(thread, [attachment("first", thread.id)]);
+    using _files = servePictures();
+    await using _app = await openPanel(thread);
+    const press = async (name: string) => {
+      const control = page.getByRole("button", { name, exact: true });
+      await expect.element(control).toBeEnabled();
+      const element = control.element();
+      if (element instanceof HTMLElement) await act(() => element.focus());
+      await expect.element(control).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+    };
+    const deleteFile = async (name: string) => {
+      await expect.element(tile(name)).toBeVisible();
+      await act(() => grid().element().focus());
+      await userEvent.keyboard("{Delete}");
+      await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    };
+    const scope = page.getByRole("button", { name: "All linked", exact: true });
+
+    await press("Select");
+    await press("Cancel");
+    await expect.element(grid()).toHaveFocus();
+    await press("Select");
+    await press("Select all");
+    await press("Add to chat");
+    await expect.element(page.getByText("1 added.")).toBeVisible();
+    await expect.element(grid()).toHaveFocus();
+    await press("Videos");
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+    await press("Clear filters");
+    await expect.element(tile("first")).toBeVisible();
+    await expect.element(scope).toHaveFocus();
+
+    const deleted = Promise.withResolvers<void>();
+    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    await deleteFile("first");
+    await expect.element(grid()).toHaveFocus();
+    deleted.resolve();
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(scope).toHaveFocus();
+
+    server.entries = [attachment("second", thread.id)];
+    await press("This thread");
+    await deleteFile("second");
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "This thread" })).toHaveFocus();
+  });
+
   it("adds the selected files to the message, and keeps those that fail selected", async () => {
     const thread = threadWithHistory("attachments-add", 1);
     using _server = serveAttachments(thread, [

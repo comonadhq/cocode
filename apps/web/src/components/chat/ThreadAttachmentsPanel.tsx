@@ -238,6 +238,7 @@ function AttachmentList(props: {
     readonly open: boolean;
   } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const scopeToggles = useRef<HTMLDivElement>(null);
   const listRef = useRef<LegendListRef>(null);
   const gridId = useId();
 
@@ -377,6 +378,16 @@ function AttachmentList(props: {
     });
     requestWorkspaceFocus({ area: "panel" });
   };
+  const lastingControl = () =>
+    grid.current ?? scopeToggles.current?.querySelector<HTMLElement>("[data-pressed]") ?? null;
+  const focusPanel = () => lastingControl()?.focus({ preventScroll: true });
+  const attachGrid = (element: HTMLDivElement) => {
+    grid.current = element;
+    return () => {
+      grid.current = null;
+      if (element.contains(element.ownerDocument.activeElement)) focusPanel();
+    };
+  };
   const askToDelete = (chosen: ReadonlyArray<ThreadAttachmentEntry>) => {
     if (!canDelete || !isReady || chosen.length === 0) return;
     const request = attachmentDeleteRequest(threadRef, chosen);
@@ -396,18 +407,22 @@ function AttachmentList(props: {
   const addToChat = async () => {
     if (!canAdd || !isReady || selected.length === 0) return;
     setPending("add");
+    focusPanel();
     const result = await onAddToChat(selected);
     setPending(null);
     if (result !== null) deselect(result.added);
   };
 
-  const leaveSelectMode = (event: KeyboardEvent<HTMLDivElement>) => {
+  const leaveSelectMode = () => {
+    setSelectedKeys(null);
+    focusPanel();
+  };
+  const handleEscape = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !selecting || event.nativeEvent.isComposing) return;
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
-    setSelectedKeys(null);
-    grid.current?.focus({ preventScroll: true });
+    leaveSelectMode();
   };
   const handleGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || activeEntry === undefined) return;
@@ -497,6 +512,7 @@ function AttachmentList(props: {
               onClick={() => {
                 setKind(null);
                 setMakerThreadId(null);
+                focusPanel();
               }}
             >
               <T>Clear filters</T>
@@ -511,7 +527,7 @@ function AttachmentList(props: {
       )
     ) : (
       <div
-        ref={grid}
+        ref={attachGrid}
         data-workspace-focus-default
         role="listbox"
         tabIndex={0}
@@ -561,10 +577,11 @@ function AttachmentList(props: {
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background" onKeyDown={leaveSelectMode}>
+    <div className="flex min-h-0 flex-1 flex-col bg-background" onKeyDown={handleEscape}>
       <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pt-2 pb-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <ToggleGroup
+            ref={scopeToggles}
             aria-label={gt`Threads to list`}
             value={[scope]}
             onValueChange={([value]) => {
@@ -683,7 +700,7 @@ function AttachmentList(props: {
           {connected && query.error !== null ? retry : null}
           {selecting ? (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedKeys(null)}>
+              <Button size="sm" variant="ghost" onClick={leaveSelectMode}>
                 <T>Cancel</T>
               </Button>
               {canOperate ? (
@@ -715,7 +732,7 @@ function AttachmentList(props: {
         <DeleteAttachmentsDialog
           request={deleting.request}
           open={deleting.open}
-          finalFocus={grid}
+          finalFocus={lastingControl}
           onClose={() => setDeleting({ ...deleting, open: false })}
           onConfirm={() => void confirmDelete(deleting.request)}
         />
