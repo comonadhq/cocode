@@ -146,13 +146,13 @@ export function threadTreeActivity(
 
 const everyTenSecondsWhile = (running: Atom.Atom<boolean>) =>
   Atom.make((get): number => {
-    const ticks = Option.getOrElse(get.self<number>(), () => 0);
+    const ticks = () => Option.getOrElse(get.self<number>(), () => 0);
     if (get(running)) {
       // oxlint-disable-next-line effecttsgo/global-timers -- An atom has no Effect runtime for a schedule.
-      const timer = setTimeout(() => get.setSelf(ticks + 1), RUNNING_AGENT_REFRESH_MS);
-      get.addFinalizer(() => clearTimeout(timer));
+      const timer = setInterval(() => get.setSelf(ticks() + 1), RUNNING_AGENT_REFRESH_MS);
+      get.addFinalizer(() => clearInterval(timer));
     }
-    return ticks;
+    return ticks();
   });
 
 export function createThreadAttachmentAtoms<R, E>(

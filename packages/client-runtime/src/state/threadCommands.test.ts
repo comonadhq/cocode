@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
@@ -415,6 +415,46 @@ describe("thread attachments", () => {
         yield* answered;
         expect(asked).toEqual([input, input]);
       }),
+  );
+
+  it.effect("a list asks again every ten seconds while an agent runs", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      let reads = 0;
+      const h = yield* makeHarness({
+        listAttachments: () =>
+          Effect.sync(() => {
+            reads += 1;
+            return { entries: [], nextCursor: null, total: 0, threads: [], remoteTasks: [] };
+          }),
+      });
+      const shellsWith = (activeRunId: RunId | null) =>
+        SNAPSHOT.threads.map((shell) => ({ ...shell, activeRunId }));
+      const shells = Atom.make(shellsWith(RunId.make("run")));
+      const pages = createThreadAttachmentAtoms(h.runtime, () => shells).pages({
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID, scope: "tree" },
+      });
+      h.registry.mount(pages);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      const readsAfterTenSeconds = Effect.gen(function* () {
+        vi.advanceTimersByTime(10_000);
+        yield* answered;
+        return reads;
+      });
+      yield* answered;
+      expect(reads).toBe(1);
+      expect(yield* readsAfterTenSeconds).toBe(2);
+      expect(yield* readsAfterTenSeconds).toBe(3);
+      expect(yield* readsAfterTenSeconds).toBe(4);
+      h.registry.set(shells, shellsWith(null));
+      yield* answered;
+      expect(reads).toBe(5);
+      expect(yield* readsAfterTenSeconds).toBe(5);
+    }),
   );
 
   it.effect("a list asks once for its next page, and never after the last one", () =>
