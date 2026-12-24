@@ -75,6 +75,10 @@ export function canCommitPendingModel(
   );
 }
 
+export function pickerPanelMaxHeight(columnHeight: number): number {
+  return columnHeight / 2;
+}
+
 export function providerSectionIsCollapsed(input: {
   readonly defaultExpanded: boolean;
   readonly hasExpansionOverride: boolean;

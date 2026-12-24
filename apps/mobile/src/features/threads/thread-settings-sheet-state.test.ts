@@ -16,6 +16,7 @@ import {
   canCommitPendingModel,
   favoriteCatalogModels,
   pendingModelAfterPress,
+  pickerPanelMaxHeight,
 } from "./thread-settings-sheet-state";
 
 function modelOption(
@@ -124,5 +125,13 @@ describe("thread settings sheet state", () => {
         },
       ]),
     ).toBe(false);
+  });
+
+  it("[control:picker-list-keeps-half] leaves the model list at least half of each picker column", () => {
+    const columnHeights = Array.from({ length: 1_400 }, (_, height) => height);
+    expect(
+      columnHeights.filter((height) => height - pickerPanelMaxHeight(height) < height / 2),
+    ).toEqual([]);
+    expect([0, 401, 560].map(pickerPanelMaxHeight)).toEqual([0, 200.5, 280]);
   });
 });
