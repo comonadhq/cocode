@@ -19,6 +19,7 @@ import type {
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   makeMessage,
@@ -187,5 +188,26 @@ it.effect.each([
 ])("a file in $holder counts as shown elsewhere: $shown", ({ events, shown }) =>
   Effect.gen(function* () {
     assert.deepEqual(yield* shownElsewhere(events), shown ? [file.id] : []);
+  }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
+);
+
+it.effect("rows that SQLite cannot parse do not stop the search in the other threads", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const broken = ThreadId.make("broken");
+    yield* shownElsewhere([
+      thread(holder),
+      ...turn(1, [file]),
+      ...answer,
+      thread(broken),
+      messageUpdatedEvent("event:broken", makeMessage(broken, MessageId.make("broken"), now)),
+    ]);
+    const cut = '{"attachments":[{"id":';
+    yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = ${cut} WHERE thread_id = ${broken}`;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${cut} WHERE thread_id = ${broken}`;
+    yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = ${cut} WHERE thread_id = ${holder}`;
+    assert.deepEqual(yield* store.getAttachmentIdsShownElsewhere(cleaned, [file.id]), [file.id]);
+    assert.deepEqual(yield* store.getForeignAttachmentIds(cleaned, [file.id]), [file.id]);
   }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
 );

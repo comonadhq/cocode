@@ -10428,7 +10428,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WITH held(thread_id, run_id, id) AS (
           SELECT message.thread_id, message.run_id, json_extract(attachment.value, '$.id')
           FROM orchestration_v2_projection_messages AS message,
-            json_each(message.payload_json, '$.attachments') AS attachment
+            json_each(
+              CASE WHEN json_valid(message.payload_json) THEN message.payload_json END,
+              '$.attachments'
+            ) AS attachment
           WHERE instr(message.payload_json, '"attachments":[{') > 0
           UNION
           SELECT item.thread_id, item.run_id, json_extract(attachment.value, '$.id')
@@ -10438,14 +10441,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ) AS asked
           CROSS JOIN orchestration_v2_projection_turn_items AS item
             ON item.thread_id = asked.thread_id AND item.type = 'user_input_request',
-            json_each(item.payload_json, '$.questionAnswer.attachmentsByQuestionId') AS question,
+            json_each(
+              CASE WHEN json_valid(item.payload_json) THEN item.payload_json END,
+              '$.questionAnswer.attachmentsByQuestionId'
+            ) AS question,
             json_each(question.value) AS attachment
           UNION
           SELECT thread.thread_id, NULL, json_extract(attachment.value, '$.id')
           FROM orchestration_v2_projection_threads AS thread,
-            json_each(thread.payload_json, '$.guestShare.messages') AS message,
+            json_each(
+              CASE WHEN json_valid(thread.payload_json) THEN thread.payload_json END,
+              '$.guestShare.messages'
+            ) AS message,
             json_each(message.value, '$.attachments') AS attachment
           WHERE thread.deleted_at IS NULL
+            AND instr(thread.payload_json, '"attachments":[{') > 0
         )
         SELECT held.id, held.thread_id, thread.deleted_at,
           COALESCE(run.ordinal, -1) AS run_ordinal
