@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "specs": [
+    "docs/adr/0038-profile-is-a-settings-page-and-sign-out-ends-one-device.md",
+    "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md"
+  ],
+  "tests": [
+    "packages/client-runtime/src/relay/accountProfile.test.ts",
+    "packages/client-runtime/src/relay/managedRelayState.test.ts",
+    "packages/client-runtime/src/googleSignIn.test.ts",
+    "apps/mobile/src/features/cloud/CloudAuthProvider.test.ts",
+    ".astack/sheet-bottom-reach.check.mjs",
+    "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "PROFILE-ONE-ACCOUNT",
+      "controls": ["profile-one-account"]
+    },
+    {
+      "criterion": "PROFILE-STATUS-TIME",
+      "controls": ["profile-status-time"]
+    },
+    {
+      "criterion": "PROFILE-DEREGISTER",
+      "controls": ["profile-deregister-failure"]
+    },
+    {
+      "criterion": "PROFILE-SIGN-OUT-FAILURE",
+      "controls": ["profile-sign-out-failure"]
+    },
+    {
+      "criterion": "PROFILE-SIGN-OUT-RETRY",
+      "controls": ["profile-sign-out-retry"]
+    },
+    {
+      "criterion": "PROFILE-UNREGISTER-TOKEN",
+      "controls": ["profile-unregister-token"]
+    },
+    {
+      "criterion": "SHEET-ROOT-PINNED",
+      "controls": ["sheet-root-pinned"]
+    },
+    {
+      "criterion": "KEYBOARD-INSET-REACH",
+      "controls": ["keyboard-inset-reach"]
+    },
+    {
+      "criterion": "PICKER-LIST-KEEPS-HALF",
+      "controls": ["picker-list-keeps-half"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "s5-ios-comment-sheet",
+      "kind": "shared",
+      "reason": "Belongs to the iOS reachability matrix that ADR 0032 governs."
+    },
+    {
+      "control": "sync-model-draft",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "sync-fix-50286-ios",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    }
+  ]
+}
