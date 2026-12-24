@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EventId,
   MessageId,
   NodeId,
   RunId,
@@ -397,6 +398,65 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
       assert.deepEqual(stored?.type === "dynamic_tool" ? stored.output : undefined, {
         content: [{ type: "image", mimeType: "image/png" }],
       });
+    }),
+  );
+
+  it.effect("a file leaves the answer to a questionnaire of an MCP tool", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("questionnaire");
+      const file = picture(threadId, 1);
+      const requestId = RuntimeRequestId.make("questionnaire:request");
+      const nodeId = NodeId.make("questionnaire:node");
+      const request = (status: "pending" | "resolved"): OrchestrationV2DomainEvent => ({
+        id: EventId.make(`event:${requestId}:${status}`),
+        type: "runtime-request.updated",
+        threadId,
+        nodeId,
+        occurredAt: start,
+        payload: {
+          id: requestId,
+          origin: "mcp_tool_call",
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status,
+          responseCapability: { type: "message" },
+          createdAt: start,
+          resolvedAt: status === "resolved" ? start : null,
+        },
+      });
+      const thread = yield* openThread(
+        threadId,
+        request("pending"),
+        turnItemUpdatedEvent(
+          "event:questionnaire:answer",
+          makeTurnItem(threadId, TurnItemId.make("questionnaire:answer"), start, {
+            type: "user_input_request",
+            requestId,
+            questions: [],
+            questionAnswer: {
+              requestId,
+              answers: {},
+              attachmentsByQuestionId: { first: [file] },
+            },
+          }),
+        ),
+      );
+      yield* thread.write(request("resolved"));
+      yield* thread.store(file);
+
+      yield* thread.remove("answer", keyOf(file));
+      yield* thread.cleanUp;
+      assert.deepEqual(
+        (yield* thread.projection).turnItems.map((item) =>
+          item.type === "user_input_request"
+            ? item.questionAnswer?.attachmentsByQuestionId
+            : undefined,
+        ),
+        [{ first: [] }],
+      );
+      assert.isFalse(yield* thread.isStored(file));
     }),
   );
 
