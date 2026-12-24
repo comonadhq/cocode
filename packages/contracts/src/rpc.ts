@@ -217,6 +217,11 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
+import {
+  ThreadAttachmentsListInput,
+  ThreadAttachmentsListResult,
+  ThreadAttachmentsReadError,
+} from "./threadAttachments.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   McpGatewayServerInput,
@@ -2501,6 +2506,15 @@ const WsOrchestrationV2SearchThreadStreamRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2ListThreadAttachmentsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.listThreadAttachments,
+  {
+    payload: ThreadAttachmentsListInput,
+    success: ThreadAttachmentsListResult,
+    error: Schema.Union([ThreadAttachmentsReadError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2SearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.searchThreads, {
   payload: OrchestrationV2SearchThreadsInput,
   success: OrchestrationV2SearchThreadsResult,
@@ -3154,6 +3168,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
+  WsOrchestrationV2ListThreadAttachmentsRpc,
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,

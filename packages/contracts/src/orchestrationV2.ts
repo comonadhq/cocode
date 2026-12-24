@@ -48,7 +48,7 @@ import {
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
-import { RemovedThreadAttachment } from "./threadAttachments.ts";
+import { RemovedThreadAttachment, ThreadAttachmentsRemoveCommand } from "./threadAttachments.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -4090,6 +4090,7 @@ export const OrchestrationV2Command = Schema.Union([
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),
+  ThreadAttachmentsRemoveCommand,
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
     questionnaireAnswer: Schema.optional(QuestionnaireSubmission),
@@ -4515,6 +4516,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   searchThreads: "orchestration.searchThreads",
   searchThread: "orchestration.searchThread",
   searchThreadStream: "orchestration.searchThreadStream",
+  listThreadAttachments: "orchestration.listThreadAttachments",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getThreadTitles: "orchestration.getThreadTitles",

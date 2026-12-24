@@ -923,6 +923,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       imageDimensions = readImageDimensions(image.bytes);
       break;
     }
+    case "thread-attachment-preview":
+      return yield* new AssetAttachmentNotFoundError({ resource: input.resource });
     case "environment-theme-background": {
       // Published themes go to every client, so any client may read their backgrounds.
       claims = {
