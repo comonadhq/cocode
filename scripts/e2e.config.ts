@@ -36,6 +36,9 @@ const resolved = await Effect.gen(function* () {
       .filter((name) => name !== ""),
     mobile: {
       host: host || "127.0.0.1",
+      appId: "uk.co.comonad.cocode.dev",
+      // The UDID of a simulator on this machine, to run without the Simlock pool.
+      device: env.COCODE_SCENARIO_IOS_DEVICE,
       // A mobile target has no `app.url`, so e2e cannot pick these ports.
       serverPort: Number(env.COCODE_SCENARIO_SERVER_PORT ?? 13_990),
       metroPort: Number(env.COCODE_SCENARIO_METRO_PORT ?? 8_190),
@@ -158,11 +161,11 @@ export default {
       name: "ios",
       engine: mobile({
         platform: "ios",
-        device: simlock("iPhone 18 Pro"),
+        device: MOBILE.device ?? simlock("iPhone 18 Pro"),
         session: "cocode-scenarios",
       }),
       app: {
-        bundleId: "com.cocode.cocode.dev",
+        bundleId: MOBILE.appId,
         readyUrl: `http://127.0.0.1:${MOBILE.metroPort}/status`,
         command: {
           executable: resolved.node,
