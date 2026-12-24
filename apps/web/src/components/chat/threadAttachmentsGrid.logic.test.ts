@@ -62,4 +62,8 @@ describe("neighborKey after a list a-e changed", () => {
   ])("%s", (_, key, next, expected) => {
     expect(neighborKey(["a", "b", "c", "d", "e"], next, key)).toBe(expected);
   });
+
+  it("takes the first file of the next page when all loaded files are gone", () => {
+    expect(neighborKey([], ["f", "g"], null)).toBe("f");
+  });
 });

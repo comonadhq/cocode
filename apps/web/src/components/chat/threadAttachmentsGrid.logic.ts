@@ -61,6 +61,7 @@ export function neighborKey(
   after: ReadonlyArray<string>,
   key: string | null,
 ): string | null {
+  if (before.length === 0) return after[0] ?? null;
   const left = new Set(after);
   if (key === null || left.has(key)) return key;
   const at = before.indexOf(key);
