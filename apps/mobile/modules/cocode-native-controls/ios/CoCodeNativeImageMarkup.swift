@@ -23,6 +23,8 @@ struct CoCodeMarkedImage: Equatable {
     self.mimeType = mimeType
     self.sizeBytes = sizeBytes
   }
+
+  static func remove(_ file: URL) { try? FileManager.default.removeItem(at: file) }
 }
 
 private final class CoCodeImageMarkupNavigation: UINavigationController {
@@ -35,6 +37,8 @@ private final class CoCodeImageMarkupNavigation: UINavigationController {
 }
 
 private final class CoCodeImageMarkupController: QLPreviewController {
+  /// Keeps the drawing until its last save, which can come after the viewer let go of it.
+  var markup: CoCodeNativeImageMarkup?
   private let item = CoCodeImageMarkupNavigationItem()
   override var navigationItem: UINavigationItem { item }
 }
@@ -82,6 +86,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
 
   func present(from presenter: UIViewController) {
     let preview = CoCodeImageMarkupController()
+    preview.markup = self
     preview.dataSource = self
     preview.delegate = self
     // Presented on its own, Quick Look opens an image with its bars and the Markup button hidden (iOS 27).
@@ -104,7 +109,10 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
     }
   }
 
-  func cancel() { stage = .ended }
+  func cancel() {
+    if case .saved(let copy) = stage { CoCodeMarkedImage.remove(copy.file) }
+    stage = .ended
+  }
 
   private func deliver(_ copy: CoCodeMarkedImage) {
     stage = .ended
@@ -130,7 +138,7 @@ final class CoCodeNativeImageMarkup: NSObject, QLPreviewControllerDataSource, QL
     case .closed:
       guard let copy = CoCodeMarkedImage(movingCopyFrom: modifiedContentsURL, title: title) else { return }
       deliver(copy)
-    case .saved, .ended: break
+    case .saved, .ended: CoCodeMarkedImage.remove(modifiedContentsURL)
     }
   }
 }

@@ -281,6 +281,11 @@ final class MarkupProbe {
   var copyBytes: [Data?] { copies.map { bytes(of: $0.file) } }
 }
 
+func temporaryFiles(_ prefix: String) -> Set<String> {
+  let names = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
+  return Set(names.filter { $0.hasPrefix(prefix) })
+}
+
 func bytes(of file: URL) -> Data? { FileManager.default.contents(atPath: file.path) }
 
 @MainActor
@@ -294,7 +299,8 @@ func givesTheCopyOfTheFirstSaveOnce() {
   twice.save(first)
   check(twice.closes, 1, "the first save closes Quick Look, because a later drawing would be missing in its file")
   check(twice.copies.count, 0, "no copy leaves before Quick Look closes")
-  twice.save(pictureFile("second.png", type: .png, color: .blue))
+  let second = pictureFile("second.png", type: .png, color: .blue)
+  twice.save(second)
   check(twice.closes, 1, "a second save does not close the screen below Quick Look")
   twice.markup.didClose()
   check(twice.copyBytes, [firstBytes], "two saves give the first copy, once")
@@ -302,6 +308,7 @@ func givesTheCopyOfTheFirstSaveOnce() {
   check(twice.copies.map(\.mimeType), ["image/jpeg"], "the type comes from the bytes and not from the name")
   check(twice.copies.map(\.sizeBytes), [firstBytes?.count], "the size is the size of the copy")
   check(bytes(of: twice.original), originalBytes, "the original keeps its bytes")
+  check([first, second].map(bytes(of:)), [nil, nil], "Quick Look's own files do not stay")
 
   let untouched = MarkupProbe()
   untouched.markup.didClose()
@@ -312,8 +319,10 @@ func givesTheCopyOfTheFirstSaveOnce() {
   let lateBytes = bytes(of: lateFile)
   late.markup.didClose()
   late.save(lateFile)
-  late.save(pictureFile("again.png", type: .png, color: .green))
+  let again = pictureFile("again.png", type: .png, color: .green)
+  late.save(again)
   check(late.copyBytes, [lateBytes], "a save that comes after the close still gives one copy")
+  check(bytes(of: again), nil, "a save after the copy left does not stay")
 
   for closesFirst in [true, false] {
     let unfinished = MarkupProbe()
@@ -329,11 +338,16 @@ func givesTheCopyOfTheFirstSaveOnce() {
   }
 
   let cancelled = MarkupProbe()
-  cancelled.save(pictureFile("lost.png", type: .png))
+  let copiesBefore = temporaryFiles("cocode-marked-")
+  let lost = pictureFile("lost.png", type: .png)
+  let lostLate = pictureFile("late.png", type: .png)
+  cancelled.save(lost)
   cancelled.markup.cancel()
   cancelled.markup.didClose()
-  cancelled.save(pictureFile("lost.png", type: .png))
+  cancelled.save(lostLate)
   check(cancelled.copies, [], "a viewer that JavaScript closed gives no copy")
+  check([lost, lostLate].map(bytes(of:)), [nil, nil], "a viewer that JavaScript closed keeps no save")
+  check(temporaryFiles("cocode-marked-").subtracting(copiesBefore), [], "a viewer that JavaScript closed keeps no copy")
 }
 
 @MainActor
