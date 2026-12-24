@@ -37,6 +37,26 @@ There is no trash. A person confirms once, and the text says that the agent saw 
 [criterion:ATTACHMENTS-FILE-AFTER-RECORD] No committed record names a file that CoCode removed, and a file goes with its last holder.
 [criterion:ATTACHMENTS-REMOVE-RETRY] A repeated command changes nothing more, and a failed cleanup runs again after a restart.
 
+#### Formal claim
+
+A file stays while a committed record of a live thread names it. After its last holder goes, a cleanup waits or failed, and a restart runs a failed one again.
+
+#### Category composition
+
+`attachmentsOf` maps an attachment record to its attachment list.
+`withoutAttachments` maps an attachment record and a set of keys to an attachment record.
+The list of the second result is the first list without these keys.
+
+#### Implementation correspondence
+
+[threadAttachments.ts](../../packages/shared/src/threadAttachments.ts) holds both pure functions.
+[attachmentRemoval.ts](../../apps/server/src/orchestration-v2/attachmentRemoval.ts) decides the command, and [ResourceCleanupService.ts](../../apps/server/src/orchestration-v2/ResourceCleanupService.ts) removes the files.
+
+#### Verification
+
+[threadAttachments.test.ts](../../packages/shared/src/threadAttachments.test.ts) proves the law on generated records.
+[attachmentRemoval.test.ts](../../apps/server/src/orchestration-v2/attachmentRemoval.test.ts) covers the refusals, the holders and the files on the disk.
+
 ### D3. A delete never breaks a turn and never touches the user's disk
 
 The command refuses an attachment that a run can still read. It names the keys and a reason, and removes nothing.
