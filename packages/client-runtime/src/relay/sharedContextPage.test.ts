@@ -4482,6 +4482,74 @@ describe("project memory in a thread", () => {
     },
   );
 
+  it.each([
+    [
+      "main",
+      "Merge into <code>main</code>. Remain on maintenance.",
+      "Merge into main. Remain on maintenance.",
+    ],
+    ["data", "Back up the [database][db] and metadata.", "Back up the database and metadata."],
+  ])(
+    "keeps longer words that hold the credential %s [control:sc-memory-longer-words]",
+    (credential, sentence, expected) => {
+      const selection = sentence.replace(/<[^>]*>|\]\[db\]|\[/g, "");
+      expect(
+        Page.rememberProjectMemory(thread, `password=${credential}\n\n${sentence}`, selection)
+          .statement,
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["password=latest9", "test"],
+    ["password=lat12est", "12"],
+    ["apiKey=goOKgo99", "OK"],
+  ])(
+    "keeps a whole line of a selection that only occurs inside %s [control:sc-memory-short-line]",
+    (credential, line) => {
+      const text = `${credential}\n\nSee <kbd>the guide</kbd>:\n\n- ${line}\n- build`;
+      const selection = `See the guide:\n${line}\nbuild`;
+      expect(Page.rememberProjectMemory(thread, text, selection).statement).toBe(selection);
+    },
+  );
+
+  it.each([
+    ["password=zebra ![alt words](https://example.test/a) then", "zebra then", "***** then"],
+    [
+      "password=zebra\\_lion8 for [it](https://example.test/a) now",
+      "zebra_lion8 for it now",
+      "*********** for it now",
+    ],
+    ["password=correcthorsebattery for <b>it</b>", "horsebattery for it", "************ for it"],
+    ['password="zebra stripes four" for <b>it</b>', "stripes four for it", "******* **** for it"],
+    [
+      "Set PASSWORD=zebra\\_lion8 and press <kbd>Enter</kbd> now.",
+      "zebra_lion8 and press Enter now.",
+      "*********** and press Enter now.",
+    ],
+    [
+      "Use password: x9k, then press <kbd>Enter</kbd> now.",
+      "x9k, then press Enter now.",
+      "***, then press Enter now.",
+    ],
+    [
+      'password="correct9horse" and press <kbd>Enter</kbd> now.',
+      '9horse" and press Enter now.',
+      '******" and press Enter now.',
+    ],
+    ["password=ab9&amp;cd in [the guide][ref]", "ab9&cd in the guide", "****cd in the guide"],
+    [
+      "Use **password**: hunter2 in <b>it</b>",
+      "password: hunter2 in it",
+      "password: ******* in it",
+    ],
+  ])(
+    "hides the credential of %s in a selection that starts inside it [control:sc-memory-cut-selection]",
+    (text, selection, expected) => {
+      expect(Page.rememberProjectMemory(thread, text, selection).statement).toBe(expected);
+    },
+  );
+
   it("copies a prior project claim into an independent correction without changing its source", () => {
     const original = decodeRecord({
       recordId: "prior",

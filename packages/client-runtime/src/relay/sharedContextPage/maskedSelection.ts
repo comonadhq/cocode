@@ -10,8 +10,9 @@ const lettersOf = (text: string): Letters => {
 
 const notRendered =
   /!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)|\]\([^)\n]{0,2000}\)|&#?\w{1,32};|^[ \t]*\d{1,9}[.)][ \t]/gm;
-const renderedLettersOf = (message: string): Letters =>
-  lettersOf(message.replace(notRendered, (markup) => " ".repeat(markup.length)));
+const htmlOrReference = /<\/?[a-z][^>\n]{0,500}>|\]\[[^\]\n]{0,200}\]/gi;
+const blanked = (markup: string) => " ".repeat(markup.length);
+const stars = (hidden: string) => "*".repeat(hidden.length);
 
 const occurrences = (text: string, part: string): ReadonlyArray<number> => {
   const found: number[] = [];
@@ -19,15 +20,27 @@ const occurrences = (text: string, part: string): ReadonlyArray<number> => {
   return found;
 };
 
+interface CutWords {
+  readonly canStartInside: boolean;
+  readonly canEndInside: boolean;
+}
+
 /** Finds the selection by its letters, because the rendered message drops the Markdown signs. */
 const hideWhereFound = (
   text: string,
   masked: string,
   selected: string,
   raw: Letters,
+  cut: CutWords,
 ): string | undefined => {
   const picked = lettersOf(selected);
-  const places = picked.text === "" ? [] : occurrences(raw.text, picked.text);
+  const touches = (letter: number) =>
+    raw.at[letter] !== undefined && raw.at[letter - 1] === raw.at[letter] - 1;
+  const places = (picked.text === "" ? [] : occurrences(raw.text, picked.text)).filter(
+    (place) =>
+      (cut.canStartInside || !touches(place)) &&
+      (cut.canEndInside || !touches(place + picked.at.length)),
+  );
   if (places.length === 0) return undefined;
   const isHidden = (at: number) => masked[at] === "*" && text[at] !== "*";
   const hiddenLetters = new Set<number>();
@@ -58,33 +71,54 @@ const hideWhereFound = (
   }).join("");
 };
 
-const hideKnownWords = (text: string, masked: string, selected: string): string => {
-  const hiddenWords = Array.from(masked.matchAll(/\*+/g), ({ 0: stars, index }) =>
-    text.slice(index, index + stars.length).split(/\s+/),
+const plainText = (word: string) =>
+  word.replace(/&#?\w{1,32};/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+const hideKnownWords = (text: string, masked: string, selected: string, cut: CutWords): string => {
+  const hiddenWords = Array.from(masked.matchAll(/\*+/g), ({ 0: mask, index }) =>
+    text.slice(index, index + mask.length).split(/\s+/),
   )
     .flat()
+    .map(plainText)
     .filter((hidden) => hidden !== "");
   return selected.replace(/\S+/g, (word, offset: number) => {
-    const known = hiddenWords.find(
-      (hidden) => word === hidden || (hidden.length >= 4 && word.includes(hidden)),
+    const plain = plainText(word);
+    if (plain === "") return word;
+    const startsInside = cut.canStartInside && offset === 0;
+    const endsInside = cut.canEndInside && offset + word.length === selected.length;
+    const isLong = plain.length >= 8 && /\d/.test(plain);
+    const isHidden = hiddenWords.some(
+      (hidden) =>
+        plain === hidden ||
+        (isLong || (startsInside && endsInside)
+          ? hidden.includes(plain)
+          : (startsInside && hidden.endsWith(plain)) || (endsInside && hidden.startsWith(plain))),
     );
-    if (known !== undefined) return word.replaceAll(known, "*".repeat(known.length));
-    const isAtEdge = offset === 0 || offset + word.length === selected.length;
-    const isCutCredential =
-      (isAtEdge || (word.length >= 8 && /\d/.test(word))) &&
-      hiddenWords.some((hidden) => hidden.includes(word));
-    return isCutCredential ? "*".repeat(word.length) : word;
+    return isHidden ? word.replace(/[^"'(].*?(?=[,.;:)"']*$)/, stars) : word;
   });
 };
 
 /** Hides in a rendered selection what the masked message hides, and nothing else. */
 export function hideMaskedParts(text: string, masked: string, selected: string): string {
-  const raw = renderedLettersOf(text);
+  const withoutMarkdown = text.replace(notRendered, blanked);
+  const sources = [withoutMarkdown, withoutMarkdown.replace(htmlOrReference, blanked)].map(
+    lettersOf,
+  );
+  const hidden = (part: string, cut: CutWords) => {
+    for (const raw of sources) {
+      const found = hideWhereFound(text, masked, part, raw, cut);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
   return (
-    hideWhereFound(text, masked, selected, raw) ??
+    hidden(selected, { canStartInside: true, canEndInside: true }) ??
     selected
       .split("\n")
-      .map((line) => hideWhereFound(text, masked, line, raw) ?? hideKnownWords(text, masked, line))
+      .map((line, index, lines) => {
+        const cut = { canStartInside: index === 0, canEndInside: index === lines.length - 1 };
+        return hidden(line, cut) ?? hideKnownWords(text, masked, line, cut);
+      })
       .join("\n")
   );
 }
