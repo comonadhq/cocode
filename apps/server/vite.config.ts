@@ -50,9 +50,8 @@ if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
 }
 
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
-// TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
 const packMode = process.env.COCODE_PACK_EXE;
-const packBootstrap = packMode === "1" || packMode === "bootstrap";
+const packBootstrap = packMode === "1";
 const packExecutable = packBootstrap || packMode === "bundle";
 const cliAssetDir = process.env.COCODE_CLI_ASSET_DIR ?? "";
 if (packExecutable && !cliAssetDir) throw new Error("Build the executable with build:exe.");
@@ -185,7 +184,7 @@ export default mergeConfig(
         // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
         ...(packExecutable ? { codeSplitting: false } : {}),
       },
-      ...(packMode === "1"
+      ...(packBootstrap
         ? {
             exe: {
               fileName: "cocode",
