@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  ContextHandoffId,
   EventId,
   MessageId,
   NodeId,
@@ -606,10 +607,86 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         );
         assert.deepEqual(yield* keysInUse, [keyOf(recording)]);
         yield* thread.remove("pictures", keyOf(image), keyOf(unsent));
+        yield* thread.write(
+          runEvent("event:handed-files:stopped", "run.updated", {
+            ...running,
+            status: "interrupted",
+            completedAt: start,
+          }),
+          runEvent(
+            "event:handed-files:resumed",
+            "run.created",
+            makeRun(threadId, RunId.make("handed-files:resumed"), start, {
+              ordinal: 3,
+              status: "running",
+              manualContinuationOfRunId: running.id,
+            }),
+          ),
+        );
+        assert.deepEqual(yield* keysInUse, [keyOf(recording)]);
         assert.deepEqual(
           (yield* thread.projection).messages.map((message) => message.attachments),
           [[recording]],
         );
+      }),
+  );
+
+  it.effect.each([
+    { handoff: "prepared for", given: true, result: "OrchestratorAttachmentInUseError" },
+    { handoff: "delivered to", given: true, result: "OrchestratorAttachmentInUseError" },
+    { handoff: "delivered before", given: false, result: "removed" },
+  ] as const)(
+    "with its path in a handoff $handoff the running turn of a fork, a removal gives $result",
+    ({ handoff, given, result }) =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(`path-${handoff}`.replaceAll(" ", "-"));
+        const forkId = ThreadId.make(`${threadId}-fork`);
+        const file = picture(threadId, 1);
+        const run = makeRun(threadId, RunId.make(`${threadId}:run`), start);
+        const earlier = makeRun(forkId, RunId.make(`${threadId}:earlier`), start);
+        const running = makeRun(forkId, RunId.make(`${threadId}:running`), start, {
+          ordinal: 2,
+          status: "running",
+        });
+        const toProviderThreadId = ProviderThreadId.make(`${threadId}:provider-thread`);
+        const thread = yield* openThread(threadId, ...userTurn({ run, files: [file] }));
+        yield* openThread(
+          forkId,
+          runEvent(`event:${earlier.id}`, "run.created", earlier),
+          runEvent(`event:${running.id}`, "run.created", running),
+          {
+            id: EventId.make(`event:${threadId}:handoff`),
+            type: "context-handoff.updated",
+            threadId: forkId,
+            occurredAt: start,
+            payload: {
+              id: ContextHandoffId.make(`${threadId}:handoff`),
+              threadId: forkId,
+              targetRunId: handoff === "prepared for" ? running.id : earlier.id,
+              fromProviderThreadIds: [],
+              toProviderThreadId,
+              coveredRunOrdinals: { from: 1, to: 1 },
+              strategy: "fork_delta_summary",
+              status: "ready",
+              summaryMessageId: null,
+              summaryText: `[Pasted text: {"path":"/files/${file.id}.txt"}]`,
+              ...(handoff === "prepared for"
+                ? {}
+                : {
+                    delivery: {
+                      nativeThreadId: "native",
+                      status: "inline",
+                      runId: given ? running.id : earlier.id,
+                      itemIds: [],
+                    },
+                  }),
+              createdByProviderInstanceId: null,
+              createdAt: start,
+              updatedAt: start,
+            },
+          },
+        );
+        assert.equal(yield* outcomeOf(thread.remove("path", keyOf(file))), result);
       }),
   );
 

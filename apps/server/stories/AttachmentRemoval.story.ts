@@ -123,6 +123,43 @@ describe("Spec: Attachment Removal", () => {
     );
   });
 
+  it.effect("a turn that got the path of a pasted text keeps the file until it ends", () => {
+    const t1 = Thread.ref("pasted-text");
+    const log = ChatFileAttachment.make({
+      type: "file",
+      id: ChatAttachmentId.make("log-12345678-1234-1234-1234-123456789abe"),
+      name: "pasted-text.txt",
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      source: { _tag: "pasted-text" },
+    });
+    const logKey = `attachment:${log.id}` as const;
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.send(t1, "Read the log", { attachments: [log] })),
+      Story.turnStarts(t1, "Read the log", { provider: codex }),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.switchProvider(t1, claudeModel)),
+      Story.when(Thread.send(t1, "Read it again")),
+      Story.call(codex.unloadThread, { threadId: t1 }),
+      Story.succeed(codex.unloadThread),
+      Story.call(claude.openSession, { threadId: t1 }),
+      Story.succeed(claude.openSession),
+      Story.call(claude.startTurn, {
+        threadId: t1,
+        text: new RegExp(`Pasted text: .*${log.id}`),
+        attachments: [],
+      }),
+      Story.succeed(claude.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.when(Thread.removeAttachment(t1, logKey)),
+      Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.removeAttachment(t1, logKey)),
+      Story.runs(t1, ["completed", "completed"]),
+    );
+  });
+
   it.effect("a queued message starts without the file that a person deleted", () => {
     const t1 = Thread.ref("removed-from-queue");
     return story(

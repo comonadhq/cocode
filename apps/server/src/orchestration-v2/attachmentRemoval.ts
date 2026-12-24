@@ -11,7 +11,6 @@ import {
 } from "@cocode/contracts/chatAttachment";
 import {
   isDeliveredProviderTurn,
-  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
 } from "@cocode/contracts/orchestrationV2";
@@ -41,7 +40,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
-import { canContinueRun, isActiveRun, preparationToRetry } from "./CommandPolicy.ts";
+import { canContinueRun, preparationToRetry } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -143,35 +142,42 @@ const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
   return [...(yield* readMessages(threadId, files)), ...(yield* readItems(threadId, itemRows))];
 });
 
-const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: ThreadId) {
+const readWork = Effect.fn("attachmentRemoval.readWork")(function* (
+  threadId: ThreadId,
+  files: ReadonlyArray<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const projections = yield* ProjectionStoreV2;
-  const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
-    runStatuses: ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  const { runs: startingRuns } = yield* projections.getThreadRecords(threadId, ["runs"], {
+    runStatuses: ["preparing", "starting"],
   });
   const [runless] = yield* sql<{ readonly works: number }>`
     SELECT ${worksWithoutRun(sql, sql`${threadId}`)} AS works
   `.pipe(NodeSqliteClient.readOnly);
-  const activeRunIds = runs.filter(isActiveRun).map((run) => run.id);
-  const continued = yield* sql<{ readonly run_id: string }>`
-    WITH RECURSIVE continued(run_id) AS (
-      SELECT value FROM json_each(${encodeIds(activeRunIds)})
+  const working = yield* sql<{ readonly run_id: string }>`
+    WITH RECURSIVE working(run_id) AS (
+      SELECT run_id FROM orchestration_v2_projection_runs
+        INDEXED BY orchestration_v2_projection_runs_recovery_idx
+      WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        AND status <> 'queued'
       UNION
       SELECT COALESCE(
         json_extract(run.payload_json, '$.restartContinuationOfRunId'),
         json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
         json_extract(run.payload_json, '$.manualContinuationOfRunId')
       )
-      FROM continued JOIN orchestration_v2_projection_runs AS run USING (run_id)
+      FROM working JOIN orchestration_v2_projection_runs AS run USING (run_id)
     )
-    SELECT run_id FROM continued WHERE run_id IS NOT NULL
+    SELECT run_id FROM working WHERE run_id IS NOT NULL
   `.pipe(NodeSqliteClient.readOnly);
+  const runIds = working.map((run) => run.run_id);
   const handed = yield* sql<{ readonly file: string; readonly attempt_id: RunAttemptId }>`
     SELECT file.value AS file, attempt.attempt_id
-    FROM json_each(${encodeIds(activeRunIds)}) AS active
+    FROM json_each(${encodeIds(runIds)}) AS working
     CROSS JOIN orchestration_v2_projection_run_attempts AS attempt
-      ON attempt.run_id = active.value,
+      ON attempt.run_id = working.value,
       json_each(attempt.payload_json, '$.replayedAttachmentIds') AS file
+    WHERE attempt.thread_id = ${threadId}
   `.pipe(NodeSqliteClient.readOnly);
   const { providerTurns } = yield* projections.getThreadRecords(threadId, ["providerTurns"], {
     providerTurnAttemptIds: handed.map(({ attempt_id }) => attempt_id),
@@ -179,10 +185,23 @@ const readWork = Effect.fn("attachmentRemoval.readWork")(function* (threadId: Th
   const deliveredAttempts = new Set(
     providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );
+  const handedPaths = yield* sql<{ readonly file: string }>`
+    SELECT file.value AS file
+    FROM json_each(${encodeIds(runIds)}) AS working
+    CROSS JOIN orchestration_v2_projection_runs AS run ON run.run_id = working.value
+    CROSS JOIN orchestration_v2_projection_context_handoffs AS handoff
+      ON handoff.thread_id = run.thread_id
+        AND run.run_id IN (
+          handoff.target_run_id,
+          COALESCE(json_extract(handoff.payload_json, '$.delivery.runId'), run.run_id)
+        )
+    JOIN json_each(${encodeIds(files)}) AS file ON instr(handoff.payload_json, file.value) > 0
+  `.pipe(NodeSqliteClient.readOnly);
   return {
-    startsTurn: runs.some(({ status }) => status === "preparing" || status === "starting"),
+    startsTurn: startingRuns.length > 0,
     worksWithoutRun: runless?.works === 1,
-    runIds: new Set(continued.map((run) => run.run_id)),
+    runIds: new Set(runIds),
+    handedPaths: new Set(handedPaths.map(({ file }) => file)),
     handedFiles: new Set(handed.map(({ file }) => file)),
     unreadPictures: new Set(
       handed.flatMap(({ file, attempt_id }) => (deliveredAttempts.has(attempt_id) ? [] : [file])),
@@ -273,14 +292,15 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   );
   if (records.length === 0) return { events, effects };
 
-  const work = yield* readWork(threadId);
+  const work = yield* readWork(threadId, idsIn(requested, FILE_KEY));
   const unsentPrompts = yield* readUnsentPrompts(threadId, records, requested);
   const keysAtWork = records.flatMap((record) => {
     const isAtWork = isAgentAtWork(record, work);
     return heldBy(record).flatMap(({ key, kind, asset }) =>
       isAtWork ||
       (asset._tag === "attachment" &&
-        (kind === "image" ? work.unreadPictures : work.handedFiles).has(asset.attachmentId))
+        (work.handedPaths.has(asset.attachmentId) ||
+          (kind === "image" ? work.unreadPictures : work.handedFiles).has(asset.attachmentId)))
         ? [key]
         : [],
     );
