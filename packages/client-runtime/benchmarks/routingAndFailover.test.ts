@@ -698,127 +698,173 @@ const measureReconnectPastSilentLan = Effect.fn("routingBenchmark.reconnectPastS
   },
 );
 
+const metric = (
+  id: keyof typeof ROUTING_CEILINGS,
+  label: string,
+  unit: RoutingBenchmarkMetric["unit"],
+  observed: number,
+): RoutingBenchmarkMetric => ({ id, label, unit, observed, ceiling: ROUTING_CEILINGS[id] });
+
+const SCENARIOS = [
+  {
+    scenario: "three-tier failover",
+    measure: measureThreeTierFailover().pipe(
+      Effect.map((observed) => [
+        metric(
+          "failover-lan-to-tailnet-ms",
+          "LAN -> Tailnet failover time on blackhole + network-changed",
+          "ms",
+          observed.lanToTailnetMs,
+        ),
+        metric(
+          "failover-tailnet-to-relay-ms",
+          "Tailnet -> Relay failover time on blackhole + network-changed",
+          "ms",
+          observed.tailnetToRelayMs,
+        ),
+        metric(
+          "failover-open-sockets",
+          "Max open sockets after 3-tier failover",
+          "count",
+          observed.maxOpenSockets,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a flapping LAN",
+    measure: measureFlappingLanOver10m().pipe(
+      Effect.map((observed) => [
+        metric(
+          "flapping-lan-drops-in-10m",
+          "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
+          "count",
+          observed,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a LAN that refuses",
+    measure: measureRefusedLanProbesIn30m().pipe(
+      Effect.map((observed) => [
+        metric(
+          "refused-lan-http-requests-in-30m",
+          "HTTP requests sent to 401-refused LAN over 30m Relay session",
+          "count",
+          observed,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "silent direct routes",
+    measure: measureSilentDirectProbesIn30m().pipe(
+      Effect.map((observed) => [
+        metric(
+          "silent-lan-tailnet-http-probes-in-30m",
+          "HTTP probes sent to silent LAN + Tailnet over 30m Relay session",
+          "count",
+          observed,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a Relay that refuses",
+    measure: measureRelayRefusedDeadDirectAttempt().pipe(
+      Effect.map((observed) => [
+        metric(
+          "relay-refused-dead-direct-attempt-ms",
+          "Outage attempt duration (silent LAN+Tailnet, Relay refused)",
+          "ms",
+          observed.attemptMs,
+        ),
+        metric(
+          "relay-refused-dead-direct-http-probes",
+          "Direct HTTP probes per attempt (silent LAN+Tailnet, Relay refused)",
+          "count",
+          observed.directHttpProbes,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a long mobile resume",
+    measure: measureMobileLongResumeDeadSocket().pipe(
+      Effect.map((observed) => [
+        metric(
+          "mobile-long-resume-dead-socket-ms",
+          "Mobile long-resume recovery time against silently dead socket",
+          "ms",
+          observed.resumeMs,
+        ),
+        metric(
+          "mobile-long-resume-open-sockets",
+          "Open sockets remaining after mobile long-resume replacement",
+          "count",
+          observed.openSocketsAfter,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a cold start",
+    measure: measureColdStartRouteMemory().pipe(
+      Effect.map((observed) => [
+        metric(
+          "cold-start-remembered-route-ms",
+          "Cold-start connect latency at home with remembered Relay (dead work LAN)",
+          "ms",
+          observed.rememberedReloadMs,
+        ),
+        metric(
+          "cold-start-dual-lan-same-tier-ms",
+          "First cold-start connect latency with [silent work LAN, fast home LAN]",
+          "ms",
+          observed.dualLanColdStartMs,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a silent LAN on reconnect",
+    measure: measureReconnectPastSilentLan().pipe(
+      Effect.map((observed) => [
+        metric(
+          "reconnect-silent-lan-answering-tailnet-ms",
+          "Reconnect latency with [silent LAN, tailnet answering in 100 ms]",
+          "ms",
+          observed,
+        ),
+      ]),
+    ),
+  },
+  {
+    scenario: "a disabled environment",
+    measure: measureDisposalHygiene().pipe(
+      Effect.map((observed) => [
+        metric(
+          "disposal-open-sockets-after-disable",
+          "Open sockets remaining after 3x toggle + disable",
+          "count",
+          observed.openSocketsAfterDisable,
+        ),
+        metric(
+          "disposal-idle-requests-in-5m",
+          "HTTP/WS/Relay requests sent over 5m while disabled",
+          "count",
+          observed.idleRequestsIn5m,
+        ),
+      ]),
+    ),
+  },
+];
+
 describe("client multi-route failover, anti-flapping & connection hygiene benchmark", () => {
-  it.effect("measures routing failover, anti-flapping, resume, and disposal ceilings", () =>
+  it.effect.each(SCENARIOS)("keeps $scenario within its ceilings", ({ measure }) =>
     Effect.gen(function* () {
-      const tier3 = yield* measureThreeTierFailover();
-      const flappingDrops = yield* measureFlappingLanOver10m();
-      const refusedLanHttp = yield* measureRefusedLanProbesIn30m();
-      const silentDirectProbes = yield* measureSilentDirectProbesIn30m();
-      const relayRefused = yield* measureRelayRefusedDeadDirectAttempt();
-      const mobileResume = yield* measureMobileLongResumeDeadSocket();
-      const coldStart = yield* measureColdStartRouteMemory();
-      const silentLanMs = yield* measureReconnectPastSilentLan();
-      const disposal = yield* measureDisposalHygiene();
-
-      const metrics: ReadonlyArray<RoutingBenchmarkMetric> = [
-        {
-          id: "failover-lan-to-tailnet-ms",
-          label: "LAN -> Tailnet failover time on blackhole + network-changed",
-          unit: "ms",
-          observed: tier3.lanToTailnetMs,
-          ceiling: ROUTING_CEILINGS["failover-lan-to-tailnet-ms"],
-        },
-        {
-          id: "failover-tailnet-to-relay-ms",
-          label: "Tailnet -> Relay failover time on blackhole + network-changed",
-          unit: "ms",
-          observed: tier3.tailnetToRelayMs,
-          ceiling: ROUTING_CEILINGS["failover-tailnet-to-relay-ms"],
-        },
-        {
-          id: "failover-open-sockets",
-          label: "Max open sockets after 3-tier failover",
-          unit: "count",
-          observed: tier3.maxOpenSockets,
-          ceiling: ROUTING_CEILINGS["failover-open-sockets"],
-        },
-        {
-          id: "flapping-lan-drops-in-10m",
-          label: "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
-          unit: "count",
-          observed: flappingDrops,
-          ceiling: ROUTING_CEILINGS["flapping-lan-drops-in-10m"],
-        },
-        {
-          id: "refused-lan-http-requests-in-30m",
-          label: "HTTP requests sent to 401-refused LAN over 30m Relay session",
-          unit: "count",
-          observed: refusedLanHttp,
-          ceiling: ROUTING_CEILINGS["refused-lan-http-requests-in-30m"],
-        },
-        {
-          id: "silent-lan-tailnet-http-probes-in-30m",
-          label: "HTTP probes sent to silent LAN + Tailnet over 30m Relay session",
-          unit: "count",
-          observed: silentDirectProbes,
-          ceiling: ROUTING_CEILINGS["silent-lan-tailnet-http-probes-in-30m"],
-        },
-        {
-          id: "relay-refused-dead-direct-attempt-ms",
-          label: "Outage attempt duration (silent LAN+Tailnet, Relay refused)",
-          unit: "ms",
-          observed: relayRefused.attemptMs,
-          ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-attempt-ms"],
-        },
-        {
-          id: "relay-refused-dead-direct-http-probes",
-          label: "Direct HTTP probes per attempt (silent LAN+Tailnet, Relay refused)",
-          unit: "count",
-          observed: relayRefused.directHttpProbes,
-          ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-http-probes"],
-        },
-        {
-          id: "mobile-long-resume-dead-socket-ms",
-          label: "Mobile long-resume recovery time against silently dead socket",
-          unit: "ms",
-          observed: mobileResume.resumeMs,
-          ceiling: ROUTING_CEILINGS["mobile-long-resume-dead-socket-ms"],
-        },
-        {
-          id: "mobile-long-resume-open-sockets",
-          label: "Open sockets remaining after mobile long-resume replacement",
-          unit: "count",
-          observed: mobileResume.openSocketsAfter,
-          ceiling: ROUTING_CEILINGS["mobile-long-resume-open-sockets"],
-        },
-        {
-          id: "cold-start-remembered-route-ms",
-          label: "Cold-start connect latency at home with remembered Relay (dead work LAN)",
-          unit: "ms",
-          observed: coldStart.rememberedReloadMs,
-          ceiling: ROUTING_CEILINGS["cold-start-remembered-route-ms"],
-        },
-        {
-          id: "cold-start-dual-lan-same-tier-ms",
-          label: "First cold-start connect latency with [silent work LAN, fast home LAN]",
-          unit: "ms",
-          observed: coldStart.dualLanColdStartMs,
-          ceiling: ROUTING_CEILINGS["cold-start-dual-lan-same-tier-ms"],
-        },
-        {
-          id: "reconnect-silent-lan-answering-tailnet-ms",
-          label: "Reconnect latency with [silent LAN, tailnet answering in 100 ms]",
-          unit: "ms",
-          observed: silentLanMs,
-          ceiling: ROUTING_CEILINGS["reconnect-silent-lan-answering-tailnet-ms"],
-        },
-        {
-          id: "disposal-open-sockets-after-disable",
-          label: "Open sockets remaining after 3x toggle + disable",
-          unit: "count",
-          observed: disposal.openSocketsAfterDisable,
-          ceiling: ROUTING_CEILINGS["disposal-open-sockets-after-disable"],
-        },
-        {
-          id: "disposal-idle-requests-in-5m",
-          label: "HTTP/WS/Relay requests sent over 5m while disabled",
-          unit: "count",
-          observed: disposal.idleRequestsIn5m,
-          ceiling: ROUTING_CEILINGS["disposal-idle-requests-in-5m"],
-        },
-      ];
-
+      const metrics = yield* measure;
       process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
 
       const violations = metrics
