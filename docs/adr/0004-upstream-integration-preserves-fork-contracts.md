@@ -645,7 +645,10 @@ A live descendant keeps ownership of inherited files even after deletion of earl
 A message, an answer or a launch that names a file of another thread gets its own copy of that file.
 The messages, answers, tool results and pending guest messages of all threads decide who holds a file.
 The file ID does not decide it, because long thread IDs share its prefix.
-The same rule holds for a saved browser screenshot, which the records name by its file name. A reply that shows the screenshot also holds it.
+The same rule holds for a saved browser screenshot, which the tool result of its agent names by its file name.
+A reply only shows the screenshot, so it does not keep the file.
+A removal takes the screenshot out of the replies of all threads in the same commit.
+The right `orchestration:operate` covers each thread of the environment, so the rewrite needs no other right.
 Only the deletion of a thread still finds the pages, recordings and app documents of that thread by the file ID.
 Cleanup keeps a file while another live thread or a live fork shows it, also when both threads held it before this rule.
 An attachment lock protects both admission of a new reference and cleanup of the same file.

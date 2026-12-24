@@ -38,13 +38,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { canHoldStoredFile, ITEM_TOOL_NAME } from "./attachmentCount.ts";
 import { canContinueRun, preparationToRetry } from "./CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import { isUnreadSteer } from "./NotificationMailbox.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
-import { worksWithoutRun } from "./StepRetention.ts";
+import { shownThreads, worksWithoutRun } from "./StepRetention.ts";
 
 export class OrchestratorAttachmentInUseError extends Schema.TaggedError<OrchestratorAttachmentInUseError>()(
   "OrchestratorAttachmentInUseError",
@@ -70,8 +71,12 @@ type Keys = ReadonlySet<StoredThreadAttachmentKey>;
 const FILE_KEY = /^attachment:(.+)$/s;
 const ITEM_KEY = /^(?:tool-image:\d+|saved-screenshot):(.+)$/s;
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-const namesOneOf = (sql: SqlClient.SqlClient, files: ReadonlyArray<string>) => sql`EXISTS (
-  SELECT 1 FROM json_each(${encodeIds(files)}) AS file WHERE instr(payload_json, file.value) > 0
+const namesOneOf = (
+  sql: SqlClient.SqlClient,
+  payload: Statement.Fragment,
+  files: ReadonlyArray<string>,
+) => sql`EXISTS (
+  SELECT 1 FROM json_each(${encodeIds(files)}) AS file WHERE instr(${payload}, file.value) > 0
 )`;
 const idsIn = (keys: Keys, pattern: RegExp) =>
   [...keys].flatMap((key) => pattern.exec(key)?.[1] ?? []);
@@ -96,7 +101,8 @@ const readMessages = Effect.fn("attachmentRemoval.readMessages")(function* (
   const messageRows = yield* sql<{ readonly message_id: MessageId }>`
     SELECT message_id FROM orchestration_v2_projection_messages
       INDEXED BY orchestration_v2_projection_messages_attachment_idx
-    WHERE thread_id = ${threadId} AND attachment_count > 0 AND ${namesOneOf(sql, files)}
+    WHERE thread_id = ${threadId} AND attachment_count > 0
+      AND ${namesOneOf(sql, sql`payload_json`, files)}
     ORDER BY created_at, message_id
   `.pipe(NodeSqliteClient.readOnly);
   const messageIds = messageRows.map((row) => row.message_id);
@@ -111,6 +117,31 @@ const readMessages = Effect.fn("attachmentRemoval.readMessages")(function* (
   `.pipe(NodeSqliteClient.readOnly);
   const messages = yield* projections.getMessagesById(threadId, messageIds);
   return [...messages.values(), ...(yield* readItems(threadId, itemRows))];
+});
+
+const readScreenshotReplies = Effect.fn("attachmentRemoval.readScreenshotReplies")(function* (
+  screenshots: ReadonlyArray<string>,
+) {
+  if (screenshots.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const threads = yield* sql<{ readonly thread_id: ThreadId }>`
+    WITH RECURSIVE ${shownThreads(sql)}
+    SELECT DISTINCT thread.thread_id
+    FROM orchestration_v2_projection_messages AS message
+      INDEXED BY orchestration_v2_projection_messages_attachment_idx
+    JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
+    WHERE message.attachment_count > 0
+      AND ${namesOneOf(sql, sql`message.payload_json`, screenshots)}
+      AND (
+        thread.deleted_at IS NULL
+        OR thread.thread_id IN (SELECT thread_id FROM shown WHERE thread_id IS NOT NULL)
+      )
+    ORDER BY thread.thread_id
+  `.pipe(NodeSqliteClient.readOnly);
+  const replies = yield* Effect.forEach(threads, (thread) =>
+    readMessages(thread.thread_id, screenshots),
+  );
+  return replies.flat();
 });
 
 const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
@@ -136,7 +167,7 @@ const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
     SELECT item.turn_item_id
     FROM json_each(${encodeIds(fileRows.map((row) => row.turn_item_id))}) AS wanted
     CROSS JOIN orchestration_v2_projection_turn_items AS item ON item.turn_item_id = wanted.value
-    WHERE ${namesOneOf(sql, files)}
+    WHERE ${namesOneOf(sql, sql`item.payload_json`, files)}
     ORDER BY turn_item_id
   `.pipe(NodeSqliteClient.readOnly);
   return [...(yield* readMessages(threadId, files)), ...(yield* readItems(threadId, itemRows))];
@@ -320,7 +351,7 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   const browserScreenshots = [
     ...new Set(records.flatMap((record) => savedScreenshotOf(record, requested) ?? [])),
   ];
-  const replies = yield* readMessages(threadId, browserScreenshots);
+  const replies = yield* readScreenshotReplies(browserScreenshots);
   const removed = new Set<ThreadAttachmentKey>([
     ...requested,
     ...replies.flatMap((reply) => shownScreenshotKeys(reply, new Set(browserScreenshots))),
@@ -332,8 +363,8 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
     const rest = withoutAttachments(record, removed);
     if (rest === record) continue;
     const base = {
-      id: yield* idAllocator.allocate.event({ threadId, commandId }),
-      threadId,
+      id: yield* idAllocator.allocate.event({ threadId: record.threadId, commandId }),
+      threadId: record.threadId,
       ...(record.runId === null ? {} : { runId: record.runId }),
       ...(record.nodeId === null ? {} : { nodeId: record.nodeId }),
       cleanup: true as const,

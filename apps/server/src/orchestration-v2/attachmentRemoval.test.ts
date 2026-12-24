@@ -25,6 +25,7 @@ import {
 } from "@cocode/contracts/composerContext";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
@@ -43,6 +44,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -219,6 +221,36 @@ const providerTurnEvent = (
     completedAt: start,
     ...overrides,
   },
+});
+
+const size = { width: 1, height: 1 };
+const replyEvents = (
+  threadId: ThreadId,
+  messageId: MessageId,
+  reply: Pick<OrchestrationV2ConversationMessage, "text" | "mediaSizes"> & {
+    readonly runId?: RunId;
+  },
+): ReadonlyArray<OrchestrationV2DomainEvent> => [
+  messageUpdatedEvent(`event:${messageId}`, makeMessage(threadId, messageId, start, reply)),
+  turnItemUpdatedEvent(
+    `event:${messageId}:item`,
+    makeTurnItem(threadId, TurnItemId.make(`${messageId}:item`), start, {
+      ...reply,
+      type: "assistant_message",
+      messageId,
+      streaming: false,
+    }),
+  ),
+];
+
+const storeScreenshot = Effect.fn("test.storeScreenshot")(function* (name: string) {
+  const { browserArtifactsDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const saved = path.join(browserArtifactsDir, `browser-screenshot-${name}-1-abcdef12.png`);
+  yield* fileSystem.makeDirectory(browserArtifactsDir, { recursive: true });
+  yield* fileSystem.writeFileString(saved, "bytes");
+  return saved;
 });
 
 const openThread = Effect.fn("test.openThread")(function* (
@@ -1115,78 +1147,158 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
   );
 
   it.effect.each([
-    { held: "path", key: "saved-screenshot", content: [] },
-    {
-      held: "path-and-picture",
-      key: "tool-image:0",
-      content: [{ type: "image", mimeType: "image/png", data: "AAAA" }],
-    },
+    { held: "path", key: "saved-screenshot", reader: "own" },
+    { held: "path and picture", key: "tool-image:0", reader: "own" },
+    { held: "path", key: "saved-screenshot", reader: "another" },
+    { held: "path", key: "saved-screenshot", reader: "deleted but forked" },
+    { held: "path", key: "saved-screenshot", reader: "deleted" },
   ] as const)(
-    "a screenshot whose row holds the $held also leaves the reply that shows it",
-    ({ held, key, content }) =>
+    "a screenshot whose row holds the $held also leaves the reply of the $reader thread",
+    ({ held, key, reader }) =>
       Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
         const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const threadId = ThreadId.make(`shown-by-reply-${held}`);
+        const name = `${held}-${reader}`.replaceAll(" ", "-");
+        const saved = yield* storeScreenshot(name);
+        const threadId = ThreadId.make(`shot-${name}`);
+        const readerId = reader === "own" ? threadId : ThreadId.make(`reader-${name}`);
         const itemId = TurnItemId.make(`${threadId}:shot`);
-        const messageId = MessageId.make(`${threadId}:reply`);
-        const saved = path.join(
-          config.browserArtifactsDir,
-          `browser-screenshot-${held}-1-abcdef12.png`,
-        );
-        yield* fileSystem.makeDirectory(config.browserArtifactsDir, { recursive: true });
-        yield* fileSystem.writeFileString(saved, "bytes");
-        const size = { width: 1, height: 1 };
+        const run = makeRun(readerId, RunId.make(`${readerId}:run`), start);
+        const replyId = MessageId.make(`${readerId}:reply`);
         const text = `![Orders](${saved}) ![Flow](docs/flow.png)`;
         const mediaSizes = { [saved]: size, "docs/flow.png": size };
+        const events = [
+          ...userTurn({ run, files: [] }),
+          ...replyEvents(readerId, replyId, { runId: run.id, text, mediaSizes }),
+        ];
         const thread = yield* openThread(
           threadId,
           turnItemUpdatedEvent(
             `event:${itemId}`,
             makeDynamicToolItem(threadId, itemId, start, {
               toolName: "mcp__cocode__preview_snapshot",
-              output: { content, structuredContent: { screenshotPath: saved } },
+              output: {
+                content:
+                  held === "path" ? [] : [{ type: "image", mimeType: "image/png", data: "AAAA" }],
+                structuredContent: { screenshotPath: saved },
+              },
             }),
           ),
-          messageUpdatedEvent(
-            `event:${messageId}`,
-            makeMessage(threadId, messageId, start, { text, mediaSizes }),
-          ),
-          turnItemUpdatedEvent(
-            `event:${messageId}:item`,
-            makeTurnItem(threadId, TurnItemId.make(`${messageId}:item`), start, {
-              type: "assistant_message",
-              messageId,
-              text,
-              streaming: false,
-              mediaSizes,
-            }),
-          ),
+          ...(reader === "own" ? events : []),
         );
-        const shown = requirePresent(shownImagesOf({ id: messageId, threadId, mediaSizes })[0]);
+        if (reader !== "own") yield* openThread(readerId, ...events);
+        if (reader === "deleted but forked") {
+          yield* orchestrator.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`${readerId}:fork`),
+            sourceThreadId: readerId,
+            targetThreadId: ThreadId.make(`${readerId}-fork`),
+            sourcePoint: { type: "run", runId: run.id },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        }
+        if (reader.startsWith("deleted")) {
+          yield* orchestrator.dispatch({
+            type: "thread.delete",
+            commandId: CommandId.make(`${readerId}:delete`),
+            threadId: readerId,
+          });
+        }
+        const [shown, kept] = shownImagesOf({ id: replyId, threadId: readerId, mediaSizes });
+        for (const { key: entryKey } of [requirePresent(shown), requirePresent(kept)]) {
+          yield* sql`
+            INSERT INTO thread_attachment_previews (
+              record_id, entry_key, mime_type, width, height, created_at, bytes
+            ) VALUES (
+              ${replyId}, ${entryKey}, 'image/jpeg', 2, 1,
+              ${DateTime.formatIso(start)}, ${new Uint8Array([1])}
+            )
+          `;
+        }
 
         const { storedEvents } = yield* thread.remove("shot", `${key}:${itemId}`);
+        const isRewritten = reader !== "deleted";
+        assert.deepEqual(
+          storedEvents.map(({ event }) => `${event.type} ${event.threadId}`),
+          [
+            `turn-item.updated ${threadId}`,
+            ...(isRewritten
+              ? [`message.updated ${readerId}`, `turn-item.updated ${readerId}`]
+              : []),
+          ],
+        );
+        assert.equal(
+          (yield* sql`SELECT 1 FROM thread_attachment_previews WHERE record_id = ${replyId}`)
+            .length,
+          isRewritten ? 0 : 2,
+        );
         yield* thread.cleanUp;
-        assert.equal(storedEvents.length, 3);
         assert.isFalse(yield* fileSystem.exists(saved));
-        const { messages, turnItems } = yield* thread.projection;
+        if (!isRewritten) return;
+        const { messages, turnItems } = yield* orchestrator.getThreadProjection(readerId);
         const reply = {
           text,
           mediaSizes: { "docs/flow.png": size },
-          removedAttachments: [{ key: shown.key, kind: "image" }],
+          removedAttachments: [{ key: requirePresent(shown).key, kind: "image" }],
         };
         assert.deepEqual(
-          [...messages, ...turnItems.filter((item) => item.type === "assistant_message")].map(
-            ({ text, mediaSizes, removedAttachments }) => ({
-              text,
-              mediaSizes,
-              removedAttachments,
-            }),
-          ),
+          [
+            ...messages.filter((message) => message.id === replyId),
+            ...turnItems.filter((item) => item.type === "assistant_message"),
+          ].map(({ text, mediaSizes, removedAttachments }) => ({
+            text,
+            mediaSizes,
+            removedAttachments,
+          })),
           [reply, reply],
         );
       }),
+  );
+
+  it.effect("two removals at once both leave the reply that shows their screenshots", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentId = ThreadId.make("shows-two");
+      const replyId = MessageId.make("shows-two:reply");
+      const children = yield* Effect.forEach(["left", "right"], (name) =>
+        Effect.gen(function* () {
+          const saved = yield* storeScreenshot(`shows-two-${name}`);
+          const threadId = ThreadId.make(`shows-two-${name}`);
+          const itemId = TurnItemId.make(`${threadId}:shot`);
+          const thread = yield* openThread(
+            threadId,
+            turnItemUpdatedEvent(
+              `event:${itemId}`,
+              makeDynamicToolItem(threadId, itemId, start, {
+                toolName: "mcp__cocode__preview_snapshot",
+                output: { screenshotPath: saved },
+              }),
+            ),
+          );
+          return { saved, remove: thread.remove("shot", `saved-screenshot:${itemId}`) };
+        }),
+      );
+      yield* openThread(
+        parentId,
+        ...replyEvents(parentId, replyId, {
+          text: "Both",
+          mediaSizes: Object.fromEntries(children.map(({ saved }) => [saved, size])),
+        }),
+      );
+      yield* Effect.forEach(children, ({ remove }) => remove, { concurrency: "unbounded" }).pipe(
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, 1),
+      );
+      const { messages } = yield* orchestrator.getThreadProjection(parentId);
+      assert.deepEqual(
+        messages.map(({ mediaSizes, removedAttachments }) => [
+          mediaSizes,
+          removedAttachments?.length,
+        ]),
+        [[{}, 2]],
+      );
+    }),
   );
 
   it.effect.each(["message", "page", "saved-screenshot"] as const)(

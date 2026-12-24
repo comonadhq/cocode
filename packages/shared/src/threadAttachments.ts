@@ -220,14 +220,11 @@ function shownBy(record: AttachmentRecord): ReadonlyArray<ThreadAttachment> {
     : [];
 }
 
-const shownScreenshots = (record: AttachmentRecord) =>
+export const shownScreenshotKeys = (record: AttachmentRecord, files: ReadonlySet<string>) =>
   shownBy(record).flatMap(({ key, userFilePath }) => {
     const file = userFilePath === undefined ? undefined : savedScreenshotName(userFilePath);
-    return file === undefined ? [] : [{ key, file }];
+    return file !== undefined && files.has(file) ? [key] : [];
   });
-
-export const shownScreenshotKeys = (record: AttachmentRecord, files: ReadonlySet<string>) =>
-  shownScreenshots(record).flatMap(({ key, file }) => (files.has(file) ? [key] : []));
 
 function savedScreenshotNameOf(item: ToolRecord): string | undefined {
   const path = savedScreenshotPath(item);
@@ -242,11 +239,7 @@ export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
     !("role" in record) && record.type === "dynamic_tool"
       ? savedScreenshotNameOf(record)
       : undefined;
-  return [
-    ...files,
-    ...(screenshot === undefined ? [] : [screenshot]),
-    ...shownScreenshots(record).map(({ file }) => file),
-  ];
+  return screenshot === undefined ? files : [...files, screenshot];
 }
 
 const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);

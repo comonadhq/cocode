@@ -205,7 +205,7 @@ it.effect.each([
   {
     holder: "a reply that shows a saved screenshot",
     events: [thread(holder), reply],
-    shown: [screenshot],
+    shown: [],
   },
   {
     holder: "a result of another tool that names the same path",
