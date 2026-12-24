@@ -450,6 +450,45 @@ it.effect("decodes a picture once for all its clients, also when the first one l
   }).pipe(Effect.provide(layerStores)),
 );
 
+it.effect("does not read a waiting picture that no client wants any more", () =>
+  Effect.gen(function* () {
+    const gate = yield* makeDecoderGate;
+    const names = ["busy-1", "busy-2", "left-1", "left-2", "left-3", "visible"];
+    yield* saveShots(...names.map((name) => makeShot(name)));
+    yield* Effect.gen(function* () {
+      const picture = plainPicture(600, 600, "red");
+      const busy = yield* Effect.forEach(["busy-1", "busy-2"], (name) =>
+        preview(shotKey(name), picture).pipe(Effect.forkChild),
+      );
+      const decoding = [yield* gate.held, yield* gate.held];
+      const read: Array<string> = [];
+      const left = yield* Effect.forEach(["left-1", "left-2", "left-3"], (name) =>
+        previewOf(
+          shotKey(name),
+          Effect.sync(() => {
+            read.push(name);
+            return picture;
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true })),
+      );
+      yield* Fiber.interruptAll(left);
+      const visible = yield* preview(shotKey("visible"), picture).pipe(Effect.forkChild);
+      yield* Effect.forEach(decoding, ({ answer }) => answer("decode"));
+      yield* gate.held.pipe(
+        Effect.flatMap(({ answer }) => answer("decode")),
+        Effect.forever,
+        Effect.forkChild,
+      );
+      expect(yield* Fiber.join(visible)).toMatchObject({ _tag: "Preview" });
+      expect(yield* Effect.forEach(busy, Fiber.join)).toMatchObject([
+        { _tag: "Preview" },
+        { _tag: "Preview" },
+      ]);
+      expect(read).toEqual([]);
+    }).pipe(Effect.provide(gate.layer));
+  }).pipe(Effect.provide(layerStores)),
+);
+
 it.effect("makes the next preview in a new process after one crashed, also while it was idle", () =>
   Effect.gen(function* () {
     const gate = yield* makeDecoderGate;

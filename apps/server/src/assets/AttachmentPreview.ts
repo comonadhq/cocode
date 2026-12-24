@@ -232,6 +232,7 @@ const make = Effect.gen(function* () {
   });
   const pictureLocks = yield* KeyedLock.make<string>();
   const refused = new Set<string>();
+  const clients = new Map<string, number>();
 
   const storeError = (operation: AttachmentPreviewStoreError["operation"], threadId: ThreadId) =>
     Effect.mapError(
@@ -345,9 +346,11 @@ const make = Effect.gen(function* () {
     held: HeldImage,
     { threadId, key }: ImageKey,
     { revision, read }: PreviewOriginal<R>,
+    isWanted: () => boolean,
   ) {
     const preview = yield* Pool.use(decoders, (decoder) =>
       Effect.gen(function* () {
+        if (!isWanted()) return null;
         const reading = yield* Effect.forkDetach(read);
         const original = yield* Fiber.join(reading).pipe(
           Effect.onInterrupt(() => Effect.forkDetach(Fiber.interrupt(reading))),
@@ -386,7 +389,7 @@ const make = Effect.gen(function* () {
       }
       if (original === null) return { _tag: "NotFound" as const };
       if (refused.has(picture)) return { _tag: "NoPreview" as const };
-      return yield* makePreview(held, input, original).pipe(
+      return yield* makePreview(held, input, original, () => clients.has(picture)).pipe(
         Effect.catchTags({
           PreviewRefusedError: ({ reason }) =>
             Effect.sync(() => {
@@ -403,8 +406,17 @@ const make = Effect.gen(function* () {
         }),
       );
     });
-    const making = yield* pictureLocks.withLock(picture, makeOnce).pipe(Effect.forkIn(scope));
-    return yield* Fiber.join(making);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => clients.set(picture, (clients.get(picture) ?? 0) + 1)),
+      () =>
+        Effect.flatMap(Effect.forkIn(pictureLocks.withLock(picture, makeOnce), scope), Fiber.join),
+      () =>
+        Effect.sync(() => {
+          const others = (clients.get(picture) ?? 1) - 1;
+          if (others === 0) clients.delete(picture);
+          else clients.set(picture, others);
+        }),
+    );
   });
 
   return AttachmentPreview.of({ findImage, previewAttachment });
