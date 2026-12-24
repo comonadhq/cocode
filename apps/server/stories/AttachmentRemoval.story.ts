@@ -94,6 +94,32 @@ describe("Spec: Attachment Removal", () => {
     );
   });
 
+  it.effect("a continued command keeps each file of the stopped turn until it ends", () => {
+    const t1 = Thread.ref("continued");
+    const notes = ChatFileAttachment.make({
+      type: "file",
+      id: ChatAttachmentId.make("notes-12345678-1234-1234-1234-123456789abd"),
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 1,
+    });
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.send(t1, "/transcribe", { attachments: [recording, notes] })),
+      Story.turnStarts(t1, "/transcribe", { provider: codex }),
+      Story.emit(Provider.turnInterrupted(t1, { promptDropped: true })),
+      Story.when(Thread.continue(t1)),
+      Story.call(codex.startTurn, { threadId: t1, attachments: ["recording.wav", "notes.txt"] }),
+      Story.succeed(codex.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.when(Thread.removeAttachment(t1, key)),
+      Story.rejected("OrchestratorAttachmentInUseError", /An agent is using this now/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.removeAttachment(t1, key)),
+      Story.runs(t1, ["interrupted", "completed"]),
+    );
+  });
+
   it.effect("a queued message starts without the file that a person deleted", () => {
     const t1 = Thread.ref("removed-from-queue");
     return story(
