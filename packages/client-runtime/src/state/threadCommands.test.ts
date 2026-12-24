@@ -49,6 +49,7 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
+import { attachmentDeletesAtom } from "./threadAttachments.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -119,6 +120,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     reply: Deferred.Deferred<{ sequence: number }, Error>;
   }>();
   const reconciled = yield* Queue.unbounded<ThreadId>();
+  const reloaded = yield* Queue.unbounded<ThreadId>();
   const liveSession = Option.some({
     client: {
       [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -218,6 +220,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
               saveLatestPage: () => Effect.void,
               reconcilePendingWork: ({ threadId }) =>
                 options?.reconcilePendingWork?.(threadId) ?? Queue.offer(reconciled, threadId),
+              reloadSnapshot: ({ threadId }) => Queue.offer(reloaded, threadId),
             }),
           ),
         ),
@@ -245,6 +248,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     store,
     requests,
     reconciled,
+    reloaded,
     connection,
     connectionFollowed,
   };
@@ -337,6 +341,39 @@ describe("interrupt turn", () => {
       yield* Deferred.fail(request.reply, new Error("Run is not interruptible"));
       expect((yield* Fiber.join(result))._tag).toBe("Failure");
       expect(yield* Queue.take(h.reconciled)).toBe(THREAD_ID);
+    }),
+  );
+
+  it.effect("a removed attachment reloads the forks of its thread and each attachment list", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const forkId = ThreadId.make("fork");
+      const owner = SNAPSHOT.threads[0];
+      if (owner === undefined) throw new Error("Expected a thread");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          owner,
+          {
+            ...owner,
+            id: forkId,
+            forkedFrom: { type: "run", threadId: owner.id, runId: RunId.make("run") },
+          },
+        ],
+      });
+      const removing = yield* Effect.forkChild(
+        h.commands.removeAttachments.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: owner.id, keys: ["attachment:file"] },
+        }),
+        { startImmediately: true },
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(h.registry.get(attachmentDeletesAtom(ENVIRONMENT_ID))).toBe(0);
+      yield* Deferred.succeed(request.reply, { sequence: 1 });
+      expect(yield* Fiber.join(removing)).toEqual({ sequence: 1 });
+      expect(yield* Queue.takeAll(h.reloaded)).toEqual([forkId]);
+      expect(h.registry.get(attachmentDeletesAtom(ENVIRONMENT_ID))).toBe(1);
     }),
   );
 

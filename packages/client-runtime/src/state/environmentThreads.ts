@@ -1686,6 +1686,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     },
   );
 
+  // A stream defect parks the subscription until something resubscribes it.
+  const resubscribes = yield* Queue.unbounded<void>();
+  // A subagent can settle on the server without an event a replay would carry, so a cached
+  // live subagent opens with a snapshot rather than resuming from the saved cursor.
+  const forceSnapshot = yield* Ref.make(
+    Option.exists(cachedThread, (thread) =>
+      thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
+    ),
+  );
+
   if (Option.isSome(historyController)) {
     const scope = yield* Scope.Scope;
     const registration = yield* historyController.value.register(environmentId, threadId, {
@@ -1701,6 +1711,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           Effect.forkIn(scope),
           Effect.flatMap(Fiber.join),
         ),
+      reloadSnapshot: () =>
+        Ref.set(forceSnapshot, true).pipe(Effect.andThen(Queue.offer(resubscribes, undefined))),
     });
     yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
   }
@@ -1739,18 +1751,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       (yield* Ref.get(socketOnlyOpen)) && Option.isNone((yield* SubscriptionRef.get(state)).data)
     );
   });
-  // A stream defect parks the subscription until something resubscribes it.
-  const resubscribes = yield* Queue.unbounded<void>();
   // A resumed replay that dies (an event this client cannot decode) dies the same
   // way from the same cursor, so later attempts reload the full snapshot until one applies.
   const resuming = yield* Ref.make(false);
-  // A subagent can settle on the server without an event a replay would carry, so a cached
-  // live subagent opens with a snapshot rather than resuming from the saved cursor.
-  const forceSnapshot = yield* Ref.make(
-    Option.exists(cachedThread, (thread) =>
-      thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
-    ),
-  );
   const deltaResyncs = yield* Ref.make(0);
   const pendingDeltaResyncDelay = yield* Ref.make<Duration.Duration | undefined>(undefined);
   const markSynchronizing = Effect.gen(function* () {
@@ -1991,6 +1994,7 @@ export class EnvironmentThreads extends Context.Service<
     ) => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
     /** Asks the server about the open thread's pending background items and settles them. */
     readonly reconcilePendingWork: (ref: ScopedThreadRef) => Effect.Effect<void>;
+    readonly reloadSnapshot: (ref: ScopedThreadRef) => Effect.Effect<void>;
     /**
      * Saves the latest page of a thread this client holds no state for, so opening it paints
      * from the saved copy. A thread someone reads, or left within the resume TTL, is skipped:
@@ -2117,6 +2121,10 @@ const make = Effect.gen(function* () {
     reconcilePendingWork: Effect.fn("EnvironmentThreads.reconcilePendingWork")(function* (ref) {
       if (Option.isNone(historyController)) return;
       yield* historyController.value.reconcilePendingWork(ref.environmentId, ref.threadId);
+    }),
+    reloadSnapshot: Effect.fn("EnvironmentThreads.reloadSnapshot")(function* (ref) {
+      if (Option.isNone(historyController)) return;
+      yield* historyController.value.reloadSnapshot(ref.environmentId, ref.threadId);
     }),
     saveLatestPage: Effect.fn("EnvironmentThreads.saveLatestPage")(function* (ref) {
       const key = threadKey(ref);

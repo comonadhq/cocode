@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { MessageId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@cocode/contracts/orchestrationV2";
+import { CommandId, MessageId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import {
+  OrchestrationV2DispatchCommandError,
+  type OrchestrationV2ThreadShell,
+} from "@cocode/contracts/orchestrationV2";
 import type {
   ThreadAttachmentEntry,
   ThreadAttachmentsListResult,
@@ -14,6 +17,8 @@ import * as Option from "effect/Option";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   addThreadAttachmentsToDraft,
+  deleteThreadAttachments,
+  forksShowingAttachments,
   loadedThreadAttachments,
   readThreadAttachmentPages,
   type ThreadAttachmentPages,
@@ -72,6 +77,14 @@ describe("threadTreeActivity", () => {
       signature: "root:idle:null,child:idle:null,grandchild:idle:run:1,fork:idle:null",
     });
     assert.isTrue(threadTreeActivity(shells, root, [launched.id]).running);
+    const launchedIdle = shell("launched", null);
+    const itsAgent = shell("launched-agent", "launched", { activeRunId: RunId.make("run:agent") });
+    const asked = shell("root", null);
+    assert.deepEqual(threadTreeActivity([asked, launchedIdle, itsAgent], root, [launchedIdle.id]), {
+      running: true,
+      signature: "root:idle:null",
+    });
+    assert.isFalse(threadTreeActivity([asked, launchedIdle, itsAgent], root, []).running);
     assert.equal(
       threadTreeActivity(shells, ThreadId.make("loop-a"), []).signature,
       "loop-a:idle:null,loop-b:idle:null",
@@ -182,6 +195,74 @@ describe("threadAttachmentRemovals", () => {
       ],
     );
     assert.deepEqual(threadAttachmentRemovals([]), []);
+  });
+});
+
+describe("deleteThreadAttachments", () => {
+  const refusal = (attachmentsInUse?: ReadonlyArray<string>) =>
+    new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("command"),
+      commandType: "thread.attachments.remove",
+      message: "refused",
+      ...(attachmentsInUse === undefined ? {} : { attachmentsInUse }),
+    });
+
+  it.effect(
+    "removes the files that no agent uses, and names those in use and those that failed",
+    () =>
+      Effect.gen(function* () {
+        const other = ThreadId.make("other");
+        const [free, busy, alsoFree] = [entry("free"), entry("busy"), entry("also-free")];
+        const elsewhere = entry("elsewhere", other);
+        const offline = refusal();
+        const sent: Array<readonly [string, ReadonlyArray<string>]> = [];
+        const result = yield* deleteThreadAttachments({
+          entries: [free, busy, alsoFree, elsewhere, { ...free, key: "shown-image:hash:message" }],
+          remove: ({ threadId, keys }) => {
+            sent.push([threadId, keys]);
+            if (threadId === other) return Effect.fail(offline);
+            return keys.includes("attachment:busy")
+              ? Effect.fail(refusal(["attachment:busy"]))
+              : Effect.void;
+          },
+        });
+        assert.deepEqual(result, {
+          deleted: [free, alsoFree],
+          inUse: [busy],
+          failed: [elsewhere],
+          error: Option.some(offline),
+        });
+        assert.deepEqual(
+          sent.filter(([threadId]) => threadId === root),
+          [
+            [root, ["attachment:free", "attachment:busy", "attachment:also-free"]],
+            [root, ["attachment:free", "attachment:also-free"]],
+          ],
+        );
+      }),
+  );
+});
+
+describe("forksShowingAttachments", () => {
+  it("follows forks of forks that started after the file, and no side chat", () => {
+    const at = (time: string) => DateTime.makeUnsafe(`2026-12-24T${time}:00.000Z`);
+    const fork = (id: string, of: string, createdAt: string, sideChat = false) => ({
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      createdAt: at(createdAt),
+      lineage: { ...v2ThreadShell.lineage, ...(sideChat ? { sideChat: true } : {}) },
+      forkedFrom: { type: "run" as const, threadId: ThreadId.make(of), runId: RunId.make("run") },
+    });
+    const shells = [
+      fork("before", "root", "10:00"),
+      fork("after", "root", "12:00"),
+      fork("after-again", "after", "13:00"),
+      fork("aside", "root", "12:00", true),
+    ];
+    assert.deepEqual(
+      forksShowingAttachments(shells, [{ threadId: root, createdAt: at("11:00") }]).map(String),
+      ["after", "after-again"],
+    );
   });
 });
 

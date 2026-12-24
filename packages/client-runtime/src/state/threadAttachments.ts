@@ -6,6 +6,7 @@ import {
 } from "@cocode/contracts/chatAttachment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts/orchestrationV2";
 import {
@@ -15,6 +16,7 @@ import {
   type ThreadAttachmentsListResult,
 } from "@cocode/contracts/threadAttachments";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -32,7 +34,7 @@ import {
 } from "../rpc/client.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 
-export type ThreadAttachmentsFilter = Omit<ThreadAttachmentsListInput, "cursor" | "limit">;
+export type ThreadAttachmentsFilter = Omit<ThreadAttachmentsListInput, "cursor">;
 
 export interface ThreadAttachmentsTarget {
   readonly environmentId: EnvironmentId;
@@ -97,6 +99,15 @@ type ActivityShell = Pick<
 const parentOf = ({ lineage, forkedFrom }: ActivityShell) =>
   lineage.parentThreadId ?? (forkedFrom?.type === "run" ? forkedFrom.threadId : undefined);
 
+const withNested = (shells: ReadonlyArray<ActivityShell>, roots: ReadonlyArray<ThreadId>) => {
+  const childrenOf = Arr.groupBy(shells, (shell) => parentOf(shell) ?? "");
+  const nested = new Set(roots);
+  for (const parent of nested) {
+    for (const child of childrenOf[parent] ?? []) nested.add(child.id);
+  }
+  return nested;
+};
+
 /**
  * Changes when the list must be read again. A shell does not name the thread that launched it, so
  * `listed` adds the threads of the last answer.
@@ -106,12 +117,8 @@ export function threadTreeActivity(
   threadId: ThreadId,
   listed: ReadonlyArray<ThreadId>,
 ) {
-  const childrenOf = Arr.groupBy(shells, (shell) => parentOf(shell) ?? "");
-  const nested = new Set([threadId]);
-  for (const parent of nested) {
-    for (const child of childrenOf[parent] ?? []) nested.add(child.id);
-  }
-  const known = new Set([...nested, ...listed]);
+  const nested = withNested(shells, [threadId]);
+  const known = withNested(shells, [threadId, ...listed]);
   return {
     running: shells.some((shell) => known.has(shell.id) && shell.activeRunId !== null),
     signature: shells
@@ -120,6 +127,10 @@ export function threadTreeActivity(
       .join(),
   };
 }
+
+export const attachmentDeletesAtom = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(Atom.keepAlive),
+);
 
 const everyTenSecondsWhile = (running: Atom.Atom<boolean>) =>
   Atom.make((get): number => {
@@ -143,6 +154,7 @@ export function createThreadAttachmentAtoms<R, E>(
       input.scope,
       input.kind ?? null,
       input.makerThreadId ?? null,
+      input.limit ?? null,
     ]);
   const pageCount = Atom.family((_target: string) =>
     Atom.make(1).pipe(Atom.setIdleTTL(CLOSED_LIST_TTL_MS)),
@@ -183,7 +195,13 @@ export function createThreadAttachmentAtoms<R, E>(
         const running = Atom.make((get) => get(activity).running);
         const ticks = everyTenSecondsWhile(running);
         return Atom.make((get) =>
-          JSON.stringify([get(count), get(ticks), get(running), get(activity).signature]),
+          JSON.stringify([
+            get(count),
+            get(ticks),
+            get(running),
+            get(activity).signature,
+            get(attachmentDeletesAtom(target.environmentId)),
+          ]),
         );
       },
       onAnswer: (target, [first], registry) =>
@@ -201,6 +219,8 @@ export function createThreadAttachmentAtoms<R, E>(
 }
 
 const isStoredKey = Schema.is(StoredThreadAttachmentKey);
+const isDispatchError = Schema.is(OrchestrationV2DispatchCommandError);
+const DELETES_AT_ONCE = 3;
 
 export const canDeleteThreadAttachment = (entry: Pick<ThreadAttachmentEntry, "key">) =>
   isStoredKey(entry.key);
@@ -217,6 +237,88 @@ export function threadAttachmentRemovals(
       .map((chunk) => ({ threadId, keys: chunk }));
   });
 }
+
+type AttachmentRemoval = ReturnType<typeof threadAttachmentRemovals>[number];
+
+export interface DeletedThreadAttachments<Entry, E> {
+  readonly deleted: ReadonlyArray<Entry>;
+  readonly inUse: ReadonlyArray<Entry>;
+  readonly failed: ReadonlyArray<Entry>;
+  readonly error: Option.Option<E>;
+}
+
+const refusedKeys = (error: unknown): ReadonlyArray<string> =>
+  isDispatchError(error) ? (error.attachmentsInUse ?? []) : [];
+
+/** A refusal removes nothing, so the files that no agent uses go in a second command. */
+export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(function* <
+  Entry extends Pick<ThreadAttachmentEntry, "threadId" | "key">,
+  E,
+  R,
+>(input: {
+  readonly entries: ReadonlyArray<Entry>;
+  readonly remove: (removal: AttachmentRemoval) => Effect.Effect<unknown, E, R>;
+}) {
+  const inUse = new Set<Entry["key"]>();
+  const failed = new Set<Entry["key"]>();
+  let firstError = Option.none<E>();
+  const removeUnused = (removal: AttachmentRemoval): Effect.Effect<void, never, R> =>
+    input.remove(removal).pipe(
+      Effect.asVoid,
+      Effect.catch((error) => {
+        const refused = removal.keys.filter((key) => refusedKeys(error).includes(key));
+        if (refused.length === 0) {
+          for (const key of removal.keys) failed.add(key);
+          firstError = Option.orElse(firstError, () => Option.some(error));
+          return Effect.void;
+        }
+        for (const key of refused) inUse.add(key);
+        const unused = removal.keys.filter((key) => !inUse.has(key));
+        return Arr.isArrayNonEmpty(unused)
+          ? removeUnused({ ...removal, keys: unused })
+          : Effect.void;
+      }),
+    );
+  yield* Effect.forEach(threadAttachmentRemovals(input.entries), removeUnused, {
+    concurrency: DELETES_AT_ONCE,
+    discard: true,
+  });
+  const entries = input.entries.filter(canDeleteThreadAttachment);
+  return {
+    deleted: entries.filter(({ key }) => !inUse.has(key) && !failed.has(key)),
+    inUse: entries.filter(({ key }) => inUse.has(key)),
+    failed: entries.filter(({ key }) => failed.has(key)),
+    error: firstError,
+  } satisfies DeletedThreadAttachments<Entry, E>;
+});
+
+type ForkShell = Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "forkedFrom" | "createdAt">;
+
+export function forksOf(
+  shells: ReadonlyArray<ForkShell>,
+  threadId: ThreadId,
+  since?: DateTime.DateTime,
+): ReadonlyArray<ThreadId> {
+  const forks = shells.filter(
+    ({ lineage, createdAt }) =>
+      lineage.sideChat !== true &&
+      (since === undefined || DateTime.isGreaterThanOrEqualTo(createdAt, since)),
+  );
+  const found = new Set([threadId]);
+  for (const source of found) {
+    for (const { id, forkedFrom } of forks) {
+      if (forkedFrom?.type === "run" && forkedFrom.threadId === source) found.add(id);
+    }
+  }
+  found.delete(threadId);
+  return [...found];
+}
+
+export const forksShowingAttachments = (
+  shells: ReadonlyArray<ForkShell>,
+  entries: ReadonlyArray<Pick<ThreadAttachmentEntry, "threadId" | "createdAt">>,
+): ReadonlyArray<ThreadId> =>
+  Arr.dedupe(entries.flatMap((entry) => forksOf(shells, entry.threadId, entry.createdAt)));
 
 type DraftFile = Pick<ChatAttachment, "type" | "mimeType" | "sizeBytes">;
 
