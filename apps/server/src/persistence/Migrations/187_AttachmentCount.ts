@@ -14,6 +14,7 @@ import {
   ITEM_TOOL_NAME,
   LOCAL_LAUNCHING_THREAD,
   NAMES_UNLISTED_FILE,
+  namesNoFileIn,
 } from "../../orchestration-v2/attachmentCount.ts";
 
 const ROW_PAGE_SIZE = 200;
@@ -123,21 +124,24 @@ export default Effect.gen(function* () {
     )
   `;
   for (const { name, recordId } of tables) {
-    const deletePreviews = sql`
-      BEGIN
-        DELETE FROM thread_attachment_previews WHERE record_id = OLD.${sql(recordId)};
-      END
-    `;
+    const ofRecord = sql`record_id = OLD.${sql(recordId)}`;
     yield* sql`
       CREATE TRIGGER ${sql(`${name}_previews_delete`)}
       AFTER DELETE ON ${sql(name)} WHEN OLD.attachment_count > 0
-      ${deletePreviews}
+      BEGIN
+        DELETE FROM thread_attachment_previews WHERE ${ofRecord};
+      END
     `;
     yield* sql`
       CREATE TRIGGER ${sql(`${name}_previews_update`)}
-      AFTER UPDATE OF attachment_count ON ${sql(name)}
-      WHEN NEW.attachment_count < OLD.attachment_count
-      ${deletePreviews}
+      AFTER UPDATE OF payload_json, attachment_count ON ${sql(name)}
+      WHEN OLD.attachment_count > 0
+      BEGIN
+        DELETE FROM thread_attachment_previews WHERE ${ofRecord} AND (
+          NEW.attachment_count < OLD.attachment_count
+          OR ${sql.literal(namesNoFileIn("NEW.payload_json"))}
+        );
+      END
     `;
   }
 });

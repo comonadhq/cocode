@@ -27,6 +27,7 @@ import * as Pool from "effect/Pool";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+import { namesNoFileIn } from "../orchestration-v2/attachmentCount.ts";
 
 const MAX_DECODER_PROCESSES = 2;
 const DECODER_IDLE_TIME = "20 seconds";
@@ -331,8 +332,9 @@ const make = Effect.gen(function* () {
       )
       SELECT ${recordId}, ${key}, ${revision}, ${preview.mimeType}, ${preview.width},
         ${preview.height}, ${DateTime.formatIso(yield* DateTime.now)}, ${preview.bytes}
-      FROM ${sql(table)}
+      FROM ${sql(table)}, (SELECT ${key} AS entry_key)
       WHERE ${sql(id)} = ${recordId} AND attachment_count = ${attachmentCount}
+        AND NOT (${sql.literal(namesNoFileIn("payload_json"))})
       ON CONFLICT (record_id, entry_key) DO UPDATE SET
         source_revision = excluded.source_revision, mime_type = excluded.mime_type,
         width = excluded.width, height = excluded.height, created_at = excluded.created_at,

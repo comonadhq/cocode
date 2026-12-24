@@ -359,6 +359,15 @@ it.effect("[control:attachments-preview-race] a delete during a decode leaves no
     const deleted = makeShot("deleted");
     const sibling = makeShot("sibling", 2);
     yield* saveShots(deleted, sibling);
+    const sendPicture = Effect.fn("sendPicture")(function* (id: string) {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sent = makeMessage(threadId, MessageId.make("sent"), shotAt, {
+        role: "user",
+        attachments: [{ type: "image", id, name: id, mimeType: "image/png", sizeBytes: 1 }],
+      });
+      yield* projections.apply(messageUpdatedEvent(`event:sent:${id}`, sent));
+    });
+    yield* sendPicture("one");
     yield* Effect.gen(function* () {
       const picture = plainPicture(600, 600, "red");
       const ask = preview(shotKey("deleted"), picture).pipe(Effect.forkChild);
@@ -377,6 +386,12 @@ it.effect("[control:attachments-preview-race] a delete during a decode leaves no
       yield* removeShot(sibling, shotKey("sibling", 0));
       yield* whileSiblingDeleted.answer("decode");
       expect(yield* Fiber.join(ofSibling)).toMatchObject({ _tag: "Preview" });
+
+      const ofSwapped = yield* preview("attachment:one", picture).pipe(Effect.forkChild);
+      const whileSwapped = yield* gate.held;
+      yield* sendPicture("two");
+      yield* whileSwapped.answer("decode");
+      expect(yield* Fiber.join(ofSwapped)).toEqual({ _tag: "NotFound" });
       expect(yield* storedKeys).toEqual([]);
     }).pipe(Effect.provide(gate.layer));
   }).pipe(Effect.provide(layerStores)),

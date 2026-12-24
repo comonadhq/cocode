@@ -979,6 +979,16 @@ it.effect("[control:attachments-stored-count] count and previews follow each wri
         )
       `;
     }
+    yield* sql`
+      INSERT INTO thread_attachment_previews
+      SELECT record_id, 'attachment:one', source_revision, mime_type, width, height, created_at, bytes
+      FROM thread_attachment_previews WHERE record_id = 'sent'
+    `;
+    yield* ingest([
+      messageUpdatedEvent("event:sent:swapped", { ...sent, attachments: [file("three")] }),
+    ]);
+    assert.deepEqual(yield* counts, { ...grown, "sent-item": 0 });
+    assert.deepEqual(yield* previewed, ["reply", "sent", "shot"]);
     yield* ingest([
       messageUpdatedEvent("event:reply:text", { ...replyWithFile, text: "More" }),
       turnItemUpdatedEvent("event:shot:title", { ...shotWithImages, title: "Screen" }),

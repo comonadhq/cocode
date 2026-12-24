@@ -45,6 +45,8 @@ export const NAMES_UNLISTED_FILE = `type = 'dynamic_tool' AND inline_work_output
   instr(payload_json, '${MCP_APP_OUTPUT_KEY}') > 0
   OR attachment_count = 0 AND instr(payload_json, 'browser-artifacts') > 0
 )`;
+export const namesNoFileIn = (payload: string) =>
+  `entry_key GLOB 'attachment:*' AND instr(${payload}, substr(entry_key, 12)) = 0`;
 export const LOCAL_LAUNCHING_THREAD = `CASE
   WHEN json_valid(payload_json) AND json_extract(payload_json, '$.launchedFrom.environmentId') IS NULL
   THEN json_extract(payload_json, '$.launchedFrom.threadId')
