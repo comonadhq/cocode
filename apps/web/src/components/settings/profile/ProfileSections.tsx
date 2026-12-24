@@ -74,13 +74,7 @@ import { SettingsSection } from "../settingsLayout";
 import type { SettingsSearchItemId } from "../settingsSearch";
 import { phoneUpdatedAt } from "./phoneUpdatedAt";
 import { ProfileConfirmDialog, useDialogOrigin } from "./ProfileConfirmDialog";
-import {
-  CopyButton,
-  LoadFailureRow,
-  ProblemRow,
-  ProfileRow,
-  useFailedUntilAnswered,
-} from "./ProfileRow";
+import { CopyButton, LoadFailureRow, ProblemRow, ProfileRow } from "./ProfileRow";
 
 type OpenView = Extract<ConnectView, { readonly kind: "open" }>;
 
@@ -192,8 +186,6 @@ function ListingRows<Row>({
 }) {
   const m = useMessages();
   const nowMs = useNowMs();
-  const refresh = listing.kind === "loaded" ? listing.refresh.kind : "idle";
-  const isStale = useFailedUntilAnswered(refresh);
   switch (listing.kind) {
     case "loading":
       return <LoadingRows label={loading} />;
@@ -209,11 +201,10 @@ function ListingRows<Row>({
     case "loaded":
       return (
         <>
-          {isStale ? (
+          {listing.refresh.kind === "failed" ? (
             <ProblemRow
               title={staleListText(listing.loadedAt, nowMs, m)}
-              busy={refresh === "running"}
-              disabled={offline}
+              busy={listing.refresh.retrying}
               onRetry={onRetry}
             />
           ) : null}

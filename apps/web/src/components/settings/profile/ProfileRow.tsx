@@ -2,7 +2,7 @@ import { type LoadFailure, PROFILE_LABELS } from "@cocode/client-runtime/relay";
 import { resolveMarkedText } from "@cocode/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, CopyIcon } from "lucide-react";
-import { type ComponentPropsWithoutRef, type ReactNode, useState } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { cn } from "../../../lib/utils";
@@ -127,11 +127,4 @@ export function LoadFailureRow({
   return (
     <ProblemRow title={resolveMarkedText(failure.text, m)} traceId={failure.traceId} {...retry} />
   );
-}
-
-export function useFailedUntilAnswered(refresh: "idle" | "running" | "failed"): boolean {
-  const [failed, setFailed] = useState(false);
-  const isFailed = refresh === "running" ? failed : refresh === "failed";
-  if (isFailed !== failed) setFailed(isFailed);
-  return isFailed;
 }

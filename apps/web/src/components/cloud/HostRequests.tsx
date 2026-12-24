@@ -30,12 +30,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DialogWindow } from "../DialogWindow";
-import {
-  LoadFailureRow,
-  ProblemRow,
-  ProfileRow,
-  useFailedUntilAnswered,
-} from "../settings/profile/ProfileRow";
+import { LoadFailureRow, ProblemRow, ProfileRow } from "../settings/profile/ProfileRow";
 import { SettingsSection } from "../settings/settingsLayout";
 import {
   AlertDialog,
@@ -207,8 +202,6 @@ export function CoCodeConnectHostRequests({
   );
   const { accountId, refresh } = useManagedRelayHostRequests({ poll: isVisible });
   const { busy, run } = useHostRequestDecision(accountId);
-  const refreshKind = requests.kind === "loaded" ? requests.refresh.kind : "idle";
-  const isStale = useFailedUntilAnswered(refreshKind);
   const rows = requests.kind === "loaded" ? requests.rows : [];
   if (requests.kind !== "failed" && rows.length === 0) return null;
   const title = m(PROFILE_LABELS.requests.title);
@@ -222,11 +215,10 @@ export function CoCodeConnectHostRequests({
           onRetry={refresh}
         />
       ) : null}
-      {requests.kind === "loaded" && isStale ? (
+      {requests.kind === "loaded" && requests.refresh.kind === "failed" ? (
         <ProblemRow
           title={staleListText(requests.loadedAt, nowMs, m)}
-          busy={refreshKind === "running"}
-          disabled={offline}
+          busy={requests.refresh.retrying}
           onRetry={refresh}
         />
       ) : null}

@@ -201,11 +201,6 @@ function ListingRows<Row>({
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
   const m = useMessages();
-  const refresh = listing.kind === "loaded" ? listing.refresh.kind : "idle";
-  const [lastRefreshFailed, setLastRefreshFailed] = useState(false);
-  if (refresh !== "running" && lastRefreshFailed !== (refresh === "failed")) {
-    setLastRefreshFailed(refresh === "failed");
-  }
   switch (listing.kind) {
     case "loading":
       return <NoteRow busy text={loadingText} />;
@@ -226,11 +221,11 @@ function ListingRows<Row>({
     case "loaded":
       return (
         <>
-          {lastRefreshFailed && !offline ? (
+          {listing.refresh.kind === "failed" ? (
             <StaleListRow
               text={staleListText(listing.loadedAt, now, m)}
               live={visible}
-              retrying={refresh === "running"}
+              retrying={listing.refresh.retrying}
               onRetry={onRetry}
             />
           ) : null}

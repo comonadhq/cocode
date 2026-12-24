@@ -10,13 +10,15 @@ import { mSource } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ConnectionTransientError } from "../connection/model.ts";
 import {
   accountIdentity,
+  createLastChecksAtom,
   describeProfile,
-  keepLastChecks,
   type ProfileSources,
   signInPhase,
 } from "./accountProfile.ts";
@@ -45,6 +47,7 @@ import {
   type RelayEnvironmentDiscoveryState,
 } from "./discovery.ts";
 import * as ManagedRelay from "./managedRelay.ts";
+import { setManagedRelaySession } from "./managedRelayState.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const minutesAgo = (minutes: number) =>
@@ -115,6 +118,20 @@ const discovery = (
   refreshing,
 });
 
+function checksAfter(
+  steps: ReadonlyArray<readonly [accountId: string, state: RelayEnvironmentDiscoveryState]>,
+): RelayEnvironmentDiscoveryState {
+  const registry = AtomRegistry.make();
+  const current = Atom.make(EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
+  const checks = createLastChecksAtom(current);
+  registry.mount(checks);
+  for (const [accountId, state] of steps) {
+    setManagedRelaySession(registry, { accountId, readClerkToken: () => Promise.resolve(null) });
+    registry.set(current, state);
+  }
+  return registry.get(checks);
+}
+
 const phone = (
   name: string,
   notifications: Partial<RelayClientDeviceRecord["notifications"]> = {},
@@ -152,6 +169,8 @@ const hostRequest: RelayHostRequest = {
 };
 
 const loaded = <Row>(...rows: ReadonlyArray<Row>) => AsyncResult.success(rows, { timestamp: NOW });
+const refreshFailed = <Row>(rows: ReadonlyArray<Row>, waiting: boolean) =>
+  AsyncResult.fail(outage, { previousSuccess: Option.some(loaded(...rows)), waiting });
 const refusal = new ManagedRelay.ManagedRelayRequestFailedError({
   action: "list relay-managed environments",
   cause: "refused",
@@ -180,7 +199,7 @@ const sources: ProfileSources = {
   discovery: discovery([]),
   connectedHere: new Set(),
   deviceOffline: false,
-  sharedContext: "quiet",
+  sharedContext: "signed-out",
   thisPhone: null,
 };
 
@@ -267,16 +286,22 @@ describe("describeProfile", () => {
       { kind: "refused", traceId: "trace-refused" },
     ],
     [
-      "keeps rows and their time when a refresh is refused",
-      () => {
-        const { environments } = openWith({
-          environments: AsyncResult.fail(refusal, { previousSuccess: Option.some(loaded(studio)) }),
-        });
-        return environments.kind === "loaded"
-          ? [environments.rows.length, environments.loadedAt, environments.refresh.kind]
-          : environments.kind;
-      },
-      [1, NOW, "failed"],
+      "keeps rows, their time and the failure until a retry answers, and says offline only once",
+      () =>
+        [{}, { waiting: true }, { deviceOffline: true }].map(({ waiting = false, ...device }) => {
+          const { environments } = openWith({
+            ...device,
+            environments: refreshFailed([studio], waiting),
+          });
+          if (environments.kind !== "loaded") return environments.kind;
+          const { rows, loadedAt, refresh } = environments;
+          return [rows.length, loadedAt, refresh.kind, "retrying" in refresh && refresh.retrying];
+        }),
+      [
+        [1, NOW, "failed", false],
+        [1, NOW, "failed", true],
+        [1, NOW, "idle", false],
+      ],
     ],
     [
       "keeps a failure of the join requests in its own section",
@@ -355,7 +380,10 @@ describe("describeProfile", () => {
         ].map((current) =>
           words({
             environments: loaded(studio, laptop),
-            discovery: keepLastChecks(last, current),
+            discovery: checksAfter([
+              [user.id, last],
+              [user.id, current],
+            ]),
           }),
         );
       },
@@ -366,6 +394,39 @@ describe("describeProfile", () => {
         ["Studio Mac (live): Unknown", "Travel laptop: Offline"],
         ["Studio Mac: Offline", "Travel laptop: Unknown"],
       ],
+    ],
+    [
+      "forgets the last checks of an account when another one opens",
+      () => {
+        const last = discovery([answered(studio, { status: "online" })]);
+        const empty = EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE;
+        const refreshing = { ...empty, refreshing: true };
+        return [
+          checksAfter([
+            [user.id, last],
+            ["user-alex", refreshing],
+          ]),
+          checksAfter([
+            [user.id, last],
+            ["user-alex", empty],
+            [user.id, refreshing],
+          ]),
+        ].map((checks) => words({ environments: loaded(studio), discovery: checks }));
+      },
+      [["Studio Mac: Checking"], ["Studio Mac: Checking"]],
+    ],
+    [
+      "ends the first refresh of an account that discovery could not start",
+      () => {
+        const empty = EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE;
+        const checks = checksAfter([
+          [user.id, empty],
+          [user.id, { ...empty, refreshing: true }],
+          [user.id, empty],
+        ]);
+        return [checks.refreshing, words({ environments: loaded(studio), discovery: checks })];
+      },
+      [false, ["Studio Mac: Unknown"]],
     ],
     [
       "says why a check failed",
@@ -529,6 +590,7 @@ describe("describeProfile", () => {
         thisPhoneWith("unknown", loaded(phone("Other"))),
         thisPhoneWith("registered", AsyncResult.initial(true)),
         thisPhoneWith("registered", AsyncResult.success([phone("Other")], { waiting: true })),
+        thisPhoneWith("registered", refreshFailed([phone("Other")], true)),
         openWith({ phones: loaded(phone("Other")) }).thisPhone,
       ],
       [
@@ -538,6 +600,7 @@ describe("describeProfile", () => {
         "registering",
         "quiet",
         "quiet",
+        "registering",
         "registering",
         "quiet",
       ],

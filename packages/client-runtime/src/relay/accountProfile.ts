@@ -12,12 +12,18 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { MarkedText } from "../errors/translatable.ts";
 import type { CloudAccountState } from "./cloudAccountService.ts";
-import type { RelayDiscoveredEnvironment, RelayEnvironmentDiscoveryState } from "./discovery.ts";
+import {
+  EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+  type RelayDiscoveredEnvironment,
+  type RelayEnvironmentDiscoveryState,
+} from "./discovery.ts";
 import * as ManagedRelay from "./managedRelay.ts";
-import { describeManagedRelayFailure } from "./managedRelayState.ts";
+import { describeManagedRelayFailure, managedRelaySessionAtom } from "./managedRelayState.ts";
+import type { SharedContextAccountOverview } from "./sharedContextState.ts";
 
 const decodeSessionUser = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -102,6 +108,14 @@ export function signInPhase(auth: ProfileAuth): SignInPhase {
 
 export type SharedContextHint = "on" | "off" | "quiet";
 
+const SHARED_CONTEXT_HINTS = {
+  "signed-out": "quiet",
+  loading: "quiet",
+  failed: "quiet",
+  disabled: "off",
+  ready: "on",
+} as const satisfies Record<SharedContextAccountOverview["kind"], SharedContextHint>;
+
 export type ProfileView =
   | { readonly kind: "unavailable"; readonly reason: Exclude<CloudAvailability, "available"> }
   | Exclude<SignIn, { readonly kind: "signed-in" }>
@@ -130,7 +144,7 @@ export interface LoadFailure {
   readonly traceId: string | null;
 }
 
-/** A failed refresh keeps its rows and their time. */
+/** A failed refresh keeps its rows and their time. An offline page says so once, not in each list. */
 export type Listing<Row> =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly failure: LoadFailure; readonly retrying: boolean }
@@ -141,7 +155,7 @@ export type Listing<Row> =
       readonly refresh:
         | { readonly kind: "idle" }
         | { readonly kind: "running" }
-        | { readonly kind: "failed"; readonly failure: LoadFailure };
+        | { readonly kind: "failed"; readonly failure: LoadFailure; readonly retrying: boolean };
     };
 
 interface ConnectedHere {
@@ -220,7 +234,7 @@ export interface ProfileSources {
   readonly discovery: RelayEnvironmentDiscoveryState;
   readonly connectedHere: ReadonlySet<EnvironmentId>;
   readonly deviceOffline: boolean;
-  readonly sharedContext: SharedContextHint;
+  readonly sharedContext: SharedContextAccountOverview["kind"];
   readonly thisPhone: {
     readonly deviceId: string | null;
     readonly status: "unknown" | "pending" | "registered" | "failed";
@@ -241,6 +255,7 @@ function isRefusal(cause: Cause.Cause<unknown>): boolean {
 
 function listing<Source, Row>(
   result: AsyncResult.AsyncResult<ReadonlyArray<Source>, unknown>,
+  deviceOffline: boolean,
   toRows: (records: ReadonlyArray<Source>) => ReadonlyArray<Row>,
 ): Listing<Row> {
   switch (result._tag) {
@@ -263,14 +278,15 @@ function listing<Source, Row>(
         kind: "loaded",
         rows: toRows(value),
         loadedAt: timestamp,
-        refresh: result.waiting ? { kind: "running" } : { kind: "failed", failure },
+        refresh: deviceOffline
+          ? { kind: "idle" }
+          : { kind: "failed", failure, retrying: result.waiting },
       };
     }
   }
 }
 
-/** A refresh empties discovery first. The last check of an environment stays until a new one answers. */
-export function keepLastChecks(
+function keepLastChecks(
   last: RelayEnvironmentDiscoveryState,
   current: RelayEnvironmentDiscoveryState,
 ): RelayEnvironmentDiscoveryState {
@@ -284,6 +300,37 @@ export function keepLastChecks(
     }
   }
   return { ...current, environments };
+}
+
+interface AccountChecks {
+  readonly accountId: string | null;
+  readonly discovery: RelayEnvironmentDiscoveryState;
+}
+
+/**
+ * Discovery for the account of the relay session. A refresh empties discovery first, so the last
+ * check of an environment stays until a new one answers. The session changes before discovery
+ * empties, so the state that discovery holds at that moment never counts for the next account.
+ */
+export function createLastChecksAtom(
+  discoveryAtom: Atom.Atom<RelayEnvironmentDiscoveryState>,
+): Atom.Atom<RelayEnvironmentDiscoveryState> {
+  return Atom.make((get): AccountChecks => {
+    const accountId = get(managedRelaySessionAtom)?.accountId ?? null;
+    const current = get(discoveryAtom);
+    const last = Option.getOrNull(get.self<AccountChecks>());
+    if (last === null) return { accountId, discovery: current };
+    return {
+      accountId,
+      discovery:
+        last.accountId === accountId
+          ? keepLastChecks(last.discovery, current)
+          : EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+    };
+  }).pipe(
+    Atom.map(({ discovery }) => discovery),
+    Atom.withLabel("managed-relay:last-checks"),
+  );
 }
 
 function tunnelPresence(
@@ -367,18 +414,19 @@ function thisPhoneState(phone: ProfileSources["thisPhone"], phones: Listing<Phon
   if (phone.deviceId === null || phone.status === "unknown" || phones.kind !== "loaded") {
     return "quiet";
   }
-  const isReadAgain = phone.status === "registered" && phones.refresh.kind === "running";
-  return isReadAgain ? "registering" : "not-listed";
+  const { refresh } = phones;
+  const isReading = refresh.kind === "running" || (refresh.kind === "failed" && refresh.retrying);
+  return phone.status === "registered" && isReading ? "registering" : "not-listed";
 }
 
 function describeConnect(sources: ProfileSources, userId: string): ConnectView {
-  const { account, relayAccountId } = sources;
+  const { account, relayAccountId, deviceOffline } = sources;
   if (account._tag === "Failed" && account.accountId === userId) return { kind: "not-prepared" };
   if (account._tag !== "Active" || account.accountId !== userId || relayAccountId !== userId) {
     return { kind: "preparing" };
   }
 
-  const environments = listing(sources.environments, (records) =>
+  const environments = listing(sources.environments, deviceOffline, (records) =>
     records
       .map((record) => registeredEnvironment(record, sources))
       .sort(
@@ -397,7 +445,7 @@ function describeConnect(sources: ProfileSources, userId: string): ConnectView {
   }
 
   const thisDeviceId = sources.thisPhone?.deviceId ?? null;
-  const phones = listing(sources.phones, (records) =>
+  const phones = listing(sources.phones, deviceOffline, (records) =>
     records
       .map((record) => phoneRow(record, thisDeviceId))
       .sort(
@@ -409,8 +457,8 @@ function describeConnect(sources: ProfileSources, userId: string): ConnectView {
   );
   return {
     kind: "open",
-    deviceOffline: sources.deviceOffline,
-    requests: listing(sources.requests, (requests) => requests),
+    deviceOffline,
+    requests: listing(sources.requests, deviceOffline, (requests) => requests),
     environments,
     phones,
     thisPhone: thisPhoneState(sources.thisPhone, phones),
@@ -430,6 +478,6 @@ export function describeProfile(sources: ProfileSources): ProfileView {
   return {
     ...signIn,
     connect: describeConnect(sources, signIn.identity.userId),
-    sharedContext: sources.sharedContext,
+    sharedContext: SHARED_CONTEXT_HINTS[sources.sharedContext],
   };
 }
