@@ -26,8 +26,11 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import {
   attachmentKindFromToolName,
   attachmentsOf,
+  screenshotFileOf,
   shownImagesOf,
 } from "@cocode/shared/threadAttachments";
+import { savedScreenshotName } from "@cocode/shared/toolOutput";
+import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -267,20 +270,22 @@ const make = Effect.gen(function* () {
     return new Map(items.map((item) => [String(item.id), byKey(attachmentsOf(item))]));
   });
 
+  const readItemRows = (threadIds: ReadonlyArray<ThreadId>) => sql<ItemRow>`
+    SELECT thread_id AS "threadId", turn_item_id AS "itemId", run_id AS "runId", type,
+      ${sql.literal(ITEM_ATTACHMENT_TIME)} AS time, attachment_count AS count,
+      ${sql.literal(ITEM_TOOL_NAME)} AS "toolName", ${sql.literal(ITEM_IMAGE_PATH)} AS "imagePath"
+    FROM orchestration_v2_projection_turn_items
+      INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
+    WHERE attachment_count > 0 AND thread_id ${isOneOf(threadIds)}
+  `;
+
   const readListed = Effect.fn("ThreadAttachments.readListed")(function* (
     shown: ReadonlyMap<ThreadId, ShownThread>,
     input: Pick<ThreadAttachmentsListInput, "kind">,
     cursor: typeof Cursor.Type | null,
   ) {
     const isShownThread = isOneOf([...shown.keys()]);
-    const itemRows = yield* sql<ItemRow>`
-      SELECT thread_id AS "threadId", turn_item_id AS "itemId", run_id AS "runId", type,
-        ${sql.literal(ITEM_ATTACHMENT_TIME)} AS time, attachment_count AS count,
-        ${sql.literal(ITEM_TOOL_NAME)} AS "toolName", ${sql.literal(ITEM_IMAGE_PATH)} AS "imagePath"
-      FROM orchestration_v2_projection_turn_items
-        INDEXED BY orchestration_v2_projection_turn_items_attachment_idx
-      WHERE attachment_count > 0 AND thread_id ${isShownThread}
-    `;
+    const itemRows = yield* readItemRows([...shown.keys()]);
     const messageRows = yield* sql<{ readonly payload: string }>`
       SELECT payload_json AS payload
       FROM orchestration_v2_projection_messages
@@ -363,14 +368,13 @@ const make = Effect.gen(function* () {
             runId: message.runId,
             time: DateTime.formatIso(message.createdAt),
           },
-          byKey([
-            ...attachmentsOf(message),
-            ...shownImagesOf(message).filter(
-              ({ userFilePath }) =>
-                userFilePath === undefined ||
-                !toolImagePaths.has(hostPath(message.threadId, userFilePath)),
+          byKey(
+            [...attachmentsOf(message), ...shownImagesOf(message)].filter(
+              ({ asset }) =>
+                asset._tag !== "media-file" ||
+                !toolImagePaths.has(hostPath(message.threadId, asset.path)),
             ),
-          ]),
+          ),
         ),
       ),
       ...items.flatMap((row): ReadonlyArray<ListedAttachment> => {
@@ -392,6 +396,57 @@ const make = Effect.gen(function* () {
           : listOf(holder, attachmentsOfItem.get(row.itemId) ?? []);
       }),
     ];
+  });
+
+  /** A reply can show a screenshot that a thread below saved. That row owns the file, so it is listed. */
+  const withScreenshotOwners = Effect.fn("ThreadAttachments.withScreenshotOwners")(function* (
+    asked: ThreadRow,
+    shown: ReadonlyMap<ThreadId, ShownThread>,
+    listed: ReadonlyArray<ListedAttachment>,
+  ) {
+    const fileOf = ({ attachment }: ListedAttachment) =>
+      attachment === null ? undefined : screenshotFileOf(attachment.key);
+    if (listed.every((entry) => fileOf(entry) === undefined)) return { shown, listed };
+    const below = (yield* readTreeWithDeleted(asked)).filter(
+      (thread) => thread.deletedAt === null && !shown.has(thread.threadId),
+    );
+    const rows = yield* readItemRows(below.map((thread) => thread.threadId));
+    const owners = new Map(
+      rows.flatMap((row) => {
+        const file =
+          typeof row.imagePath === "string" &&
+          resolveCoCodeMcpToolId(row.toolName) === "preview_snapshot"
+            ? savedScreenshotName(row.imagePath)
+            : undefined;
+        return file === undefined ? [] : [[file, row] as const];
+      }),
+    );
+    const ownerOf = (entry: ListedAttachment) => owners.get(fileOf(entry) ?? "");
+    const ownerThreads = new Set(listed.flatMap((entry) => ownerOf(entry)?.threadId ?? []));
+    return {
+      shown: new Map([
+        ...shown,
+        ...below
+          .filter((thread) => ownerThreads.has(thread.threadId))
+          .map((thread) => [thread.threadId, { thread, runIds: "all" as const }] as const),
+      ]),
+      listed: listed.map((entry): ListedAttachment => {
+        const owner = ownerOf(entry);
+        if (owner === undefined) return entry;
+        const { itemId, threadId, runId, time } = owner;
+        return {
+          record: { _tag: "turn-item", itemId },
+          recordId: itemId,
+          threadId,
+          runId,
+          time,
+          position: 0,
+          kind: "image",
+          reverted: false,
+          attachment: null,
+        };
+      }),
+    };
   });
 
   const readRemoteTasks = (threadIds: ReadonlyArray<ThreadId>) => sql<{
@@ -427,8 +482,10 @@ const make = Effect.gen(function* () {
         input.scope === "thread"
           ? [asked]
           : (yield* readTreeWithDeleted(asked)).filter((thread) => thread.deletedAt === null);
-      const shown = yield* readShownThreads(live);
-      const listed = oncePerKey(yield* readListed(shown, input, cursor));
+      const reachable = yield* readShownThreads(live);
+      const read = yield* readListed(reachable, input, cursor);
+      const { shown, listed: owned } = yield* withScreenshotOwners(asked, reachable, read);
+      const listed = oncePerKey(owned);
       const matching = listed.filter(
         (entry) =>
           (input.kind === undefined || entry.kind === input.kind) &&

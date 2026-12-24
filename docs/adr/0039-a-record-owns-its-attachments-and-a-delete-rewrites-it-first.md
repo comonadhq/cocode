@@ -20,7 +20,7 @@ Agents also open pictures from temporary folders, and CoCode kept only the path.
 
 There is no index table of attachments. Retention, expiry and purge change records, and each one could make such a table wrong.
 One pure module, [threadAttachments.ts](../../packages/shared/src/threadAttachments.ts), says which attachments a record holds. The projection, the backfill, the list and the delete all use it.
-A column beside the payload holds the count of each record, and partial indexes on it hold the time, the kind and the path. The list reads payloads only for the page that it returns.
+A column beside the payload holds the count of each record, and partial indexes on it hold the time, the kind and the path. The list reads the payloads of messages and answers, which are small. It reads the payload of a tool row only for the page that it returns.
 
 [criterion:ATTACHMENTS-COUNT] The stored count of a record equals the attachments of its payload after each write path. A removal of some keys leaves exactly the others.
 
@@ -29,6 +29,7 @@ A column beside the payload holds the count of each record, and partial indexes 
 `thread.attachments.remove` removes each named attachment from every record of the thread that holds it, in one commit.
 The same commit queues the cleanup of the files. The cleanup keeps a file while another live thread, or a live fork, still shows it.
 A saved browser screenshot also leaves the replies and tool rows of other threads that show it, because its file goes.
+A reply that shows the screenshot of a thread below lists the row that saved it. When that row is gone, the entry of the reply removes the file.
 A cleanup that fails five times runs again at the next server start.
 A repeated command changes nothing, and the server stores no refusal, so the same command can pass later.
 
@@ -68,7 +69,7 @@ CoCode removes files only in its attachments folder and its browser artifacts fo
 An id that comes from a tool output is not proof of ownership.
 Such a file goes only when its name shows that this thread, its fork source or the parent of a provider subagent made it.
 
-[criterion:ATTACHMENTS-DISK-UNTOUCHED] A delete leaves reply pictures, opened files and files of other threads on the disk.
+[criterion:ATTACHMENTS-DISK-UNTOUCHED] A delete leaves the user's own pictures that a reply shows, opened files and files of other threads on the disk.
 
 ### D4. A preview is a cached row that dies with its attachment
 
@@ -126,7 +127,7 @@ rung R2
 The event log keeps the old event of a deleted tool picture until the next prune, 1 to 2 days later. Provider logs can hold a part for 14 days.
 An older client that opens a rewritten record sees no picture and no reason.
 A fork gets no event when its source loses an attachment, so a client reads the snapshot of an open fork again after a delete.
-CoCode now keeps the bytes of a picture that an agent opened outside the project. Two months of heavy use added at most 64 MB.
+CoCode now keeps the bytes of a picture that an agent opened outside the project. It makes no second copy of a file that it stores. Two months of heavy use added at most 64 MB.
 
 ## Proof
 

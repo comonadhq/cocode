@@ -731,6 +731,54 @@ it.effect("a reply image drops out when a tool row lists the same file", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a reply that shows a screenshot of an agent below lists the row that saved it", () =>
+  Effect.gen(function* () {
+    const agent = ThreadId.make("agent");
+    const pathOf = (name: string) => `/data/browser-artifacts/browser-screenshot-${name}.png`;
+    const shot = (name: string, minute: number, fields: Parameters<typeof tool>[3]) =>
+      tool(agent, name, minute, { output: { screenshotPath: pathOf(name) }, ...fields });
+    const saves = { toolName: "mcp__cocode__preview_snapshot" };
+    yield* apply([
+      thread(threadId),
+      thread(agent, under(threadId, threadId)),
+      shot("orders", 1, saves),
+      shot("opened", 2, {
+        toolName: "Read",
+        viewedImagePath: pathOf("opened"),
+        output: { content: [png] },
+      }),
+      message(threadId, "reply", 3, {
+        mediaSizes: Object.fromEntries(
+          ["orders", "opened", "row-is-gone"].map((name) => [
+            pathOf(name),
+            { width: 1, height: 1 },
+          ]),
+        ),
+      }),
+    ]);
+
+    const own = yield* list({ scope: "thread" });
+    assert.deepEqual(
+      own.entries.map(({ key, threadId: holder, userFilePath }) => [key, holder, userFilePath]),
+      [
+        ["saved-screenshot:browser-screenshot-opened.png", threadId, undefined],
+        ["saved-screenshot:browser-screenshot-row-is-gone.png", threadId, undefined],
+        ["saved-screenshot:orders", agent, undefined],
+      ],
+    );
+    assert.equal(own.total, 3);
+    assert.deepEqual(
+      own.threads.map((named) => named.threadId),
+      [threadId, agent],
+    );
+    assert.deepEqual(keysOf((yield* list({ scope: "tree" })).entries), [
+      "saved-screenshot:browser-screenshot-row-is-gone.png",
+      "tool-image:0:opened",
+      "saved-screenshot:orders",
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("only the rows of the asked page are read beside the attachment index", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

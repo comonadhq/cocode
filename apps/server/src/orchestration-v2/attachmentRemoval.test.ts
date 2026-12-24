@@ -39,6 +39,7 @@ import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdap
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { attachmentsOf, shownImagesOf } from "@cocode/shared/threadAttachments";
+import { savedScreenshotName } from "@cocode/shared/toolOutput";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1436,8 +1437,9 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
             threadId: readerId,
           });
         }
-        const [shown, kept] = shownImagesOf({ id: replyId, threadId: readerId, mediaSizes });
-        for (const { key: entryKey } of [requirePresent(shown), requirePresent(kept)]) {
+        const shown = `saved-screenshot:${requirePresent(savedScreenshotName(saved))}`;
+        const [kept] = shownImagesOf({ id: replyId, threadId: readerId, mediaSizes });
+        for (const entryKey of [shown, requirePresent(kept).key]) {
           yield* sql`
             INSERT INTO thread_attachment_previews (
               record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
@@ -1471,7 +1473,7 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
         const reply = {
           text,
           mediaSizes: { "docs/flow.png": size },
-          removedAttachments: [{ key: requirePresent(shown).key, kind: "image" }],
+          removedAttachments: [{ key: shown, kind: "image" }],
         };
         assert.deepEqual(
           [
@@ -1485,6 +1487,51 @@ it.layer(layerTest)("thread.attachments.remove", (it) => {
           [reply, reply],
         );
       }),
+  );
+
+  it.effect.each([
+    { row: "is gone", hasRow: false },
+    { row: "is in another thread", hasRow: true },
+  ])("a reply loses its screenshot, whose row $row", ({ row, hasRow }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const name = `row-${row.replaceAll(" ", "-")}`;
+      const saved = yield* storeScreenshot(name);
+      const file = requirePresent(savedScreenshotName(saved));
+      const threadId = ThreadId.make(name);
+      const run = makeRun(threadId, RunId.make(`${name}:run`), start);
+      const thread = yield* openThread(
+        threadId,
+        ...userTurn({ run, files: [] }),
+        ...replyEvents(threadId, MessageId.make(`${name}:reply`), {
+          runId: run.id,
+          text: `![Orders](${saved})`,
+          mediaSizes: { [saved]: size, "docs/flow.png": size },
+        }),
+      );
+      if (hasRow) {
+        const otherId = ThreadId.make(`${name}:owner`);
+        yield* openThread(
+          otherId,
+          turnItemUpdatedEvent(
+            `event:${name}:shot`,
+            makeDynamicToolItem(otherId, TurnItemId.make(`${name}:shot`), start, {
+              toolName: "mcp__cocode__preview_snapshot",
+              output: { screenshotPath: saved },
+            }),
+          ),
+        );
+      }
+      yield* thread.remove("shot", `saved-screenshot:${file}`);
+      yield* thread.cleanUp;
+
+      const { messages } = yield* thread.projection;
+      assert.deepEqual(messages.at(-1)?.mediaSizes, { "docs/flow.png": size });
+      assert.deepEqual(messages.at(-1)?.removedAttachments, [
+        { key: `saved-screenshot:${file}`, kind: "image" },
+      ]);
+      assert.equal(yield* fileSystem.exists(saved), hasRow);
+    }),
   );
 
   it.effect("a screenshot that another thread also saved stays in the replies of that thread", () =>

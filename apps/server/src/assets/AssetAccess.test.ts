@@ -22,7 +22,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/provid
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { readImageDimensions } from "@cocode/shared/imageDimensions";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@cocode/shared/projectFavicon";
-import { shownImagesOf, withoutAttachments } from "@cocode/shared/threadAttachments";
+import { attachmentsOf, shownImagesOf, withoutAttachments } from "@cocode/shared/threadAttachments";
 import { MCP_APP_MAX_HTML_BYTES } from "@cocode/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -247,7 +247,8 @@ const showPicture = Effect.fn("showPicture")(function* (messageId: string, image
   const eventSink = yield* EventSink.EventSinkV2;
   const reply = replyShowing(messageId, imagePath);
   yield* eventSink.write({ events: [messageUpdatedEvent(`event:${messageId}`, reply)] });
-  return previewResource(requirePresent(shownImagesOf(reply)[0]).key);
+  const [entry] = [...attachmentsOf(reply), ...shownImagesOf(reply)];
+  return previewResource(requirePresent(entry).key);
 });
 
 const buildAssetServices = Effect.gen(function* () {
@@ -370,7 +371,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         );
         const item = toolImage("tool-preview", plainPicture(960, 480, "red"));
         yield* eventSink.write({ events: [turnItemUpdatedEvent("event:tool-preview", item)] });
-        const resource = previewResource(`tool-image:0:${item.id}`);
+        const key = `tool-image:0:${item.id}` as const;
+        const resource = previewResource(key);
 
         const first = yield* issueAssetUrl({ resource });
         yield* TestClock.adjust("20 minutes");
@@ -388,7 +390,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         }).pipe(Effect.flip);
         expect(missing._tag).toBe("AssetAttachmentNotFoundError");
 
-        const emptied = withoutAttachments(item, new Set([resource.key]));
+        const emptied = withoutAttachments(item, new Set([key]));
         if ("role" in emptied) return yield* Effect.die("A tool item stays a tool item.");
         yield* eventSink.write({
           events: [turnItemUpdatedEvent("event:tool-preview-removed", emptied)],
@@ -533,6 +535,24 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         const gone = yield* issueAssetUrl({ resource, workspaceRoot });
         expect(gone.fileRevision).toBeUndefined();
         expect(yield* colorOf(gone.relativeUrl)).toBe("blue");
+      }),
+    ),
+  );
+
+  it.effect("previews a browser screenshot that only a reply still shows", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { browserArtifactsDir } = yield* ServerConfig.ServerConfig;
+        const saved = path.join(browserArtifactsDir, "browser-screenshot-orders-1.png");
+        yield* fs.makeDirectory(browserArtifactsDir, { recursive: true });
+        yield* fs.writeFile(saved, plainPicture(960, 480, "blue"));
+
+        const resource = yield* showPicture("reply-screenshot", saved);
+        expect(resource.key).toBe("saved-screenshot:browser-screenshot-orders-1.png");
+        const { relativeUrl } = yield* issueAssetUrl({ resource });
+        expect(nearestPaletteColorAt((yield* get(relativeUrl)).bytes, 10, 10)).toBe("blue");
       }),
     ),
   );

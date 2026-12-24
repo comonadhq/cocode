@@ -103,7 +103,7 @@ See [composer context references](./composer-context-references.md) for the cont
 
 **Attachment key**: The identity of a thread attachment inside its thread. Its prefix says where the bytes are: `attachment:` a stored file, `tool-image:` a tool row, `saved-screenshot:` the browser artifacts folder, `shown-image:` the user's disk.
 
-**Attachment count**: The number of thread attachments of one record, stored in a column beside the payload. The list and the delete find records by it and do not read payloads.
+**Attachment count**: The number of thread attachments of one record, stored in a column beside the payload. The list and the delete find the candidate records by it.
 
 **Holder**: A thread whose records name a stored file. The file goes with its last holder.
 

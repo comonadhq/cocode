@@ -5,10 +5,7 @@ import {
   type RunAttemptId,
   type TurnItemId,
 } from "@cocode/contracts/baseSchemas";
-import {
-  StoredThreadAttachmentKey,
-  type ThreadAttachmentKey,
-} from "@cocode/contracts/chatAttachment";
+import { StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import {
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
@@ -34,6 +31,7 @@ import {
   type AttachmentRecord,
   attachmentsOf,
   savedScreenshotOf,
+  screenshotFileOf,
   shownScreenshotKeys,
   withoutAttachments,
 } from "@cocode/shared/threadAttachments";
@@ -193,7 +191,11 @@ const readRecords = Effect.fn("attachmentRemoval.readRecords")(function* (
     WHERE ${mayNameOneOf(sql, files)}
     ORDER BY turn_item_id
   `.pipe(NodeSqliteClient.readOnly);
-  return [...(yield* readMessages(threadId, files)), ...(yield* readItems(threadId, itemRows))];
+  const screenshots = [...keys].flatMap((key) => screenshotFileOf(key) ?? []);
+  return [
+    ...(yield* readMessages(threadId, [...files, ...screenshots])),
+    ...(yield* readItems(threadId, itemRows)),
+  ];
 });
 
 const readWork = Effect.fn("attachmentRemoval.readWork")(function* (
@@ -393,7 +395,12 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
 
   const projections = yield* ProjectionStoreV2;
   const screenshots = new Set(
-    records.flatMap((record) => savedScreenshotOf(record, requested) ?? []),
+    records
+      .flatMap((record) => [
+        savedScreenshotOf(record, requested),
+        ...heldBy(record).map(({ key }) => screenshotFileOf(key)),
+      ])
+      .flatMap((file) => file ?? []),
   );
   const savedElsewhere = new Set(
     yield* projections.getShownFiles(
@@ -404,20 +411,17 @@ export const removeAttachments = Effect.fn("attachmentRemoval.removeAttachments"
   );
   const browserScreenshots = [...screenshots].filter((name) => !savedElsewhere.has(name));
   const readers = yield* readScreenshotReaders([...screenshots]);
-  const removed = new Set<ThreadAttachmentKey>([
-    ...requested,
-    ...readers.flatMap((record) =>
-      shownScreenshotKeys(
-        record,
-        record.threadId === threadId ? screenshots : new Set(browserScreenshots),
-      ),
-    ),
-  ]);
+  const removedFrom = (record: AttachmentRecord) =>
+    new Set(
+      record.threadId === threadId
+        ? [...requested, ...shownScreenshotKeys(record, screenshots)]
+        : shownScreenshotKeys(record, new Set(browserScreenshots)),
+    );
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const now = yield* DateTime.now;
   const changed = new Map([...records, ...readers].map((record) => [String(record.id), record]));
   for (const record of changed.values()) {
-    const rest = withoutAttachments(record, removed);
+    const rest = withoutAttachments(record, removedFrom(record));
     if (rest === record) continue;
     const base = {
       id: yield* idAllocator.allocate.event({ threadId: record.threadId, commandId }),

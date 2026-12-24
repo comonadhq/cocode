@@ -530,7 +530,8 @@ export function omitToolOutputFile(value: unknown, attachmentId: string, depth =
   );
 }
 
-const SAVED_SCREENSHOT_PATH = /[\\/]browser-artifacts[\\/](browser-screenshot-[a-z0-9-]+\.png)$/;
+const SAVED_SCREENSHOT_PATH =
+  /^(?:[A-Za-z]:)?[\\/](?:.*[\\/])?browser-artifacts[\\/](browser-screenshot-[a-z0-9-]+\.png)$/;
 
 export const savedScreenshotName = (path: string) => SAVED_SCREENSHOT_PATH.exec(path)?.[1];
 

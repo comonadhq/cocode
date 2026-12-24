@@ -1,7 +1,7 @@
 import { MessageId, RuntimeRequestId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import {
   type ChatAttachment,
-  type ThreadAttachmentKey,
+  type StoredThreadAttachmentKey,
   ChatFileAttachment,
   ChatImageAttachment,
 } from "@cocode/contracts/chatAttachment";
@@ -302,17 +302,17 @@ const isMessage = Schema.is(OrchestrationV2ConversationMessage);
 const isTurnItem = Schema.is(OrchestrationV2TurnItem);
 const chosen = Arbitrary.array(flag, { minLength: 12, maxLength: 12 });
 
-const entriesOf = (record: Rec) => {
-  const reply = "role" in record ? record : record.type === "assistant_message" ? record : null;
-  return [
-    ...attachmentsOf(record),
-    ...(reply === null
-      ? shownScreenshotKeys(record, new Set([SCREENSHOT])).map((key) => ({ key }))
-      : shownImagesOf({ ...reply, id: MessageId.make("message:one") })),
-  ];
-};
+const entriesOf = (record: Rec) => [
+  ...attachmentsOf(record),
+  ...("output" in record
+    ? shownScreenshotKeys(record, new Set([SCREENSHOT])).map((key) => ({ key }))
+    : []),
+];
 
-const choose = (record: Rec, picks: ReadonlyArray<boolean>): ReadonlySet<ThreadAttachmentKey> =>
+const choose = (
+  record: Rec,
+  picks: ReadonlyArray<boolean>,
+): ReadonlySet<StoredThreadAttachmentKey> =>
   new Set(entriesOf(record).flatMap(({ key }, index) => (picks[index] === true ? [key] : [])));
 
 const isStoredFile = (key: string) => key.startsWith("attachment:");
@@ -450,9 +450,11 @@ it.effect("generates every place an attachment can hide", () =>
       "message turn item: attachment file",
       "message turn item: attachment image",
       "message turn item: attachment video",
+      "message turn item: saved-screenshot image",
       "message: attachment file",
       "message: attachment image",
       "message: attachment video",
+      "message: saved-screenshot image",
       "question answer: attachment file",
       "question answer: attachment image",
       "question answer: attachment video",

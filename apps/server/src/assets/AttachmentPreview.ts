@@ -15,6 +15,7 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import {
   type AttachmentRecord,
   attachmentsOf,
+  screenshotFileOf,
   shownImagesOf,
 } from "@cocode/shared/threadAttachments";
 import * as Context from "effect/Context";
@@ -279,6 +280,11 @@ const make = Effect.gen(function* () {
     const byId = (recordKind: RecordKind, condition: Statement.Fragment) => [
       { recordKind, usesAttachmentIndex: false, condition },
     ];
+    const screenshot = screenshotFileOf(key);
+    if (screenshot !== undefined) {
+      const namesScreenshot = sql`instr(payload_json, ${screenshot}) > 0`;
+      return [{ recordKind: "message", usesAttachmentIndex: true, condition: namesScreenshot }];
+    }
     const itemId = ITEM_IMAGE_KEY.exec(key)?.[1];
     if (itemId !== undefined) return byId("turn-item", sql`turn_item_id = ${itemId}`);
     const messageId = SHOWN_IMAGE_KEY.exec(key)?.[1];

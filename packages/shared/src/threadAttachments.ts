@@ -44,7 +44,8 @@ const ATTACHMENT_PREFIX = "attachment:";
 const attachmentKey = (attachmentId: string) => `${ATTACHMENT_PREFIX}${attachmentId}` as const;
 export const toolImageKey = (itemId: string, index: number) =>
   `tool-image:${index}:${itemId}` as const;
-const savedScreenshotKey = (itemId: string) => `saved-screenshot:${itemId}` as const;
+const savedScreenshotKey = (itemOrFile: string) => `saved-screenshot:${itemOrFile}` as const;
+const SCREENSHOT_FILE_KEY = /^saved-screenshot:(browser-screenshot-[a-z0-9-]+\.png)$/;
 
 const fileName = (path: string | undefined) => path?.split(/[\\/]/).at(-1)?.trim() || undefined;
 
@@ -170,15 +171,41 @@ export function attachmentKindFromToolName(toolName: string | null): ThreadAttac
   }
 }
 
+type Reply = Pick<OrchestrationV2ConversationMessage, "threadId" | "mediaSizes">;
+
+const replyImage = ({ threadId }: Reply, path: string) => ({
+  kind: "image" as const,
+  maker: "agent" as const,
+  name: fileName(path) ?? "Image",
+  mimeType: null,
+  sizeBytes: null,
+  asset: { _tag: "media-file" as const, threadId, path },
+});
+
+/** The file that the key of a reply names. A tool row has a key of its own for the file that it saved. */
+export const screenshotFileOf = (key: ThreadAttachmentKey) => SCREENSHOT_FILE_KEY.exec(key)?.[1];
+
+function screenshotsInReply(reply: Reply): ReadonlyArray<StoredAttachment> {
+  return Object.keys(reply.mediaSizes ?? {}).flatMap((path) => {
+    const file = savedScreenshotName(path);
+    return file === undefined
+      ? []
+      : [{ ...replyImage(reply, path), key: savedScreenshotKey(file) }];
+  });
+}
+
 function filesOf(record: AttachmentRecord): ReadonlyArray<StoredAttachment> {
   if ("role" in record) {
-    return chatFiles(record.attachments, record.createdBy === "user" ? "user" : "agent");
+    return [
+      ...chatFiles(record.attachments, record.createdBy === "user" ? "user" : "agent"),
+      ...screenshotsInReply(record),
+    ];
   }
   switch (record.type) {
     case "user_message":
       return chatFiles(record.attachments, record.createdBy === "user" ? "user" : "agent");
     case "assistant_message":
-      return chatFiles(record.attachments, "agent");
+      return [...chatFiles(record.attachments, "agent"), ...screenshotsInReply(record)];
     case "user_input_request":
       return chatFiles(
         Object.values(record.questionAnswer?.attachmentsByQuestionId ?? {}).flat(),
@@ -198,25 +225,22 @@ export function attachmentsOf(record: AttachmentRecord): ReadonlyArray<StoredAtt
 const shownImageKey = (path: string, messageId: MessageId) =>
   `shown-image:${Hex.encode(sha256(new TextEncoder().encode(path)).slice(0, 8))}:${messageId}` as const;
 
-/** The images of a finished reply. Each path is as the reply wrote it, so it can be relative. */
+/** The images of a finished reply on the user's disk. A path is as the reply wrote it, so it can be relative. */
 export function shownImagesOf(
-  message: Pick<OrchestrationV2ConversationMessage, "id" | "threadId" | "mediaSizes">,
+  message: Reply & Pick<OrchestrationV2ConversationMessage, "id">,
 ): ReadonlyArray<ThreadAttachment> {
-  return Object.keys(message.mediaSizes ?? {}).map((path) => ({
-    key: shownImageKey(path, message.id),
-    kind: "image",
-    maker: "agent",
-    name: fileName(path) ?? "Image",
-    mimeType: null,
-    sizeBytes: null,
-    asset: { _tag: "media-file", threadId: message.threadId, path },
-    userFilePath: path,
-  }));
+  return Object.keys(message.mediaSizes ?? {})
+    .filter((path) => savedScreenshotName(path) === undefined)
+    .map((path) => ({
+      ...replyImage(message, path),
+      key: shownImageKey(path, message.id),
+      userFilePath: path,
+    }));
 }
 
-const isRowImage = ({ key }: ThreadAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
+const isRowImage = ({ key }: StoredAttachment) => !key.startsWith(ATTACHMENT_PREFIX);
 
-function openedScreenshot(item: ToolRecord): ReadonlyArray<ThreadAttachment> {
+function openedScreenshot(item: ToolRecord): ReadonlyArray<StoredAttachment> {
   const path = viewedImagePreviewPath(item.viewedImagePath);
   if (
     path === undefined ||
@@ -239,11 +263,11 @@ function openedScreenshot(item: ToolRecord): ReadonlyArray<ThreadAttachment> {
   ];
 }
 
-function shownBy(record: AttachmentRecord): ReadonlyArray<ThreadAttachment> {
-  if ("role" in record) return shownImagesOf(record);
+function shownScreenshotsOf(record: AttachmentRecord): ReadonlyArray<StoredAttachment> {
+  if ("role" in record) return screenshotsInReply(record);
   switch (record.type) {
     case "assistant_message":
-      return shownImagesOf({ ...record, id: record.messageId });
+      return screenshotsInReply(record);
     case "dynamic_tool":
       return openedScreenshot(record);
     default:
@@ -252,8 +276,8 @@ function shownBy(record: AttachmentRecord): ReadonlyArray<ThreadAttachment> {
 }
 
 export const shownScreenshotKeys = (record: AttachmentRecord, files: ReadonlySet<string>) =>
-  shownBy(record).flatMap(({ key, userFilePath }) => {
-    const file = userFilePath === undefined ? undefined : savedScreenshotName(userFilePath);
+  shownScreenshotsOf(record).flatMap(({ key, asset }) => {
+    const file = asset._tag === "media-file" ? savedScreenshotName(asset.path) : undefined;
     return file !== undefined && files.has(file) ? [key] : [];
   });
 
@@ -271,7 +295,7 @@ export function storedFilesOf(record: AttachmentRecord): ReadonlyArray<string> {
   return [...files, ...unlisted.flatMap((file) => file ?? [])];
 }
 
-const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKey>) => {
+const removesLastImage = (item: ToolRecord, keys: ReadonlySet<StoredThreadAttachmentKey>) => {
   const images = [...toolFiles(item).filter(isRowImage), ...openedScreenshot(item)];
   return images.length > 0 && images.every(({ key }) => keys.has(key));
 };
@@ -279,7 +303,7 @@ const removesLastImage = (item: ToolRecord, keys: ReadonlySet<ThreadAttachmentKe
 /** The name of the saved browser screenshot that goes from the disk when these keys go. */
 export function savedScreenshotOf(
   record: AttachmentRecord,
-  keys: ReadonlySet<ThreadAttachmentKey>,
+  keys: ReadonlySet<StoredThreadAttachmentKey>,
 ): string | undefined {
   return !("role" in record) && record.type === "dynamic_tool" && removesLastImage(record, keys)
     ? savedScreenshotNameOf(record)
@@ -323,16 +347,20 @@ function pageInputWithoutSource(input: unknown): unknown {
 
 function mediaSizesWithout(
   { mediaSizes }: Pick<OrchestrationV2ConversationMessage, "mediaSizes">,
-  removed: ReadonlyArray<ThreadAttachment>,
+  removed: ReadonlyArray<StoredAttachment>,
 ): Pick<OrchestrationV2ConversationMessage, "mediaSizes"> {
   if (mediaSizes === undefined) return {};
-  const paths = new Set(removed.map(({ userFilePath }) => userFilePath));
+  const files = new Set(removed.map(({ key }) => screenshotFileOf(key)));
+  const isKept = (path: string) => {
+    const file = savedScreenshotName(path);
+    return file === undefined || !files.has(file);
+  };
   return {
-    mediaSizes: Object.fromEntries(Object.entries(mediaSizes).filter(([path]) => !paths.has(path))),
+    mediaSizes: Object.fromEntries(Object.entries(mediaSizes).filter(([path]) => isKept(path))),
   };
 }
 
-function toolWithout(item: ToolRecord, removed: ReadonlyArray<ThreadAttachment>): ToolRecord {
+function toolWithout(item: ToolRecord, removed: ReadonlyArray<StoredAttachment>): ToolRecord {
   const keys = new Set(removed.map(({ key }) => key));
   const withoutImages = omitToolOutputImageData(item.output, (index) =>
     keys.has(toolImageKey(item.id, index)),
@@ -357,7 +385,7 @@ function toolWithout(item: ToolRecord, removed: ReadonlyArray<ThreadAttachment>)
 
 function recordWithout(
   record: AttachmentRecord,
-  removed: ReadonlyArray<ThreadAttachment>,
+  removed: ReadonlyArray<StoredAttachment>,
 ): AttachmentRecord {
   const keys = new Set<string>(removed.map(({ key }) => key));
   const keeps: Keeps = (attachmentId) => !keys.has(attachmentKey(attachmentId));
@@ -404,9 +432,12 @@ const removedOf = (record: AttachmentRecord): ReadonlyArray<RemovedThreadAttachm
 
 export function withoutAttachments(
   record: AttachmentRecord,
-  keys: ReadonlySet<ThreadAttachmentKey>,
+  keys: ReadonlySet<StoredThreadAttachmentKey>,
 ): AttachmentRecord {
-  const removed = [...attachmentsOf(record), ...shownBy(record)].filter(({ key }) => keys.has(key));
+  const listed = new Map(
+    [...attachmentsOf(record), ...shownScreenshotsOf(record)].map((entry) => [entry.key, entry]),
+  );
+  const removed = [...listed.values()].filter(({ key }) => keys.has(key));
   if (removed.length === 0) return record;
   const markers = new Map(
     [...removedOf(record), ...removed.map(({ key, kind }) => ({ key, kind }))].map(
