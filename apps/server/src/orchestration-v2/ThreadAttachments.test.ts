@@ -43,11 +43,13 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadAttachments from "./ThreadAttachments.ts";
 
 const layerTest = ThreadAttachments.layer.pipe(
   Layer.provideMerge(makePersistenceLayers().layerStores),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "thread-attachments-" })),
   Layer.provide(NodeServices.layer),
 );
 
@@ -735,8 +737,11 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
   Effect.gen(function* () {
     const agent = ThreadId.make("agent");
     const [deleted, stranger] = [ThreadId.make("deleted"), ThreadId.make("stranger")];
+    const [forkedAway, survivor] = [ThreadId.make("forked-away"), ThreadId.make("survivor")];
+    const { browserArtifactsDir } = yield* ServerConfig.ServerConfig;
+    const otherHome = "/data/userdata/browser-artifacts";
     const pathOf = (name: string) =>
-      `/data/userdata/browser-artifacts/browser-screenshot-${name}.png`;
+      `${name === "other-home" ? otherHome : browserArtifactsDir}/browser-screenshot-${name}.png`;
     const shot = (owner: ThreadId, name: string, minute: number) =>
       tool(owner, name, minute, {
         toolName: "mcp__cocode__preview_snapshot",
@@ -753,6 +758,10 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
       thread(agent, under(threadId, threadId)),
       thread(stranger),
       thread(deleted, { deletedAt: at(9) }),
+      thread(forkedAway, { deletedAt: at(9) }),
+      ...turnWithFile(forkedAway, "kept-run", 1),
+      thread(survivor, forkOf(forkedAway, "kept-run")),
+      shot(forkedAway, "fork-shows", 0),
       thread(fork, forkOf(threadId, "first")),
       shot(agent, "below", 1),
       shot(threadId, "above", 2),
@@ -767,6 +776,8 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
       reply(threadId, "elsewhere", 7),
       reply(threadId, "row-is-gone", 8),
       reply(threadId, "only-opened", 9),
+      reply(threadId, "other-home", 11),
+      reply(threadId, "fork-shows", 12),
       reply(agent, "above", 10),
     ]);
     const screenshotsOf = (input: Partial<ThreadAttachmentsListInput>) =>
@@ -780,15 +791,17 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
 
     const own = yield* list();
     assert.deepEqual(yield* screenshotsOf({}), [
+      ["saved-screenshot:browser-screenshot-other-home.png", threadId, pathOf("other-home")],
       fileOf("only-opened"),
       fileOf("row-is-gone"),
       rowOf("elsewhere", stranger),
       rowOf("above", threadId),
       rowOf("below", agent),
+      rowOf("fork-shows", forkedAway),
     ]);
     assert.sameMembers(
       own.threads.map((named) => named.threadId),
-      [threadId, agent, stranger],
+      [threadId, agent, stranger, forkedAway],
     );
     assert.deepEqual(
       yield* screenshotsOf({ threadId: agent }),

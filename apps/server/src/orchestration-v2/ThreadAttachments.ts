@@ -39,6 +39,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import * as ServerConfig from "../config.ts";
 import {
   ITEM_ATTACHMENT_TIME,
   ITEM_IMAGE_PATH,
@@ -48,6 +49,7 @@ import {
 } from "./attachmentCount.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "./remoteDelegatedTask.ts";
+import { shownThreads } from "./StepRetention.ts";
 
 export class ThreadAttachments extends Context.Service<
   ThreadAttachments,
@@ -181,6 +183,12 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const path = yield* Path.Path;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const { browserArtifactsDir } = yield* ServerConfig.ServerConfig;
+
+  const hostPathOf = (reported: string, workspaceRoot: string | null | undefined) => {
+    const source = classifyMarkdownImageSource(viewedImageMarkdownSource(reported), workspaceRoot);
+    return path.normalize(source._tag === "WorkspaceFile" ? source.path : reported);
+  };
 
   const isOneOf = (ids: ReadonlyArray<string>) =>
     sql`IN (SELECT value FROM json_each(${encodeIds(ids)}))`;
@@ -322,13 +330,8 @@ const make = Effect.gen(function* () {
     };
     const isReverted = ({ threadId, runId }: Pick<AttachmentHolder, "threadId" | "runId">) =>
       runId !== null && revertedRunIds.has(runId) && shown.get(threadId)?.runIds === "all";
-    const hostPath = (threadId: ThreadId, reported: string) => {
-      const source = classifyMarkdownImageSource(
-        viewedImageMarkdownSource(reported),
-        shown.get(threadId)?.thread.workspaceRoot,
-      );
-      return path.normalize(source._tag === "WorkspaceFile" ? source.path : reported);
-    };
+    const hostPath = (threadId: ThreadId, reported: string) =>
+      hostPathOf(reported, shown.get(threadId)?.thread.workspaceRoot);
 
     const items = itemRows.filter(isShown);
     const toolImagePaths = new Set(
@@ -398,6 +401,20 @@ const make = Effect.gen(function* () {
     ];
   });
 
+  const withUserFilePath = (
+    entry: ListedAttachment,
+    workspaceRoot: string | null | undefined,
+  ): ListedAttachment => {
+    const { attachment } = entry;
+    if (attachment?.asset._tag !== "media-file" || screenshotFileOf(attachment.key) === undefined) {
+      return entry;
+    }
+    const file = hostPathOf(attachment.asset.path, workspaceRoot);
+    return path.dirname(file) === browserArtifactsDir
+      ? entry
+      : { ...entry, attachment: { ...attachment, userFilePath: file } };
+  };
+
   const withScreenshotOwners = Effect.fn("ThreadAttachments.withScreenshotOwners")(function* (
     shown: ReadonlyMap<ThreadId, ShownThread>,
     listed: ReadonlyArray<ListedAttachment>,
@@ -409,13 +426,17 @@ const make = Effect.gen(function* () {
     const rows = yield* readItemRows(
       sql`instr(${sql.literal(ITEM_IMAGE_PATH)}, ${sharedStart(files)}) > 0`,
     );
-    const saving = yield* readThreads(
-      sql`thread.deleted_at IS NULL AND thread.thread_id ${isOneOf(rows.map((row) => row.threadId))}`,
-    );
-    const isLive = new Set(saving.map((thread) => thread.threadId));
+    const saving = yield* readThreads(sql`
+      thread.thread_id ${isOneOf(rows.map((row) => row.threadId))}
+      AND (thread.deleted_at IS NULL OR thread.thread_id IN (
+        WITH RECURSIVE ${shownThreads(sql)}
+        SELECT thread_id FROM shown WHERE thread_id IS NOT NULL
+      ))
+    `);
+    const savingThreads = new Set(saving.map((thread) => thread.threadId));
     const owners = new Map(
       rows.flatMap((row) => {
-        if (!isLive.has(row.threadId)) return [];
+        if (!savingThreads.has(row.threadId)) return [];
         const file =
           typeof row.imagePath === "string" &&
           resolveCoCodeMcpToolId(row.toolName) === "preview_snapshot"
@@ -435,7 +456,9 @@ const make = Effect.gen(function* () {
       ]),
       listed: listed.map((entry): ListedAttachment => {
         const owner = ownerOf(entry);
-        if (owner === undefined) return entry;
+        if (owner === undefined) {
+          return withUserFilePath(entry, shown.get(entry.threadId)?.thread.workspaceRoot);
+        }
         const { itemId, threadId, runId, time } = owner;
         return {
           record: { _tag: "turn-item", itemId },
