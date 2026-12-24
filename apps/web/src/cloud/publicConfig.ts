@@ -1,3 +1,4 @@
+import type { CloudAvailability } from "@cocode/client-runtime/relay";
 import { readSupabasePublicConfig } from "@cocode/shared/auth";
 import { BRAND_HOST } from "@cocode/shared/brand";
 import { normalizeSecureRelayUrl } from "@cocode/shared/relayUrl";
@@ -32,7 +33,12 @@ function browserOriginAllowed(): boolean {
   return hostname === BRAND_HOST || hostname.endsWith(`.${BRAND_HOST}`);
 }
 
-export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
-  if (!config.supabaseUrl || !config.supabasePublishableKey || !config.relayUrl) return false;
-  return browserOriginAllowed();
+export function cloudAvailability(): CloudAvailability {
+  const { supabaseUrl, supabasePublishableKey, relayUrl } = resolveCloudPublicConfig();
+  if (!supabaseUrl || !supabasePublishableKey || !relayUrl) return "not-configured";
+  return browserOriginAllowed() ? "available" : "origin-not-supported";
+}
+
+export function hasCloudPublicConfig(): boolean {
+  return cloudAvailability() === "available";
 }

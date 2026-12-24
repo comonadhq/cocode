@@ -145,11 +145,12 @@ const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:host-requests:null"));
 
-/** Pending and approved machine requests. Polls while a component reads it. */
-export function useManagedRelayHostRequests() {
+/** Pending and approved machine requests. */
+export function useManagedRelayHostRequests({ poll = true }: { readonly poll?: boolean } = {}) {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const { hostRequestsAtom, hostRequestListAtom } = managedRelayQueryManager;
   const atom = accountId
-    ? managedRelayQueryManager.hostRequestsAtom(accountId)
+    ? (poll ? hostRequestsAtom : hostRequestListAtom)(accountId)
     : EMPTY_HOST_REQUESTS_ATOM;
   const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
   const refresh = () => {

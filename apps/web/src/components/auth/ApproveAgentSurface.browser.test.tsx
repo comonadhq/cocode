@@ -3,7 +3,7 @@ import { setManagedRelaySession } from "@cocode/client-runtime/relay";
 import { AuthAccessTokenType, type AuthMcpApprovalDetails } from "@cocode/contracts/auth";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts/environment";
 import { RelayAccessTokenType, RelayEnvironmentConnectScope } from "@cocode/contracts/relay";
-import { GoTrueClient, type Session } from "@supabase/supabase-js";
+import { AuthRetryableFetchError, GoTrueClient, type Session } from "@supabase/supabase-js";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -364,6 +364,19 @@ it.each(["unavailable", "refused"] as const)(
     expect(fixture.signOut).toHaveBeenCalledWith({ scope: "local" });
   },
 );
+
+it("says that the person is still signed in when Use another account fails", async () => {
+  using fixture = setup();
+  fixture.signOut.mockResolvedValue({ error: new AuthRetryableFetchError("Failed to fetch", 0) });
+  await using screen = await render(fixture.ui);
+
+  await screen.getByRole("button", { name: "Use another account" }).click();
+
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("You are still signed in. CoCode could not reach the sign-in service.");
+  await expect.element(screen.getByRole("button", { name: "Use another account" })).toBeEnabled();
+});
 
 it("locks access to the level named by a level-bound MCP approval code", async () => {
   const decided = vi.fn().mockResolvedValue({ kind: "error", message: "Stop redirect" });

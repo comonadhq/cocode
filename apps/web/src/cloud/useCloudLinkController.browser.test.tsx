@@ -57,7 +57,8 @@ vi.mock(import("../auth/AuthProvider"), () => ({
     authConfirmed: true,
     userId: "user",
     email: null,
-    signOut: async () => {},
+    signOut: async () => ({ kind: "done" }),
+    recheck: async () => {},
   }),
 }));
 vi.mock(import("../components/ui/toast"), async (original) => {

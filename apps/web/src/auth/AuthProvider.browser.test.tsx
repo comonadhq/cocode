@@ -1,6 +1,8 @@
+import type { SignOutResult } from "@cocode/client-runtime/google-sign-in";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import {
   AuthRetryableFetchError,
+  GoTrueAdminApi,
   GoTrueClient,
   type AuthChangeEvent,
   type AuthError,
@@ -9,6 +11,7 @@ import {
 } from "@supabase/supabase-js";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -141,6 +144,33 @@ function SignedInEmail() {
   const { email } = useAuth();
   return <p>{email ?? "Signed out"}</p>;
 }
+
+function LoadedEmail() {
+  return useAuth().isLoaded ? <SignedInEmail /> : <p>Reading the session</p>;
+}
+
+function AccountControls() {
+  const { recheck, signOut } = useAuth();
+  const [outcome, setOutcome] = useState("");
+  const show = (result: SignOutResult) => setOutcome(JSON.stringify(result));
+  return (
+    <>
+      <SignedInEmail />
+      <button type="button" onClick={() => void signOut().then(show)}>
+        Sign out
+      </button>
+      <button type="button" onClick={() => void signOut("other-devices").then(show)}>
+        Sign out other devices
+      </button>
+      <button type="button" onClick={() => void recheck().then(() => setOutcome("rechecked"))}>
+        Try again
+      </button>
+      <p role="status">{outcome}</p>
+    </>
+  );
+}
+
+const unreachable = () => new AuthRetryableFetchError("Failed to fetch", 0);
 
 const signInDialog = () => page.getByRole("dialog");
 
@@ -285,19 +315,106 @@ describe("AuthProvider sign-in dialog", () => {
   });
 });
 
+describe("AuthProvider session", () => {
+  it.each([
+    { stored: null, shown: "Signed out" },
+    { stored: sessionFor("stored@example.com"), shown: "stored@example.com" },
+  ])("loads only when the stored session is read, then shows $shown", async ({ stored, shown }) => {
+    using auth = setup(null);
+    const read = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => read.promise;
+    await using screen = await render(
+      <AuthProvider>
+        <LoadedEmail />
+      </AuthProvider>,
+    );
+
+    await auth.emitAuthChange("INITIAL_SESSION", null);
+    await expect.element(screen.getByText("Reading the session")).toBeVisible();
+
+    await act(() => read.resolve({ data: { session: stored }, error: null }));
+    await expect.element(screen.getByText(shown)).toBeVisible();
+  });
+
+  it("gives the desktop update feed only a known token, and clears it on sign-out", async () => {
+    using auth = setup(null);
+    const setUpdateFeedToken = vi.fn(async (_token: string | null) => {});
+    using _desktop = stubGlobal("desktopBridge", { setUpdateFeedToken });
+    const read = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => read.promise;
+    await using _screen = await render(
+      <AuthProvider>
+        <SignedInEmail />
+      </AuthProvider>,
+    );
+
+    await auth.emitAuthChange("INITIAL_SESSION", null);
+    await act(() =>
+      read.resolve({ data: { session: sessionFor("desk@example.com") }, error: null }),
+    );
+    await auth.emitAuthChange("SIGNED_OUT", null);
+
+    expect(setUpdateFeedToken.mock.calls).toEqual([["access-desk@example.com"], [null]]);
+  });
+
+  it("ends only the asked reach and returns why a sign-out failed", async () => {
+    using _auth = setup(sessionFor("kept@example.com"));
+    using thisDevice = vi
+      .spyOn(GoTrueClient.prototype, "signOut")
+      .mockResolvedValue({ error: unreachable() });
+    using otherDevices = vi
+      .spyOn(GoTrueAdminApi.prototype, "signOut")
+      .mockResolvedValue({ data: null, error: null });
+    await using screen = await render(
+      <AuthProvider>
+        <AccountControls />
+      </AuthProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out", exact: true }));
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent('{"kind":"failed","reason":"unreachable"}');
+    await expect.element(screen.getByText("kept@example.com")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out other devices" }));
+    await expect.element(screen.getByRole("status")).toHaveTextContent('{"kind":"done"}');
+    expect(thisDevice.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(otherDevices.mock.calls).toEqual([["access-kept@example.com", "others"]]);
+  });
+
+  it("keeps the session when a recheck cannot reach the service", async () => {
+    using auth = setup(sessionFor("kept@example.com"));
+    await using screen = await render(
+      <AuthProvider>
+        <AccountControls />
+      </AuthProvider>,
+    );
+    const read = Promise.withResolvers<SessionResult>();
+    auth.getSessionOverride = () => read.promise;
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect.element(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    await act(() => read.resolve({ data: { session: null }, error: unreachable() }));
+    await expect.element(screen.getByRole("status")).toHaveTextContent("rechecked");
+    await expect.element(screen.getByText("kept@example.com")).toBeVisible();
+  });
+});
+
 describe("AuthProvider Connect environment cleanup", () => {
   function renderWithManagedRelay() {
     return render(
       <AuthProvider>
         <ManagedRelayAuthProvider>
-          <SignedInEmail />
+          <AccountControls />
         </ManagedRelayAuthProvider>
       </AuthProvider>,
     );
   }
 
   it("keeps Connect environments when the auth service is unreachable at launch", async () => {
-    using auth = setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+    using auth = setup(null, unreachable());
     await using _screen = await renderWithManagedRelay();
     await auth.emitAuthChange("INITIAL_SESSION", null);
 
@@ -332,27 +449,31 @@ describe("AuthProvider Connect environment cleanup", () => {
     );
 
     await act(async () => {
-      resolveInitialRead?.({
-        data: { session: null },
-        error: new AuthRetryableFetchError("Failed to fetch", 0),
-      });
+      resolveInitialRead?.({ data: { session: null }, error: null });
       await Promise.resolve();
     });
 
     expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("arrived@example.com");
   });
 
-  it("retries an unconfirmed session read when the browser returns online", async () => {
-    using auth = setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+  it.each([
+    {
+      cause: "the browser returns online",
+      retry: () => act(() => void window.dispatchEvent(new Event("online"))),
+    },
+    {
+      cause: "the person asks for it",
+      retry: () => userEvent.click(page.getByRole("button", { name: "Try again" })),
+    },
+  ])("retries an unconfirmed session read when $cause", async ({ retry }) => {
+    using auth = setup(null, unreachable());
     await using _screen = await renderWithManagedRelay();
     await auth.emitAuthChange("INITIAL_SESSION", null);
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
     auth.storedSession = sessionFor("recovered@example.com");
     auth.sessionError = null;
-    await act(() => {
-      window.dispatchEvent(new Event("online"));
-    });
+    await retry();
 
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("recovered@example.com"),
