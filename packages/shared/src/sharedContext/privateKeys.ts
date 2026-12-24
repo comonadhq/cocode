@@ -3,302 +3,390 @@ export interface TextSpan {
   readonly end: number;
 }
 
-interface PrintedLine {
-  readonly start: number;
-  readonly token: TextSpan;
-}
-
 const keyMarker = (edge: "BEGIN" | "END") =>
   new RegExp(`-----${edge} (?:[A-Z0-9]+ )?PRIVATE KEY-----`, "g");
 
-const longestPrefix = 256;
-const longestItemBreak = 64;
-const space = String.raw`(?:\s|\\+[nrt])`;
-const lineNumber = String.raw`(?:${space}|[-+|>:\u2192]|\d)`;
-const isLineNumber = new RegExp(`^${lineNumber}*$`);
-const cutBefore = new RegExp(`["'\\u2026\\]]${lineNumber}*$`);
-const cutAfter = new RegExp(`^${space}*(?:["'\\u2026[]|\\\\+["'])`);
-const onlySpace = new RegExp(`^${space}*$`);
-const keyHeader = `${lineNumber}{0,64}[A-Za-z][A-Za-z-]{0,64}: [^\\r\\n"\\\\]{0,200}`;
+const longestWrapper = 256;
+const longestGap = 3 * longestWrapper;
+const longestSeparator = 64;
+const shortestFullLine = 40;
 const mostKeyHeaders = 8;
+const longestWordPiece = 3;
+const shortestLonePiece = 16;
+const longestPartOfRandomLine = 4.5;
+const longestPartOfRandomPiece = 3;
+const escapedBreak = String.raw`(?<!\\)\\+(?:[nr]|u000[aAdD])|%0[aAdD]`;
+const lineBreak = String.raw`[\r\n]|${escapedBreak}`;
+const escapedTab = String.raw`(?<!\\)\\+t`;
+const blanks = String.raw`(?:${escapedBreak}|${escapedTab}|\s)*`;
+const escapedCharacter = String.raw`u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[A-Za-z0-9]`;
+const htmlBreak = String.raw`(?:<|(?<!\\)\\+u003c)br\s*/?(?:>|\\+u003e)`;
+const punctuation = String.raw`(?:${htmlBreak}|${escapedBreak}|${escapedTab}|(?<!\\)\\+["']|[^A-Za-z0-9+/=\\<%])*`;
+const patterns = {
+  lineBreak: new RegExp(lineBreak, "g"),
+  breakOrTab: new RegExp(`${lineBreak}|${escapedTab}`, "g"),
+  escape: new RegExp(String.raw`(?<!\\)\\+(?:${escapedCharacter})|%[0-9a-fA-F]{2}`, "g"),
+  htmlBreak: new RegExp(htmlBreak, "gi"),
+  itemBreak: new RegExp(String.raw`(?<!\\)(\\*["'])(?:[\s,+]|${escapedBreak})*\1`, "g"),
+  tabOrSign: new RegExp(String.raw`${escapedTab}|[\s+-]`, "g"),
+  quote: /(?<!\\)\\*"/g,
+  color: /(?:\u001b|(?<!\\)\\+u001b)(?:\[[0-9;]*m?)?/g,
+  run: /[A-Za-z0-9+/=]+/g,
+  lastRun: new RegExp(
+    String.raw`(?:(\\(?:${escapedCharacter})|%[0-9a-fA-F]{2})|(?<![A-Za-z0-9+/=]))[A-Za-z0-9+/=]*$`,
+  ),
+  escapeInRun: new RegExp(String.raw`^(?:\\(?:${escapedCharacter})|%[0-9a-fA-F]{2})`),
+  cutBefore: /\u2026|\.{3}|(?<!\\)\\*"|\]/g,
+  cutAfter: /\u2026|\.{3}|(?<!\\)\\*"|\[/g,
+  blanksAtStart: new RegExp(`^${blanks}`),
+  punctuationAtStart: new RegExp(`^${punctuation}`),
+  punctuationAtEnd: new RegExp(`${punctuation}$`),
+  keyHeader: new RegExp(
+    String.raw`(?:${escapedBreak}|${escapedTab}|[^A-Za-z\\%]){1,64}[A-Za-z][A-Za-z-]{0,64}: [^\r\n"\\]{0,200}`,
+    "y",
+  ),
+};
 
 const isKeyCharacter = (character: string | undefined) =>
   character !== undefined && /^[A-Za-z0-9+/=]$/.test(character);
-const isEscapeLetter = (character: string | undefined) =>
-  character === "n" || character === "r" || character === "t";
-const isSpace = (character: string | undefined) =>
-  character === " " || character === "\t" || character === "\n" || character === "\r";
-const isQuote = (character: string | undefined) => character === '"' || character === "'";
-const joinsItems = (character: string | undefined) => character === "," || character === "+";
+const escapeLength = (text: string, at: number) =>
+  text[at - 1] === "\\" || text[at - 1] === "%"
+    ? (patterns.escapeInRun.exec(text.slice(at - 1, at + 5))?.[0].length ?? 1) - 1
+    : 0;
+/** Names and paths change between small letters, capitals and digits less often than base64 does. */
+const looksRandom = (run: string, longestPart: number) =>
+  /[a-z]/.test(run) &&
+  /[A-Z]/.test(run) &&
+  run.length < longestPart * (run.match(/[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g) ?? []).length;
+const isFullLine = (run: string) =>
+  run.length >= shortestFullLine && looksRandom(run, longestPartOfRandomLine);
+const isWord = (run: string) => /^[A-Za-z]?[a-z]*$/.test(run);
+const isName = (run: string) =>
+  isWord(run) || (/^[A-Za-z]{8,}$/.test(run) && !looksRandom(run, longestPartOfRandomLine));
 
-const beforeBackslashes = (text: string, at: number, floor: number) => {
-  let start = at;
-  while (start > floor && text[start - 1] === "\\") start -= 1;
-  return start;
-};
-const afterBackslashes = (text: string, at: number) => {
-  let end = at;
-  while (text[end] === "\\") end += 1;
-  return end;
-};
-
-const escapeStart = (text: string, end: number, floor: number): number | undefined =>
-  isEscapeLetter(text[end - 1]) && end - 2 >= floor && text[end - 2] === "\\"
-    ? beforeBackslashes(text, end - 1, floor)
-    : undefined;
-const escapeEnd = (text: string, start: number): number | undefined => {
-  const letter = afterBackslashes(text, start);
-  return letter > start && isEscapeLetter(text[letter]) ? letter + 1 : undefined;
-};
-
-const itemBreakStart = (text: string, end: number, floor: number): number | undefined => {
-  if (!isQuote(text[end - 1])) return undefined;
-  let start = beforeBackslashes(text, end - 1, floor);
-  let joined = false;
-  while (start > floor && end - start < longestItemBreak) {
-    const previous = text[start - 1];
-    if (joined && isQuote(previous)) return beforeBackslashes(text, start - 1, floor);
-    joined ||= joinsItems(previous);
-    if (isSpace(previous) || joinsItems(previous)) start -= 1;
-    else {
-      const escape = escapeStart(text, start, floor);
-      if (escape === undefined) return undefined;
-      start = escape;
-    }
-  }
-  return undefined;
-};
-const itemBreakEnd = (text: string, start: number): number | undefined => {
-  const quote = afterBackslashes(text, start);
-  if (!isQuote(text[quote])) return undefined;
-  let end = quote + 1;
-  let joined = false;
-  while (end < text.length && end - start < longestItemBreak) {
-    const next = text[end];
-    const nextQuote = afterBackslashes(text, end);
-    if (joined && isQuote(text[nextQuote])) return nextQuote + 1;
-    joined ||= joinsItems(next);
-    if (isSpace(next) || joinsItems(next)) end += 1;
-    else {
-      const escape = escapeEnd(text, end);
-      if (escape === undefined) return undefined;
-      end = escape;
-    }
-  }
-  return undefined;
-};
-
-const spaceStart = (text: string, end: number, floor: number): number => {
-  let start = end;
-  while (start > floor) {
-    const before = isSpace(text[start - 1])
-      ? start - 1
-      : (escapeStart(text, start, floor) ?? itemBreakStart(text, start, floor));
-    if (before === undefined) return start;
-    start = before;
-  }
-  return start;
-};
-const spaceEnd = (text: string, start: number, ceiling: number): number => {
-  let end = start;
-  while (end < ceiling) {
-    const after = isSpace(text[end]) ? end + 1 : (escapeEnd(text, end) ?? itemBreakEnd(text, end));
-    if (after === undefined) return end;
-    end = after;
-  }
-  return Math.min(end, ceiling);
-};
-
-const startsLine = (text: string, at: number, floor: number): boolean => {
-  const previous = text[at - 1];
-  return (
-    previous === "\n" ||
-    previous === "\r" ||
-    (previous !== "t" && escapeStart(text, at, floor) !== undefined) ||
-    itemBreakStart(text, at, floor) !== undefined
-  );
-};
-
-const lineEnd = (text: string, start: number, ceiling: number): number => {
-  let end = start;
-  while (end < ceiling) {
-    const next = text[end];
-    if (next === "\n" || next === "\r" || next === "\u2026" || isQuote(next)) return end;
-    if (next === "\\") {
-      const letter = afterBackslashes(text, end);
-      const next = text[letter];
-      if (letter >= ceiling || isQuote(next) || isSpace(next) || next === "n" || next === "r") {
-        return end;
-      }
-      end = letter;
-    } else end += 1;
-  }
-  return Math.min(end, ceiling);
-};
-
-const lastToken = (text: string, end: number, floor: number): TextSpan => {
-  let start = end;
-  while (start > floor) {
-    const previous = text[start - 1];
-    const escapesSlash =
-      previous === "\\" && start < end && (text[start] === "/" || text[start] === "\\");
-    if (!isKeyCharacter(previous) && !escapesSlash) break;
-    start -= 1;
-  }
-  const followsBackslash = start < end && text[start - 1] === "\\" && isEscapeLetter(text[start]);
-  return { start: followsBackslash ? start + 1 : start, end };
-};
-
-const isStrong = (token: string) =>
-  !/^[A-Za-z]?[a-z]*$/.test(token) &&
-  (token.length >= 40 || (token.length >= 16 && /[0-9+/=]/.test(token)));
-const isWeak = (token: string) => /[A-Za-z0-9]/.test(token) && !/^[A-Za-z]?[a-z]*$/.test(token);
-const read = (text: string, { start, end }: TextSpan) => text.slice(start, end);
-
-const shapeOf = (prefix: string) =>
-  prefix
-    .replace(/\d+/g, "0")
-    .replace(/\s+|\\+t/g, " ")
-    .trim();
-
-const lineStart = (text: string, from: number, floor: number): number | undefined => {
+const runBefore = (text: string, from: number, floor: number): TextSpan | undefined => {
   let start = from;
-  while (start > floor && !startsLine(text, start, floor)) {
-    if (from - start >= longestPrefix) return undefined;
-    start -= 1;
+  while (start > floor) {
+    while (start > floor && !isKeyCharacter(text[start - 1])) start -= 1;
+    const end = start;
+    while (start > floor) {
+      const previous = text[start - 1];
+      const escapesSlash =
+        previous === "\\" && start < end && (text[start] === "/" || text[start] === "\\");
+      if (!isKeyCharacter(previous) && !escapesSlash) break;
+      start -= 1;
+    }
+    const runStart = start + escapeLength(text, start);
+    if (runStart < end) return { start: runStart, end };
   }
-  return start;
+  return undefined;
 };
 
-const lineBefore = (text: string, from: number, floor: number): PrintedLine | undefined => {
-  const end = spaceStart(text, from, floor);
-  if (end <= floor) return undefined;
-  const token = lastToken(text, end, floor);
-  const wordBefore = spaceStart(text, token.start, floor);
-  if (wordBefore < token.start && isStrong(read(text, lastToken(text, wordBefore, floor)))) {
-    return { start: token.start, token };
+const runAfter = (text: string, from: number, ceiling: number): TextSpan | undefined => {
+  let start = from;
+  while (start < ceiling) {
+    const skipped = isKeyCharacter(text[start]) ? escapeLength(text, start) : 1;
+    if (skipped === 0) break;
+    start += skipped;
   }
-  return { start: lineStart(text, token.start, floor) ?? floor, token };
-};
-const lineAfter = (text: string, from: number, ceiling: number): PrintedLine | undefined => {
-  const start = spaceEnd(text, from, ceiling);
-  const end = spaceStart(text, lineEnd(text, start, ceiling), start);
-  if (end <= start) return undefined;
-  let wordEnd = start;
-  while (wordEnd < end && isKeyCharacter(text[wordEnd])) wordEnd += 1;
-  const word = { start, end: wordEnd };
-  return spaceEnd(text, wordEnd, ceiling) > wordEnd && isStrong(read(text, word))
-    ? { start, token: word }
-    : { start, token: lastToken(text, end, start) };
+  let end = start;
+  while (end < ceiling) {
+    let next = end;
+    while (text[next] === "\\") next += 1;
+    if (!isKeyCharacter(text[next]) || (next > end && text[next] !== "/")) break;
+    end = next + 1;
+  }
+  return start === end ? undefined : { start, end: Math.min(end, ceiling) };
 };
 
-const afterCutMark = (prefix: string) => prefix.slice(prefix.search(/[^"'\u2026\]]*$/));
-const prefixOf = (text: string, { start, token }: PrintedLine) =>
-  afterCutMark(text.slice(Math.max(start, token.start - longestPrefix), token.start));
+const linesOf = (gap: string) => gap.split(patterns.lineBreak);
+const runsIn = (gap: string) => gap.replace(patterns.escape, " ").match(patterns.run) ?? [];
+const withoutLastRun = (gap: string) => gap.replace(patterns.lastRun, "$1");
+const shapeOf = (gap: string) =>
+  linesOf(gap)
+    .map((line) =>
+      line
+        .replace(patterns.color, "")
+        .replace(patterns.tabOrSign, " ")
+        .replace(/\w+/g, (word) => (/\d/.test(word) ? "0" : word))
+        .replace(/ /g, ""),
+    )
+    .join("\n")
+    .replace(/\n+/g, "\n");
 
-interface Side {
-  readonly lineAt: (previous: PrintedLine | undefined) => PrintedLine | undefined;
-  readonly markerShape: string;
-  readonly isBesideCut: (line: PrintedLine) => boolean;
+const backslashesIn = (escaped: string) => /^\\*/.exec(escaped)?.[0].length ?? 0;
+/** JSON doubles the backslashes with each string around a text: 0, 1, 2 and 4 before a line break. */
+const quotingOfBreak = (lineBreak: string) =>
+  lineBreak.startsWith("%")
+    ? Number.POSITIVE_INFINITY
+    : backslashesIn(lineBreak) & -backslashesIn(lineBreak);
+const quotingOf = (gap: string) => {
+  const lineBreak = gap.match(patterns.lineBreak)?.at(-1);
+  if (lineBreak !== undefined) return quotingOfBreak(lineBreak);
+  const quote = gap.match(patterns.quote)?.at(-1);
+  return quote === undefined ? Number.POSITIVE_INFINITY : (backslashesIn(quote) + 1) >> 1;
+};
+const closesString = (quote: string, quoting: number) =>
+  quoting > 0 && (backslashesIn(quote) + 1) % (2 * quoting) !== 0;
+const quotesOutside = (gap: string, quoting: number) =>
+  [...gap.matchAll(patterns.quote)].filter(([quote]) => closesString(quote, quoting));
+const endsString = (gap: string, quoting: number) =>
+  quotesOutside(gap.replace(patterns.itemBreak, ""), quoting).length > 0;
+
+const isSeparator = (gap: string) =>
+  gap.length <= longestSeparator &&
+  linesOf(gap).length === 1 &&
+  !/[A-Za-z"]/.test(
+    gap
+      .replace(patterns.htmlBreak, "")
+      .replace(patterns.itemBreak, "")
+      .replace(patterns.escape, ""),
+  );
+const breaksIn = (text: string, quoting: number) =>
+  [...text.matchAll(patterns.lineBreak)].filter(([found]) => quotingOfBreak(found) === quoting);
+const quotingsIn = (text: string) =>
+  new Set((text.match(patterns.lineBreak) ?? []).map(quotingOfBreak));
+const contentLines = (gap: string) => {
+  const last = gap.match(patterns.lineBreak)?.at(-1);
+  const outer = last === undefined ? [] : breaksIn(gap, quotingOfBreak(last));
+  const lineStart = outer.at(-1);
+  const prefix = shapeOf(gap.slice(lineStart && lineStart.index + lineStart[0].length));
+  return outer
+    .slice(1)
+    .map((next, index) => {
+      const previous = outer[index];
+      return gap.slice(
+        previous === undefined ? 0 : previous.index + previous[0].length,
+        next.index,
+      );
+    })
+    .filter((line) => {
+      const isEmpty = shapeOf(line) === prefix || !/[A-Za-z=]/.test(line);
+      return !isEmpty && !/\b(?:Proc-Type|DEK-Info): /.test(line);
+    });
+};
+const joinsFullLines = (gap: string) =>
+  isSeparator(gap) || (linesOf(gap).length > 1 && contentLines(gap).length === 0);
+
+interface Surroundings {
+  readonly toEndOfLine: string | undefined;
+  readonly toCutMark: ReadonlyArray<string>;
 }
 
-const keyPartsOf = (
-  text: string,
-  { lineAt, markerShape, isBesideCut }: Side,
-): ReadonlyArray<TextSpan> => {
-  const isAtCut = (line: PrintedLine) => {
-    const prefix = prefixOf(text, line);
-    return (
-      isBesideCut(line) && (isLineNumber.test(prefix) || markerShape.endsWith(shapeOf(prefix)))
-    );
-  };
-  const strong: PrintedLine[] = [];
-  let nearest: PrintedLine | undefined;
-  let farthest: PrintedLine | undefined;
-  for (let line = lineAt(undefined); line !== undefined; line = lineAt(line)) {
-    const token = read(text, line.token);
-    if (isLineNumber.test(prefixOf(text, line) + token)) continue;
-    if (isStrong(token)) strong.push(line);
-    else if (isWeak(token) && strong.length === 0 && nearest === undefined) nearest = line;
-    else {
-      farthest = isWeak(token) || isAtCut(line) ? line : undefined;
-      break;
+interface Side {
+  readonly from: number;
+  readonly runFrom: (edge: number) => TextSpan | undefined;
+  readonly outerEdge: (run: TextSpan) => number;
+  readonly gapTo: (edge: number, run: TextSpan) => TextSpan;
+  readonly surroundings: (run: TextSpan, quoting: number) => Surroundings;
+  readonly isPartOf: (gapShape: string, shape: string) => boolean;
+  readonly gapsAtMarker: ReadonlyArray<string>;
+  readonly shortLineIn: (
+    gap: TextSpan,
+  ) => { readonly end: number; readonly gap: string } | undefined;
+}
+
+const cutKeyBlock = (text: string, side: Side): TextSpan | undefined => {
+  const read = ({ start, end }: TextSpan) => text.slice(start, end);
+
+  const lineFrom = (edge: number, isWanted: (run: string, nth: number) => boolean) => {
+    let nth = 0;
+    for (let run = side.runFrom(edge); run; run = side.runFrom(side.outerEdge(run))) {
+      const gap = side.gapTo(edge, run);
+      if (gap.end - gap.start > longestGap) return undefined;
+      if (isWanted(read(run), nth)) return { run, gap, wrapper: read(gap) };
+      nth += 1;
     }
+    return undefined;
+  };
+  const fullLineFrom = (edge: number) => lineFrom(edge, isFullLine);
+  const partFrom = (edge: number, gap: string, quoting: number) => {
+    const runsInGap = runsIn(gap).length;
+    const part = lineFrom(edge, (_run, nth) => nth === runsInGap);
+    if (
+      part === undefined ||
+      shapeOf(part.wrapper) !== shapeOf(gap) ||
+      endsString(part.wrapper, quoting) ||
+      (linesOf(gap).length === 1 && !isSeparator(gap))
+    ) {
+      return undefined;
+    }
+    const { toEndOfLine, toCutMark } = side.surroundings(part.run, quoting);
+    const fits = (wrapper: string) => side.isPartOf(shapeOf(gap), shapeOf(wrapper));
+    const isBesideCut = toCutMark.some(fits);
+    return {
+      run: part.run,
+      isKeyPart:
+        (isBesideCut || (toEndOfLine !== undefined && fits(toEndOfLine))) &&
+        !isWord(read(part.run)),
+      isBesideCut,
+    };
+  };
+
+  const partsBesideMarker = () => {
+    for (const gap of side.gapsAtMarker) {
+      const quoting = quotingOf(gap);
+      const near = partFrom(side.from, gap, quoting);
+      if (near === undefined || isName(read(near.run))) continue;
+      const far = partFrom(side.outerEdge(near.run), withoutLastRun(gap), quoting);
+      if (far?.isBesideCut && (far.isKeyPart || read(far.run).length <= longestWordPiece)) {
+        return [near.run, far.run];
+      }
+      const isLonePiece = near.isKeyPart && near.run.end - near.run.start >= shortestLonePiece;
+      if (
+        near.isBesideCut ||
+        (isLonePiece && looksRandom(read(near.run), longestPartOfRandomPiece))
+      )
+        return [near.run];
+    }
+    return [];
+  };
+
+  const first = fullLineFrom(side.from);
+  const short = first && side.shortLineIn(first.gap);
+  if (
+    first === undefined ||
+    endsString(first.wrapper, quotingOf(first.wrapper)) ||
+    (short === undefined && !joinsFullLines(first.wrapper))
+  ) {
+    const parts = partsBesideMarker();
+    return parts.length === 0
+      ? undefined
+      : {
+          start: Math.min(...parts.map(({ start }) => start)),
+          end: Math.max(...parts.map(({ end }) => end)),
+        };
   }
-  const shape = (line: PrintedLine) => shapeOf(prefixOf(text, line));
-  const isNumbered = (line: PrintedLine) => isLineNumber.test(prefixOf(text, line));
-  const areAlike = (line: PrintedLine, other: PrintedLine | undefined) =>
-    other !== undefined &&
-    (shape(line) === shape(other) ||
-      (isNumbered(line) && isNumbered(other)) ||
-      (isAtCut(other) && shape(line).endsWith(shape(other))));
-  const cutLine = farthest !== undefined && isAtCut(farthest) ? farthest : undefined;
-  const isNearestKeyPart =
-    nearest !== undefined &&
-    (areAlike(nearest, strong[0] ?? cutLine) || (farthest === undefined && isAtCut(nearest)));
-  const isFarthestKeyPart =
-    farthest !== undefined &&
-    isWeak(read(text, farthest.token)) &&
-    (cutLine !== undefined || strong.slice(-1).some((line) => shape(line) === shape(farthest)));
-  return [
-    ...(nearest !== undefined && isNearestKeyPart ? [nearest] : []),
-    ...strong,
-    ...(farthest !== undefined && isFarthestKeyPart ? [farthest] : []),
-  ].map(({ token }) => token);
+  const quoting = quotingOf(first.wrapper);
+  let gap = short?.gap ?? withoutLastRun(first.wrapper);
+  let last = first.run;
+  for (let next = fullLineFrom(side.outerEdge(last)); next;) {
+    if (endsString(next.wrapper, quoting) || !joinsFullLines(next.wrapper)) break;
+    last = next.run;
+    gap = next.wrapper;
+    next = fullLineFrom(side.outerEdge(last));
+  }
+  const part = partFrom(side.outerEdge(last), gap, quoting);
+  if (part?.isKeyPart) last = part.run;
+  return {
+    start: Math.min(first.run.start, last.start),
+    end: Math.max(short?.end ?? first.run.end, last.end),
+  };
 };
 
-const isItemQuote = (text: string, at: number) =>
-  itemBreakStart(text, at + 1, 0) !== undefined || itemBreakEnd(text, at) !== undefined;
+const cutMarksIn = (text: string, mark: RegExp, quoting: number) =>
+  [...text.matchAll(mark)].filter(
+    ({ 0: found }) => !found.endsWith('"') || closesString(found, quoting),
+  );
 
-const isCutBefore = (text: string, at: number, floor: number) => {
-  const from = Math.max(floor, at - longestPrefix);
+const textBefore = (text: string, at: number, floor: number, quoting: number): Surroundings => {
+  const from = Math.max(floor, at - longestGap);
   const before = text.slice(from, at);
-  const mark = before.search(cutBefore);
-  return mark === -1 ? from === 0 && isLineNumber.test(before) : !isItemQuote(text, from + mark);
+  const mark = cutMarksIn(before, patterns.cutBefore, quoting).at(-1);
+  const cutEnd = mark === undefined ? (from === 0 ? 0 : undefined) : mark.index + mark[0].length;
+  const lineStart = [...before.matchAll(patterns.lineBreak)].at(-1)?.index;
+  const wrapper = before.slice(cutEnd).replace(patterns.blanksAtStart, "");
+  return {
+    toEndOfLine: lineStart === undefined ? undefined : before.slice(lineStart),
+    toCutMark: cutEnd === undefined ? [] : ["", "\\", "\u001b"].map((lost) => lost + wrapper),
+  };
 };
-const isCutAfter = (text: string, at: number, ceiling: number) => {
-  const to = Math.min(ceiling, at + longestPrefix);
+const textAfter = (text: string, at: number, ceiling: number, quoting: number): Surroundings => {
+  const to = Math.min(ceiling, at + longestGap);
   const after = text.slice(at, to);
-  const mark = /["'\u2026[]/.exec(after)?.index;
-  return mark !== undefined && cutAfter.test(after)
-    ? !isItemQuote(text, at + mark)
-    : to === text.length && onlySpace.test(after);
+  const mark = cutMarksIn(after, patterns.cutAfter, quoting)[0];
+  const cutStart = mark?.index ?? (to === text.length ? after.length : undefined);
+  const [lineBreak] = after.matchAll(patterns.lineBreak);
+  return {
+    toEndOfLine:
+      lineBreak === undefined ? undefined : after.slice(0, lineBreak.index + lineBreak[0].length),
+    toCutMark:
+      cutStart === undefined
+        ? []
+        : [trimBlanksAtEnd(after.slice(0, cutStart)).replace(/[\\\u001b]+$/, "")],
+  };
+};
+const trimBlanksAtEnd = (text: string) => {
+  let end = text.length;
+  for (const { 0: blank, index } of [...text.matchAll(patterns.breakOrTab)].reverse()) {
+    if (/\S/.test(text.slice(index + blank.length, end))) break;
+    end = index;
+  }
+  return text.slice(0, end).trimEnd();
 };
 
-const markerPrefix = (text: string, marker: number, floor: number) => {
-  const start = lineStart(text, marker, floor);
-  if (start === undefined) return undefined;
-  const prefix = text.slice(start, marker);
-  const token = lastToken(text, spaceStart(text, marker, start), start);
-  return isLineNumber.test(prefix) || (/^\s*\S*\s*$/.test(prefix) && !isWeak(read(text, token)))
-    ? { start, shape: shapeOf(afterCutMark(prefix)) }
-    : undefined;
+const shortLineIn = (text: string, gap: TextSpan) => {
+  const between = text.slice(gap.start, gap.end);
+  let run = runAfter(text, gap.start, gap.end);
+  for (let nth = 0; run && nth < Math.floor((runsIn(between).length - 1) / 2); nth += 1) {
+    run = runAfter(text, run.end, gap.end);
+  }
+  const before = text.slice(gap.start, run?.start ?? gap.start);
+  if (
+    run !== undefined &&
+    joinsFullLines(before) &&
+    shapeOf(before) === shapeOf(text.slice(run.end, gap.end))
+  ) {
+    return { end: run.end, gap: before };
+  }
+  const [short, ...others] = contentLines(between);
+  if (short === undefined || others.length > 0 || runsIn(short).every(isWord)) return undefined;
+  const lines = linesOf(between);
+  return {
+    end: gap.start + between.lastIndexOf(short) + short.length,
+    gap: withoutLastRun(`${lines[0]}\n${lines.at(-1)}`),
+  };
 };
 
-const keyPartsBefore = (text: string, marker: number, floor: number) => {
-  const own = markerPrefix(text, marker, floor);
-  return keyPartsOf(text, {
-    lineAt: (previous) => lineBefore(text, previous?.start ?? own?.start ?? marker, floor),
-    markerShape: own?.shape ?? "",
-    isBesideCut: (line) =>
-      [line.token.start, line.start]
-        .flatMap((at) => [at, spaceStart(text, at, floor)])
-        .some((at) => isCutBefore(text, at, floor)),
+const keyBlockBefore = (text: string, marker: TextSpan, floor: number) => {
+  const from = marker.start;
+  const before = text.slice(Math.max(floor, from - longestWrapper), from);
+  const after = text.slice(marker.end, marker.end + longestWrapper);
+  const gapsOnLine = [...quotingsIn(before)].reverse().flatMap((quoting) => {
+    const ownLine = before.slice(breaksIn(before, quoting).at(-1)?.index);
+    const suffix = after.slice(0, breaksIn(after, quoting)[0]?.index);
+    return [suffix.slice(0, quotesOutside(suffix, quoting)[0]?.index) + ownLine, ownLine];
+  });
+  return cutKeyBlock(text, {
+    from,
+    runFrom: (edge) => runBefore(text, edge, floor),
+    outerEdge: ({ start }) => start,
+    gapTo: (edge, { end }) => ({ start: end, end: edge }),
+    surroundings: ({ start }, quoting) => textBefore(text, start, floor, quoting),
+    isPartOf: (gapShape, shape) => gapShape.endsWith(shape),
+    gapsAtMarker: [...gapsOnLine, patterns.punctuationAtEnd.exec(before)?.[0] ?? ""],
+    shortLineIn: (gap) => shortLineIn(text, gap),
   });
 };
 
-const keyPartsAfter = (text: string, marker: TextSpan, floor: number, ceiling: number) => {
-  const header = new RegExp(keyHeader, "y");
+const keyBlockAfter = (text: string, marker: TextSpan, floor: number, ceiling: number) => {
   let from = marker.end;
   for (let count = 0; count < mostKeyHeaders; count += 1) {
-    header.lastIndex = spaceEnd(text, from, ceiling);
-    if (header.lastIndex === from || !header.test(text) || header.lastIndex > ceiling) break;
-    from = header.lastIndex;
+    patterns.keyHeader.lastIndex = from;
+    if (!patterns.keyHeader.test(text) || patterns.keyHeader.lastIndex > ceiling) break;
+    from = patterns.keyHeader.lastIndex;
   }
-  return keyPartsOf(text, {
-    lineAt: (previous) => lineAfter(text, previous?.token.end ?? from, ceiling),
-    markerShape: markerPrefix(text, marker.start, floor)?.shape ?? "",
-    isBesideCut: (line) => isCutAfter(text, line.token.end, ceiling),
+  const after = text.slice(from, Math.min(ceiling, from + longestWrapper));
+  const before = text.slice(Math.max(floor, marker.start - longestWrapper), marker.start);
+  const gapsOnLine = [...quotingsIn(after)].flatMap((quoting) => {
+    const lineBreak = breaksIn(after, quoting)[0];
+    const lineStart = breaksIn(before, quoting).at(-1);
+    const ownLine = after.slice(0, lineBreak && lineBreak.index + lineBreak[0].length);
+    const prefix = before.slice(lineStart && lineStart.index + lineStart[0].length);
+    const quote = quotesOutside(prefix, quoting).at(-1);
+    return [ownLine + prefix.slice(quote && quote.index + quote[0].length), ownLine];
+  });
+  return cutKeyBlock(text, {
+    from,
+    runFrom: (edge) => runAfter(text, edge, ceiling),
+    outerEdge: ({ end }) => end,
+    gapTo: (edge, { start }) => ({ start: edge, end: start }),
+    surroundings: ({ end }, quoting) => textAfter(text, end, ceiling, quoting),
+    isPartOf: (gapShape, shape) => gapShape.startsWith(shape),
+    gapsAtMarker: [...gapsOnLine, patterns.punctuationAtStart.exec(after)?.[0] ?? ""].map(
+      withoutLastRun,
+    ),
+    shortLineIn: () => undefined,
   });
 };
 
@@ -313,23 +401,23 @@ export const privateKeySpans = (text: string): ReadonlyArray<TextSpan> => {
     (left, right) => left.start - right.start,
   );
   const lastEnd = markers.findLastIndex(({ edge }) => edge === "END");
-  const whole: TextSpan[] = [];
-  const cut: Array<ReadonlyArray<TextSpan>> = [];
+  const spans: TextSpan[] = [];
   let keyStart: number | undefined;
   let floor = 0;
   for (const [index, marker] of markers.entries()) {
+    let span: TextSpan | undefined;
     if (marker.edge === "BEGIN" && index < lastEnd) {
       keyStart ??= marker.start;
     } else if (marker.edge === "BEGIN") {
-      const ceiling = markers[index + 1]?.start ?? text.length;
-      cut.push(keyPartsAfter(text, marker, floor, ceiling));
+      span = keyBlockAfter(text, marker, floor, markers[index + 1]?.start ?? text.length);
     } else if (keyStart === undefined) {
-      cut.push(keyPartsBefore(text, marker.start, floor));
+      span = keyBlockBefore(text, marker, floor);
     } else {
-      whole.push({ start: keyStart, end: marker.end });
+      span = { start: keyStart, end: marker.end };
       keyStart = undefined;
     }
+    if (span !== undefined) spans.push(span);
     floor = marker.end;
   }
-  return [whole, ...cut].flat();
+  return spans;
 };
