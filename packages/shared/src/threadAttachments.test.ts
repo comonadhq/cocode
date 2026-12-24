@@ -249,6 +249,7 @@ const tools = Arbitrary.map(
       "execute",
       "mcp__cocode__preview_recording_stop",
       "mcp__cocode__device_screenshot",
+      "mcp__cocode__preview_snapshot",
       "Read",
     ]),
     result: literals(["page", "recording", "text"]),
@@ -455,4 +456,34 @@ it("lists each local image of a finished reply once for each message", () => {
   const keys = [...shown("message:one"), ...shown("message:two")].map(({ key }) => key);
   assert.strictEqual(new Set(keys).size, 4);
   assert.match(keys[0] ?? "", /^shown-image:[0-9a-f]{16}:message:one$/);
+});
+
+const toolItem = (toolName: string, output: unknown): OrchestrationV2TurnItem => ({
+  ...itemBase,
+  type: "dynamic_tool",
+  toolName,
+  input: {},
+  output,
+});
+
+it.each([
+  ["another tool", "mcp__other__preview_snapshot", SCREENSHOT_PATH],
+  ["a private file", "mcp__cocode__preview_snapshot", "/Users/me/.ssh/id_ed25519"],
+  ["another folder", "mcp__cocode__preview_snapshot", "/tmp/browser-screenshot-orders.png"],
+  [
+    "a file under the folder name",
+    "mcp__cocode__preview_snapshot",
+    `${SCREENSHOT_PATH}/../../secret.png`,
+  ],
+])("trusts no screenshot path from %s", (_name, toolName, screenshotPath) => {
+  assert.deepEqual(attachmentsOf(toolItem(toolName, { screenshotPath })), []);
+});
+
+it("reads the size of an image whose data is mostly padding", () => {
+  const data = `${"=".repeat(1_000_000)}A`;
+  const item = toolItem("Read", [{ type: "image", mimeType: "image/png", data }]);
+  assert.deepEqual(
+    attachmentsOf(item).map(({ sizeBytes }) => sizeBytes),
+    [750_000],
+  );
 });

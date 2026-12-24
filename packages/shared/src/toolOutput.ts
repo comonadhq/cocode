@@ -439,6 +439,12 @@ function outputBlocks(value: unknown): ReadonlyArray<unknown> {
   return [value];
 }
 
+export function base64DecodedLength(encoded: string): number {
+  let length = encoded.length;
+  while (length > 0 && encoded.charCodeAt(length - 1) === 0x3d) length -= 1;
+  return Math.floor((length * 3) / 4);
+}
+
 export const MAX_TOOL_OUTPUT_IMAGES = 8;
 
 export const MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH =
@@ -524,16 +530,24 @@ export function omitToolOutputFile(value: unknown, attachmentId: string, depth =
   );
 }
 
+const SAVED_SCREENSHOT_PATH = /[\\/]browser-artifacts[\\/]browser-screenshot-[a-z0-9-]+\.png$/;
+
 const screenshotPathIn = (value: unknown) =>
-  Predicate.isObject(value) && typeof value.screenshotPath === "string"
-    ? value.screenshotPath.trim() || undefined
+  Predicate.isObject(value) &&
+  typeof value.screenshotPath === "string" &&
+  SAVED_SCREENSHOT_PATH.test(value.screenshotPath)
+    ? value.screenshotPath
     : undefined;
 
-/** The browser screenshot an agent saved, which stays on the disk beside the image in the result. */
-export function savedScreenshotPath(output: unknown): string | undefined {
+/** The file `preview_snapshot` saved. Another tool can name any path, so its result is not read. */
+export function savedScreenshotPath(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  if (resolveCoCodeMcpToolId(item.toolName) !== "preview_snapshot") return undefined;
   return (
-    screenshotPathIn(output) ??
-    (Predicate.isObject(output) ? screenshotPathIn(output.structuredContent) : undefined)
+    screenshotPathIn(item.output) ??
+    (Predicate.isObject(item.output) ? screenshotPathIn(item.output.structuredContent) : undefined)
   );
 }
 

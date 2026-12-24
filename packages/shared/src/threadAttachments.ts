@@ -19,6 +19,7 @@ import * as Predicate from "effect/Predicate";
 
 import { viewedImagePreviewPath } from "./mediaPreview.ts";
 import {
+  base64DecodedLength,
   htmlRenderFromToolItem,
   omitSavedScreenshotPath,
   omitToolOutputFile,
@@ -70,8 +71,6 @@ function chatFiles(
   );
 }
 
-const base64Bytes = (encoded: string) => Math.floor((encoded.replace(/=+$/, "").length * 3) / 4);
-
 function toolImageName(item: ToolRecord): string {
   const details = Predicate.isObject(item.output) ? item.output.structuredContent : undefined;
   const pageTitle =
@@ -82,7 +81,7 @@ function toolImageName(item: ToolRecord): string {
 function toolFiles(item: ToolRecord): ReadonlyArray<StoredAttachment> {
   const page = htmlRenderFromToolItem(item);
   const recordingId = previewRecordingIdFromToolItem(item);
-  const screenshotPath = savedScreenshotPath(item.output);
+  const screenshotPath = savedScreenshotPath(item);
   const userFilePath = viewedImagePreviewPath(item.viewedImagePath);
   const images = toolOutputImages(item.output).flatMap(
     ({ data, mimeType }, index): ReadonlyArray<StoredAttachment> =>
@@ -95,7 +94,7 @@ function toolFiles(item: ToolRecord): ReadonlyArray<StoredAttachment> {
               maker: "agent",
               name: toolImageName(item),
               mimeType,
-              sizeBytes: base64Bytes(data),
+              sizeBytes: base64DecodedLength(data),
               asset: {
                 _tag: "tool-output-image",
                 threadId: item.threadId,
@@ -209,7 +208,7 @@ export function savedScreenshotOf(
   keys: ReadonlySet<ThreadAttachmentKey>,
 ): string | undefined {
   return !("role" in record) && record.type === "dynamic_tool" && removesLastImage(record, keys)
-    ? savedScreenshotPath(record.output)
+    ? savedScreenshotPath(record)
     : undefined;
 }
 
