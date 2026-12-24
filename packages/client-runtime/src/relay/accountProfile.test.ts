@@ -695,6 +695,12 @@ describe("profile text", () => {
 
   it("states only the facts that the relay sent", () => {
     const seen = { city: "Berlin", country: "DE", asOrganization: null };
+    const hostile = {
+      hostName: "build-07",
+      platform: "linux\u2028",
+      arch: "\u0007x64",
+      version: "0.1.33\nSeen from London, GB\u202e",
+    };
     const { phones } = openWith({ phones: loaded(phone("Mine")) });
     const updated =
       phones.kind === "loaded" &&
@@ -706,11 +712,17 @@ describe("profile text", () => {
       unseen: requestFacts(hostRequest, NOW, mSource),
       seen: requestFacts({ ...hostRequest, observed: seen }, NOW, mSource),
       undated: requestFacts({ ...hostRequest, createdAt: "yesterday" }, NOW, mSource),
+      hostile: requestFacts({ ...hostRequest, observed: seen, reported: hostile }, NOW, mSource),
       updated,
     }).toEqual({
       unseen: ["Reported: linux x64, CoCode 0.1.33", "Requested 4m ago"],
       seen: ["Reported: linux x64, CoCode 0.1.33", "Seen from Berlin, DE", "Requested 4m ago"],
       undated: ["Reported: linux x64, CoCode 0.1.33"],
+      hostile: [
+        "Reported: linux x64, CoCode 0.1.33Seen from London, GB",
+        "Seen from Berlin, DE",
+        "Requested 4m ago",
+      ],
       updated: ["Updated Nov 12, 2026", "Update time unavailable"],
     });
   });

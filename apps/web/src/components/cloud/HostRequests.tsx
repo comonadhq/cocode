@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import {
-  hostRequestObservedLabel,
   type Listing,
   PROFILE_LABELS,
   requestFacts,
+  requestOrigin,
   staleListText,
   verifiedHostRequestCode,
   type HostRequestDecision,
@@ -16,7 +16,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import type { RelayHostRequest } from "@cocode/contracts/relay";
 import { MonitorSmartphoneIcon } from "lucide-react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useId, useState, useSyncExternalStore } from "react";
 
 import {
@@ -77,28 +77,6 @@ function useHostRequestDecision(accountId: string | null) {
   return { busy, run };
 }
 
-function HostRequestDetails({ request }: { readonly request: RelayHostRequest }) {
-  const observed = hostRequestObservedLabel(request);
-  const { platform, arch } = request.reported;
-  return (
-    <>
-      <p>
-        <T>
-          Reported: <Var>{platform}</Var> <Var>{arch}</Var>, CoCode{" "}
-          <Var>{request.reported.version}</Var>
-        </T>
-      </p>
-      {observed ? (
-        <p>
-          <T>
-            Seen from <Var>{observed}</Var>
-          </T>
-        </p>
-      ) : null}
-    </>
-  );
-}
-
 export function DesktopHostRequestNotice() {
   const enabled = useClientSettings((settings) => settings.hostRequestNotificationsEnabled);
   const hydrated = useClientSettingsHydrated();
@@ -112,6 +90,7 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
   const { notice, review, mute } = useHostRequestNotice(accountId);
   const { busy, run } = useHostRequestDecision(accountId);
   const gt = useGT();
+  const m = useMessages();
   const toast = notice?.kind === "toast" ? notice.request : null;
   const hostName = toast?.reported.hostName;
   const requestId = toast?.requestId;
@@ -188,7 +167,9 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
               <p className="mt-4">
                 {gt`Reported name`} · <bdi>{request.reported.hostName}</bdi>
               </p>
-              <HostRequestDetails request={request} />
+              {requestOrigin(request, m).map((fact) => (
+                <p key={fact}>{fact}</p>
+              ))}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

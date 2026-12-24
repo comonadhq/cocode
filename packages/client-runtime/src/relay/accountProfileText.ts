@@ -198,19 +198,28 @@ export function staleListText(loadedAt: number, nowMs: number, resolve: M): stri
   return formatRelativeTimeSentence(loadedAt, loadedAgo, resolve, nowMs);
 }
 
+const LINE_OR_ORDER_CHANGING = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+const oneLine = (reported: string) => reported.replace(LINE_OR_ORDER_CHANGING, "");
+
+export function requestOrigin(request: RelayHostRequest, resolve: M): ReadonlyArray<string> {
+  const platform = oneLine(request.reported.platform);
+  const arch = oneLine(request.reported.arch);
+  const version = oneLine(request.reported.version);
+  const observed = hostRequestObservedLabel(request);
+  return [
+    resolve(msg`Reported: ${{ platform }} ${{ arch }}, CoCode ${{ version }}`),
+    ...(observed === null ? [] : [resolve(msg`Seen from ${{ observed }}`)]),
+  ];
+}
+
 export function requestFacts(
   request: RelayHostRequest,
   nowMs: number,
   resolve: M,
 ): ReadonlyArray<string> {
-  const { platform, arch, version } = request.reported;
-  const observed = hostRequestObservedLabel(request);
   const requested = formatRelativeTimeSentence(request.createdAt, requestedAgo, resolve, nowMs);
-  return [
-    resolve(msg`Reported: ${{ platform }} ${{ arch }}, CoCode ${{ version }}`),
-    ...(observed === null ? [] : [resolve(msg`Seen from ${{ observed }}`)]),
-    ...(requested === "" ? [] : [requested]),
-  ];
+  return [...requestOrigin(request, resolve), ...(requested === "" ? [] : [requested])];
 }
 
 export function environmentsNote(resolve: M): ReadonlyArray<TextPart> {
