@@ -248,6 +248,7 @@ const fakeRelay = (options?: {
           ),
     listEnvironments: () => Effect.die("unused"),
     listDevices: () => Effect.die("unused"),
+    removeDevice: () => Effect.die("unused"),
     listHostRequests: () => Effect.die("unused"),
     approveHostRequest: () => Effect.die("unused"),
     rejectHostRequest: () => Effect.die("unused"),

@@ -42,6 +42,14 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
   },
 );
 
+export const removeManagedRelayPhoneCommand = createRuntimeCommand(managedRelayAtomRuntime, {
+  label: "mobile:managed-relay:remove-phone",
+  scheduler: managedRelayMutationScheduler,
+  concurrency: { mode: "serial", key: (input: { readonly accountId: string }) => input.accountId },
+  execute: (input: Parameters<typeof managedRelayQueryManager.removeDevice>[1], registry) =>
+    managedRelayQueryManager.removeDevice(registry, input),
+});
+
 export const decideManagedRelayHostRequestCommand = createRuntimeCommand(managedRelayAtomRuntime, {
   label: "mobile:managed-relay:decide-host-request",
   scheduler: managedRelayMutationScheduler,

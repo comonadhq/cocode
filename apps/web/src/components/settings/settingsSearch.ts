@@ -1739,7 +1739,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "registered-phones",
     title: PROFILE_LABELS.phones.title,
     to: "/settings/profile",
-    searchTerms: [msg("mobile clients iphone devices push alerts live activities")],
+    searchTerms: [msg("mobile clients iphone devices push alerts live activities remove lost")],
     cloudOnly: true,
   },
   {

@@ -136,7 +136,9 @@ if (realRelay.querySuppressions !== undefined) {
     harness.querySuppressions(input),
   );
 }
-vi.spyOn(realRelay, "listEnvironments").mockImplementation(() => Effect.succeed([]));
+vi.spyOn(realRelay, "listEnvironments").mockImplementation(() =>
+  Effect.succeed({ environments: [] }),
+);
 vi.spyOn(sharedContextLocal.status, "run").mockImplementation((_registry, input) =>
   harness.status(input),
 );

@@ -201,6 +201,14 @@ async function profilePage(options: Options = {}) {
       requests = decided.filter((request) => request.status !== "rejected");
       return Response.json(decided.find(({ requestId }) => requestId === decidedId));
     }
+    const removedId = /^\/v1\/client\/devices\/(.+)$/.exec(path)?.[1];
+    if (removedId !== undefined) {
+      phones.splice(
+        phones.findIndex(({ deviceId }) => deviceId === removedId),
+        1,
+      );
+      return Response.json({ ok: true });
+    }
     switch (path) {
       case ENVIRONMENTS:
         return Response.json({ environments: options.environments ?? [] });
@@ -598,6 +606,44 @@ it("lists this phone when its first registration ends after the list loaded", as
   page.phones.push(phoneRecord(await loadOrCreateAgentAwarenessDeviceId()));
   await page.changeStatus("registered");
   expect(page.text()).toContain("Sam's iPhone");
+});
+
+it("removes another phone after a question, and offers no Remove for this phone", async () => {
+  await using page = await profilePage();
+  const lost = { ...phoneRecord("lost-phone"), label: "Lost iPhone" };
+  page.phones.push(lost, phoneRecord(await loadOrCreateAgentAwarenessDeviceId()));
+  await page.press("RefreshControl");
+  const removal = "/v1/client/devices/lost-phone";
+
+  await page.press("Remove");
+  expect(page.dialogs()).toEqual([expect.stringMatching(/^Remove .*Lost iPhone/)]);
+  expect(page.count(removal)).toBe(0);
+
+  await page.answerDialog("Remove");
+  expect(page.count(removal)).toBe(1);
+  expect(page.text()).not.toContain("Lost iPhone");
+  expect(page.text()).toContain("Sam's iPhone");
+  expect(page.focusedText()).toEqual([
+    expect.stringMatching(/^Phones registered for notifications/),
+  ]);
+});
+
+it("turns Deregister and Remove off while it is offline", async () => {
+  await using page = await profilePage({ environments: [STUDIO_MAC] });
+  page.phones.push({ ...phoneRecord("lost-phone"), label: "Lost iPhone" });
+  await page.press("RefreshControl");
+  await page.press("Deregister");
+  await page.press("Remove");
+  const questions = [
+    expect.stringMatching(/^Deregister .*Studio Mac/),
+    expect.stringMatching(/^Remove .*Lost iPhone/),
+  ];
+  expect(page.dialogs()).toEqual(questions);
+
+  await page.goOffline();
+  await page.press("Deregister");
+  await page.press("Remove");
+  expect(page.dialogs()).toEqual(questions);
 });
 
 it("asks before it signs out, and says when the sign-out failed", async () => {

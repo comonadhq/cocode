@@ -66,8 +66,9 @@ function createClient(overrides?: Partial<ManagedRelay.ManagedRelayClient["Servi
     sharedContextControl: () => Effect.die("unused"),
     sharedContextQuery: () => Effect.die("unused"),
     relayUrl: "https://relay.example.test",
-    listEnvironments: () => Effect.succeed([environment]),
+    listEnvironments: () => Effect.succeed({ environments: [environment] }),
     listDevices: () => Effect.succeed([device]),
+    removeDevice: () => Effect.die("unused"),
     listHostRequests: () => Effect.die("unused"),
     approveHostRequest: () => Effect.die("unused"),
     rejectHostRequest: () => Effect.die("unused"),
@@ -314,6 +315,60 @@ describe("decideHostRequest", () => {
   );
 });
 
+describe("removeDevice", () => {
+  afterEach(resetRegistry);
+
+  it.effect("hides a phone after its removal succeeds, until a later list read decides", () =>
+    Effect.gen(function* () {
+      const other = { ...device, deviceId: "device-2" } satisfies RelayClientDeviceRecord;
+      const listed = Effect.succeed([device, other]);
+      const refused = Effect.fail(
+        new ManagedRelay.ManagedRelayRequestFailedError({
+          action: "remove the phone",
+          cause: "refused",
+          status: 404,
+        }),
+      );
+      const lists = [listed, refused, refused, listed].values();
+      const removals = [refused, Effect.succeed({ ok: true })].values();
+      const removed: string[] = [];
+      const client = createClient({
+        listDevices: () =>
+          Effect.suspend(() => lists.next().value ?? Effect.die("unexpected list read")),
+        removeDevice: ({ deviceId }) =>
+          Effect.suspend(() => {
+            removed.push(deviceId);
+            return removals.next().value ?? Effect.die("unexpected removal");
+          }),
+      });
+      const manager = createManagedRelayQueryManager(
+        Atom.runtime(Layer.succeed(ManagedRelay.ManagedRelayClient, client)),
+      );
+      const list = manager.devicesAtom("account-1");
+      const settledIds = Effect.gen(function* () {
+        yield* Effect.exit(AtomRegistry.getResult(registry, list, { suspendOnWaiting: true }));
+        return AsyncResult.getOrElse(registry.get(list), () => []).map(({ deviceId }) => deviceId);
+      });
+      const remove = manager
+        .removeDevice(registry, { accountId: "account-1", deviceId: device.deviceId })
+        .pipe(Effect.provideService(ManagedRelay.ManagedRelayClient, client));
+      setSession();
+      yield* AtomRegistry.mount(registry, list);
+      expect(yield* settledIds).toEqual(["device-1", "device-2"]);
+
+      yield* Effect.flip(remove);
+      expect(yield* settledIds).toEqual(["device-1", "device-2"]);
+
+      yield* remove;
+      expect(yield* settledIds).toEqual(["device-2"]);
+
+      manager.refreshDevices(registry, "account-1");
+      expect(yield* settledIds).toEqual(["device-1", "device-2"]);
+      expect(removed).toEqual(["device-1", "device-1"]);
+    }),
+  );
+});
+
 describe("deregisterEnvironment", () => {
   afterEach(resetRegistry);
 
@@ -329,7 +384,7 @@ describe("deregisterEnvironment", () => {
       status: 500,
     }),
   );
-  const listed = Effect.succeed([environment, other]);
+  const listed = Effect.succeed({ environments: [environment, other], maxTunnels: 10 });
   const unlinked = Effect.succeed({ ok: true });
 
   type Client = ManagedRelay.ManagedRelayClient["Service"];
@@ -361,6 +416,9 @@ describe("deregisterEnvironment", () => {
     );
     return {
       effects,
+      tunnelLimit: () =>
+        AsyncResult.getOrElse(registry.get(manager.environmentListAtom("account-1")), () => null)
+          ?.maxTunnels,
       refresh: () => manager.refreshEnvironments(registry, "account-1"),
       deregister: (environmentId = environment.environmentId, accountId = "account-1") =>
         manager
@@ -382,7 +440,7 @@ describe("deregisterEnvironment", () => {
     "[control:profile-deregister-failure] hides a row after its unlink succeeds, until a later list read decides",
     () =>
       Effect.gen(function* () {
-        const { deregister, effects, refresh, settledRows } = setup({
+        const { deregister, effects, refresh, settledRows, tunnelLimit } = setup({
           lists: [listed, refused, refused, listed, refused],
           unlinks: [refused, unlinked, unlinked],
         });
@@ -396,6 +454,7 @@ describe("deregisterEnvironment", () => {
 
         yield* deregister();
         expect(yield* settledRows()).toEqual([other.environmentId]);
+        expect(tunnelLimit()).toBe(10);
 
         refresh();
         expect(yield* settledRows()).toEqual(bothRows);

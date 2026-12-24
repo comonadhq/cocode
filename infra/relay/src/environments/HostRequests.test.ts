@@ -4,7 +4,10 @@ import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
-import { RelayEnvironmentLinkProofPayload } from "@cocode/contracts/relay";
+import {
+  RelayEnvironmentLinkProofPayload,
+  type RelayHostRequestReported,
+} from "@cocode/contracts/relay";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { hostKeyThumbprint, hostRequestAddressDigest } from "@cocode/shared/hostRequest";
 import {
@@ -101,7 +104,7 @@ const signed = (keys: Keys, typ: string, extra: object) =>
 interface ProofOptions {
   readonly keys?: Keys;
   readonly address?: string;
-  readonly hostName?: string;
+  readonly reported?: RelayHostRequestReported;
 }
 
 const createProof = (options: ProofOptions = {}) =>
@@ -109,8 +112,8 @@ const createProof = (options: ProofOptions = {}) =>
     action: "create",
     address: options.address ?? "Theo@Example.com",
     managedTunnelsEnabled: true,
-    reported: {
-      hostName: options.hostName ?? "build-box",
+    reported: options.reported ?? {
+      hostName: "build-box",
       platform: "linux",
       arch: "x64",
       version: "1.0.0",
@@ -674,21 +677,55 @@ describe("HostRequests", () => {
     }).pipe(Effect.provide(makeHarness().layer)),
   );
 
-  it.effect("strips unusable characters from the reported host name", () =>
+  it.effect("strips unusable characters from what a machine reports about itself", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const requests = yield* service;
-      yield* submit({ keys: keyPair(), hostName: "\u673a / box:\u202e_1.example" });
-      yield* TestClock.adjust("1 second");
-      yield* submit({ keys: keyPair(), hostName: "/ :\u202e" });
-      yield* TestClock.adjust("1 second");
-      yield* submit({ keys: keyPair(), hostName: "h".repeat(64) });
+      const db = yield* RelayDb.RelayDb;
+      const unusable: RelayHostRequestReported = {
+        hostName: "\u673a / box:\u202e_1.example",
+        platform: "\u202edar\nwin",
+        arch: "arm\u061c64",
+        version: "0.1.34\u2066 (verified)",
+      };
+      const usable: RelayHostRequestReported = {
+        hostName: "\u673abox_1.example",
+        platform: "darwin",
+        arch: "arm64",
+        version: "0.1.34verified",
+      };
+      const report = Effect.fnUntraced(function* (reported: RelayHostRequestReported) {
+        yield* submit({ keys: keyPair(), reported });
+        yield* TestClock.adjust("1 second");
+      });
+      yield* report(unusable);
+      yield* report({
+        hostName: "/ :\u202e",
+        platform: "\u2067",
+        arch: "\u0007",
+        version: "\u05d0",
+      });
+      yield* report({
+        hostName: "h".repeat(64),
+        platform: "win32",
+        arch: "x86_64",
+        version: "0.1.34-nightly.20261224.1+build.5",
+      });
       const listed = yield* requests.list(OWNER);
-      expect(listed.map((request) => request.reported.hostName)).toEqual([
-        "h".repeat(63),
-        "unknown",
-        "\u673abox_1.example",
+      expect(listed.map((request) => request.reported)).toEqual([
+        {
+          hostName: "h".repeat(63),
+          platform: "win32",
+          arch: "x86_64",
+          version: "0.1.34-nightly.20261224.1+build.5",
+        },
+        { hostName: "unknown", platform: "unknown", arch: "unknown", version: "unknown" },
+        usable,
       ]);
+
+      yield* db.update(relayHostRequests).set({ reportedJson: unusable });
+      const storedBefore = yield* requests.list(OWNER);
+      expect(storedBefore.map((request) => request.reported)).toEqual([usable, usable, usable]);
     }).pipe(Effect.provide(makeHarness().layer)),
   );
 });

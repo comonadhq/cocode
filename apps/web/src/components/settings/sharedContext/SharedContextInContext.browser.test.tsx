@@ -144,7 +144,9 @@ if (realRelay.querySuppressions !== undefined) {
     Effect.die("in-context controls must never query suppressions"),
   );
 }
-vi.spyOn(realRelay, "listEnvironments").mockImplementation(() => Effect.succeed([]));
+vi.spyOn(realRelay, "listEnvironments").mockImplementation(() =>
+  Effect.succeed({ environments: [] }),
+);
 vi.spyOn(sharedContextAccount, "pageAtom").mockImplementation((options) => {
   harness.pageAtomCalls += 1;
   return originalPageAtom(options);

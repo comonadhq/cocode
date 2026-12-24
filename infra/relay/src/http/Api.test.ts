@@ -12,6 +12,7 @@ import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as Devices from "../agentActivity/Devices.ts";
 import * as AgentActivityRows from "../agentActivity/AgentActivityRows.ts";
 import * as LiveActivities from "../agentActivity/LiveActivities.ts";
+import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
 import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
 import * as ApnsClient from "../agentActivity/ApnsClient.ts";
 import * as ApnsProviderTokens from "../agentActivity/ApnsProviderTokens.ts";
@@ -349,6 +350,7 @@ function makeRelayRuntimeLayer(options?: {
   );
 
   return Layer.empty.pipe(
+    Layer.provideMerge(MobileRegistrations.layer),
     Layer.provideMerge(AgentActivityPublisher.layer),
     Layer.provideMerge(
       HostRequests.layer.pipe(
@@ -572,6 +574,68 @@ describe("device listing compatibility", () => {
       Effect.provide(layerTestClientAuth().pipe(Layer.provideMerge(makeRelayRuntimeLayer()))),
     );
   });
+});
+
+describe("device removal", () => {
+  it.effect("removes only a phone of the signed-in account and answers alike for the rest", () =>
+    Effect.gen(function* () {
+      const devices = yield* Devices.Devices;
+      const register = (userId: string, deviceId: string) =>
+        devices.register({
+          userId,
+          registration: {
+            deviceId,
+            label: "iPhone",
+            platform: "ios",
+            pushToken: `${userId}-${deviceId}`,
+            preferences: {
+              notificationsEnabled: true,
+              liveActivitiesEnabled: true,
+              notifyOnApproval: true,
+              notifyOnInput: true,
+              notifyOnCompletion: true,
+              notifyOnFailure: true,
+            },
+          },
+        });
+      yield* register("user-1", "lost");
+      yield* register("user-1", "kept");
+      yield* register("user-2", "lost");
+      yield* register("user-2", "theirs");
+      const registered = Effect.gen(function* () {
+        const own = yield* devices.listForUser({ userId: "user-1" });
+        const other = yield* devices.listForUser({ userId: "user-2" });
+        return [own, other].map((rows) => rows.map(({ deviceId }) => deviceId).toSorted());
+      });
+
+      const httpEffect = yield* buildClientApiEffect;
+      const remove = Effect.fnUntraced(function* (deviceId: string) {
+        const response = HttpServerResponse.toWeb(
+          yield* sendRelayRequest(
+            httpEffect,
+            new Request(`https://relay.example.test/v1/client/devices/${deviceId}`, {
+              method: "DELETE",
+              headers: { authorization: "Bearer test-token" },
+            }),
+          ),
+        );
+        return [response.status, yield* Effect.promise(() => response.text())];
+      });
+
+      expect(yield* remove("theirs")).toEqual([200, '{"ok":true}']);
+      expect(yield* remove("unknown")).toEqual([200, '{"ok":true}']);
+      expect(yield* registered).toEqual([
+        ["kept", "lost"],
+        ["lost", "theirs"],
+      ]);
+
+      expect(yield* remove("lost")).toEqual([200, '{"ok":true}']);
+      expect(yield* registered).toEqual([["kept"], ["lost", "theirs"]]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerTestClientAuth().pipe(Layer.provideMerge(makeRelayRuntimeLayer()))),
+    ),
+  );
 });
 
 describe("Cloudflare rate-limit retry hint", () => {
@@ -1297,7 +1361,7 @@ describe("relay environment unlink", () => {
 });
 
 describe("relay MCP client snapshot routes", () => {
-  it.effect("store the snapshot an environment signs and list it to the user who linked it", () =>
+  it.effect("store the snapshot an environment signs and list both to the user who linked it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(DateTime.makeUnsafe(SNAPSHOT_TIME).epochMilliseconds);
       const keys = yield* Effect.promise(() => generateKeyPair("EdDSA", { extractable: true }));
@@ -1404,6 +1468,16 @@ describe("relay MCP client snapshot routes", () => {
             { environmentId: "environment-1", receivedAt: SNAPSHOT_TIME, clients: [client] },
           ],
         },
+      });
+      expect(
+        yield* send(
+          new Request("https://relay.test/v1/environments", {
+            headers: { authorization: "Bearer client-token" },
+          }),
+        ),
+      ).toMatchObject({
+        status: 200,
+        body: { environments: [{ environmentId: "environment-1" }], maxTunnels: 3 },
       });
     }).pipe(Effect.provide(makeRelayRuntimeLayer()), Effect.scoped),
   );

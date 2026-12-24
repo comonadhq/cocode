@@ -133,7 +133,9 @@ const relay: {
   pageAtomOptions: [],
 };
 
-vi.spyOn(realRelay, "listEnvironments").mockImplementation(() => Effect.succeed([]));
+vi.spyOn(realRelay, "listEnvironments").mockImplementation(() =>
+  Effect.succeed({ environments: [] }),
+);
 vi.spyOn(environmentProjects.projectsAtom, "read").mockImplementation((get) => get(projectsAtom));
 
 vi.spyOn(sharedContextAccount.accountAtom, "read").mockImplementation((get) => {

@@ -1,8 +1,9 @@
-import type {
-  RelayClientEnvironmentRecord,
-  RelayEnvironmentLinkProofPayload,
-  RelayEnvironmentLinkRequest,
-  RelayManagedEndpoint,
+import {
+  DEFAULT_MANAGED_TUNNEL_LIMIT,
+  type RelayClientEnvironmentRecord,
+  type RelayEnvironmentLinkProofPayload,
+  type RelayEnvironmentLinkRequest,
+  type RelayManagedEndpoint,
 } from "@cocode/contracts/relay";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -16,6 +17,7 @@ import * as RelayDb from "../db.ts";
 import {
   relayEnvironmentLinks,
   relayManagedEndpointAllocations,
+  relayManagedTunnelLimits,
   relayScProjectLinks,
 } from "../persistence/schema.ts";
 import {
@@ -139,10 +141,11 @@ export class EnvironmentLinks extends Context.Service<
       ReadonlyArray<AgentAwarenessDeliveryUserRecord>,
       EnvironmentLinkUserListPersistenceError
     >;
-    readonly listForUser: (input: {
-      readonly userId: string;
-    }) => Effect.Effect<
-      ReadonlyArray<RelayClientEnvironmentRecord>,
+    readonly listForUser: (input: { readonly userId: string }) => Effect.Effect<
+      {
+        readonly environments: ReadonlyArray<RelayClientEnvironmentRecord>;
+        readonly maxTunnels: number;
+      },
       EnvironmentLinkListPersistenceError
     >;
     readonly getForUser: (input: {
@@ -364,35 +367,43 @@ const make = Effect.gen(function* () {
     listForUser: Effect.fn("relay.environment_links.list_for_user")(function* (input) {
       return yield* db
         .select({
-          environmentId: relayEnvironmentLinks.environmentId,
-          environmentLabel: relayEnvironmentLinks.environmentLabel,
-          endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
-          endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
-          endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
-          createdAt: relayEnvironmentLinks.createdAt,
+          maxTunnels: relayManagedTunnelLimits.maxTunnels,
+          link: {
+            environmentId: relayEnvironmentLinks.environmentId,
+            environmentLabel: relayEnvironmentLinks.environmentLabel,
+            endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
+            endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
+            endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
+            createdAt: relayEnvironmentLinks.createdAt,
+          },
         })
-        .from(relayEnvironmentLinks)
-        .where(
+        .from(sql`(select 1) as account`)
+        .leftJoin(relayManagedTunnelLimits, eq(relayManagedTunnelLimits.userId, input.userId))
+        .leftJoin(
+          relayEnvironmentLinks,
           and(
             eq(relayEnvironmentLinks.userId, input.userId),
             isNull(relayEnvironmentLinks.revokedAt),
           ),
         )
         .pipe(
-          Effect.map((rows) =>
-            rows.map((row) => ({
-              environmentId: row.environmentId as RelayClientEnvironmentRecord["environmentId"],
-              label:
-                row.environmentLabel.trim().length > 0 ? row.environmentLabel : row.environmentId,
-              endpoint: {
-                httpBaseUrl: row.endpointHttpBaseUrl,
-                wsBaseUrl: row.endpointWsBaseUrl,
-                providerKind:
-                  row.endpointProviderKind as RelayClientEnvironmentRecord["endpoint"]["providerKind"],
-              },
-              linkedAt: row.createdAt,
-            })),
-          ),
+          Effect.map((rows) => ({
+            maxTunnels: rows[0]?.maxTunnels ?? DEFAULT_MANAGED_TUNNEL_LIMIT,
+            environments: rows
+              .flatMap(({ link }) => link ?? [])
+              .map((row) => ({
+                environmentId: row.environmentId as RelayClientEnvironmentRecord["environmentId"],
+                label:
+                  row.environmentLabel.trim().length > 0 ? row.environmentLabel : row.environmentId,
+                endpoint: {
+                  httpBaseUrl: row.endpointHttpBaseUrl,
+                  wsBaseUrl: row.endpointWsBaseUrl,
+                  providerKind:
+                    row.endpointProviderKind as RelayClientEnvironmentRecord["endpoint"]["providerKind"],
+                },
+                linkedAt: row.createdAt,
+              })),
+          })),
           Effect.mapError(
             (cause) =>
               new EnvironmentLinkListPersistenceError({

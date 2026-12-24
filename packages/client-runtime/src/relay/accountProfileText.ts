@@ -89,6 +89,9 @@ export const PROFILE_LABELS = {
     notRegistered: msg("This device is not registered for notifications."),
     registerFailed: msg("CoCode could not register this device for notifications."),
     registerAgain: msg("Register again"),
+    remove: msg("Remove"),
+    removed: msg("Phone removed"),
+    removeFailed: msg("Could not remove this phone"),
   },
   links: { title: msg("Related settings") },
   signOut: {
@@ -370,7 +373,7 @@ export function phonesFooter(client: ProfileClient, resolve: M): ReadonlyArray<T
 }
 
 const JOIN_COMMAND = "cocode connect";
-const UNLINK_COMMAND = "cocode connect unlink";
+const JOIN_FOR_ACTIVITY_COMMAND = "cocode connect link --publish-only";
 const SHELL_SAFE_WORD = /^[\w.+@-]+$/u;
 
 export function joinCommand(email: string | null): string {
@@ -441,8 +444,30 @@ function hostSpaceText(row: RegisteredEnvironment, resolve: M): string {
   );
 }
 
+const isolated = (name: string) => `${textDirectionIsolate(name)}${name}${POP_DIRECTIONAL_ISOLATE}`;
+
+export function removePhoneText(row: PhoneRow, resolve: M): ConfirmText {
+  const name = isolated(row.name);
+  return {
+    title: resolve(msg`Remove “${{ name }}”?`),
+    body: [
+      resolve(
+        msg(
+          "It leaves this list and gets no more notifications or Live Activities from your account.",
+        ),
+      ),
+      resolve(
+        msg(
+          "A phone that is still signed in can add itself again when CoCode opens on it. For a lost phone, use Sign out other devices first, and check this list again after two hours.",
+        ),
+      ),
+    ],
+    confirm: resolve(PROFILE_LABELS.phones.remove),
+  };
+}
+
 export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmText {
-  const name = `${textDirectionIsolate(row.name)}${row.name}${POP_DIRECTIONAL_ISOLATE}`;
+  const name = isolated(row.name);
   return {
     title: resolve(msg`Deregister “${{ name }}”?`),
     body: [
@@ -453,12 +478,14 @@ export function deregisterText(row: RegisteredEnvironment, resolve: M): ConfirmT
       ),
       hostSpaceText(row, resolve),
       resolve(
-        msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: JOIN_COMMAND }} there.`,
+        msg`To add it again, turn on CoCode Connect on that computer or run ${{ command: row.link === "activity-only" ? JOIN_FOR_ACTIVITY_COMMAND : JOIN_COMMAND }} there.`,
       ),
       ...(row.link === "activity-only"
         ? [
             resolve(
-              msg`If it was linked from the command line, it adds itself again when CoCode restarts there. To stop that, run ${{ command: UNLINK_COMMAND }} on that computer.`,
+              msg(
+                "If CoCode there is older than version 0.1.34, it can add itself again when it restarts. To stop that, update CoCode on that computer.",
+              ),
             ),
           ]
         : []),

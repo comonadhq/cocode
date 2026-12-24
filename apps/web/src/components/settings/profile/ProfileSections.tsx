@@ -20,6 +20,7 @@ import {
   type ProfileClient,
   type ProfileLink,
   type RegisteredEnvironment,
+  removePhoneText,
   type SharedContextHint,
   sharedContextText,
   signOutFailedText,
@@ -30,6 +31,7 @@ import {
 import { findErrorTraceId, thrownErrorMessage } from "@cocode/client-runtime/errors";
 import type { SignOutReach, SignOutResult } from "@cocode/client-runtime/google-sign-in";
 import {
+  type AtomCommand,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
@@ -46,7 +48,10 @@ import { Fragment, type ReactNode, useState } from "react";
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { connectCliAuthRoutesEnabled } from "../../../cloud/connectCliAuth";
-import { deregisterManagedRelayEnvironmentCommand } from "../../../cloud/managedRelayState";
+import {
+  deregisterManagedRelayEnvironmentCommand,
+  removeManagedRelayPhoneCommand,
+} from "../../../cloud/managedRelayState";
 import { relayFailureReason } from "../../../cloud/relayFailureReason";
 import { isElectron } from "../../../env";
 import { useNowMinute } from "../../../hooks/useNowMinute";
@@ -335,13 +340,25 @@ function NoEnvironments({ email }: { readonly email: string | null }) {
   );
 }
 
-function useDeregister(accountId: string) {
+function useRemoval<Row, Input>({
+  command,
+  input,
+  labels,
+}: {
+  readonly command: AtomCommand<Input, unknown, unknown>;
+  readonly input: (row: Row) => Input;
+  readonly labels: { readonly removed: string; readonly failed: string };
+}) {
   const m = useMessages();
-  const run = useAtomCommand(deregisterManagedRelayEnvironmentCommand);
-  return async (row: RegisteredEnvironment) => {
-    const result = await run({ accountId, environmentId: row.environmentId });
+  const run = useAtomCommand(command);
+  const origin = useDialogOrigin();
+  const [asked, setAsked] = useState<Row | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const remove = async (row: Row) => {
+    const result = await run(input(row));
     if (result._tag === "Success") {
-      toastManager.add({ type: "success", title: m(PROFILE_LABELS.environments.deregistered) });
+      toastManager.add({ type: "success", title: m(labels.removed) });
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
@@ -350,7 +367,7 @@ function useDeregister(accountId: string) {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: m(PROFILE_LABELS.environments.deregisterFailed),
+        title: m(labels.failed),
         description:
           relayFailureReason(cause, m) ??
           thrownErrorMessage(cause, m) ??
@@ -367,6 +384,27 @@ function useDeregister(accountId: string) {
         data: { hideCopyButton: true },
       }),
     );
+  };
+  const confirm = async () => {
+    if (asked === null) return;
+    setBusy(true);
+    await remove(asked);
+    setBusy(false);
+    setAsked(null);
+  };
+
+  return {
+    asked,
+    ask: (row: Row, button: HTMLElement) => {
+      origin.remember(button);
+      setAsked(row);
+    },
+    dialog: {
+      busy,
+      returnFocus: origin.returnFocus,
+      onConfirm: () => void confirm(),
+      onCancel: () => setAsked(null),
+    },
   };
 }
 
@@ -385,21 +423,20 @@ export function EnvironmentsSection({
 }) {
   const m = useMessages();
   const nowMs = useNowMs();
-  const origin = useDialogOrigin();
-  const deregister = useDeregister(identity.userId);
-  const [asked, setAsked] = useState<RegisteredEnvironment | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { asked, ask, dialog } = useRemoval({
+    command: deregisterManagedRelayEnvironmentCommand,
+    input: ({ environmentId }: RegisteredEnvironment) => ({
+      accountId: identity.userId,
+      environmentId,
+    }),
+    labels: {
+      removed: PROFILE_LABELS.environments.deregistered,
+      failed: PROFILE_LABELS.environments.deregisterFailed,
+    },
+  });
   const { environments, deviceOffline } = view;
   const title = m(PROFILE_LABELS.environments.title);
   const checked = environments.kind === "loaded" ? checkedText(environments.rows, nowMs, m) : null;
-
-  const confirm = async () => {
-    if (asked === null) return;
-    setBusy(true);
-    await deregister(asked);
-    setBusy(false);
-    setAsked(null);
-  };
 
   return (
     <div className="space-y-2.5">
@@ -438,27 +475,27 @@ export function EnvironmentsSection({
               key={row.environmentId}
               row={row}
               disabled={deviceOffline}
-              onDeregister={(selected, button) => {
-                origin.remember(button);
-                setAsked(selected);
-              }}
+              onDeregister={ask}
             />
           )}
         </ListingRows>
       </SettingsSection>
       {checked === null ? null : <SectionFooter>{checked}</SectionFooter>}
-      <ProfileConfirmDialog
-        text={asked === null ? null : deregisterText(asked, m)}
-        busy={busy}
-        returnFocus={origin.returnFocus}
-        onConfirm={() => void confirm()}
-        onCancel={() => setAsked(null)}
-      />
+      <ProfileConfirmDialog text={asked === null ? null : deregisterText(asked, m)} {...dialog} />
     </div>
   );
 }
 
-function PhoneListRow({ row }: { readonly row: PhoneRow }) {
+function PhoneListRow({
+  row,
+  disabled,
+  onRemove,
+}: {
+  readonly row: PhoneRow;
+  readonly disabled: boolean;
+  readonly onRemove: (row: PhoneRow, button: HTMLElement) => void;
+}) {
+  const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -469,13 +506,26 @@ function PhoneListRow({ row }: { readonly row: PhoneRow }) {
       icon={<SmartphoneIcon />}
       title={row.name}
       side={
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={hasPush ? "success" : "outline"}>
-            {m(hasPush ? labels.pushOn : labels.pushOff)}
-          </Badge>
-          <Badge variant={row.liveActivities ? "success" : "outline"}>
-            {m(row.liveActivities ? labels.liveActivitiesOn : labels.liveActivitiesOff)}
-          </Badge>
+        <div className="flex items-center justify-between gap-2 sm:justify-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={hasPush ? "success" : "outline"}>
+              {m(hasPush ? labels.pushOn : labels.pushOff)}
+            </Badge>
+            <Badge variant={row.liveActivities ? "success" : "outline"}>
+              {m(row.liveActivities ? labels.liveActivitiesOn : labels.liveActivitiesOff)}
+            </Badge>
+          </div>
+          <div className="-me-2">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              aria-label={gt`Remove ${{ name: row.name }}`}
+              disabled={disabled}
+              onClick={(event) => onRemove(row, event.currentTarget)}
+            >
+              {m(labels.remove)}
+            </Button>
+          </div>
         </div>
       }
     >
@@ -488,13 +538,23 @@ function PhoneListRow({ row }: { readonly row: PhoneRow }) {
 }
 
 export function PhonesSection({
+  accountId,
   view,
   onRetry,
 }: {
+  readonly accountId: string;
   readonly view: OpenView;
   readonly onRetry: () => void;
 }) {
   const m = useMessages();
+  const { asked, ask, dialog } = useRemoval({
+    command: removeManagedRelayPhoneCommand,
+    input: ({ deviceId }: PhoneRow) => ({ accountId, deviceId }),
+    labels: {
+      removed: PROFILE_LABELS.phones.removed,
+      failed: PROFILE_LABELS.phones.removeFailed,
+    },
+  });
   const title = m(PROFILE_LABELS.phones.title);
   return (
     <div className="space-y-2.5">
@@ -510,12 +570,20 @@ export function PhonesSection({
           offline={view.deviceOffline}
           onRetry={onRetry}
         >
-          {(row) => <PhoneListRow key={row.deviceId} row={row} />}
+          {(row) => (
+            <PhoneListRow
+              key={row.deviceId}
+              row={row}
+              disabled={view.deviceOffline}
+              onRemove={ask}
+            />
+          )}
         </ListingRows>
       </SettingsSection>
       <SectionFooter>
         <LinkedText parts={phonesFooter(profileClient(), m)} />
       </SectionFooter>
+      <ProfileConfirmDialog text={asked === null ? null : removePhoneText(asked, m)} {...dialog} />
     </div>
   );
 }

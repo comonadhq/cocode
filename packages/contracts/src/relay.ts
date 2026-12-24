@@ -785,6 +785,8 @@ export type RelayClientEnvironmentRecord = typeof RelayClientEnvironmentRecord.T
 
 export const RelayListEnvironmentsResponse = Schema.Struct({
   environments: Schema.Array(RelayClientEnvironmentRecord),
+  /** The managed tunnel limit of this account. Older relays omit it. */
+  maxTunnels: Schema.optionalKey(Schema.Int),
 });
 export type RelayListEnvironmentsResponse = typeof RelayListEnvironmentsResponse.Type;
 
@@ -1180,6 +1182,12 @@ const RelayClientGroup = HttpApiGroup.make("client")
       success: RelayListDevicesResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "List registered mobile devices"),
+    HttpApiEndpoint.delete("removeDevice", "/v1/client/devices/:deviceId", {
+      headers: RelayBearerRequestHeaders,
+      params: RelayDeviceUnregistrationParams,
+      success: RelayOkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Unregister another mobile device of this account"),
     HttpApiEndpoint.post("linkEnvironment", "/v1/client/environment-links", {
       headers: RelayBearerRequestHeaders,
       payload: RelayEnvironmentLinkRequest,

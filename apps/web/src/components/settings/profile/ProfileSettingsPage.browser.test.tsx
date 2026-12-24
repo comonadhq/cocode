@@ -39,6 +39,7 @@ const READ_ENVIRONMENTS = "GET /v1/environments";
 const READ_PHONES = "GET /v2/client/devices";
 const READ_MACHINES = "GET /v1/client/host-requests";
 const REJECT_MACHINE = "POST /v1/client/host-requests/hr_1234567890abcdef/reject";
+const REMOVE_PHONE = "DELETE /v1/client/devices/phone-1";
 
 let accountSeq = 0;
 
@@ -132,6 +133,7 @@ function setup(relay: {
   readonly machines?: ReadonlyArray<RelayHostRequest>;
   readonly refused?: boolean;
   readonly failing?: ReadonlySet<string>;
+  readonly network?: "online" | "offline";
 }) {
   const stack = new DisposableStack();
   const accountId = `account-${++accountSeq}`;
@@ -171,6 +173,7 @@ function setup(relay: {
 
   const linked = new Map(relay.environments.map((record) => [record.environmentId, record]));
   let machines = relay.machines ?? [];
+  let phones = relay.phones ?? [];
   const requests: Array<string> = [];
   const answer = (request: string): Response => {
     if (relay.refused) return Response.json(refusal, { status: 401 });
@@ -179,7 +182,10 @@ function setup(relay: {
       case READ_ENVIRONMENTS:
         return Response.json({ environments: [...linked.values()] });
       case READ_PHONES:
-        return Response.json({ devices: relay.phones ?? [] });
+        return Response.json({ devices: phones });
+      case REMOVE_PHONE:
+        phones = phones.filter(({ deviceId }) => deviceId !== phone.deviceId);
+        return Response.json({ ok: true });
       case READ_MACHINES:
         return Response.json({ requests: machines });
       case REJECT_MACHINE:
@@ -211,7 +217,11 @@ function setup(relay: {
         AsyncResult.success({ isReady: true, entries: new Map() }),
         skip,
       ),
-      Atom.initialValue(environmentCatalog.networkStatusAtom, AsyncResult.success("online"), skip),
+      Atom.initialValue(
+        environmentCatalog.networkStatusAtom,
+        AsyncResult.success(relay.network ?? "online"),
+        skip,
+      ),
     ],
   });
   stack.defer(() => registry.dispose());
@@ -473,6 +483,47 @@ it("removes a deregistered environment and keeps focus in its section", async ()
   expect(notify.mock.calls.map(([toast]) => [toast.type, toast.title])).toEqual([
     ["success", "Environment deregistered"],
   ]);
+});
+
+it("removes a lost phone after it says that a signed-in phone can come back", async () => {
+  using profile = setup({
+    environments: [],
+    phones: [phone, { ...phone, deviceId: "phone-2", label: "Work iPhone" }],
+  });
+  await using screen = await profile.open();
+  using notify = vi.spyOn(toastManager, "add").mockReturnValue("test");
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove iPhone", exact: true }));
+  const dialog = page.getByRole("alertdialog");
+  await expect
+    .element(dialog.getByText(/^A phone that is still signed in can add itself again/))
+    .toBeVisible();
+  expect(profile.requests).not.toContain(REMOVE_PHONE);
+  await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
+
+  await expect
+    .element(screen.getByRole("heading", { name: "iPhone", exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Remove Work iPhone" })).toHaveFocus();
+  expect(profile.requests).toContain(REMOVE_PHONE);
+  expect(notify.mock.calls.map(([toast]) => [toast.type, toast.title])).toEqual([
+    ["success", "Phone removed"],
+  ]);
+});
+
+it("turns off each change to the account lists while the device is offline", async () => {
+  using profile = setup({
+    environments: [environment("Studio Mac")],
+    phones: [phone],
+    network: "offline",
+  });
+  await using screen = await profile.open();
+
+  await expect.element(screen.getByText(/^You are offline/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Deregister Studio Mac" }))
+    .toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Remove iPhone" })).toBeDisabled();
 });
 
 it("wraps 12 long names on a phone without a sideways scroll", async () => {
