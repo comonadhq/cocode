@@ -3,7 +3,7 @@ import QuickLook
 import UIKit
 import UniformTypeIdentifiers
 
-private final class FilePreviewItem: NSObject, QLPreviewItem {
+final class FilePreviewItem: NSObject, QLPreviewItem {
   var previewItemURL: URL?
   var previewItemTitle: String?
 }

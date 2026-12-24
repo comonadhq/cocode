@@ -2,6 +2,20 @@ import ImageIO
 import Photos
 import UIKit
 
+struct CoCodeImageViewerActionLabels {
+  var addToChat: String?
+  var delete: String?
+  var markUp: String?
+  var openThread: String?
+}
+
+enum CoCodeImageViewerAction {
+  case addToChat
+  case delete
+  case openThread
+  case markedUp(CoCodeMarkedImage)
+}
+
 /// Full-screen image gallery modelled on Messages. It opens at once from the tapped thumbnail's
 /// own pixels and sharpens when the original arrives, so a slow or failed load never holds it back.
 final class CoCodeNativeImageViewer: NSObject {
@@ -10,6 +24,8 @@ final class CoCodeNativeImageViewer: NSObject {
   private let onFinish: () -> Void
   private weak var sources: CoCodePresentationSources?
   private let sourceIdentifiers: [String]
+  private let actions: CoCodeImageViewerActionLabels?
+  private let onAction: (Int, CoCodeImageViewerAction) -> Void
   private var titles: [String] = []
   private var urls: [URL?] = []
   /// The original bytes on disk, kept for sharing.
@@ -21,15 +37,20 @@ final class CoCodeNativeImageViewer: NSObject {
   private var decodeQueue: Task<Void, Never>?
   /// Pages showing their decoded original; only the current page and its neighbours keep one.
   private var decoded: Set<Int> = []
-  private var currentIndex = 0
+  private var awaitingRetry: Set<Int> = []
+  private var supportsMarkup: Set<Int> = []
+  private var markup: CoCodeNativeImageMarkup?
   private var controller: CoCodeImageViewerController?
   private var finished = false
 
   init(identifier: String, sources: CoCodePresentationSources, sourceIdentifiers: [String],
+       actions: CoCodeImageViewerActionLabels?, onAction: @escaping (Int, CoCodeImageViewerAction) -> Void,
        onFinish: @escaping () -> Void, completion: @escaping (Error?) -> Void) {
     self.identifier = identifier
     self.sources = sources
     self.sourceIdentifiers = sourceIdentifiers
+    self.actions = actions
+    self.onAction = onAction
     self.onFinish = onFinish
     self.completion = completion
     super.init()
@@ -39,13 +60,15 @@ final class CoCodeNativeImageViewer: NSObject {
     self.urls = urls
     self.titles = titles
     files = Array(repeating: nil, count: urls.count)
-    currentIndex = selectedIndex
-    let viewer = CoCodeImageViewerController(titles: titles, selectedIndex: selectedIndex)
+    let viewer = CoCodeImageViewerController(titles: titles, selectedIndex: selectedIndex, actions: actions)
     viewer.sourceView = { [weak self] index in self?.sourceView(index) }
     viewer.fileForPage = { [weak self] index in self?.file(at: index) }
-    viewer.onRetry = { [weak self] index in self?.load(index, retry: true) }
+    viewer.onRetry = { [weak self] index in self?.retry(index) }
     viewer.onDismissed = { [weak self] in self?.finish() }
-    viewer.onPageChange = { [weak self] index in self?.show(page: index) }
+    viewer.onPageChange = { [weak self] in self?.loadNearPages() }
+    viewer.supportsMarkup = { [weak self] index in self?.supportsMarkup.contains(index) == true }
+    viewer.onMarkUp = { [weak self] index in self?.markUp(index) }
+    viewer.onAction = onAction
     controller = viewer
     viewer.loadViewIfNeeded()
     placeholders = urls.indices.map { sourceView($0).flatMap(Self.thumbnail(of:)) }
@@ -53,22 +76,36 @@ final class CoCodeNativeImageViewer: NSObject {
       if let placeholder { viewer.setImage(placeholder, at: index, full: false) }
     }
     presenter.present(CoCodeImageViewerNavigation(viewer: viewer), animated: false) { viewer.animateIn() }
-    for index in urls.indices { load(index, retry: false) }
+    loadNearPages()
   }
 
   /// Delivers a URL that was still resolving when the gallery opened, or nil when it never will.
   func update(index: Int, url: URL?) {
     guard !finished, urls.indices.contains(index), urls[index] == nil else { return }
     guard let url else {
-      controller?.setFailed(at: index, retryable: false)
+      fail(index, retryable: false)
       return
     }
     urls[index] = url
-    load(index, retry: false)
+    load(index)
+  }
+
+  func remove(index: Int) {
+    guard !finished, let controller, controller.order.indices.contains(index) else { return }
+    guard controller.order.indices.count > 1 else {
+      controller.close(fades: true)
+      return
+    }
+    loads[index]?.cancel()
+    decodes[index]?.cancel()
+    removeFile(at: index)
+    controller.remove(at: index)
+    loadNearPages()
   }
 
   func dismiss() {
     guard !finished else { return }
+    markup?.cancel()
     guard let controller else { finish(); return }
     controller.close()
   }
@@ -80,6 +117,18 @@ final class CoCodeNativeImageViewer: NSObject {
     finish()
   }
 
+  private func markUp(_ index: Int) {
+    guard !finished, markup == nil, let file = file(at: index), let controller,
+      controller.presentedViewController == nil
+    else { return }
+    let markup = CoCodeNativeImageMarkup(file: file, title: titles[index]) { [weak self] copy in
+      self?.markup = nil
+      if let copy { self?.onAction(index, .markedUp(copy)) }
+    }
+    self.markup = markup
+    markup.present(from: controller)
+  }
+
   private func file(at index: Int) -> URL? {
     files.indices.contains(index) ? files[index] : nil
   }
@@ -89,43 +138,66 @@ final class CoCodeNativeImageViewer: NSObject {
     return sources?.view(for: sourceIdentifiers[index])
   }
 
-  private func load(_ index: Int, retry: Bool) {
-    guard !finished, urls.indices.contains(index), let url = urls[index], loads[index] == nil else { return }
-    if retry { controller?.setLoading(at: index) }
+  private func isNearCurrent(_ index: Int) -> Bool { controller?.order.near.contains(index) == true }
+
+  private func loadNearPages() {
+    guard !finished, let controller else { return }
+    for (index, task) in loads where !isNearCurrent(index) { task.cancel() }
+    // Queued decodes for pages paged past are skipped before they start.
+    for (index, task) in decodes where !isNearCurrent(index) { task.cancel() }
+    for index in controller.order.indices where !isNearCurrent(index) {
+      decoded.remove(index)
+      controller.release(at: index, placeholder: placeholders[index])
+    }
+    for index in controller.order.near {
+      load(index)
+      decode(index)
+    }
+  }
+
+  private func retry(_ index: Int) {
+    awaitingRetry.remove(index)
+    removeFile(at: index)
+    load(index)
+  }
+
+  private func fail(_ index: Int, retryable: Bool) {
+    awaitingRetry.insert(index)
+    controller?.setFailed(at: index, retryable: retryable)
+  }
+
+  private func removeFile(at index: Int) {
+    if let file = file(at: index) { Self.remove(file) }
+    files[index] = nil
+  }
+
+  private func load(_ index: Int) {
+    guard !finished, isNearCurrent(index), !awaitingRetry.contains(index) else { return }
+    controller?.setLoading(at: index)
+    guard files[index] == nil, loads[index] == nil, let url = urls[index] else { return }
     let title = titles[index]
     loads[index] = Task { @MainActor [self] in
-      defer { loads[index] = nil }
+      defer {
+        loads[index] = nil
+        if Task.isCancelled { load(index) }
+      }
       do {
-        let file = try await CoCodeNativeFilePresentation.prepareFile(url: url, title: title)
+        let (file, canMarkUp) = try await Self.prepareOriginal(url: url, title: title)
         guard !finished, !Task.isCancelled else { Self.remove(file); return }
-        if let previous = files[index] { Self.remove(previous) }
         files[index] = file
-        decoded.remove(index)
-        if isNearCurrent(index) { decode(index) }
+        if canMarkUp { supportsMarkup.insert(index) }
+        decode(index)
       } catch {
         guard !finished, !Task.isCancelled else { return }
-        controller?.setFailed(at: index, retryable: true)
+        fail(index, retryable: true)
       }
     }
   }
 
-  /// Every original downloads up front, but a decoded one costs far more memory than its file,
-  /// so only pages next to the current one decode, and pages further away fall back to their thumbnail.
-  private func show(page index: Int) {
-    currentIndex = index
-    for other in decoded where !isNearCurrent(other) {
-      decoded.remove(other)
-      controller?.release(at: other, placeholder: placeholders[other])
-    }
-    // Queued decodes for pages paged past are skipped before they start.
-    for (other, task) in decodes where !isNearCurrent(other) { task.cancel() }
-    for near in files.indices where isNearCurrent(near) { decode(near) }
-  }
-
-  private func isNearCurrent(_ index: Int) -> Bool { abs(index - currentIndex) <= 1 }
-
   private func decode(_ index: Int) {
-    guard !finished, let file = file(at: index), !decoded.contains(index), decodes[index] == nil else { return }
+    guard !finished, isNearCurrent(index), let file = file(at: index), !decoded.contains(index),
+      decodes[index] == nil
+    else { return }
     let source = sourceView(index)
     let previous = decodeQueue
     let task = Task { @MainActor [self] in
@@ -153,11 +225,12 @@ final class CoCodeNativeImageViewer: NSObject {
       } else {
         // A corrupt download or an SVG whose thumbnail is scrolled away; retrying downloads it again.
         // A file that is not an image must not reach Share.
-        if !isSVG {
-          Self.remove(file)
-          files[index] = nil
+        if isSVG {
+          controller?.setFailed(at: index, retryable: true)
+        } else {
+          removeFile(at: index)
+          fail(index, retryable: true)
         }
-        controller?.setFailed(at: index, retryable: true)
       }
     }
     decodes[index] = task
@@ -167,6 +240,8 @@ final class CoCodeNativeImageViewer: NSObject {
   private func finish() {
     guard !finished else { return }
     finished = true
+    markup?.cancel()
+    markup = nil
     for task in loads.values { task.cancel() }
     loads.removeAll()
     for task in decodes.values { task.cancel() }
@@ -178,6 +253,11 @@ final class CoCodeNativeImageViewer: NSObject {
     DispatchQueue.main.async { [completion] in completion(nil) }
     // After queueing the completion, so a new presentation JS starts on seeing this lands behind it.
     onFinish()
+  }
+
+  nonisolated private static func prepareOriginal(url: URL, title: String) async throws -> (URL, Bool) {
+    let file = try await CoCodeNativeFilePresentation.prepareFile(url: url, title: title)
+    return (file, CoCodeNativeImageMarkup.supports(file))
   }
 
   private static func remove(_ file: URL) {
@@ -347,14 +427,14 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     setNeedsLayout()
   }
 
-  /// Gives back a far-away page's decoded original, keeping the thumbnail until it returns.
+  /// Gives back a far-away page's decoded original and its spinner, keeping the thumbnail until it returns.
   func release(to placeholder: UIImage?) {
+    stopSpinner()
     guard isFull else { return }
     isFull = false
     imageView.image = placeholder
     laidOutSize = .zero
     setNeedsLayout()
-    setLoading()
   }
 
   func setLoading() {
@@ -375,10 +455,14 @@ private final class CoCodeImageViewerPage: UIView, UIScrollViewDelegate {
     imageView.alpha = imageView.image == nil ? 1 : 0.35
   }
 
-  private func stopLoading() {
+  private func stopSpinner() {
     spinnerDelay?.cancel()
     spinnerDelay = nil
     spinner.stopAnimating()
+  }
+
+  private func stopLoading() {
+    stopSpinner()
     imageView.alpha = 1
   }
 
@@ -475,11 +559,16 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   var sourceView: (Int) -> UIView? = { _ in nil }
   var fileForPage: (Int) -> URL? = { _ in nil }
   var onRetry: (Int) -> Void = { _ in }
-  var onPageChange: (Int) -> Void = { _ in }
+  var onPageChange: () -> Void = {}
+  var supportsMarkup: (Int) -> Bool = { _ in false }
+  var onMarkUp: (Int) -> Void = { _ in }
+  var onAction: (Int, CoCodeImageViewerAction) -> Void = { _, _ in }
   var onDismissed: () -> Void = {}
 
   private let titles: [String]
-  private var currentIndex: Int
+  private let actions: CoCodeImageViewerActionLabels?
+  private(set) var order: CoCodeImageGalleryOrder
+  private var currentIndex: Int { order.current }
   private let backdrop = UIView()
   private let pager = UIScrollView()
   private var pages: [CoCodeImageViewerPage] = []
@@ -497,15 +586,27 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   private var laidOutSize = CGSize.zero
   private var isLayingOut = false
   private lazy var saveItem = UIBarButtonItem(
-    title: "Save to Photos", image: UIImage(systemName: "square.and.arrow.down"),
+    title: "Save to Photos", image: UIImage(systemName: Self.saveSymbol),
     primaryAction: UIAction { [weak self] _ in self?.save() })
   private lazy var shareItem = UIBarButtonItem(
     systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.share() })
+  private lazy var markUpItem = actions?.markUp.map { title in
+    UIBarButtonItem(title: title, image: UIImage(systemName: "pencil"), primaryAction: UIAction { [weak self] _ in
+      guard let self else { return }
+      self.onMarkUp(self.currentIndex)
+    })
+  }
+  private lazy var menuItem = actions.map { _ in
+    UIBarButtonItem(image: UIImage(systemName: Self.menuSymbol), menu: nil)
+  }
+  private static let menuSymbol = "ellipsis"
+  private static let saveSymbol = "square.and.arrow.down"
   private static let pageGap: CGFloat = 20
 
-  init(titles: [String], selectedIndex: Int) {
+  init(titles: [String], selectedIndex: Int, actions: CoCodeImageViewerActionLabels?) {
     self.titles = titles
-    currentIndex = selectedIndex
+    self.actions = actions
+    order = CoCodeImageGalleryOrder(count: titles.count, selectedIndex: selectedIndex)
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -536,7 +637,6 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
       page.imageView.accessibilityLabel = titles[index]
       page.onRetry = { [weak self] in self?.onRetry(index) }
       page.scroll.panGestureRecognizer.require(toFail: dismissPan)
-      page.setLoading()
       pages.append(page)
       pager.addSubview(page)
     }
@@ -572,9 +672,39 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
       titles.alignment = .center
       navigationItem.titleView = titles
     }
-    toolbarItems = [.flexibleSpace(), saveItem, shareItem]
+    navigationItem.rightBarButtonItem = menuItem
+    toolbarItems = actions.map(makeActionItems) ?? [.flexibleSpace(), saveItem, shareItem]
     setContentScrollView(pager, for: .top)
     setContentScrollView(pager, for: .bottom)
+  }
+
+  private func makeActionItems(_ actions: CoCodeImageViewerActionLabels) -> [UIBarButtonItem] {
+    let addToChat = actions.addToChat.map { title in
+      let item = UIBarButtonItem(title: title, primaryAction: action(.addToChat))
+      if #available(iOS 26.0, *) { item.style = .prominent } else { item.style = .done }
+      item.tintColor = .systemBlue
+      return item
+    }
+    let delete = actions.delete.map { title in
+      UIBarButtonItem(title: title, image: UIImage(systemName: "trash"), primaryAction: action(.delete))
+    }
+    return [markUpItem, shareItem, .flexibleSpace(), addToChat, .flexibleSpace(), delete].compactMap { $0 }
+  }
+
+  private func makeMenu(ready: Bool) -> UIMenu {
+    let save = UIAction(title: "Save to Photos", image: UIImage(systemName: Self.saveSymbol),
+                        attributes: ready ? [] : .disabled) { [weak self] _ in self?.save() }
+    let openThread = actions?.openThread.map { title in
+      action(.openThread, title: title, image: UIImage(systemName: "bubble.left.and.text.bubble.right"))
+    }
+    return UIMenu(children: [save, openThread].compactMap { $0 })
+  }
+
+  private func action(_ action: CoCodeImageViewerAction, title: String = "", image: UIImage? = nil) -> UIAction {
+    UIAction(title: title, image: image) { [weak self] _ in
+      guard let self else { return }
+      self.onAction(self.currentIndex, action)
+    }
   }
 
   /// Shows or hides the bars through UIKit, which also moves them out of an iPhone Duo's side bar.
@@ -586,7 +716,8 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   private func updateTitle() {
     updateActions()
     let title = titles[safe: currentIndex]
-    let counter = titles.count > 1 ? "\(currentIndex + 1) of \(titles.count)" : nil
+    let count = order.indices.count
+    let counter = count > 1 ? "\(order.position + 1) of \(count)" : nil
     navigationItem.title = title
     if #available(iOS 26.0, *) { navigationItem.subtitle = counter }
     titleLabel.text = title
@@ -599,19 +730,23 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     backdrop.frame = view.bounds
     guard view.bounds.size != laidOutSize else { return }
     laidOutSize = view.bounds.size
+    layOutPages()
+  }
+
+  private func layOutPages() {
     // Resizing the pager scrolls it; that must not move the reader to another page.
     isLayingOut = true
     defer { isLayingOut = false }
     // Pages sit a gap apart, like Photos, so the pager is a gap wider than the screen.
     let pageWidth = view.bounds.width + Self.pageGap
     pager.frame = CGRect(x: -Self.pageGap / 2, y: 0, width: pageWidth, height: view.bounds.height)
-    for (index, page) in pages.enumerated() {
-      page.transform = .identity
-      page.frame = CGRect(x: CGFloat(index) * pageWidth + Self.pageGap / 2, y: 0,
-                          width: view.bounds.width, height: view.bounds.height)
+    for (position, index) in order.indices.enumerated() {
+      pages[index].transform = .identity
+      pages[index].frame = CGRect(x: CGFloat(position) * pageWidth + Self.pageGap / 2, y: 0,
+                                  width: view.bounds.width, height: view.bounds.height)
     }
-    pager.contentSize = CGSize(width: pageWidth * CGFloat(pages.count), height: view.bounds.height)
-    pager.contentOffset = CGPoint(x: CGFloat(currentIndex) * pageWidth, y: 0)
+    pager.contentSize = CGSize(width: pageWidth * CGFloat(order.indices.count), height: view.bounds.height)
+    pager.contentOffset = CGPoint(x: CGFloat(order.position) * pageWidth, y: 0)
   }
 
   func setImage(_ image: UIImage, at index: Int, full: Bool) {
@@ -622,10 +757,18 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
 
   func setLoading(at index: Int) { pages[safe: index]?.setLoading() }
 
-  func release(at index: Int, placeholder: UIImage?) {
-    pages[safe: index]?.release(to: placeholder)
-    updateActions()
+  func remove(at index: Int) {
+    let wasOpen = index == currentIndex
+    order.remove(index)
+    UIView.transition(with: pager, duration: 0.25, options: .transitionCrossDissolve) {
+      self.pages[index].removeFromSuperview()
+      self.layOutPages()
+    }
+    updateTitle()
+    if wasOpen { UIAccessibility.post(notification: .screenChanged, argument: pages[currentIndex].imageView) }
   }
+
+  func release(at index: Int, placeholder: UIImage?) { pages[safe: index]?.release(to: placeholder) }
 
   func setFailed(at index: Int, retryable: Bool) {
     pages[safe: index]?.setFailed(retryable: retryable)
@@ -637,6 +780,8 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     let ready = pages[safe: currentIndex]?.isFull == true
     saveItem.isEnabled = ready
     shareItem.isEnabled = ready
+    markUpItem?.isHidden = !(ready && supportsMarkup(currentIndex))
+    menuItem?.menu = makeMenu(ready: ready)
   }
 
   // MARK: Transitions
@@ -720,7 +865,7 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   }
 
   /// Closes back into the current page's thumbnail, or away in the drag's direction when it is gone.
-  func close(velocity: CGPoint = .zero) {
+  func close(velocity: CGPoint = .zero, fades: Bool = false) {
     closeRequested = true
     guard !transitioning, !closing else { return }
     closing = true
@@ -728,7 +873,7 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
     setNeedsStatusBarAppearanceUpdate()
     setBarsVisible(false)
     let page = pages[currentIndex]
-    guard let image = page.image else {
+    guard !fades, let image = page.image else {
       UIView.animate(withDuration: 0.2, animations: { self.view.alpha = 0 }, completion: { _ in self.finishClose() })
       return
     }
@@ -834,17 +979,17 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard scrollView === pager, !transitioning, !isLayingOut, pager.bounds.width > 0 else { return }
-    let index = Int((pager.contentOffset.x / pager.bounds.width).rounded())
-    guard pages.indices.contains(index), index != currentIndex else { return }
+    let position = Int((pager.contentOffset.x / pager.bounds.width).rounded())
+    guard order.indices.indices.contains(position), position != order.position else { return }
     pages[currentIndex].resetZoom(animated: false)
-    currentIndex = index
+    order.move(to: position)
     updateTitle()
-    onPageChange(index)
+    onPageChange()
   }
 
-  private func scroll(to index: Int) {
-    guard pages.indices.contains(index), !transitioning else { return }
-    pager.setContentOffset(CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0), animated: !reduceMotion)
+  private func scroll(to position: Int) {
+    guard order.indices.indices.contains(position), !transitioning else { return }
+    pager.setContentOffset(CGPoint(x: CGFloat(position) * pager.bounds.width, y: 0), animated: !reduceMotion)
   }
 
   // MARK: Share, keyboard and accessibility
@@ -895,10 +1040,9 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   private func confirmSaved() {
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
-    saveItem.image = UIImage(systemName: "checkmark")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-      self?.saveItem.image = UIImage(systemName: "square.and.arrow.down")
-    }
+    let (item, symbol) = menuItem.map { ($0, Self.menuSymbol) } ?? (saveItem, Self.saveSymbol)
+    item.image = UIImage(systemName: "checkmark")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { item.image = UIImage(systemName: symbol) }
   }
 
   private func showSaveError(_ message: String) {
@@ -932,8 +1076,8 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
   }
 
   @objc private func handleEscape() { close() }
-  @objc private func handlePrevious() { scroll(to: currentIndex - 1) }
-  @objc private func handleNext() { scroll(to: currentIndex + 1) }
+  @objc private func handlePrevious() { scroll(to: order.position - 1) }
+  @objc private func handleNext() { scroll(to: order.position + 1) }
 
   override func accessibilityPerformEscape() -> Bool {
     close()
@@ -942,8 +1086,8 @@ final class CoCodeImageViewerController: UIViewController, UIScrollViewDelegate,
 
   override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
     switch direction {
-    case .left: scroll(to: currentIndex + 1)
-    case .right: scroll(to: currentIndex - 1)
+    case .left: scroll(to: order.position + 1)
+    case .right: scroll(to: order.position - 1)
     default: return false
     }
     UIAccessibility.post(notification: .pageScrolled, argument: counterLabel.text)

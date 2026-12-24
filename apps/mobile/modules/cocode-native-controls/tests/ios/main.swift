@@ -1,0 +1,285 @@
+import QuickLook
+import UniformTypeIdentifiers
+
+func check<Value: Equatable>(_ actual: Value, _ expected: Value, _ message: String) {
+  guard actual != expected else { return }
+  FileHandle.standardError.write(Data("\(message): got \(actual), expected \(expected)\n".utf8))
+  exit(1)
+}
+
+final class OriginalServer: URLProtocol {
+  static let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+  }
+  private static let lock = NSLock()
+  private static var asked: [Int] = []
+
+  static func takeAsked() -> [Int] {
+    lock.withLock {
+      defer { asked = [] }
+      return asked.sorted()
+    }
+  }
+
+  override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "originals.test" }
+  override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    guard let url = request.url, let page = Int(url.lastPathComponent),
+      let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+    else { return }
+    Self.lock.withLock { Self.asked.append(page) }
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Self.picture)
+    client?.urlProtocolDidFinishLoading(self)
+  }
+  override func stopLoading() {}
+}
+
+final class ViewerProbe {
+  let sources = CoCodePresentationSources()
+  var actions: [String] = []
+  var closed = false
+  private(set) lazy var viewer = CoCodeNativeImageViewer(
+    identifier: "test", sources: sources, sourceIdentifiers: Array(repeating: "", count: pictures),
+    actions: labels, onAction: { [weak self] index, action in self?.actions.append("\(action) \(index)") },
+    onFinish: { [weak self] in self?.closed = true }, completion: { _ in })
+  private let pictures: Int
+  private let labels: CoCodeImageViewerActionLabels?
+
+  init(pictures: Int, at selected: Int, actions: CoCodeImageViewerActionLabels? = nil) {
+    self.pictures = pictures
+    labels = actions
+    viewer.present(
+      urls: (0..<pictures).map { URL(string: "https://originals.test/\($0)") },
+      titles: (0..<pictures).map { "Picture \($0)" }, selectedIndex: selected, from: UIViewController())
+  }
+}
+
+extension CoCodeNativeImageViewer {
+  var screen: CoCodeImageViewerController {
+    guard let controller else { fatalError("The viewer is closed") }
+    return controller
+  }
+
+  var downloadedPages: [Int] { files.indices.filter { files[$0] != nil } }
+
+  func settle() async {
+    while let task = loads.values.first ?? decodes.values.first { await task.value }
+  }
+
+  func turn(to position: Int) { screen.turn(to: position) }
+}
+
+extension CoCodeImageViewerController {
+  var isClosing: Bool { closing }
+  var heading: [String?] { [titleLabel.text, counterLabel.text] }
+  var toolbarTitles: [String] { (toolbarItems ?? []).filter { !$0.isHidden }.compactMap(\.title) }
+  var menuTitles: [String] { (navigationItem.rightBarButtonItem?.menu?.children ?? []).map(\.title) }
+
+  func press(_ title: String) {
+    let buttons = (toolbarItems ?? []).filter { $0.title == title }.compactMap(\.primaryAction)
+    let entries = (navigationItem.rightBarButtonItem?.menu?.children ?? []).compactMap { $0 as? UIAction }
+    (buttons + entries.filter { $0.title == title }).first?.performWithSender(nil, target: nil)
+  }
+
+  func turn(to position: Int) {
+    transitioning = false
+    view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+    view.layoutIfNeeded()
+    pager.contentOffset = CGPoint(x: CGFloat(position) * pager.bounds.width, y: 0)
+  }
+}
+
+let allActions = CoCodeImageViewerActionLabels(
+  addToChat: "Add to chat", delete: "Delete", markUp: "Draw", openThread: "Open thread")
+
+func pictureFile(_ name: String, type: UTType, frames: Int = 1, color: UIColor = .red) -> URL {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let file = directory.appendingPathComponent(name)
+  do {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  } catch {
+    fatalError("\(error)")
+  }
+  let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { context in
+    color.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+  }
+  guard let bitmap = image.cgImage,
+    let destination = CGImageDestinationCreateWithURL(file as CFURL, type.identifier as CFString, frames, nil)
+  else { fatalError("No encoder for \(type)") }
+  for _ in 0..<frames { CGImageDestinationAddImage(destination, bitmap, nil) }
+  guard CGImageDestinationFinalize(destination) else { fatalError("Could not write \(name)") }
+  return file
+}
+
+func file(_ name: String, holding data: Data) -> URL {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(name)")
+  guard FileManager.default.createFile(atPath: file.path, contents: data) else { fatalError("Could not write \(name)") }
+  return file
+}
+
+@MainActor
+func opensOnlyNearOriginals() async {
+  let probe = ViewerProbe(pictures: 60, at: 30)
+  await probe.viewer.settle()
+  check(OriginalServer.takeAsked(), [29, 30, 31], "60 pictures ask for the open page and its two neighbours")
+
+  probe.viewer.turn(to: 31)
+  await probe.viewer.settle()
+  check(OriginalServer.takeAsked(), [32], "the next page asks for one more original")
+
+  probe.viewer.turn(to: 30)
+  await probe.viewer.settle()
+  check(OriginalServer.takeAsked(), [], "the way back asks for nothing")
+
+  probe.viewer.turn(to: 10)
+  probe.viewer.turn(to: 30)
+  probe.viewer.turn(to: 10)
+  await probe.viewer.settle()
+  check(probe.viewer.downloadedPages, [9, 10, 11, 29, 30, 31, 32],
+        "a page that was left and reached again during its download still loads")
+  _ = OriginalServer.takeAsked()
+}
+
+@MainActor
+func keepsItsPlaceAfterDelete() async {
+  let probe = ViewerProbe(pictures: 3, at: 1)
+  await probe.viewer.settle()
+  check(probe.viewer.screen.heading, ["Picture 1", "2 of 3"], "the second picture opens")
+
+  probe.viewer.remove(index: 1)
+  check(probe.viewer.screen.heading, ["Picture 2", "2 of 2"], "a delete of page 2 of 3 shows page 3")
+  probe.viewer.remove(index: 1)
+  check(probe.viewer.screen.heading, ["Picture 2", "2 of 2"], "a second delete of one picture changes nothing")
+  probe.viewer.remove(index: 0)
+  check(probe.viewer.screen.heading, ["Picture 2", nil], "one picture shows no count")
+  check(probe.closed, false, "the viewer stays while a picture is left")
+
+  let earlier = ViewerProbe(pictures: 3, at: 1)
+  earlier.viewer.remove(index: 0)
+  check(earlier.viewer.screen.heading, ["Picture 1", "1 of 2"], "a delete of an earlier page keeps the open picture")
+
+  let atEnd = ViewerProbe(pictures: 3, at: 2)
+  atEnd.viewer.remove(index: 2)
+  check(atEnd.viewer.screen.heading, ["Picture 1", "2 of 2"], "a delete of the last page shows the one before it")
+
+  let far = ViewerProbe(pictures: 6, at: 1)
+  await far.viewer.settle()
+  _ = OriginalServer.takeAsked()
+  far.viewer.remove(index: 2)
+  await far.viewer.settle()
+  check(OriginalServer.takeAsked(), [3], "a delete asks only for the new neighbour")
+
+  let last = ViewerProbe(pictures: 1, at: 0)
+  last.viewer.turn(to: 0)
+  last.viewer.remove(index: 0)
+  check(last.viewer.screen.isClosing, true, "the viewer closes when the last picture goes")
+}
+
+@MainActor
+func offersOnlyTheGivenActions() async {
+  let plain = ViewerProbe(pictures: 1, at: 0)
+  await plain.viewer.settle()
+  check(plain.viewer.screen.toolbarTitles, ["Save to Photos"], "a caller with no actions sees the toolbar of today")
+  check(plain.viewer.screen.navigationItem.rightBarButtonItem == nil, true, "a caller with no actions sees no menu")
+
+  let all = ViewerProbe(pictures: 1, at: 0, actions: allActions)
+  check(all.viewer.screen.toolbarTitles, ["Add to chat", "Delete"], "the pencil waits for the original")
+  await all.viewer.settle()
+  check(all.viewer.screen.toolbarTitles, ["Draw", "Add to chat", "Delete"], "each action has its label")
+  check(all.viewer.screen.menuTitles, ["Save to Photos", "Open thread"], "the menu holds the other actions")
+
+  let three = ViewerProbe(pictures: 3, at: 0, actions: allActions)
+  three.viewer.turn(to: 2)
+  for title in ["Add to chat", "Delete", "Open thread"] { three.viewer.screen.press(title) }
+  three.viewer.remove(index: 2)
+  three.viewer.screen.press("Add to chat")
+  check(three.actions, ["addToChat 2", "delete 2", "openThread 2", "addToChat 1"], "each action names its picture")
+
+  var timeline = CoCodeImageViewerActionLabels()
+  timeline.addToChat = "Add to chat"
+  let two = ViewerProbe(pictures: 1, at: 0, actions: timeline)
+  await two.viewer.settle()
+  check(two.viewer.screen.toolbarTitles, ["Add to chat"], "an action with no label is not offered")
+  check(two.viewer.screen.menuTitles, ["Save to Photos"], "the menu keeps Save to Photos")
+}
+
+func marksUpOnlyProvenTypes() {
+  guard let stillWebP = Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
+  else { fatalError("The WebP is damaged") }
+  let svg = Data("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>".utf8)
+  let cases: KeyValuePairs = [
+    "a PNG": (pictureFile("a.png", type: .png), true),
+    "a JPEG": (pictureFile("a.jpg", type: .jpeg), true),
+    "a HEIC": (pictureFile("a.heic", type: .heic), true),
+    "a still GIF": (pictureFile("a.gif", type: .gif), true),
+    "a still WebP": (file("a.webp", holding: stillWebP), true),
+    "an animated GIF": (pictureFile("a.gif", type: .gif, frames: 2), false),
+    "an animated GIF with the name of a PNG": (pictureFile("a.png", type: .gif, frames: 2), false),
+    "an animated PNG": (pictureFile("a.png", type: .png, frames: 2), false),
+    "a TIFF, which the probe did not prove": (pictureFile("a.tiff", type: .tiff), false),
+    "an SVG": (file("a.svg", holding: svg), false),
+    "an SVG with the name of a PNG": (file("a.png", holding: svg), false),
+    "a file that is gone": (URL(fileURLWithPath: "/nowhere/a.png"), false),
+  ]
+  for (name, (file, expected)) in cases {
+    check(CoCodeNativeImageMarkup.supports(file), expected, name)
+  }
+}
+
+@MainActor
+func givesTheLastCopyOnce() {
+  let quickLook = QLPreviewController()
+  let item = FilePreviewItem()
+  let original = pictureFile("a.png", type: .png)
+  let bytes = FileManager.default.contents(atPath: original.path)
+
+  var copies: [CoCodeMarkedImage?] = []
+  let markup = CoCodeNativeImageMarkup(file: original, title: "Sign in.png") { copies.append($0) }
+  check(markup.previewController(quickLook, editingModeFor: item), .createCopy, "Quick Look edits a copy")
+  let first = pictureFile("first.png", type: .png, color: .blue)
+  let second = pictureFile("second.png", type: .jpeg, color: .green)
+  let secondBytes = FileManager.default.contents(atPath: second.path)
+  markup.previewController(quickLook, didSaveEditedCopyOf: item, at: first)
+  markup.previewController(quickLook, didSaveEditedCopyOf: item, at: second)
+  check(copies.count, 0, "no copy leaves before Quick Look closes")
+  markup.previewControllerDidDismiss(quickLook)
+  markup.previewControllerDidDismiss(quickLook)
+  check(copies.count, 1, "two saves give one copy")
+  guard let copy = copies[0] else { fatalError("The copy is missing") }
+  check(FileManager.default.contents(atPath: copy.file.path), secondBytes, "the last save wins")
+  check(copy.name, "Sign in.jpeg", "the name follows the type of the bytes")
+  check(copy.mimeType, "image/jpeg", "the type comes from the bytes and not from the name")
+  check(copy.sizeBytes, secondBytes?.count, "the size is the size of the copy")
+  check(FileManager.default.contents(atPath: original.path), bytes, "the original keeps its bytes")
+
+  var closed: [CoCodeMarkedImage?] = []
+  CoCodeNativeImageMarkup(file: original, title: "a.png") { closed.append($0) }.previewControllerDidDismiss(quickLook)
+  check(closed, [nil], "no drawing gives no copy")
+
+  var cancelled: [CoCodeMarkedImage?] = []
+  let left = CoCodeNativeImageMarkup(file: original, title: "a.png") { cancelled.append($0) }
+  left.previewController(quickLook, didSaveEditedCopyOf: item, at: pictureFile("late.png", type: .png))
+  left.cancel()
+  left.previewControllerDidDismiss(quickLook)
+  check(cancelled, [], "a viewer that JavaScript closed gives no copy")
+}
+
+@MainActor
+func runTests() async {
+  URLProtocol.registerClass(OriginalServer.self)
+  marksUpOnlyProvenTypes()
+  givesTheLastCopyOnce()
+  await opensOnlyNearOriginals()
+  await keepsItsPlaceAfterDelete()
+  await offersOnlyTheGivenActions()
+}
+
+Task { @MainActor in
+  await runTests()
+  print("native image viewer: all checks passed")
+  exit(0)
+}
+RunLoop.main.run()
