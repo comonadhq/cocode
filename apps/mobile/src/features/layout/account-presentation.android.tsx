@@ -1,12 +1,13 @@
 import * as Atom from "effect/reactivity/Atom";
 import { useNavigation } from "@react-navigation/native";
+import { useEffect, useState } from "react";
 
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { AccountView } from "../cloud/AccountView";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { useProfileEntry } from "../settings/profile/useProfileEntry";
+import { openSettings } from "../settings/settings-navigation";
 
-/** Opens sign-in, or the account profile when signed in. Android shows it as a route. */
-export function openAccount() {
+export function openSignIn() {
   rootNavigationRef.navigate("SettingsAuth");
 }
 
@@ -18,5 +19,13 @@ export function AccountSheetHost() {
 
 export function AccountRouteScreen() {
   const navigation = useNavigation();
-  return hasCloudPublicConfig() ? <AccountView onClose={() => navigation.goBack()} /> : null;
+  const { opensSignIn } = useProfileEntry();
+  const [showsSignIn] = useState(opensSignIn);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a deep link landed on this route with no sign-in to show; leave it and open the Profile page once it is gone
+  useEffect(() => {
+    if (showsSignIn) return;
+    navigation.goBack();
+    return () => openSettings(rootNavigationRef, "SettingsProfile");
+  }, [navigation, showsSignIn]);
+  return showsSignIn ? <AccountView onClose={() => navigation.goBack()} /> : null;
 }

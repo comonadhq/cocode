@@ -40,7 +40,9 @@ import {
   refreshActiveLiveActivityRemoteRegistration,
   refreshAgentAwarenessRegistration,
   registerLiveActivityPushToken,
+  reregisterAgentAwarenessDevice,
   setAgentAwarenessRelayTokenProvider,
+  unregisterAgentAwarenessDeviceForCurrentUser,
   type AgentAwarenessRegistrationError,
   type AgentAwarenessRegistrationServices,
 } from "./remoteRegistration";
@@ -632,6 +634,102 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
       expect(saveAgentAwarenessRegistrationRecord).not.toHaveBeenCalled();
     }).pipe(Effect.provide(layerRelayTest));
+  });
+
+  const accepted = Effect.succeed({ ok: true as const });
+  const relayWith = (
+    methods: Partial<Omit<ManagedRelay.ManagedRelayClient["Service"], "relayUrl">>,
+  ) => {
+    const relayUrl = "https://relay.example.test";
+    Object.assign(Constants.expoConfig ?? {}, { extra: { relay: { url: relayUrl } } });
+    return Layer.mock(ManagedRelay.ManagedRelayClient, { relayUrl, ...methods }).pipe(
+      Layer.merge(layerPersistenceTest),
+    );
+  };
+
+  it.effect.each([
+    { outcome: "accepted", token: "token-a", reply: accepted, sends: 2, isRegistered: true },
+    {
+      outcome: "refused",
+      token: "token-a",
+      reply: Effect.fail(
+        new ManagedRelay.ManagedRelayRequestFailedError({
+          action: "register relay mobile device",
+          cause: "refused",
+        }),
+      ),
+      sends: 2,
+      isRegistered: false,
+    },
+    {
+      outcome: "not sent without a session",
+      token: null,
+      reply: accepted,
+      sends: 1,
+      isRegistered: false,
+    },
+  ])(
+    "registers again although nothing changed, and tells the caller when it is $outcome",
+    ({ token, reply, sends, isRegistered }) => {
+      const registerDevice = vi
+        .fn<ManagedRelay.ManagedRelayClient["Service"]["registerDevice"]>()
+        .mockReturnValue(accepted);
+      const readToken = vi.fn(async (): Promise<string | null> => "token-a");
+      setAgentAwarenessRelayTokenProvider(readToken, "user-a");
+
+      return Effect.gen(function* () {
+        yield* refreshAgentAwarenessRegistration();
+        expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
+        readToken.mockResolvedValue(token);
+        registerDevice.mockReturnValue(reply);
+
+        const exit = yield* Effect.exit(reregisterAgentAwarenessDevice());
+
+        expect(Exit.isSuccess(exit)).toBe(isRegistered);
+        expect(registerDevice).toHaveBeenCalledTimes(sends);
+      }).pipe(Effect.provide(relayWith({ registerDevice })));
+    },
+  );
+
+  it.effect("unregisters only after the registration that waits for its reply", () => {
+    const relayWrites = new Array<string>();
+
+    return Effect.gen(function* () {
+      const sent = yield* Deferred.make<void>();
+      const reply = yield* Deferred.make<void>();
+      const relay = relayWith({
+        registerDevice: () =>
+          Deferred.succeed(sent, undefined).pipe(
+            Effect.andThen(Deferred.await(reply)),
+            Effect.tap(() => Effect.sync(() => relayWrites.push("registered"))),
+            Effect.andThen(accepted),
+          ),
+        unregisterDevice: ({ clerkToken }) =>
+          Effect.sync(() => relayWrites.push(`unregistered with ${clerkToken}`)).pipe(
+            Effect.andThen(accepted),
+          ),
+      });
+      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("token-a"), "user-a");
+      backgroundRuntime.pending.length = 0;
+      const registering = yield* Effect.forkChild(
+        refreshAgentAwarenessRegistration().pipe(Effect.provide(relay)),
+      );
+      yield* Deferred.await(sent);
+
+      setAgentAwarenessRelayTokenProvider(null);
+      const unregistering = yield* Effect.forkChild(
+        unregisterAgentAwarenessDeviceForCurrentUser(() => Promise.resolve("token-a")).pipe(
+          Effect.provide(relay),
+        ),
+        { startImmediately: true },
+      );
+      yield* runBackgroundOperations().pipe(Effect.provide(relay));
+      yield* Deferred.succeed(reply, undefined);
+      yield* Fiber.join(registering);
+      yield* Fiber.join(unregistering);
+
+      expect(relayWrites).toEqual(["registered", "unregistered with token-a"]);
+    });
   });
 
   it.effect("continues queued device registration after a failed auth lookup", () => {

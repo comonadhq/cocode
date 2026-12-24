@@ -2,6 +2,9 @@ import { rankModelPickerSearch } from "@cocode/client-runtime/model-search";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import { useState } from "react";
+
+export const FAVORITES_SECTION_KEY = "section:favorites";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;
@@ -49,6 +52,35 @@ export function favoriteCatalogModels(
         ),
     ),
   );
+}
+
+export function openingRail(input: {
+  readonly chosenRail: string | undefined;
+  readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly favoriteKeys: ReadonlySet<string>;
+  readonly selectedProviderKey: string | undefined;
+  readonly isProviderLocked: boolean;
+}): string | undefined {
+  const { chosenRail, providerGroups } = input;
+  const hasProvider = (key: string | undefined) =>
+    providerGroups.some((group) => group.providerKey === key);
+  if (chosenRail === FAVORITES_SECTION_KEY || hasProvider(chosenRail)) return chosenRail;
+  if (
+    !input.isProviderLocked &&
+    favoriteCatalogModels(providerGroups, input.favoriteKeys).length > 0
+  ) {
+    return FAVORITES_SECTION_KEY;
+  }
+  return hasProvider(input.selectedProviderKey)
+    ? input.selectedProviderKey
+    : providerGroups[0]?.providerKey;
+}
+
+export function useOpeningRail(picker: Omit<Parameters<typeof openingRail>[0], "chosenRail">) {
+  const [railChoice, setRailChoice] = useState<string>();
+  const openRail = openingRail({ ...picker, chosenRail: railChoice });
+  if (railChoice === undefined && openRail !== undefined) setRailChoice(openRail);
+  return { rail: openRail ?? FAVORITES_SECTION_KEY, setRailChoice };
 }
 
 export function pendingModelAfterPress(input: {

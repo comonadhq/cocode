@@ -1,5 +1,9 @@
 import { GOOGLE_SIGN_IN_DID_NOT_FINISH, type AuthCallback } from "@cocode/shared/auth";
-import { isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  isAuthRetryableFetchError,
+  isAuthSessionMissingError,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 
 type SupabaseAuth = SupabaseClient["auth"];
 
@@ -65,5 +69,50 @@ async function exchangeCode(client: ExchangeClient, code: string): Promise<Googl
     return failed(isAuthRetryableFetchError(error) ? OFFLINE : GOOGLE_SIGN_IN_DID_NOT_FINISH);
   } catch {
     return failed(GOOGLE_SIGN_IN_DID_NOT_FINISH);
+  }
+}
+
+export type SignOutReach = "this-device" | "other-devices";
+export type SignOutResult =
+  | { readonly kind: "done" }
+  | { readonly kind: "failed"; readonly reason: "unreachable" | "other" };
+
+const signOutFailed = (error: unknown): SignOutResult => ({
+  kind: "failed",
+  reason: isAuthRetryableFetchError(error) ? "unreachable" : "other",
+});
+
+interface SignOutClient {
+  readonly auth: Pick<SupabaseAuth, "signOut" | "getUser" | "getSession"> & {
+    readonly admin: Pick<SupabaseAuth["admin"], "signOut">;
+  };
+}
+
+async function endThisDevice({ auth }: SignOutClient): Promise<SignOutResult> {
+  const { error } = await auth.signOut({ scope: "local" });
+  if (error === null) return { kind: "done" };
+  if (!isAuthSessionMissingError(error)) return signOutFailed(error);
+  // supabase-js keeps a session that the server already ended. Only `getUser` removes it.
+  const { error: endedError } = await auth.getUser();
+  return isAuthSessionMissingError(endedError) ? { kind: "done" } : signOutFailed(endedError);
+}
+
+async function endOtherDevices({ auth }: SignOutClient): Promise<SignOutResult> {
+  const { data, error: sessionError } = await auth.getSession();
+  if (data.session === null) return signOutFailed(sessionError);
+  // `auth.signOut` drops a 401, 403 or 404. This call returns it, and needs only the person's token.
+  const { error } = await auth.admin.signOut(data.session.access_token, "others");
+  return error === null ? { kind: "done" } : signOutFailed(error);
+}
+
+/** Resolves for every outcome. A failed or rejected call never reads as done. */
+export async function endSession(
+  client: SignOutClient,
+  reach: SignOutReach,
+): Promise<SignOutResult> {
+  try {
+    return await (reach === "this-device" ? endThisDevice(client) : endOtherDevices(client));
+  } catch (error) {
+    return signOutFailed(error);
   }
 }

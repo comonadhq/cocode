@@ -471,6 +471,13 @@ export function CommandPalette(props: {
       });
     }
     if (cloudConfigured) {
+      actions.push({
+        key: "profile",
+        kind: "action",
+        title: gt`Profile`,
+        searchTerms: ["account", "sign in", "sign out", "email", "registered environments"],
+        run: () => openSettings(navigation, "SettingsProfile"),
+      });
       for (const command of SharedContextPage.paletteCommands(sharedContextOverview)) {
         const intent = command.intent;
         if (intent.kind === "open") {

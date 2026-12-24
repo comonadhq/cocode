@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type CloudAccountSource, createCloudAccountService } from "./cloudAccountService.ts";
+import {
+  type CloudAccountSource,
+  type CloudAccountState,
+  createCloudAccountService,
+} from "./cloudAccountService.ts";
 
 type Emit = (user: { readonly id: string } | null | undefined, clientId?: string) => void;
 
@@ -27,12 +31,14 @@ function makeService() {
     string,
     { readonly started: PromiseWithResolvers<void>; readonly release: PromiseWithResolvers<void> }
   >();
+  const states: CloudAccountState["_tag"][] = [];
   const service = createCloudAccountService<CloudAccountSource>({
+    onStateChange: (state) => states.push(state._tag),
     deactivate: () => log.push("deactivate"),
     detach: () => log.push("detach"),
     onSignOutTransition: () => log.push("signOutTransition"),
-    cleanUp: async ({ accountId, wasActive }) => {
-      log.push(`cleanUp:${accountId}:${wasActive}`);
+    cleanUp: async ({ accountId }) => {
+      log.push(`cleanUp:${accountId}`);
       cleanedUp.shift()?.resolve();
     },
     prepare: async ({ accountId }) => {
@@ -64,7 +70,7 @@ function makeService() {
     gates.set(accountId, deferred);
     return deferred;
   };
-  return { service, log, nextActivation, nextCleanUp, gate };
+  return { service, log, states, nextActivation, nextCleanUp, gate };
 }
 
 describe("createCloudAccountService", () => {
@@ -99,7 +105,7 @@ describe("createCloudAccountService", () => {
     expect(log).toEqual(["deactivate"]);
     await second;
 
-    expect(log).toEqual(["deactivate", "cleanUp:a:true", "prepare:b", "activate:b:true"]);
+    expect(log).toEqual(["deactivate", "cleanUp:a", "prepare:b", "activate:b:true"]);
   });
 
   it("cleans up on sign-out, including a signed-out first observation", async () => {
@@ -110,7 +116,7 @@ describe("createCloudAccountService", () => {
     const initialCleanUp = nextCleanUp();
     emit(null);
     await initialCleanUp;
-    expect(log).toEqual(["deactivate", "cleanUp:null:false"]);
+    expect(log).toEqual(["deactivate", "cleanUp:null"]);
 
     const activation = nextActivation();
     emit({ id: "a" });
@@ -121,7 +127,7 @@ describe("createCloudAccountService", () => {
     emit(null);
     await cleanUp;
     expect(service.getState()).toEqual({ _tag: "SignedOut" });
-    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
+    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
   it("waits for Clerk's API to confirm a signed-out launch before cleaning up", async () => {
@@ -140,7 +146,7 @@ describe("createCloudAccountService", () => {
     const cleanUp = nextCleanUp();
     emit(null);
     await cleanUp;
-    expect(log).toEqual(["deactivate", "cleanUp:null:false"]);
+    expect(log).toEqual(["deactivate", "cleanUp:null"]);
 
     const activation = nextActivation();
     emit({ id: "a" });
@@ -149,7 +155,7 @@ describe("createCloudAccountService", () => {
     const signOut = nextCleanUp();
     emit(null, "client_init");
     await signOut;
-    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a:true"]);
+    expect(log).toEqual(["signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
   it("never activates an account that signed out while it was activating", async () => {
@@ -165,19 +171,24 @@ describe("createCloudAccountService", () => {
     await cleanUp;
 
     expect(service.getState()).toEqual({ _tag: "SignedOut" });
-    expect(log).toEqual(["prepare:a", "signOutTransition", "deactivate", "cleanUp:a:false"]);
+    expect(log).toEqual(["prepare:a", "signOutTransition", "deactivate", "cleanUp:a"]);
   });
 
-  it("retries a rejected activation on the next emission for the same account", async () => {
+  it.each([
+    ["the next emission for the same account", "emit"],
+    ["a retry", "retry"],
+  ] as const)("runs a rejected activation again on %s", async (_, trigger) => {
     const log: string[] = [];
+    const states: CloudAccountState["_tag"][] = [];
     const failed = Promise.withResolvers<void>();
     const activated = Promise.withResolvers<void>();
     let attempts = 0;
     const service = createCloudAccountService<CloudAccountSource>({
+      onStateChange: (state) => states.push(state._tag),
       deactivate: () => log.push("deactivate"),
       detach: () => log.push("detach"),
-      cleanUp: async ({ accountId, wasActive }) => {
-        log.push(`cleanUp:${accountId}:${wasActive}`);
+      cleanUp: async ({ accountId }) => {
+        log.push(`cleanUp:${accountId}`);
       },
       prepare: async ({ accountId }) => {
         attempts += 1;
@@ -201,17 +212,42 @@ describe("createCloudAccountService", () => {
     await failed.promise;
     expect(service.getState()).toMatchObject({ _tag: "Failed", accountId: "a" });
 
-    emit({ id: "a" });
+    if (trigger === "retry") service.retry();
+    else emit({ id: "a" });
     await activated.promise;
 
     expect(service.getState()).toEqual({ _tag: "Active", accountId: "a" });
+    expect(states).toEqual(["SignedOut", "Activating", "Failed", "Activating", "Active"]);
     expect(log).toEqual([
       "deactivate",
-      "cleanUp:null:false",
+      "cleanUp:null",
       "prepare:a",
       "prepare:a",
       "activate:a:true",
     ]);
+  });
+
+  it("ignores a retry unless the activation failed", async () => {
+    const { service, log, states, gate, nextActivation, nextCleanUp } = makeService();
+    const { source, emit } = makeSource();
+    service.retry();
+    const detach = service.attach(source);
+    const cleanUp = nextCleanUp();
+    emit(null);
+    service.retry();
+    await cleanUp;
+    const prepared = gate("a");
+    const activation = nextActivation();
+    emit({ id: "a" });
+    service.retry();
+    prepared.release.resolve();
+    await activation;
+    service.retry();
+    detach();
+    service.retry();
+
+    expect(states).toEqual(["SignedOut", "Activating", "Active", "Unobserved"]);
+    expect(log).toEqual(["deactivate", "cleanUp:null", "prepare:a", "activate:a:true", "detach"]);
   });
 
   it("releases credentials and stops observing when detached", async () => {

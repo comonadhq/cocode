@@ -11,6 +11,7 @@ import {
   StackActions,
   useNavigation,
 } from "@react-navigation/native";
+import { PROFILE_LABELS } from "@cocode/client-runtime/relay";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -118,6 +119,7 @@ import { SettingsProviderRouteScreen } from "./features/settings/SettingsProvide
 import { AccountRouteScreen, AccountSheetHost } from "./features/layout/account-presentation";
 import { SettingsConnectDevicesRouteScreen } from "./features/settings/SettingsConnectDevicesRouteScreen";
 import { SettingsAccessRouteScreen } from "./features/settings/access/SettingsAccessRouteScreen";
+import { SettingsProfileRouteScreen } from "./features/settings/profile/SettingsProfileRouteScreen";
 import { SettingsPairingLinkRouteScreen } from "./features/settings/access/SettingsPairingLinkRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
@@ -189,6 +191,7 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
+  SettingsProfile: PROFILE_LABELS.page.title,
   SettingsEnvironments: msg("Environments"),
   SettingsSharedContext: msg("Shared context"),
   SettingsEnvironmentDetail: msg("Environment"),
@@ -277,6 +280,11 @@ const SETTINGS_SCREENS = {
       ...pageRoute({ itemStyle: "standard", root: true }),
       ...(Platform.OS === "android" ? { animation: "none" as const } : {}),
     },
+  }),
+  SettingsProfile: createNativeStackScreen({
+    screen: SettingsProfileRouteScreen,
+    linking: "settings/profile",
+    options: settingsPage(),
   }),
   SettingsEnvironments: createNativeStackScreen({
     screen: SettingsEnvironmentsRouteScreen,

@@ -8,7 +8,7 @@ const SECTIONS = [
   {
     title: "Connections",
     rows: [
-      { id: "account", label: "CoCode Account" },
+      { id: "SettingsProfile", label: "Profile" },
       { id: "SettingsEnvironments", label: "Environments" },
       { id: "SettingsSharedContext", label: "Shared context" },
     ],
@@ -77,6 +77,15 @@ describe("filterSettingsSections", () => {
     { query: "pin", expected: [["Code", ["Projects"]]] },
     { query: "pin project", expected: [["Code", ["Projects"]]] },
     { query: "pinned projects", expected: [["Code", ["Projects"]]] },
+    { query: "sign out", expected: [["Connections", ["Profile"]]] },
+    { query: "deregister", expected: [["Connections", ["Profile"]]] },
+    {
+      query: "account",
+      expected: [
+        ["Connections", ["Profile"]],
+        ["Server settings", ["Provider accounts"]],
+      ],
+    },
     { query: "topic", expected: [["Connections", ["Shared context"]]] },
     { query: "day dream", expected: [["Connections", ["Shared context"]]] },
     { query: "brief delivery", expected: [["Connections", ["Shared context"]]] },

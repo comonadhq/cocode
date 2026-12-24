@@ -21,13 +21,19 @@ const SHARED_CONTEXT_SEARCH_TERMS = [
 
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
-  account: [
+  SettingsProfile: [
+    msg({ context: "settings search keyword" })`account`,
+    msg({ context: "settings search keyword" })`profile`,
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`sign out`,
     msg({ context: "settings search keyword" })`login`,
     "google",
     msg({ context: "settings search keyword" })`email`,
     msg({ context: "settings search keyword" })`connect`,
+    msg({ context: "settings search keyword" })`registered environments`,
+    msg({ context: "settings search keyword" })`deregister`,
+    msg({ context: "settings search keyword" })`phones`,
+    msg({ context: "settings search keyword" })`machines waiting to join`,
   ],
   SettingsSharedContext: SHARED_CONTEXT_SEARCH_TERMS,
   SettingsEnvironments: [
@@ -296,7 +302,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-} satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
+} satisfies Partial<Record<SettingsPageTarget, readonly (string | Msg)[]>>;
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
 );

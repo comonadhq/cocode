@@ -121,12 +121,12 @@ export type RelativeTimeSentence = (elapsed: ElapsedUnit) => string | Msg;
 
 /** "" for an unparseable date, so callers can hide the whole sentence. */
 export function formatRelativeTimeSentence(
-  isoDate: string,
+  date: string | number,
   sentence: RelativeTimeSentence,
   resolve: M,
   nowMs: number = Date.now(),
 ): string {
-  const elapsedMs = relativeTimeElapsedMs(isoDate, nowMs);
+  const elapsedMs = relativeTimeElapsedMs(date, nowMs);
   return elapsedMs === null ? "" : resolve(sentence(elapsedUnit(elapsedMs)));
 }
 
@@ -165,6 +165,17 @@ export const updatedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
 
 export const requestedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
   msg`Requested ${select(
+    { unit },
+    {
+      now: "just now",
+      minutes: part`${{ count }}m ago`,
+      hours: part`${{ count }}h ago`,
+      other: part`${{ count }}d ago`,
+    },
+  )}`;
+
+export const checkedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
+  msg`Checked ${select(
     { unit },
     {
       now: "just now",

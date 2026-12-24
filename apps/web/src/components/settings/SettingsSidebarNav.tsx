@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 import {
   CircleAlertIcon,
+  CircleUserIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
@@ -98,11 +99,6 @@ const CoCodeConnectSidebarSignIn = lazy(() =>
     default: module.CoCodeConnectSidebarSignIn,
   })),
 );
-const CoCodeConnectSidebarAvatar = lazy(() =>
-  import("../clerk/CoCodeConnectSidebarSignIn").then((module) => ({
-    default: module.CoCodeConnectSidebarAvatar,
-  })),
-);
 
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
@@ -124,6 +120,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/scheduled-tasks": CalendarClockIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
+  "/settings/profile": CircleUserIcon,
   "/settings/connections": ServerIcon,
   "/settings/shared-context": LibraryBigIcon,
   "/settings/access": ShieldCheckIcon,
@@ -593,9 +590,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       <SidebarFooter className="max-md:hidden">
         <Suspense fallback={null}>
           <CoCodeConnectSidebarSignIn />
-        </Suspense>
-        <Suspense fallback={null}>
-          <CoCodeConnectSidebarAvatar />
         </Suspense>
       </SidebarFooter>
     </nav>

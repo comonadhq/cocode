@@ -22,11 +22,11 @@ export function TunnelUsageMeterSkeleton() {
 export function TunnelUsageMeter({
   used,
   limit,
-  onManageTunnels = null,
+  onManageTunnels,
 }: {
   readonly used: number;
   readonly limit: number;
-  readonly onManageTunnels?: (() => void) | null;
+  readonly onManageTunnels: (() => void) | null;
 }) {
   const gt = useGT();
   return (
@@ -50,8 +50,10 @@ export function TunnelUsageMeter({
 
 /** Shown when the relay refuses a new tunnel because the account is at its cap. */
 export function TunnelLimitAlert({
+  disabled = false,
   onManageTunnels,
 }: {
+  readonly disabled?: boolean;
   readonly onManageTunnels: (() => void) | null;
 }) {
   return (
@@ -65,7 +67,7 @@ export function TunnelLimitAlert({
       </AlertDescription>
       {onManageTunnels ? (
         <AlertAction>
-          <Button size="sm" variant="outline" onClick={onManageTunnels}>
+          <Button size="sm" variant="outline" disabled={disabled} onClick={onManageTunnels}>
             <T>Manage tunnels</T>
           </Button>
         </AlertAction>

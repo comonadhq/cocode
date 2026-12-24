@@ -1,147 +1,145 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import {
-  hostRequestObservedLabel,
-  verifiedHostRequestCode,
   type HostRequestDecision,
+  type Listing,
+  PROFILE_LABELS,
+  requestFacts,
+  verifiedHostRequestCode,
 } from "@cocode/client-runtime/relay";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { RelayHostRequest } from "@cocode/contracts/relay";
-import { T, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useMessages } from "gt-react-native";
+import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
+import { AccessibilityInfo, View } from "react-native";
 
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
-import { formatRelativeTimeSentence, requestedAgo } from "@cocode/client-runtime/relative-time";
+import { moveAccessibilityFocus } from "../../lib/moveAccessibilityFocus";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { ListingProblem } from "../settings/profile/ProfileSections";
 import {
   decideManagedRelayHostRequestCommand,
   useManagedRelayHostRequests,
 } from "./managedRelayState";
 
-/** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
-export function HostRequestsSection() {
-  const gt = useGT();
-  const m = useMessages();
-  const now = useNowMinuteMs();
-  const requests = useManagedRelayHostRequests();
-  const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
-  const [pendingId, setPendingId] = useState<string | null>(null);
+const LABELS = PROFILE_LABELS.requests;
 
-  const list = requests.data ?? [];
-  if (list.length === 0 && !requests.error) return null;
+interface Decision {
+  readonly requestId: string;
+  readonly decision: HostRequestDecision;
+}
+
+/** Machines asking to join this account through `cocode connect --for`. Hidden when there are none. */
+export function HostRequestsSection(props: {
+  readonly requests: Listing<RelayHostRequest>;
+  readonly visible: boolean;
+  readonly offline: boolean;
+  readonly onEmptied: () => void;
+}) {
+  const m = useMessages();
+  const now = useNowMinuteMs(props.visible);
+  const { requests } = props;
+  const { accountId, refresh } = useManagedRelayHostRequests({ poll: props.visible });
+  const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
+  const section = useRef<ComponentRef<typeof View>>(null);
+  const [pending, setPending] = useState<Decision | null>(null);
+  const [lastDecision, setLastDecision] = useState<Decision | null>(null);
+
+  const rows = requests.kind === "loaded" ? requests.rows : [];
+  const isEmpty = requests.kind !== "failed" && rows.length === 0;
+  const hasProblem =
+    requests.kind === "failed" ||
+    (requests.kind === "loaded" && requests.refresh.kind === "failed");
+
+  const followDecision = useEffectEvent((decision: HostRequestDecision) => {
+    if (!props.visible) return;
+    if (decision === "approve") AccessibilityInfo.announceForAccessibility(m(LABELS.approved));
+    else if (isEmpty) props.onEmptied();
+    else moveAccessibilityFocus(section);
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- VoiceOver loses its focus with the row or button that a decision removes, so this runs after they left the screen
+  useEffect(() => {
+    if (lastDecision !== null) followDecision(lastDecision.decision);
+  }, [lastDecision]);
+
+  if (isEmpty) return null;
 
   const run = async (request: RelayHostRequest, decision: HostRequestDecision) => {
-    if (!requests.accountId || pendingId) return;
-    setPendingId(request.requestId);
-    const result = await decide({ accountId: requests.accountId, request, decision });
-    setPendingId(null);
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    const cause = squashAtomCommandFailure(result);
+    if (!accountId || pending) return;
+    const { requestId } = request;
+    setPending({ requestId, decision });
+    const result = await decide({ accountId, request, decision });
+    setPending(null);
+    if (result._tag === "Success") {
+      setLastDecision({ requestId, decision });
+      return;
+    }
+    if (isAtomCommandInterrupted(result)) return;
     Dialog.alert(
-      decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
-      cause instanceof Error
-        ? (errorDisplayMessage(cause, m) ?? cause.message)
-        : gt`Try again in a moment.`,
+      m(decision === "approve" ? LABELS.addFailed : LABELS.rejectFailed),
+      errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(PROFILE_LABELS.page.tryLater),
     );
   };
 
   return (
-    <>
-      <Text className="min-h-4 border-b border-clerk-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-clerk-foreground-muted">
-        {gt`Machines waiting to join`.toUpperCase()}
-      </Text>
-      {requests.error ? (
-        <View className="flex-row items-center gap-3 border-b border-clerk-border px-6 py-4">
-          <Text className="min-w-0 flex-1 text-sm text-red-500">{requests.error}</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={requests.refresh}
-            className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
-          >
-            <Text className="text-base font-semibold text-clerk-foreground">{gt`Retry`}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {list.map((request) => {
-        const code = verifiedHostRequestCode(request);
-        const observed = hostRequestObservedLabel(request);
-        const { hostName, platform, arch, version } = request.reported;
-        const requested = formatRelativeTimeSentence(request.createdAt, requestedAgo, m, now);
-        const busy = pendingId !== null;
-        return (
-          <View
-            key={request.requestId}
-            collapsable={false}
-            className="gap-1 border-b border-clerk-border px-6 py-4"
-          >
-            <Text className="text-base text-clerk-foreground" numberOfLines={1}>
-              {hostName}
-            </Text>
-            <Text className="text-sm text-clerk-foreground-muted">
-              {gt`Reported: ${{ platform }} ${{ arch }}, ${{ product: "CoCode" }} ${{ version }}`}
-            </Text>
-            {observed ? (
-              <Text className="text-sm text-clerk-foreground-muted">
-                {gt`Seen from ${{ observed }}`}
-              </Text>
-            ) : null}
-            {requested ? (
-              <Text className="text-sm text-clerk-foreground-muted">{requested}</Text>
-            ) : null}
-            {code ? (
-              <>
-                <Text selectable className="pt-1 font-mono text-base text-clerk-foreground">
-                  {code}
+    <View ref={section} collapsable={false}>
+      <SettingsSection separated title={m(LABELS.title)}>
+        {hasProblem ? (
+          <ListingProblem
+            listing={requests}
+            now={now}
+            offline={props.offline}
+            visible={props.visible}
+            onRetry={refresh}
+          />
+        ) : null}
+        {rows.map((request) => {
+          const code = verifiedHostRequestCode(request);
+          const { hostName } = request.reported;
+          const action = (decision: HostRequestDecision) => ({
+            accessibilityHint: hostName,
+            loading: pending?.requestId === request.requestId && pending.decision === decision,
+            disabled: props.offline || pending !== null,
+            onPress: () => void run(request, decision),
+          });
+          return (
+            <View key={request.requestId} collapsable={false} className="gap-1 p-4">
+              <Text textRole="body">{hostName}</Text>
+              {requestFacts(request, now, m).map((fact) => (
+                <Text key={fact} textRole="footnote" className="text-foreground-muted">
+                  {fact}
                 </Text>
-                <Text className="text-sm text-clerk-foreground-muted">
-                  {request.status === "pending" ? (
-                    <T>Add it only if the machine shows this code.</T>
-                  ) : (
-                    <T>Waiting for the machine to connect</T>
-                  )}
+              ))}
+              {code === null ? (
+                <Text textRole="footnote" className="mt-2 text-danger-foreground">
+                  {m(LABELS.keyMismatch)}
                 </Text>
-              </>
-            ) : (
-              <Text className="pt-1 text-sm text-red-500">
-                <T>This request's key does not match. Reject it.</T>
-              </Text>
-            )}
-            <View className="flex-row items-center justify-end gap-6">
-              {pendingId === request.requestId ? (
-                <AppActivityIndicator colorClassName="accent-clerk-foreground-muted" size="small" />
               ) : (
                 <>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => void run(request, "reject")}
-                    className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60 disabled:opacity-50"
-                  >
-                    <Text className="text-base text-clerk-foreground-muted">{gt`Reject`}</Text>
-                  </Pressable>
-                  {request.status === "pending" && code ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={busy}
-                      onPress={() => void run(request, "approve")}
-                      className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60 disabled:opacity-50"
-                    >
-                      <Text className="text-base font-semibold text-clerk-foreground">
-                        {gt`Add machine`}
-                      </Text>
-                    </Pressable>
-                  ) : null}
+                  <Text selectable textRole="body" className="mt-2 font-mono">
+                    {code}
+                  </Text>
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(request.status === "pending" ? LABELS.compareCode : LABELS.approved)}
+                  </Text>
                 </>
               )}
+              <View className="mt-3 flex-row flex-wrap justify-end gap-2">
+                <Button label={m(LABELS.reject)} {...action("reject")} />
+                {request.status === "pending" && code !== null ? (
+                  <Button tone="primary" label={m(LABELS.add)} {...action("approve")} />
+                ) : null}
+              </View>
             </View>
-          </View>
-        );
-      })}
-    </>
+          );
+        })}
+      </SettingsSection>
+    </View>
   );
 }

@@ -72,8 +72,8 @@ function stubSupabaseFetch() {
 }
 
 function SignedInEmail() {
-  const { isLoaded, email } = useAuth();
-  return createElement("p", null, isLoaded ? (email ?? "Signed out") : null);
+  const { isLoaded, session } = useAuth();
+  return createElement("p", null, isLoaded ? (session?.user.email ?? "Signed out") : null);
 }
 
 describe("Google sign-in with the real Supabase client", () => {

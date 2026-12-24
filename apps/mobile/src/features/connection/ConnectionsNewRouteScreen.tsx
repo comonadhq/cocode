@@ -39,7 +39,7 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { openAccount } from "../layout/account-presentation";
+import { openSignIn } from "../layout/account-presentation";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -234,7 +234,7 @@ function PairingForm({
         tone="primary"
         label={gt`Sign in to ${{ product: "CoCode Connect" }}`}
         disabled={account === "loading"}
-        onPress={openAccount}
+        onPress={openSignIn}
       />
       <Text className="px-2 text-center text-sm leading-normal text-foreground-muted">
         {gt`Connect to all your computers automatically.`}

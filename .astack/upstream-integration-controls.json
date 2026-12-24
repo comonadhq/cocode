@@ -717,7 +717,7 @@
     "apps/web/src/components/chat/FileReadResult.browser.test.tsx",
     "apps/web/src/branding.logic.test.ts",
     "apps/web/src/viteDevTransform.test.ts",
-    "apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.test.ts",
+    "apps/web/src/components/settings/profile/phoneUpdatedAt.test.ts",
     "apps/web/src/components/chat/useWorktreeSetup.browser.test.tsx",
     "apps/web/src/components/chat/MarkdownMermaidCodeBlock.browser.test.tsx",
     "apps/web/src/browser/BrowserSurfaceSlot.browser.test.tsx",

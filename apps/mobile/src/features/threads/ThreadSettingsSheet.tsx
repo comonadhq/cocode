@@ -52,6 +52,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { withUniwind } from "uniwind";
 import { cn } from "../../lib/cn";
@@ -111,18 +112,23 @@ import {
 } from "./thread-settings-options";
 import {
   canCommitPendingModel,
+  FAVORITES_SECTION_KEY,
   favoriteCatalogModels,
   isCatalogModelVisible,
   modelFavoriteKey,
   pendingModelAfterPress,
   searchCatalogModels,
   providerSectionIsCollapsed,
+  useOpeningRail,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@cocode/client-runtime/providerUpdateRequiredModels";
-import type { SharedContextPage } from "@cocode/client-runtime/relay";
 import type { MessageResolver } from "../../i18n/messages";
 import { openSettings } from "../settings/settings-navigation";
-import { SharedContextThreadSection } from "../settings/sharedContext/SharedContextThreadSection";
+import {
+  SharedContextThreadSection,
+  useHasSharedContextThreadSection,
+  type SharedContextThreadSectionProps,
+} from "../settings/sharedContext/SharedContextThreadSection";
 import { requestSharedContextFocus } from "../settings/sharedContext/screenState";
 
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
@@ -138,7 +144,6 @@ const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
   readonly provider: ProviderInstanceId;
   readonly model: string;
 }> = [];
-const FAVORITES_SECTION_KEY = "section:favorites";
 // Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
@@ -303,8 +308,7 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
-  readonly sharedContextThread?: SharedContextPage.ThreadTarget;
-  readonly onManageSharedContext?: (focus: SharedContextPage.SectionFocus) => void;
+  readonly sharedContext?: SharedContextThreadSectionProps | undefined;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -340,8 +344,7 @@ type ThreadSettingsSessionValue = {
   readonly toggleProvider: (providerKey: string) => void;
   /** The provider whose catalog for this folder the picker keeps fresh. */
   readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
-  readonly sharedContextThread?: SharedContextPage.ThreadTarget;
-  readonly onManageSharedContext?: (focus: SharedContextPage.SectionFocus) => void;
+  readonly sharedContext: SharedContextThreadSectionProps | undefined;
 };
 
 const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | null>(null);
@@ -418,17 +421,12 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
-  const [railChoice, setRailChoice] = useState<string>();
-  const rail =
-    railChoice === FAVORITES_SECTION_KEY ||
-    (railChoice !== undefined && providerGroups.some((group) => group.providerKey === railChoice))
-      ? railChoice
-      : favoriteCatalogModels(providerGroups, favoriteKeys).length > 0
-        ? FAVORITES_SECTION_KEY
-        : (providerGroups.find((group) => group.providerKey === props.selectedModel?.instanceId)
-            ?.providerKey ??
-          providerGroups[0]?.providerKey ??
-          FAVORITES_SECTION_KEY);
+  const { rail, setRailChoice } = useOpeningRail({
+    providerGroups,
+    favoriteKeys,
+    selectedProviderKey: props.selectedModel?.instanceId,
+    isProviderLocked: props.lockedProviderInstanceId !== undefined,
+  });
   const toggleFavorite = async (option: ModelOption) => {
     const environmentId = props.environmentId;
     if (!favoritesLoaded || !environmentId) return;
@@ -607,12 +605,7 @@ function ThreadSettingsSessionProvider(
     toggleProvider,
     toggleFavorite,
     workspaceScan,
-    ...(props.sharedContextThread === undefined
-      ? {}
-      : { sharedContextThread: props.sharedContextThread }),
-    ...(props.onManageSharedContext === undefined
-      ? {}
-      : { onManageSharedContext: props.onManageSharedContext }),
+    sharedContext: props.sharedContext,
   } satisfies ThreadSettingsSessionValue;
 
   return (
@@ -940,14 +933,39 @@ function ThreadSettingsOptionsItem(props: {
             }))}
           />
         </Animated.View>
+        {session.sharedContext ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <SharedContextRow />
+          </Animated.View>
+        ) : null}
       </Animated.View>
-      {session.sharedContextThread !== undefined && session.onManageSharedContext !== undefined ? (
-        <SharedContextThreadSection
-          thread={session.sharedContextThread}
-          onManageSharedContext={session.onManageSharedContext}
-        />
-      ) : null}
     </View>
+  );
+}
+
+type ThreadSettingsPickerParams = {
+  ThreadSettingsModels: undefined;
+  ThreadSettingsSharedContext: undefined;
+};
+
+function SharedContextRow() {
+  const gt = useGT();
+  const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerParams>>();
+  return (
+    <Pressable
+      accessibilityLabel={gt`Shared context`}
+      accessibilityRole="button"
+      className="min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px] border-t border-border-subtle active:opacity-60"
+      onPress={() => navigation.navigate("ThreadSettingsSharedContext")}
+    >
+      <Text className="flex-1 text-base text-foreground">{gt`Shared context`}</Text>
+      <SymbolView
+        name="chevron.right"
+        size={12}
+        tintColorClassName="accent-icon-subtle"
+        type="monochrome"
+      />
+    </Pressable>
   );
 }
 
@@ -1197,8 +1215,12 @@ function ThreadSettingsMainContent(props: {
         { paddingTop: props.topInset, paddingBottom: props.bottomInset },
       ]}
     >
-      <ModelRail />
-      <View className="my-2 w-px bg-foreground/[0.08]" />
+      {searching ? null : (
+        <>
+          <ModelRail />
+          <View className="my-2 w-px bg-foreground/[0.08]" />
+        </>
+      )}
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         <View className="flex-1">
           {
@@ -1236,13 +1258,23 @@ function ThreadSettingsMainContent(props: {
           {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
-        {pinsOptions ? options : null}
+        {pinsOptions ? (
+          <ScrollView
+            alwaysBounceVertical={false}
+            className="grow-0"
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+            style={{ maxHeight: height / 2 }}
+          >
+            {options}
+          </ScrollView>
+        ) : null}
       </View>
     </View>
   );
 }
 
-const ThreadSettingsPickerStack = createNativeStackNavigator<{ ThreadSettingsModels: undefined }>();
+const ThreadSettingsPickerStack = createNativeStackNavigator<ThreadSettingsPickerParams>();
 
 function ThreadSettingsModelsScreen() {
   const gt = useGT();
@@ -1278,6 +1310,30 @@ function ThreadSettingsModelsScreen() {
   );
 }
 
+function ThreadSettingsSharedContextScreen() {
+  const gt = useGT();
+  const { sharedContext } = useThreadSettingsSession();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  return (
+    <>
+      <AppBar title={gt`Shared context`} onBack={() => navigation.goBack()} hideBottomBorder />
+      <ScreenContent surface="screen">
+        <NativeScrollView
+          className="flex-1 bg-screen"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={[
+            READABLE_WIDTH_STYLE,
+            { paddingTop: 24, paddingBottom: Math.max(insets.bottom, 18) + 18 },
+          ]}
+        >
+          {sharedContext ? <SharedContextThreadSection {...sharedContext} /> : null}
+        </NativeScrollView>
+      </ScreenContent>
+    </>
+  );
+}
+
 export function ThreadSettingsPickerScreen(props: ThreadSettingsSessionProps) {
   const screenOptions = useSheetStackOptions();
   return (
@@ -1291,6 +1347,12 @@ export function ThreadSettingsPickerScreen(props: ThreadSettingsSessionProps) {
           component={ThreadSettingsModelsScreen}
           options={{ headerBackVisible: false, title: "" }}
         />
+        {props.sharedContext ? (
+          <ThreadSettingsPickerStack.Screen
+            name="ThreadSettingsSharedContext"
+            component={ThreadSettingsSharedContextScreen}
+          />
+        ) : null}
       </ThreadSettingsPickerStack.Navigator>
     </ThreadSettingsSessionProvider>
   );
@@ -1315,6 +1377,7 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const hasSharedContext = useHasSharedContextThreadSection();
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1364,18 +1427,24 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
-      sharedContextThread={{
-        environmentId: selectedThread.environmentId,
-        threadId: selectedThread.id,
-        projectId: selectedThread.projectId,
-        guestShareExpiresAt: selectedThread.guestShareExpiresAt,
-        latestRunId: selectedThread.latestRun?.runId ?? null,
-        branch: selectedThread.branch,
-      }}
-      onManageSharedContext={(focus) => {
-        requestSharedContextFocus(focus);
-        openSettings(navigation, "SettingsSharedContext");
-      }}
+      sharedContext={
+        hasSharedContext
+          ? {
+              thread: {
+                environmentId: selectedThread.environmentId,
+                threadId: selectedThread.id,
+                projectId: selectedThread.projectId,
+                guestShareExpiresAt: selectedThread.guestShareExpiresAt,
+                latestRunId: selectedThread.latestRun?.runId ?? null,
+                branch: selectedThread.branch,
+              },
+              onManageSharedContext: (focus) => {
+                requestSharedContextFocus(focus);
+                openSettings(navigation, "SettingsSharedContext");
+              },
+            }
+          : undefined
+      }
       onClose={() => navigation.goBack()}
     />
   );

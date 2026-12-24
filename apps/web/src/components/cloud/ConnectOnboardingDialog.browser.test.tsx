@@ -16,6 +16,8 @@ import {
   AuthStandardClientScopes,
 } from "@cocode/contracts/auth";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ManagedRelay } from "@cocode/client-runtime/relay";
+import { RelayEnvironmentLinkLimitExceededError } from "@cocode/contracts/relay";
 import { ServerConfig } from "@cocode/contracts/server";
 import { RegistryContext } from "@effect/atom-react";
 import { GoTrueClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
@@ -38,6 +40,7 @@ import { fakeDriver } from "../../../test/fakeEnvironment";
 import { act, render } from "../../../test/render";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY } from "../../cloud/connectOnboarding";
+import { CloudEnvironmentLinkError } from "../../cloud/linkEnvironment";
 import { linkEnvironment, updateEnvironmentPreferences } from "../../cloud/linkEnvironmentAtoms";
 import { environmentCatalog } from "../../connection/catalog";
 import * as ConnectionPlatform from "../../connection/platform";
@@ -69,6 +72,19 @@ const signedInSession: Session = {
     created_at: "2026-11-01T00:00:00Z",
   },
 };
+
+const tunnelLimitReached = new CloudEnvironmentLinkError({
+  message: "environment-links failed",
+  cause: new ManagedRelay.ManagedRelayRequestFailedError({
+    action: "link relay environment",
+    cause: null,
+    relayError: new RelayEnvironmentLinkLimitExceededError({
+      code: "environment_link_limit_exceeded",
+      maxTunnels: 3,
+      traceId: "trace-1",
+    }),
+  }),
+});
 
 const decodeServerConfig = Schema.decodeSync(ServerConfig);
 
@@ -283,7 +299,7 @@ function setup(input: {
     vi.spyOn(appAtomRegistry, "refresh").mockImplementation((atom) => registry.refresh(atom)),
   );
 
-  stack.use(
+  const saveSettings = stack.use(
     vi.spyOn(serverEnvironment.updateSettings, "run").mockImplementation((_reg, req) =>
       Effect.suspend(() => {
         const outcome = outcomes.shift() ?? "failed";
@@ -298,7 +314,7 @@ function setup(input: {
     ),
   );
   let lastManagedTunnel = false;
-  stack.use(
+  const link = stack.use(
     vi.spyOn(linkEnvironment, "run").mockImplementation((_reg, req) =>
       Effect.sync(() => {
         lastManagedTunnel = req.mode !== "publish_only";
@@ -326,6 +342,8 @@ function setup(input: {
 
   return {
     events,
+    link,
+    saveSettings,
     refreshDiscovery,
     async renderAfterSignIn() {
       const screen = await render(
@@ -391,6 +409,35 @@ describe("ConnectOnboardingDialog", () => {
     await expect
       .element(page.getByRole("switch", { name: "Require approval for new devices" }))
       .not.toBeInTheDocument();
+  });
+
+  it("closes before it opens the registered environments, and stays while a save runs", async () => {
+    using fixture = setup({ advertisesApproval: true, saveOutcomes: [] });
+    fixture.link.mockReturnValueOnce(Effect.fail(tunnelLimitReached));
+    const save = Promise.withResolvers<never>();
+    fixture.saveSettings.mockReturnValueOnce(Effect.promise(() => save.promise));
+    await using screen = await fixture.renderAfterSignIn();
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    const manageTunnels = page.getByRole("button", { name: "Manage tunnels" });
+    await expect.element(manageTunnels).toBeVisible();
+
+    await userEvent.click(page.getByRole("switch", { name: "Require approval for new devices" }));
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    await expect.element(page.getByRole("button", { name: "Enabling…" })).toBeVisible();
+    await expect.element(manageTunnels).toBeDisabled();
+    await act(async () => save.reject(new Error("Save failed")));
+    await expect.element(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+    await userEvent.click(page.getByRole("checkbox", { name: "Don't show this again" }));
+    await userEvent.click(manageTunnels);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.router?.state.location).toMatchObject({
+      pathname: "/settings/profile",
+      hash: "registered-environments",
+    });
+    expect(window.localStorage.getItem(CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY)).toBe(
+      JSON.stringify({ optOutAccounts: ["user-1"] }),
+    );
   });
 
   it("[control:sync-fix-51819] looks for a device published while the list is empty, and reports none only after the first list", async () => {

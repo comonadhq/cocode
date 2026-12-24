@@ -64,7 +64,6 @@ import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { cocodeConnectMcpUrl } from "~/cloud/cocodeConnectState";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
-import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
 import { isLoopbackHostname } from "~/environments/primary/target";
@@ -82,6 +81,7 @@ import {
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { requestSignInDialog } from "../../auth/AuthProvider";
+import { useOpenRegisteredEnvironments } from "./profile/useOpenRegisteredEnvironments";
 import { SharedContextEnvironmentSummary } from "./sharedContext/SharedContextEnvironmentSummary";
 
 type SavedBackendListRowProps = {
@@ -624,8 +624,7 @@ function CloudLinkSwitch({
 /** Tunnel meter, plus the at-cap alert after the relay refuses a tunnel. */
 function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | null }) {
   const usage = useManagedTunnelUsage();
-  const accountPage = useCoCodeConnectAccountPage();
-  const openAccountPage = accountPage.open;
+  const openRegisteredEnvironments = useOpenRegisteredEnvironments();
   // Usage when the relay refused. The relay also counts tunnels still being set up, so only
   // a freed tunnel clears the alert, not a meter that merely shows room.
   const [usedAtRefusal, setUsedAtRefusal] = useState<number | null>(null);
@@ -642,29 +641,17 @@ function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: numbe
       <TunnelUsageMeter
         used={usage.used}
         limit={usage.limit}
-        onManageTunnels={
-          openAccountPage && !showLimitAlert ? () => openAccountPage("cocode-connect") : null
-        }
+        onManageTunnels={showLimitAlert ? null : openRegisteredEnvironments}
       />
     ) : usage.loading ? (
       <TunnelUsageMeterSkeleton />
     ) : null;
-  return (
-    <>
-      {meter || showLimitAlert ? (
-        <div className="flex flex-col gap-3 pb-3">
-          {meter}
-          {showLimitAlert ? (
-            <TunnelLimitAlert
-              onManageTunnels={openAccountPage ? () => openAccountPage("cocode-connect") : null}
-            />
-          ) : null}
-        </div>
-      ) : null}
-      {/* Kept outside the conditional so an open account page does not remount. */}
-      {accountPage.portals}
-    </>
-  );
+  return meter || showLimitAlert ? (
+    <div className="flex flex-col gap-3 pb-3">
+      {meter}
+      {showLimitAlert ? <TunnelLimitAlert onManageTunnels={openRegisteredEnvironments} /> : null}
+    </div>
+  ) : null;
 }
 
 function ConfiguredCloudLinkRow({

@@ -80,6 +80,15 @@ export class AgentAwarenessOperationError extends Schema.TaggedError<AgentAwaren
   }
 }
 
+class AgentAwarenessDeviceNotRegisteredError extends Schema.TaggedError<AgentAwarenessDeviceNotRegisteredError>()(
+  "AgentAwarenessDeviceNotRegisteredError",
+  {},
+) {
+  override get message(): string {
+    return "The relay did not register this device.";
+  }
+}
+
 export type AgentAwarenessRegistrationError =
   | AgentAwarenessOperationError
   | ManagedRelay.ManagedRelayClientError;
@@ -885,6 +894,20 @@ export function refreshAgentAwarenessRegistration(): Effect.Effect<
   });
 }
 
+export const reregisterAgentAwarenessDevice = Effect.fn(
+  "remoteRegistration.reregisterAgentAwarenessDevice",
+)(function* (): Effect.fn.Return<
+  void,
+  AgentAwarenessRegistrationError | AgentAwarenessDeviceNotRegisteredError,
+  AgentAwarenessRegistrationServices
+> {
+  const generation = deviceRegistrationGeneration;
+  yield* registerDevice({ force: true }, generation);
+  if (generation !== deviceRegistrationGeneration || registrationStatus !== "registered") {
+    return yield* new AgentAwarenessDeviceNotRegisteredError();
+  }
+});
+
 export function updateAgentAwarenessRegistrationPreferences(
   preferencesOverride: Partial<Preferences>,
 ): Effect.Effect<void, AgentAwarenessRegistrationError, AgentAwarenessRegistrationServices> {
@@ -948,7 +971,9 @@ export const unregisterAgentAwarenessDeviceForCurrentUser: (
     if (!deviceId) {
       return;
     }
-    yield* unregisterDeviceWithRelay({ deviceId, tokenProvider });
+    yield* deviceRegistrationSendLock.withPermit(
+      unregisterDeviceWithRelay({ deviceId, tokenProvider }),
+    );
   },
   Effect.catch((error) =>
     Effect.sync(() => {

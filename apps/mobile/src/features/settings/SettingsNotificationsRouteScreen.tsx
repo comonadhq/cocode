@@ -72,7 +72,7 @@ import {
   type LiveActivityStatus,
 } from "./liveActivitiesControl";
 import { resolveAgentAwarenessPlatformPresentation } from "./SettingsRouteScreen.logic";
-import { openAccount } from "../layout/account-presentation";
+import { openSignIn } from "../layout/account-presentation";
 
 const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
   label: "updateLiveActivityPreference",
@@ -326,7 +326,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         { text: gt`Cancel`, style: "cancel" },
         {
           text: gt`Continue`,
-          onPress: openAccount,
+          onPress: openSignIn,
         },
       ],
     );
