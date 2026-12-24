@@ -524,6 +524,28 @@ it("does not trust the empty list of an earlier visit", async () => {
   expect(sheet.text()).toContain("No attachments yet");
 });
 
+it("says the kind and the state of a tile to a person who does not see it", async () => {
+  await using pane = await openPane({
+    list: listOf([
+      file("Summary.html", { kind: "page" }),
+      file("oven.mp4", { kind: "video" }),
+      screenshot("/orders"),
+    ]),
+  });
+  vi.mocked(Assets.useImageAssetUrlState).mockReturnValue({
+    _tag: "Failure",
+    reason: "not-found",
+  });
+  await pane.show({ isAnswered: true });
+
+  expect(pane.buttons()).toEqual([
+    "Select",
+    "Summary.html, You, 2:02 PM, Page",
+    "oven.mp4, You, 2:02 PM, Video",
+    "/orders, web-check, 2:02 PM, The file is no longer on the disk",
+  ]);
+});
+
 it("keeps the picture open when its thread is deleted", async () => {
   using alert = vi.spyOn(Dialog, "alert").mockReturnValue();
   const list = listOf([screenshot("/sign-in")]);

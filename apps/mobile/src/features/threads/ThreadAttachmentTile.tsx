@@ -22,6 +22,18 @@ import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 
 const LARGE_TEXT_SCALE = 1.3;
 
+interface ThreadAttachmentTileProps {
+  readonly environmentId: EnvironmentId;
+  readonly entry: ThreadAttachmentEntry;
+  readonly text: TileText;
+  readonly sourceIdentifier: string;
+  readonly isConnected: boolean;
+  readonly isSelecting: boolean;
+  readonly isSelected: boolean;
+  readonly onPress: () => void;
+  readonly onLongPress: (() => void) | undefined;
+}
+
 function TileNotice(props: { readonly icon: ReactNode; readonly text?: string | null }) {
   return (
     <View className="flex-1 items-center justify-center gap-2 px-3">
@@ -87,89 +99,89 @@ function useAttachmentPreview(
   };
 }
 
-function PicturePreview(props: {
-  readonly environmentId: EnvironmentId;
-  readonly entry: ThreadAttachmentEntry;
-  readonly isConnected: boolean;
-}) {
+function PictureTile(props: ThreadAttachmentTileProps) {
+  const { environmentId, entry, isConnected } = props;
   const gt = useGT();
-  const preview = useAttachmentPreview(props.environmentId, props.entry, props.isConnected);
+  const preview = useAttachmentPreview(environmentId, entry, isConnected);
   const [decodedSize, setDecodedSize] = useState<{ width: number; height: number }>();
-  if (preview.hasNoAccess) {
-    return (
-      <TileNotice
-        icon={<TileIcon name="photo" />}
-        text={gt`This connection cannot read host files.`}
-      />
-    );
-  }
-  if (preview.isUnavailable) {
-    return (
-      <TileNotice
-        icon={<TileIcon name="photo" />}
-        text={
-          preview.isOriginalGone ? gt`The file is no longer on the disk` : gt`Image unavailable`
-        }
-      />
-    );
-  }
-  if (preview.source === null) return null;
   const isWhole = showsWholePicture(preview.size ?? decodedSize);
+  const notice = preview.hasNoAccess
+    ? gt`This connection cannot read host files.`
+    : preview.isOriginalGone
+      ? gt`The file is no longer on the disk`
+      : preview.isUnavailable
+        ? gt`Image unavailable`
+        : null;
   return (
-    <>
-      <Image
-        source={preview.source}
-        cachePolicy="memory-disk"
-        contentFit={isWhole ? "contain" : "cover"}
-        contentPosition={isWhole ? "center" : "top left"}
-        accessible={false}
-        onLoad={({ source }) => setDecodedSize({ width: source.width, height: source.height })}
-        onError={preview.onError}
-        style={{ flex: 1, marginVertical: isWhole ? 6 : 0 }}
-      />
-      {preview.isOriginalGone ? (
-        <View className="absolute inset-x-0 bottom-0 bg-card-translucent px-2 py-1.5">
-          <Text textRole="caption" className="text-foreground-muted">
-            {gt`The file is no longer on the disk`}
-          </Text>
-        </View>
-      ) : null}
-    </>
+    <TileFrame {...props} state={notice}>
+      {preview.hasNoAccess || preview.isUnavailable ? (
+        <TileNotice icon={<TileIcon name="photo" />} text={notice} />
+      ) : preview.source === null ? (
+        isConnected ? null : (
+          <TileNotice icon={<TileIcon name="photo" />} />
+        )
+      ) : (
+        <>
+          <Image
+            source={preview.source}
+            cachePolicy="memory-disk"
+            contentFit={isWhole ? "contain" : "cover"}
+            contentPosition={isWhole ? "center" : "top left"}
+            accessible={false}
+            onLoad={({ source }) => setDecodedSize({ width: source.width, height: source.height })}
+            onError={preview.onError}
+            style={{ flex: 1, marginVertical: isWhole ? 6 : 0 }}
+          />
+          {notice === null ? null : (
+            <View className="absolute inset-x-0 bottom-0 bg-card-translucent px-2 py-1.5">
+              <Text textRole="caption" className="text-foreground-muted">
+                {notice}
+              </Text>
+            </View>
+          )}
+        </>
+      )}
+    </TileFrame>
   );
 }
 
-function FilePreview({ entry }: { readonly entry: ThreadAttachmentEntry }) {
+function FileTile(props: ThreadAttachmentTileProps) {
+  const { entry } = props;
+  const gt = useGT();
   const messages = useMessages();
   const locale = useFormattingLocale();
+  const kind =
+    entry.kind === "page"
+      ? gt({ context: "kind of an attachment" })`Page`
+      : entry.kind === "video"
+        ? gt({ context: "kind of an attachment" })`Video`
+        : null;
   return (
-    <TileNotice
-      icon={
-        entry.kind === "page" ? (
-          <TileIcon name="globe" />
-        ) : entry.kind === "video" ? (
-          <TileIcon name="play" />
-        ) : (
-          <PierreEntryIcon path={entry.name} kind="file" size={28} />
-        )
-      }
-      text={
-        entry.sizeBytes === null ? null : formatAttachmentSize(entry.sizeBytes, messages, locale)
-      }
-    />
+    <TileFrame {...props} state={kind}>
+      <TileNotice
+        icon={
+          entry.kind === "page" ? (
+            <TileIcon name="globe" />
+          ) : entry.kind === "video" ? (
+            <TileIcon name="play" />
+          ) : (
+            <PierreEntryIcon path={entry.name} kind="file" size={28} />
+          )
+        }
+        text={
+          entry.sizeBytes === null ? null : formatAttachmentSize(entry.sizeBytes, messages, locale)
+        }
+      />
+    </TileFrame>
   );
 }
 
-export function ThreadAttachmentTile(props: {
-  readonly environmentId: EnvironmentId;
-  readonly entry: ThreadAttachmentEntry;
-  readonly text: TileText;
-  readonly sourceIdentifier: string;
-  readonly isConnected: boolean;
-  readonly isSelecting: boolean;
-  readonly isSelected: boolean;
-  readonly onPress: () => void;
-  readonly onLongPress: (() => void) | undefined;
-}) {
+function TileFrame(
+  props: ThreadAttachmentTileProps & {
+    readonly state: string | null;
+    readonly children: ReactNode;
+  },
+) {
   const { entry, text, isSelecting, isSelected } = props;
   const gt = useGT();
   const isLargeText = useWindowDimensions().fontScale > LARGE_TEXT_SCALE;
@@ -181,6 +193,7 @@ export function ThreadAttachmentTile(props: {
         text.name,
         text.maker,
         text.time,
+        ...(props.state === null ? [] : [props.state]),
         ...(entry.reverted ? [reverted] : []),
       ].join(", ")}
       accessibilityState={isSelecting ? { selected: isSelected } : {}}
@@ -195,15 +208,7 @@ export function ThreadAttachmentTile(props: {
             isSelected && "border-2 border-primary",
           )}
         >
-          {entry.kind === "image" ? (
-            <PicturePreview
-              environmentId={props.environmentId}
-              entry={entry}
-              isConnected={props.isConnected}
-            />
-          ) : (
-            <FilePreview entry={entry} />
-          )}
+          {props.children}
           {entry.reverted ? (
             <View className="absolute start-2 top-2 rounded-full bg-card px-2 py-0.5">
               <Text textRole="caption" className="font-cocode-medium text-foreground-secondary">
@@ -257,4 +262,8 @@ export function ThreadAttachmentTile(props: {
       )}
     </Pressable>
   );
+}
+
+export function ThreadAttachmentTile(props: ThreadAttachmentTileProps) {
+  return props.entry.kind === "image" ? <PictureTile {...props} /> : <FileTile {...props} />;
 }
