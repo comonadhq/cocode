@@ -2293,6 +2293,7 @@ describe("MessagesTimeline attachments", () => {
 
   it("says which attachments a person deleted and asks for none of them", async () => {
     using _assets = stubAssets();
+    const savedScreenshot = "/data/browser-artifacts/browser-screenshot-orders.png";
     const at = { updatedAt: DateTime.makeUnsafe(CREATED_AT), runId: null };
     const screenshot = {
       ...at,
@@ -2325,6 +2326,16 @@ describe("MessagesTimeline attachments", () => {
           }),
           openedImage({ removedAttachments: [{ key: "tool-image:0:opened", kind: "image" }] }),
           v2Item("dynamic_tool", screenshot),
+          v2Item("assistant_message", {
+            ...at,
+            id: "reply",
+            messageId: "reply",
+            text: `![Orders](${savedScreenshot})`,
+            streaming: false,
+            removedAttachments: [
+              { key: "saved-screenshot:browser-screenshot-orders.png", kind: "image" },
+            ],
+          }),
         ],
         optimisticMessages: [],
       }),
@@ -2336,7 +2347,7 @@ describe("MessagesTimeline attachments", () => {
       );
     await click(screen.button(/^Worked for/));
     await vi.waitFor(() =>
-      expect(tiles()).toEqual(["File deleted", "Image deleted", "Image deleted"]),
+      expect(tiles()).toEqual(["File deleted", "Image deleted", "Image deleted", "Image deleted"]),
     );
     expect(
       screen.container.querySelector("[data-user-message-bubble]")?.getBoundingClientRect().height,
@@ -2349,6 +2360,7 @@ describe("MessagesTimeline attachments", () => {
         "File deleted",
         "Image deleted",
         "File deleted",
+        "Image deleted",
         "Image deleted",
         "Image deleted",
       ]),

@@ -15,9 +15,9 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import {
   type AttachmentRecord,
   attachmentsOf,
-  screenshotFileOf,
   shownImagesOf,
 } from "@cocode/shared/threadAttachments";
+import { screenshotFileOf } from "@cocode/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

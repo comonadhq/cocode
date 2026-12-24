@@ -31,10 +31,10 @@ import {
   type AttachmentRecord,
   attachmentsOf,
   savedScreenshotOf,
-  screenshotFileOf,
   shownScreenshotKeys,
   withoutAttachments,
 } from "@cocode/shared/threadAttachments";
+import { screenshotFileOf } from "@cocode/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

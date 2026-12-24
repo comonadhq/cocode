@@ -535,6 +535,21 @@ const SAVED_SCREENSHOT_PATH =
 
 export const savedScreenshotName = (path: string) => SAVED_SCREENSHOT_PATH.exec(path)?.[1];
 
+const SCREENSHOT_FILE_KEY = /^saved-screenshot:(browser-screenshot-[a-z0-9-]+\.png)$/;
+
+/** The file that the attachment key of a reply names. The key of a tool row names the row. */
+export const screenshotFileOf = (key: string) => SCREENSHOT_FILE_KEY.exec(key)?.[1];
+
+export function deletedScreenshotAt<Removed extends { readonly key: string }>(
+  path: string,
+  removed: ReadonlyArray<Removed> | undefined,
+): Removed | undefined {
+  const file = savedScreenshotName(path);
+  return file === undefined
+    ? undefined
+    : removed?.find(({ key }) => screenshotFileOf(key) === file);
+}
+
 const screenshotPathIn = (value: unknown) =>
   Predicate.isObject(value) &&
   typeof value.screenshotPath === "string" &&

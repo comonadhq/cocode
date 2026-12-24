@@ -132,6 +132,7 @@ import {
 } from "@cocode/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@cocode/shared/promptLinks";
 import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
+import { deletedScreenshotAt, screenshotFileOf } from "@cocode/shared/toolOutput";
 import { parseWorkflowRunHref } from "@cocode/shared/workflowRunLinks";
 import {
   parseComposerContextHref,
@@ -2336,7 +2337,9 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
         onPressPreview={props.onPressPreview}
         onPlaybackStart={props.onPlaybackStart}
       />
-      <DeletedAttachments removed={message.removedAttachments} />
+      <DeletedAttachments
+        removed={message.removedAttachments?.filter(({ key }) => !screenshotFileOf(key))}
+      />
       {props.questionRoundComposer && props.isQuestionRound ? (
         <QuestionRoundCard
           key={message.id}
@@ -4491,6 +4494,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     return sizes;
   }, [props.feed]);
+  const removedAttachments = useMemo(
+    () =>
+      props.feed.flatMap((entry) =>
+        entry.type === "message" ? (entry.message.removedAttachments ?? []) : [],
+      ),
+    [props.feed],
+  );
   const renderMarkdownImage: MarkdownImageRenderer = (image) => {
     const media = resolveMarkdownMediaPreview(image.href, {
       environmentId: props.environmentId,
@@ -4564,6 +4574,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     ) {
       return <ThreadMarkdownImageUnavailable alt={image.alt} />;
     }
+    const deleted = deletedScreenshotAt(media.source.resource.path, removedAttachments);
+    if (deleted) return <DeletedAttachments removed={[deleted]} />;
     return (
       <ThreadMarkdownImage
         environmentId={media.source.environmentId}

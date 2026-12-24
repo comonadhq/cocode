@@ -1,9 +1,5 @@
 import { type MessageId, TurnItemId } from "@cocode/contracts/baseSchemas";
-import type {
-  ChatAttachment,
-  StoredThreadAttachmentKey,
-  ThreadAttachmentKey,
-} from "@cocode/contracts/chatAttachment";
+import type { ChatAttachment, StoredThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@cocode/contracts/composerContext";
 import type {
   OrchestrationV2ConversationMessage,
@@ -32,6 +28,7 @@ import {
   previewRecordingIdFromToolItem,
   savedScreenshotName,
   savedScreenshotPath,
+  screenshotFileOf,
   toolOutputImages,
 } from "./toolOutput.ts";
 
@@ -45,7 +42,6 @@ const attachmentKey = (attachmentId: string) => `${ATTACHMENT_PREFIX}${attachmen
 export const toolImageKey = (itemId: string, index: number) =>
   `tool-image:${index}:${itemId}` as const;
 const savedScreenshotKey = (itemOrFile: string) => `saved-screenshot:${itemOrFile}` as const;
-const SCREENSHOT_FILE_KEY = /^saved-screenshot:(browser-screenshot-[a-z0-9-]+\.png)$/;
 
 const fileName = (path: string | undefined) => path?.split(/[\\/]/).at(-1)?.trim() || undefined;
 
@@ -181,9 +177,6 @@ const replyImage = ({ threadId }: Reply, path: string) => ({
   sizeBytes: null,
   asset: { _tag: "media-file" as const, threadId, path },
 });
-
-/** The file that the key of a reply names. A tool row has a key of its own for the file that it saved. */
-export const screenshotFileOf = (key: ThreadAttachmentKey) => SCREENSHOT_FILE_KEY.exec(key)?.[1];
 
 function screenshotsInReply(reply: Reply): ReadonlyArray<StoredAttachment> {
   return Object.keys(reply.mediaSizes ?? {}).flatMap((path) => {

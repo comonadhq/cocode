@@ -26,10 +26,9 @@ import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import {
   attachmentKindFromToolName,
   attachmentsOf,
-  screenshotFileOf,
   shownImagesOf,
 } from "@cocode/shared/threadAttachments";
-import { savedScreenshotName } from "@cocode/shared/toolOutput";
+import { savedScreenshotName, screenshotFileOf } from "@cocode/shared/toolOutput";
 import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
