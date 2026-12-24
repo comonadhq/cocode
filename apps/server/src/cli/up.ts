@@ -40,6 +40,8 @@ import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
+import { isLoopbackHost } from "../startupAccess.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 
 export const UpConnectHooks = Context.Reference<{
@@ -67,6 +69,7 @@ interface Setup {
   readonly lan: boolean;
   readonly lanFromOldDefault: boolean;
   readonly host: string | undefined;
+  readonly serverKeepsLoopback: boolean;
 }
 
 /**
@@ -83,7 +86,7 @@ export const connectEnabled = (link: {
   !link.revoked && (link.cliDesired ? link.cliMode === "managed" : link.managedTunnel);
 
 const readSetup = Effect.fn("cli.up.read_setup")(function* () {
-  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const { baseDir, serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   const service = yield* (yield* BootService.BootService).status;
   const { entries } = yield* CliService.readServiceEnv(baseDir);
   // Parsed as the server parses it.
@@ -103,6 +106,7 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     : null;
   // Another home's service doesn't read this home's service.env.
   const servesThisHome = service.installed && service.otherBaseDir === undefined;
+  const server = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
   return {
     service,
     connect,
@@ -110,6 +114,10 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     lan: Option.getOrElse(lan, () => servesThisHome),
     lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.COCODE_HOST === undefined,
     host: entries.COCODE_HOST,
+    serverKeepsLoopback: Option.exists(
+      server,
+      ({ host }) => host !== undefined && isLoopbackHost(host),
+    ),
   } satisfies Setup;
 });
 
@@ -206,7 +214,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
           ? "on · kept from an older install"
           : setup.lan
             ? "on · pairing code only"
-            : setup.connect
+            : setup.connect && !setup.serverKeepsLoopback
               ? "CoCode Connect devices only"
               : "off",
     ],
