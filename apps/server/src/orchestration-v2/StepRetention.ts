@@ -241,7 +241,8 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
           const payload = encodeItem(expireToolItemOutput(item.value));
           return [
             sql`
-            UPDATE orchestration_v2_projection_turn_items AS item SET payload_json = ${payload}
+            UPDATE orchestration_v2_projection_turn_items AS item
+            SET payload_json = ${payload}, attachment_count = 0
             WHERE item.rowid = ${row.row_id} AND item.thread_id = ${threadId}
               AND item.payload_json = ${row.payload_json} AND ${compactedPast}
               AND EXISTS (

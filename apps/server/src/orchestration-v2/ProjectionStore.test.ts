@@ -5847,6 +5847,27 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
         );
       }
+      const deeperThanSqliteReads: unknown = JSON.parse(`${"[".repeat(1_100)}${"]".repeat(1_100)}`);
+      yield* writeSecondItem({
+        ...secondItem,
+        type: "dynamic_tool",
+        input: {},
+        toolName: "view_image",
+        viewedImagePath: "/tmp/screenshot.png",
+        output: {
+          content: [{ type: "image", mimeType: "image/png", data: openedImage }],
+          structuredContent: deeperThanSqliteReads,
+        },
+      });
+      const deepWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
+        rowLimit: sqlPageLimit,
+        userTurnLimit: 10,
+        deferWork: true,
+      });
+      assert.include(
+        deepWindow.projection.turnItems.map((item) => item.id),
+        secondItemId,
+      );
       // A cursor on inline output must resolve to its own row, even inside a work group.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
         payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'cocode.delegate_task'),
@@ -15111,7 +15132,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             // not by a second seek through the text key.
             for (const select of [
               "octet_length(item.payload_json) AS bytes",
-              "SELECT item.thread_id, item.turn_item_id, item.payload_json",
+              "SELECT item.thread_id, item.turn_item_id, CASE",
             ]) {
               const rowQuery = traced.statements.find((statement) => statement.includes(select));
               assert.isDefined(rowQuery);

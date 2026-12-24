@@ -83,6 +83,7 @@ import {
 import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { ProviderRequestKind } from "@cocode/contracts/providerPolicy";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
+import { attachmentCountOf } from "./attachmentCount.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
@@ -3399,8 +3400,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     };
     // The wire drops these bytes, so the read leaves them in SQLite.
     const timelinePayload = sql`CASE
-      WHEN item.inline_work_output AND octet_length(item.payload_json) > 65536
-        AND item.payload_json -> '$.viewedImagePath' IS NOT NULL
+      WHEN CASE WHEN item.inline_work_output AND octet_length(item.payload_json) > 65536
+          AND json_valid(item.payload_json)
+        THEN json_extract(item.payload_json, '$.viewedImagePath') END IS NOT NULL
       THEN json_set(item.payload_json, '$.output', json('{"content":[]}'))
       ELSE item.payload_json END AS payload_json`;
     // A row the window read already found is fetched by rowid: its text key costs an index seek
@@ -4164,7 +4166,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 updated_at,
                 payload_json,
                 search_text,
-                cjk_bigrams
+                cjk_bigrams,
+                attachment_count
               )
             `;
               const row = sql`
@@ -4178,7 +4181,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${updatedAt},
                 ${payload},
                 ${searchText},
-                ${event.payload.streaming ? null : cjkSearchPairs(searchText ?? event.payload.text)}
+                ${event.payload.streaming ? null : cjkSearchPairs(searchText ?? event.payload.text)},
+                ${attachmentCountOf(event.payload)}
             `;
               const full = sql`
               ON CONFLICT(message_id)
@@ -4192,7 +4196,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 updated_at = excluded.updated_at,
                 payload_json = excluded.payload_json,
                 search_text = excluded.search_text,
-                cjk_bigrams = excluded.cjk_bigrams
+                cjk_bigrams = excluded.cjk_bigrams,
+                attachment_count = excluded.attachment_count
             `;
               if (event.payload.streaming && canRepeatPayload(payload)) {
                 // Naming unchanged keys in SET can rewrite their indexes. Keep the fallback
@@ -4210,6 +4215,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     AND created_at IS excluded.created_at
                     AND search_text IS excluded.search_text
                     AND cjk_bigrams IS excluded.cjk_bigrams
+                    AND attachment_count IS excluded.attachment_count
                   `,
                   sql`${insert} SELECT ${row} WHERE changes() = 0 ${full}`,
                 );
@@ -4268,7 +4274,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 status,
                 updated_at,
                 payload_json,
-                inline_work_output
+                inline_work_output,
+                attachment_count
               )
             `;
               const row = sql`
@@ -4291,7 +4298,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     homeWidgetIdFromToolItem(event.payload) !== undefined)
                     ? 1
                     : 0
-                }
+                },
+                ${attachmentCountOf(event.payload)}
             `;
               const full = sql`
               ON CONFLICT(turn_item_id)
@@ -4307,7 +4315,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 status = excluded.status,
                 updated_at = excluded.updated_at,
                 payload_json = excluded.payload_json,
-                inline_work_output = excluded.inline_work_output
+                inline_work_output = excluded.inline_work_output,
+                attachment_count = excluded.attachment_count
             `;
               if (isOrchestrationV2WorkActive(event.payload.status) && canRepeatPayload(payload)) {
                 // As for messages, changes() must see the guarded upsert immediately before it.
@@ -4326,6 +4335,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     AND type IS excluded.type
                     AND status IS excluded.status
                     AND inline_work_output IS excluded.inline_work_output
+                    AND attachment_count IS excluded.attachment_count
                   `,
                   sql`${insert} SELECT ${row} WHERE changes() = 0 ${full}`,
                 );

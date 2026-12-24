@@ -161,6 +161,7 @@ const migrationsAfterPreview: ReadonlyArray<readonly [id: number, name: string]>
   [184, "ContextHandoffWindowIndex"],
   [185, "ScopedMessageSearchThreadTriggers"],
   [186, "RefreshEscapeSearchText"],
+  [187, "AttachmentCount"],
 ];
 
 describe("V2 preview upgrade", () => {

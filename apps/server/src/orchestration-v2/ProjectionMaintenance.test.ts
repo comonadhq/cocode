@@ -23,6 +23,7 @@ import type {
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { historicalMessage, limitCommandOutput } from "@cocode/provider-core/server/handoffBudget";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import { attachmentsOf, shownImagesOf } from "@cocode/shared/threadAttachments";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -53,6 +54,7 @@ import {
   makeProviderThread,
   makeRun,
   makeThread as makeFixtureThread,
+  makeTurnItem,
   messageUpdatedEvent,
   nodeUpdatedEvent,
   providerThreadUpdatedEvent,
@@ -885,6 +887,142 @@ it.effect("output from before a compaction shrinks two days later, once", () =>
     assert.deepInclude(tool, { output: { threadId: "thread:linked" }, outputExpired: true });
     assert.isBelow(JSON.stringify(tool).length, 6_000);
     assert.equal((yield* pruneSteps).expiredOutputCount, 0);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a record's attachment count follows each write, and its previews go when it falls", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:counted"), now);
+    const file = (id: string) =>
+      ({ type: "file", id, name: `${id}.txt`, mimeType: "text/plain", sizeBytes: 3 }) as const;
+    const png = { type: "image", mimeType: "image/png", data: "A".repeat(8_000) };
+    const sent = makeMessage(thread.id, MessageId.make("sent"), now, {
+      role: "user",
+      attachments: [file("one")],
+    });
+    const reply = makeMessage(thread.id, MessageId.make("reply"), now, { streaming: true });
+    const shot = makeDynamicToolItem(thread.id, TurnItemId.make("shot"), now, {
+      ordinal: 2,
+      status: "running",
+    });
+    const stored = (table: "messages" | "turn_items", id: "message_id" | "turn_item_id") =>
+      sql<{ readonly id: string; readonly count: number }>`
+        SELECT ${sql(id)} AS id, attachment_count AS count
+        FROM ${sql(`orchestration_v2_projection_${table}`)} WHERE thread_id = ${thread.id}
+      `;
+    const counts = Effect.gen(function* () {
+      const rows = [
+        ...(yield* stored("messages", "message_id")),
+        ...(yield* stored("turn_items", "turn_item_id")),
+      ];
+      return Object.fromEntries(rows.map(({ id, count }) => [id, count]));
+    });
+    const listed = Effect.map(projections.getThreadProjection(thread.id), (projection) =>
+      Object.fromEntries([
+        ...projection.messages.map((message) => [
+          message.id,
+          attachmentsOf(message).length + shownImagesOf(message).length,
+        ]),
+        ...projection.turnItems
+          .filter((item) => item.type !== "user_message")
+          .map((item) => [item.id, attachmentsOf(item).length]),
+      ]),
+    );
+    const previewed = sql<{ readonly record_id: string }>`
+      SELECT record_id FROM thread_attachment_previews ORDER BY record_id
+    `.pipe(Effect.map((rows) => rows.map((row) => row.record_id)));
+
+    yield* ingest([
+      threadCreated(thread, now),
+      messageUpdatedEvent("event:sent", sent),
+      turnItemUpdatedEvent("event:sent:item", {
+        ...makeTurnItem(thread.id, TurnItemId.make("sent-item"), now, {
+          type: "user_message",
+          createdBy: "user",
+          creationSource: "web",
+          messageId: sent.id,
+          inputIntent: "turn_start",
+          text: sent.text,
+          attachments: sent.attachments,
+        }),
+      }),
+      messageUpdatedEvent("event:reply", reply),
+      turnItemUpdatedEvent("event:shot", shot),
+    ]);
+    assert.deepEqual(yield* counts, { sent: 1, "sent-item": 0, reply: 0, shot: 0 });
+
+    const replyWithFile = { ...reply, attachments: [file("two")] };
+    const deeperThanSqliteReads: unknown = JSON.parse(`${"[".repeat(1_100)}${"]".repeat(1_100)}`);
+    const shotWithImages = {
+      ...shot,
+      output: { content: [png, png], structuredContent: deeperThanSqliteReads },
+    };
+    yield* ingest([
+      messageUpdatedEvent("event:reply:file", replyWithFile),
+      turnItemUpdatedEvent("event:shot:images", shotWithImages),
+    ]);
+    const grown = { sent: 1, reply: 1, shot: 2 };
+    assert.deepEqual(yield* counts, { ...grown, "sent-item": 0 });
+    assert.deepEqual(yield* listed, grown);
+
+    for (const recordId of ["reply", "sent", "shot"]) {
+      yield* sql`
+        INSERT INTO thread_attachment_previews (
+          record_id, entry_key, mime_type, width, height, created_at, bytes
+        ) VALUES (
+          ${recordId}, 'entry', 'image/jpeg', 2, 1, ${DateTime.formatIso(now)}, ${new Uint8Array([1])}
+        )
+      `;
+    }
+    yield* ingest([
+      messageUpdatedEvent("event:reply:text", { ...replyWithFile, text: "More" }),
+      turnItemUpdatedEvent("event:shot:title", { ...shotWithImages, title: "Screen" }),
+    ]);
+    assert.deepEqual(yield* counts, { ...grown, "sent-item": 0 });
+    yield* ingest([
+      messageUpdatedEvent("event:reply:finished", {
+        ...replyWithFile,
+        streaming: false,
+        mediaSizes: { "a.png": { width: 1, height: 1 } },
+      }),
+    ]);
+    assert.deepEqual(yield* listed, { sent: 1, reply: 2, shot: 2 });
+    assert.deepEqual(yield* counts, { sent: 1, "sent-item": 0, reply: 2, shot: 2 });
+    assert.deepEqual(yield* previewed, ["reply", "sent", "shot"]);
+
+    yield* ingest([
+      turnItemUpdatedEvent("event:shot:finished", {
+        ...shot,
+        status: "completed",
+        output: { content: [{ type: "image", mimeType: "image/png" }, png] },
+      }),
+      turnItemUpdatedEvent(
+        "event:compaction",
+        makeTurnItem(thread.id, TurnItemId.make("compaction"), now, {
+          type: "compaction",
+          ordinal: 3,
+          driver: TEST_PROVIDER_DRIVER,
+        }),
+      ),
+    ]);
+    const shrunk = { sent: 1, reply: 2, shot: 1, compaction: 0 };
+    assert.deepEqual(yield* listed, shrunk);
+    assert.deepEqual(yield* counts, { ...shrunk, "sent-item": 0 });
+    assert.deepEqual(yield* previewed, ["reply", "sent"]);
+
+    yield* TestClock.adjust("2 days");
+    assert.equal((yield* pruneSteps).expiredOutputCount, 1);
+    assert.deepEqual(yield* listed, { ...shrunk, shot: 0 });
+    assert.deepEqual(yield* counts, { ...shrunk, "sent-item": 0, shot: 0 });
+
+    yield* deleteThread(thread, now);
+    yield* maintenance.purgeDeletedThread(thread.id);
+    assert.deepEqual(yield* counts, {});
+    assert.deepEqual(yield* previewed, []);
   }).pipe(Effect.provide(layerTest)),
 );
 
