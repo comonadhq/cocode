@@ -76,10 +76,14 @@ export const MenuView = ({
     }),
   );
 
+const navigationState = { key: "root", index: 0, routes: [{ key: "home", name: "Home" }] };
 const navigation = {
   addListener: () => nothing,
   canGoBack: () => true,
-  getState: () => undefined,
+  dispatch: nothing,
+  getParent: () => undefined,
+  getState: () => navigationState,
+  goBack: nothing,
   isFocused: () => true,
 };
 export const NavigationContext = createContext(undefined);
@@ -95,6 +99,8 @@ const DeviceContext = createContext({
   window: { width: 390, height: 844, scale: 3, fontScale: 1 },
 });
 export const useColorScheme = () => use(DeviceContext).colorScheme;
+export const useNavigationState = <Selected>(select: (state: typeof navigationState) => Selected) =>
+  select(use(DeviceContext).navigation.getState());
 export const useIsFocused = () => use(DeviceContext).navigation.isFocused();
 export const useNavigation = () => use(DeviceContext).navigation;
 export const useResolveClassNames = () => use(DeviceContext).classStyles;
@@ -119,7 +125,7 @@ const nativeControls = {
 };
 export const requireNativeModule = () => nativeControls;
 export const requireOptionalNativeModule = () => null;
-export default { expoConfig: { extra: {} } };
+export default Object.assign(() => null, { expoConfig: { extra: {} } });
 export const DeviceType = { PHONE: 1, TABLET: 2 };
 export const deviceType = DeviceType.PHONE;
 export const NetworkStateType = { NONE: "NONE", WIFI: "WIFI" };

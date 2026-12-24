@@ -1,8 +1,3 @@
-import {
-  endSession,
-  type SignOutReach,
-  type SignOutResult,
-} from "@cocode/client-runtime/google-sign-in";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
@@ -59,13 +54,6 @@ export async function signInWithGoogle(client: GoogleSignInClient): Promise<void
     createRedirectUrl: (path) => Linking.createURL(path),
     openAuthSession: (url, redirectUri) => WebBrowser.openAuthSessionAsync(url, redirectUri),
   });
-}
-
-export function signOut(
-  client: SupabaseClient,
-  reach: SignOutReach = "this-device",
-): Promise<SignOutResult> {
-  return endSession(client, reach);
 }
 
 export function SupabaseAuthProvider(props: {
@@ -149,19 +137,6 @@ export function useAuth(options?: { readonly treatPendingAsSignedOut?: boolean }
     isSignedIn: auth.isLoaded ? userId !== null : treatPendingAsSignedOut ? false : undefined,
     userId: auth.isLoaded ? userId : null,
     authConfirmed: auth.authConfirmed,
-  };
-}
-
-export function useUser() {
-  const auth = useContext(AuthContext);
-  const user = auth.session?.user;
-  if (!user) return { user: null };
-  const emailAddress = user.email ?? null;
-  return {
-    user: {
-      id: user.id,
-      primaryEmailAddress: emailAddress ? { emailAddress } : null,
-    },
   };
 }
 

@@ -1,4 +1,4 @@
-import type { SignOutReach } from "@cocode/client-runtime/google-sign-in";
+import { endSession, type SignOutReach } from "@cocode/client-runtime/google-sign-in";
 import {
   errorDisplayMessage,
   findErrorTraceId,
@@ -70,7 +70,7 @@ import {
   refreshManagedRelayEnvironments,
   refreshManagedRelayPhones,
 } from "../../cloud/managedRelayState";
-import { signOut, useSupabaseAuthClient } from "../../cloud/supabaseAuth";
+import { useSupabaseAuthClient } from "../../cloud/supabaseAuth";
 import { ConnectionStatusDot } from "../../connection/ConnectionStatusDot";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
@@ -600,7 +600,7 @@ export function SignOutSection() {
     },
     signOut: async (reach) => {
       if (client === null) return { kind: "failed", reason: "other" };
-      const result = await signOut(client, reach);
+      const result = await endSession(client, reach);
       if (reach === "other-devices" && result.kind === "done") {
         AccessibilityInfo.announceForAccessibility(m(otherDevicesDone));
       }

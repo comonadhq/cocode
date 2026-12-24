@@ -31,7 +31,7 @@ import {
   refreshManagedRelayLists,
 } from "../../cloud/managedRelayState";
 import { useAuth } from "../../cloud/supabaseAuth";
-import { openAccount } from "../../layout/account-presentation";
+import { openSignIn } from "../../layout/account-presentation";
 import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
 import { isPageVisible } from "./profilePageState";
@@ -139,7 +139,7 @@ function PageState({
     case "signed-out":
       return (
         <StateCard text={text}>
-          <Button tone="primary" label={m(PROFILE_LABELS.page.signIn)} onPress={openAccount} />
+          <Button tone="primary" label={m(PROFILE_LABELS.page.signIn)} onPress={openSignIn} />
         </StateCard>
       );
     default: {

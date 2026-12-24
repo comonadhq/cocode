@@ -25,7 +25,6 @@ import {
 vi.mock("./supabaseAuth", () => ({
   SupabaseAuthProvider: (props: { readonly children?: unknown }) => props.children,
   useAuth: vi.fn(),
-  useUser: vi.fn(),
 }));
 
 interface RelayJob {

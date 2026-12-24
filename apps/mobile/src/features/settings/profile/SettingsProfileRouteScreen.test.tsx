@@ -18,7 +18,7 @@ import * as Navigation from "@react-navigation/native";
 import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
 import * as Base64Url from "effect/encoding/Base64Url";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AccessibilityInfo, Alert } from "react-native";
 import { expect, it, vi } from "vite-plus/test";
@@ -40,6 +40,7 @@ const { cloud, internet } = await vi.hoisted(async () => {
   return { cloud, internet };
 });
 
+import { rootNavigationRef } from "../../../lib/rootNavigation";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { loadOrCreateAgentAwarenessDeviceId } from "../../../persistence/imperative";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -47,7 +48,10 @@ import { relayEnvironmentDiscovery } from "../../../state/relay";
 import { cloudAccountService } from "../../cloud/cloudAccountService";
 import * as PublicConfig from "../../cloud/publicConfig";
 import { SupabaseAuthProvider } from "../../cloud/supabaseAuth";
+import { AccountRouteScreen, accountSheetPresentedAtom } from "../../layout/account-presentation";
 import { AppearancePreferencesProvider } from "../appearance/AppearancePreferencesProvider";
+import { SettingsEnvironmentFilterProvider } from "../settings-environment-filter";
+import { SettingsRouteScreen } from "../SettingsRouteScreen";
 import { SettingsProfileRouteScreen } from "./SettingsProfileRouteScreen";
 import { PHONE_REGISTRATION } from "./useProfileSources";
 
@@ -143,6 +147,7 @@ const RELAY_ACCESS: RelayDpopAccessTokenResponse = {
 };
 
 interface Options {
+  readonly screen?: ReactNode;
   readonly configured?: false;
   readonly environments?: ReadonlyArray<RelayClientEnvironmentRecord>;
   readonly session?: "none" | "expired";
@@ -152,6 +157,12 @@ interface Options {
   readonly shown?: Shown;
   readonly status?: Status;
 }
+
+const ACCOUNTS = {
+  stored: { _tag: "Active", accountId: USER_ID },
+  none: { _tag: "SignedOut" },
+  expired: { _tag: "Unobserved" },
+} as const satisfies Record<string, CloudAccountState>;
 
 async function profilePage(options: Options = {}) {
   await using setup = new AsyncDisposableStack();
@@ -214,6 +225,7 @@ async function profilePage(options: Options = {}) {
   const alert = setup.use(vi.spyOn(Alert, "alert"));
   const retryAccount = setup.use(vi.spyOn(cloudAccountService, "retry"));
   const register = setup.use(vi.spyOn(PHONE_REGISTRATION, "send"));
+  const navigate = setup.use(vi.spyOn(rootNavigationRef, "dispatch"));
   const networkListeners = setup.use(vi.spyOn(Network, "addNetworkStateListener")).mock.calls;
 
   let status: Status = options.status ?? "registered";
@@ -239,16 +251,14 @@ async function profilePage(options: Options = {}) {
     setup.defer(() => SecureStore.deleteItemAsync(STORED_SESSION));
   }
 
-  appAtomRegistry.set(
-    cloudAccountStateAtom,
-    options.account ?? { _tag: "Active", accountId: USER_ID },
-  );
+  const account = options.account ?? ACCOUNTS[options.session ?? "stored"];
+  appAtomRegistry.set(cloudAccountStateAtom, account);
   const openRelaySession = (accountId: string) =>
     setManagedRelaySession(appAtomRegistry, {
       accountId,
       readClerkToken: () => Promise.resolve(ACCESS_TOKEN),
     });
-  openRelaySession(USER_ID);
+  if ("accountId" in account) openRelaySession(account.accountId);
   appAtomRegistry.mount(relayEnvironmentDiscovery.stateValueAtom);
   await vi.advanceTimersByTimeAsync(10);
   reads = [];
@@ -269,7 +279,9 @@ async function profilePage(options: Options = {}) {
               <NativeWorkspaceTabActivityContext.Provider
                 value={tab === null ? null : { ...tab, isActive: () => tab.active }}
               >
-                <SettingsProfileRouteScreen />
+                <SettingsEnvironmentFilterProvider open>
+                  {options.screen ?? <SettingsProfileRouteScreen />}
+                </SettingsEnvironmentFilterProvider>
               </NativeWorkspaceTabActivityContext.Provider>
             </AppearancePreferencesProvider>
           </SupabaseAuthProvider>
@@ -290,6 +302,11 @@ async function profilePage(options: Options = {}) {
     announcements: () => announce.mock.calls.map(([text]) => text),
     focusedText: () =>
       sendFocus.mock.calls.map(([target]) => String(Reflect.get(target, "textContent"))),
+    opened: () => [
+      ...(appAtomRegistry.get(accountSheetPresentedAtom) ? ["sign-in sheet"] : []),
+      ...navigate.mock.calls.map(([action]) => openedRoute(action)),
+    ],
+    leave: () => act(async () => root.unmount()),
     pass: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
     press: (label: string) =>
       act(async () => {
@@ -324,6 +341,13 @@ async function profilePage(options: Options = {}) {
       }),
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
+}
+
+function openedRoute(action: Parameters<typeof rootNavigationRef.dispatch>[0]) {
+  const payload = typeof action === "function" ? undefined : action.payload;
+  if (payload === undefined) return undefined;
+  if ("routes" in payload && Array.isArray(payload.routes)) return payload.routes.at(-1)?.name;
+  return "name" in payload ? payload.name : undefined;
 }
 
 const FAILED: CloudAccountState = {
@@ -392,6 +416,55 @@ it("never asks for a sign-in when the sign-in service does not answer", async ()
   await page.pass(60_000);
   expect(page.text()).toContain("CoCode cannot confirm your sign-in");
 });
+
+const SIGN_IN_PHASES = [
+  {
+    phase: "signed in",
+    options: {},
+    settleMs: 0,
+    row: "Profile, sam.rivera@example.com",
+    opens: "SettingsProfile",
+  },
+  {
+    phase: "signed out",
+    options: { session: "none" },
+    settleMs: 0,
+    row: "Profile, Sign in",
+    opens: "sign-in sheet",
+  },
+  {
+    phase: "checking",
+    options: { session: "expired" },
+    settleMs: 0,
+    row: "Profile, Checking",
+    opens: "SettingsProfile",
+  },
+  {
+    phase: "unconfirmed",
+    options: { session: "expired" },
+    settleMs: 60_000,
+    row: "Profile, Not confirmed",
+    opens: "SettingsProfile",
+  },
+] as const;
+
+it.each(SIGN_IN_PHASES)("opens $opens from the Settings row while $phase", async (phase) => {
+  await using page = await profilePage({ ...phase.options, screen: <SettingsRouteScreen /> });
+  await page.pass(phase.settleMs);
+  await page.press(phase.row);
+  expect(page.opened()).toEqual([phase.opens]);
+});
+
+it.each(SIGN_IN_PHASES)(
+  "opens $opens after a settings/auth link leaves while $phase",
+  async (phase) => {
+    await using page = await profilePage({ ...phase.options, screen: <AccountRouteScreen /> });
+    await page.pass(phase.settleMs);
+    expect(page.opened()).toEqual([]);
+    await page.leave();
+    expect(page.opened()).toEqual([phase.opens]);
+  },
+);
 
 it("runs a failed account activation again on Try again", async () => {
   await using page = await profilePage({ account: FAILED });

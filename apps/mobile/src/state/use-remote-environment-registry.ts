@@ -13,6 +13,8 @@ import { hasCloudPublicConfig } from "../features/cloud/publicConfig";
 
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
+import { openSettings } from "../features/settings/settings-navigation";
+import { rootNavigationRef } from "../lib/rootNavigation";
 import { environmentPresentations } from "./presentation";
 import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspace";
 import type { SavedRemoteConnection } from "../lib/connection";
@@ -27,12 +29,11 @@ import {
 import { serverEnvironment } from "./server";
 import { relayEnvironmentDiscovery } from "./relay";
 import { connectPairingUrl as connectPairingUrlCommand } from "../connection/onboarding";
-import { openAccount as openAccountSheet } from "../features/layout/account-presentation";
 
 const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "CoCode Connect" }} account and keeps its host space. Deregister it under ${{ account: "CoCode Account" }} → ${{ connect: "CoCode Connect" }} to free it.`,
+  registered: msg`It stays on your ${{ connect: "CoCode Connect" }} account and keeps its host space. Deregister it in Settings → Profile to free it.`,
   unregistered: msg`It's no longer on your ${{ connect: "CoCode Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "CoCode Connect" }} account. To deregister it there, use ${{ account: "CoCode Account" }} → ${{ connect: "CoCode Connect" }}.`,
+  unknown: msg`This doesn't change your ${{ connect: "CoCode Connect" }} account. To deregister it there, open Settings → Profile.`,
 };
 
 const connectionPairingUrlAtom = Atom.make("").pipe(
@@ -213,9 +214,9 @@ export function useRemoteConnections() {
         appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom),
         environmentId,
       );
-      const openAccount = {
-        text: m(msg`Open ${{ account: "CoCode Account" }}`),
-        onPress: openAccountSheet,
+      const openProfile = {
+        text: m(msg("Open Profile")),
+        onPress: () => openSettings(rootNavigationRef, "SettingsProfile"),
       };
       const cancel = { text: m(msg("Cancel")), style: "cancel" } as const;
       Dialog.alert(
@@ -225,7 +226,7 @@ export function useRemoteConnections() {
         )}\n\n${m(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
         registration === "unregistered" || !hasCloudPublicConfig()
           ? [cancel, remove]
-          : [cancel, openAccount, remove],
+          : [cancel, openProfile, remove],
       );
       return;
     }
