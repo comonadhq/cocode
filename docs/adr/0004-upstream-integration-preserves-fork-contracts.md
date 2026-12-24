@@ -1444,12 +1444,14 @@ The [contract](../../.astack/upstream-sync-r9-contract.md) states the criteria, 
 
 While CoCode Connect is on, upstream opens a server that nobody gave a host to on the LAN and Tailscale addresses of its machine.
 Upstream ignores the host that the desktop app sends, so the server also opens there while **Network access** is off.
-The setting says that other devices cannot reach this machine over the network. Direct connections use plain HTTP.
+Direct connections use plain HTTP, and the user turned network access off. So an open port there is a surprise.
 
-CoCode counts the host of the desktop app as a chosen host. With **Network access** off, Connect devices use the tunnel.
+CoCode counts the host of the desktop app as a chosen host. With **Network access** off, that server accepts connections only on loopback, also while CoCode Connect is on.
+Other devices then use the Connect tunnel, or Tailscale Serve when the user turns on **Tailscale HTTPS**.
 A service or a CLI server with no chosen host keeps the upstream behavior. A later sync must not bring the upstream rule back.
+`cocode status` reads the host of the running server, so it shows the local network as off for such a desktop app.
 
-With **Network access** off, the desktop server accepts connections only on loopback, also while CoCode Connect is on.
+The WSL backend is outside this decision. It always binds the interfaces of its distro. CoCode does not ship a Windows app.
 
 #### Formal claim
 

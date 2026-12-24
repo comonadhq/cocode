@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "desktop-network-access-off",
-  "base": "facc197cea4adcbb7b3fedd331bea760237b6c64",
+  "base": "f16edd9cd06d68ce8c708aef93c3e9a223232f03",
   "scope": [
     {
       "path": ".astack/proof/eval-device-case-time.json",
@@ -41,6 +41,14 @@
     },
     {
       "path": "apps/server/src/config.ts",
+      "obligation": "R9-DESKTOP-NETWORK-OFF"
+    },
+    {
+      "path": "apps/server/src/cli/up.ts",
+      "obligation": "R9-DESKTOP-NETWORK-OFF"
+    },
+    {
+      "path": "apps/server/src/cli/up.test.ts",
       "obligation": "R9-DESKTOP-NETWORK-OFF"
     },
     {
@@ -233,5 +241,7 @@
       }
     }
   ],
-  "limits": ["The model does not cover the desktop user interface or the relay."]
+  "limits": [
+    "The model does not cover the desktop user interface, the relay or the WSL backend, which always binds the interfaces of its distro."
+  ]
 }
