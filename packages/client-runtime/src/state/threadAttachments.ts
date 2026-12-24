@@ -250,7 +250,6 @@ export interface DeletedThreadAttachments<Entry, E> {
 const refusedKeys = (error: unknown): ReadonlyArray<string> =>
   isDispatchError(error) ? (error.attachmentsInUse ?? []) : [];
 
-/** A refusal removes nothing, so the files that no agent uses go in a second command. */
 export const deleteThreadAttachments = Effect.fn("ThreadAttachments.delete")(function* <
   Entry extends Pick<ThreadAttachmentEntry, "threadId" | "key">,
   E,
