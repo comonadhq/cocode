@@ -13,7 +13,7 @@ import {
   workEntriesViewedImages,
 } from "@cocode/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@cocode/client-runtime/work-log/scroll-anchor";
-import { useAssetUrls } from "~/assets/assetUrls";
+import { useAssetUrlStates } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -155,31 +155,34 @@ function useWorkGroupViewedImages(
       })
     : [];
   const environmentId = threadRef?.environmentId ?? activeThreadEnvironmentId;
-  const urls = useAssetUrls(
+  const assetUrls = useAssetUrlStates(
     environmentId,
     viewed.map(({ asset }) => asset.resource),
   );
   return viewed.map(({ path, asset, stored }, index) => {
-    const url = urls[index];
+    const assetUrl = assetUrls[index];
     const name = asset.alt.trim() || fallbackName;
-    if (!url) {
+    if (assetUrl?._tag !== "Success") {
+      const originalFailed =
+        assetUrl?._tag === "Failure" && assetUrl.reason !== "missing-file-access";
       return {
         path,
-        item: stored
-          ? {
-              src: null,
-              name,
-              actionsSource: {
-                kind: "image",
-                name,
+        item:
+          stored && originalFailed
+            ? {
                 src: null,
-                asset: { environmentId, resource: stored },
-              },
-            }
-          : null,
+                name,
+                actionsSource: {
+                  kind: "image",
+                  name,
+                  src: null,
+                  asset: { environmentId, resource: stored },
+                },
+              }
+            : null,
       };
     }
-    const src = url + asset.srcFragment;
+    const src = assetUrl.url + asset.srcFragment;
     return {
       path,
       item: {

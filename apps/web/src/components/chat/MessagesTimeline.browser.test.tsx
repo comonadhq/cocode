@@ -2,6 +2,7 @@ import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
 import type { AssetResource } from "@cocode/contracts/assets";
+import type { AssetUrlState } from "~/assets/assetUrls";
 import {
   CheckpointId,
   CheckpointRef,
@@ -132,18 +133,30 @@ interface StubbedAsset {
   url: string;
   failed: boolean;
   goneFromDisk: "before the link" | "after the link" | null;
+  galleryStates: Readonly<Record<string, AssetUrlState>>;
   requested: AssetResource[];
 }
 const stubbedAsset = vi.hoisted((): StubbedAsset => ({
   url: "",
   failed: false,
   goneFromDisk: null,
+  galleryStates: {},
   requested: [],
 }));
 vi.mock(import("~/assets/assetUrls"), async (original) => {
   const actual = await original();
+  const galleryState = (resource: AssetResource): AssetUrlState =>
+    (resource._tag === "media-file" ? stubbedAsset.galleryStates[resource.path] : undefined) ?? {
+      _tag: "Success",
+      url: stubbedAsset.url,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
   return {
     ...actual,
+    useAssetUrlStates: ((...args: Parameters<typeof actual.useAssetUrlStates>) =>
+      stubbedAsset.url
+        ? args[1].map(galleryState)
+        : actual.useAssetUrlStates(...args)) as typeof actual.useAssetUrlStates,
     useAssetUrlState: ((...args: Parameters<typeof actual.useAssetUrlState>) => {
       const resource = args[1];
       if (resource === null) return { _tag: "Loading" };
@@ -159,7 +172,10 @@ vi.mock(import("~/assets/assetUrls"), async (original) => {
     }) as typeof actual.useAssetUrlState,
     useAssetUrls: ((...args: Parameters<typeof actual.useAssetUrls>) =>
       stubbedAsset.url
-        ? args[1].map(() => stubbedAsset.url)
+        ? args[1].map((resource) => {
+            const state = galleryState(resource);
+            return state._tag === "Success" ? state.url : null;
+          })
         : actual.useAssetUrls(...args)) as typeof actual.useAssetUrls,
   };
 });
@@ -2123,12 +2139,10 @@ describe("MessagesTimeline attachments", () => {
 
   const dot =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-  function stubAssets(goneFromDisk: StubbedAsset["goneFromDisk"] = null): Disposable {
-    Object.assign(stubbedAsset, { url: dot, goneFromDisk, requested: [] });
-    return {
-      [Symbol.dispose]: () =>
-        void Object.assign(stubbedAsset, { url: "", goneFromDisk: null, requested: [] }),
-    };
+  function stubAssets(stubs: Partial<StubbedAsset> = {}): Disposable {
+    const none = { url: "", goneFromDisk: null, galleryStates: {}, requested: [] };
+    Object.assign(stubbedAsset, none, { url: dot }, stubs);
+    return { [Symbol.dispose]: () => void Object.assign(stubbedAsset, none) };
   }
   const openedImage = (fields: Record<string, unknown>) =>
     v2Item("dynamic_tool", {
@@ -2145,7 +2159,7 @@ describe("MessagesTimeline attachments", () => {
     "opens the stored copy of an image whose file went away %s",
     async (gone) => {
       setup();
-      using _assets = stubAssets(gone);
+      using _assets = stubAssets({ goneFromDisk: gone });
       const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
       await using screen = await renderTimeline(
         deriveTimelineEntriesFromVisibleTurnItems({
@@ -2180,6 +2194,44 @@ describe("MessagesTimeline attachments", () => {
       });
     },
   );
+
+  it("puts a stored copy in the gallery of a group only when the original is gone", async () => {
+    using _assets = stubAssets({
+      galleryStates: {
+        "/tmp/loading.png": { _tag: "Loading" },
+        "/tmp/no-access.png": { _tag: "Failure", reason: "missing-file-access" },
+        "/tmp/gone.png": { _tag: "Failure" },
+      },
+    });
+    setup();
+    const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: ["shot", "loading", "no-access", "gone"].map((name) =>
+          openedImage({
+            id: name,
+            input: { file_path: `/tmp/${name}.png` },
+            viewedImagePath: `/tmp/${name}.png`,
+          }),
+        ),
+        optimisticMessages: [],
+      }),
+      { workspaceRoot: "/repo", onImageExpand },
+    );
+    await click(screen.button("Read 4 files"));
+    await screen.getByRole("button", { name: "Read /tmp/shot.png" }).click();
+    await screen.getByRole("button", { name: "Preview shot.png" }).first().click();
+    const gallery = onImageExpand.mock.calls[0]?.[0];
+    expect(
+      gallery?.images.map(({ src, actionsSource }) => [
+        src === null ? null : "a link",
+        actionsSource?.asset?.resource._tag,
+      ]),
+    ).toEqual([
+      ["a link", "media-file"],
+      [null, "tool-output-image"],
+    ]);
+  });
 
   it("says which attachments a person deleted and asks for none of them", async () => {
     using _assets = stubAssets();
