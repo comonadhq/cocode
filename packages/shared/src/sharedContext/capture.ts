@@ -403,7 +403,7 @@ interface TextSpan {
   readonly end: number;
 }
 
-const encodedFilesIn = (text: string): ReadonlyArray<TextSpan> => {
+const encodedFilesIn = (text: string) => {
   const files: TextSpan[] = [];
   const fileStart = new RegExp(encodedFileStart, "g");
   for (let match = fileStart.exec(text); match !== null; match = fileStart.exec(text)) {

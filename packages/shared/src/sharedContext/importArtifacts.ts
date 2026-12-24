@@ -537,12 +537,14 @@ export const bindGrant = (
       continue;
     }
     const maskSpan = capturedSpanMasker(entry.reviewedText);
-    const lengthOfFirst = (lineCount: number) =>
-      lines.slice(0, lineCount).reduce((length, line) => length + line.length, 0);
+    let length = 0;
+    const lineSpans = lines.map((line) => ({ start: length, end: (length += line.length) }));
     const artifactUnits = unitsByArtifact.get(selection.artifactKey) ?? [];
     unitsByArtifact.set(selection.artifactKey, artifactUnits);
     for (const range of selection.ranges) {
-      if (range.first > range.last || range.last >= lines.length) {
+      const firstLine = lineSpans[range.first];
+      const lastLine = lineSpans[range.last];
+      if (range.first > range.last || firstLine === undefined || lastLine === undefined) {
         invalid.add(selection.artifactKey);
         continue;
       }
@@ -564,10 +566,7 @@ export const bindGrant = (
         sourceUnitId: importUnitId(grant, selection, range),
         artifactKey: selection.artifactKey,
         range,
-        body: maskSpan({
-          start: lengthOfFirst(range.first),
-          end: lengthOfFirst(range.last + 1),
-        }),
+        body: maskSpan({ start: firstLine.start, end: lastLine.end }),
         fingerprint: selection.fingerprint,
         revision: selection.revision,
       });
