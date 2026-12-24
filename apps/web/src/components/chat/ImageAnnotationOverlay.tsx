@@ -7,7 +7,7 @@ import {
 } from "~/lib/annotationStroke";
 import type { PreviewAnnotationPoint, PreviewAnnotationRect } from "@cocode/contracts/ipc";
 import { resolveEventKeys } from "@cocode/shared/keybindingMatching";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { EraserIcon, MoveUpRightIcon, PencilIcon, TypeIcon, Undo2Icon } from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
 
@@ -17,6 +17,7 @@ import { encodeCanvas } from "../../lib/imageCompression";
 import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { cn, isMacPlatform } from "~/lib/utils";
+import type { AttachPreviewFile } from "../media/mediaContent";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
@@ -33,13 +34,24 @@ export interface EditedImage {
   readonly file: File;
 }
 
-export interface ImageAnnotationTarget {
+interface DrawnImage {
   readonly file: File;
   readonly name: string;
   readonly mimeType: string;
+}
+
+export interface DraftImageTarget extends DrawnImage {
   /** Stores the flattened file; `null` when it could not be stored. */
   readonly save: (file: File) => Promise<EditedImage | null>;
 }
+
+export interface MarkedCopyTarget {
+  readonly name: string;
+  readonly load: () => Promise<File>;
+  readonly addToChat: AttachPreviewFile;
+}
+
+export type ImageAnnotationTarget = DraftImageTarget | MarkedCopyTarget;
 
 export interface ImageAnnotationStatus {
   readonly dirty: boolean;
@@ -226,7 +238,7 @@ function ImageTextLabel({ label }: { readonly label: TextLabel }) {
 
 /** Paints the marks over the original pixels; `null` when the browser cannot draw or encode it. */
 async function flattenAnnotatedImage(
-  target: ImageAnnotationTarget,
+  target: DrawnImage,
   marks: ReadonlyArray<Mark>,
   viewSize: { width: number; height: number },
 ): Promise<File | null> {
@@ -291,6 +303,8 @@ export function ImageAnnotationOverlay({
   readonly onExit: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const addsCopy = "addToChat" in target;
   const ownerDocument = useOwnerWindow().document;
   const naturalSize = use(ZoomableImageNaturalSize);
   const [tool, setTool] = useState<AnnotationTool>("draw");
@@ -355,25 +369,43 @@ export function ImageAnnotationOverlay({
     showMarks(previous);
   };
 
+  const readMarkedCopy = async (copy: MarkedCopyTarget, next: ReadonlyArray<Mark>) => {
+    const file = await copy.load();
+    if (next.length === 0) return file;
+    const drawn = { file, name: copy.name, mimeType: file.type };
+    const marked = await flattenAnnotatedImage(drawn, next, naturalSize);
+    if (marked === null) throw new Error(m(msg("The browser cannot draw on this image.")));
+    return marked;
+  };
+
   const done = async () => {
     if (saving || activeStrokeRef.current) return;
     const next = finishLabel();
-    if (next.length === 0) {
+    if (next.length === 0 && !addsCopy) {
       onExit();
       return;
     }
     setSaving(true);
     setFailed(false);
-    onStatusChange({ dirty: true, saving: true });
-    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
-    const edited = file ? await target.save(file).catch(() => null) : null;
-    if (edited) {
-      onSaved(edited);
-      return;
+    onStatusChange({ dirty: true, saving: !addsCopy });
+    if (addsCopy) {
+      const added = await target.addToChat(() => readMarkedCopy(target, next));
+      if (doneButtonRef.current === null) return;
+      if (added) {
+        onExit();
+        return;
+      }
+    } else {
+      const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
+      const edited = file ? await target.save(file).catch(() => null) : null;
+      if (edited) {
+        onSaved(edited);
+        return;
+      }
     }
     setSaving(false);
     setFailed(true);
-    onStatusChange({ dirty: true, saving: false });
+    onStatusChange({ dirty: next.length > 0, saving: false });
   };
 
   const handleKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
@@ -704,12 +736,14 @@ export function ImageAnnotationOverlay({
             <span className="max-sm:sr-only">{gt`Undo`}</span>
           </Button>
           <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
-            {gt`Done`}
+            {addsCopy ? gt`Add to chat` : gt`Done`}
           </Button>
         </div>
         {failed ? (
           <p role="alert" className="px-2 pb-1 text-xs text-destructive">
-            {gt`The drawing could not be saved. Try again or cancel.`}
+            {addsCopy
+              ? gt`The picture was not added to the chat. Try again or cancel.`
+              : gt`The drawing could not be saved. Try again or cancel.`}
           </p>
         ) : null}
       </div>

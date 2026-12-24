@@ -1,21 +1,33 @@
 import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
+  ArrowUpRightIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   ImageIcon,
+  type LucideIcon,
   MessageSquarePlusIcon,
   PencilIcon,
   TextIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
+import type { ThreadId } from "@cocode/contracts/baseSchemas";
+import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
-import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
+import {
+  useAssetUrlRefresh,
+  useAssetUrlState,
+  useShownImageAssetUrlState,
+} from "../../assets/assetUrls";
+import { useEnvironmentConnected } from "../../state/environments";
 import { OpenMediaLink } from "../media/OpenMediaLink";
 import { MediaActions, type MediaActionSource, useMediaActions } from "../media/MediaActions";
 import type { AttachPreviewFile } from "../media/mediaContent";
@@ -27,13 +39,16 @@ import {
   SnapShotContentsButton,
   snapShotAccessibilityDetails,
 } from "./SnapShotAttachmentDetails";
-import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
+import { type ImagePlaceholder, ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
 import {
   type EditedImage,
+  type ImageAnnotationTarget,
   ImageAnnotationOverlay,
   type ImageAnnotationStatus,
 } from "./ImageAnnotationOverlay";
 import { composerFloatingLayerProps } from "./composerEventScope";
+import { useStoredAttachmentDelete } from "./StoredAttachmentDelete";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -44,42 +59,78 @@ import { mediaMimeType, mediaMimeTypeFromExtension } from "@cocode/shared/mediaP
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 
+export interface ImageViewerActions {
+  readonly currentThreadId: ThreadId;
+  readonly addToChat?: AttachPreviewFile | undefined;
+  readonly canDrawOnCopy?: boolean;
+  readonly openThread?: ((threadId: ThreadId) => void) | undefined;
+}
+
 interface ExpandedImageDialogProps {
   preview: ExpandedImagePreview;
   onClose: () => void;
-  onAttachFile?: AttachPreviewFile | undefined;
+  actions?: ImageViewerActions | undefined;
 }
 
-function AttachPreviewFileButton(props: {
-  readonly source: MediaActionSource;
+function MediaActionButton(props: {
+  readonly icon: LucideIcon;
+  readonly label: string;
   readonly disabled: boolean;
-  readonly onAttach: AttachPreviewFile;
+  readonly onPress: () => void;
 }) {
-  const gt = useGT();
-  const { readAttachmentFile, canReadMedia } = useMediaActions(props.source);
-  const [attaching, setAttaching] = useState(false);
-  const disabled = props.disabled || !canReadMedia || attaching;
-  const label = gt`Add to chat`;
+  const Icon = props.icon;
   return (
     <SharedTooltipTrigger
       render={
         <Button
           type="button"
-          aria-label={label}
-          aria-disabled={disabled}
+          aria-label={props.label}
+          aria-disabled={props.disabled}
           onClick={() => {
-            if (disabled) return;
-            setAttaching(true);
-            void props.onAttach(readAttachmentFile).finally(() => setAttaching(false));
+            if (!props.disabled) props.onPress();
           }}
           size="icon"
           variant="media-action"
         />
       }
-      label={label}
+      label={props.label}
+    >
+      <Icon aria-hidden="true" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function AddToChatButton(props: {
+  readonly disabled: boolean;
+  readonly labelled: boolean;
+  readonly onAdd: () => Promise<unknown>;
+}) {
+  const gt = useGT();
+  const [adding, setAdding] = useState(false);
+  const disabled = props.disabled || adding;
+  const label = gt`Add to chat`;
+  const add = () => {
+    setAdding(true);
+    void props.onAdd().finally(() => setAdding(false));
+  };
+  return props.labelled ? (
+    <Button
+      type="button"
+      aria-disabled={disabled}
+      onClick={() => {
+        if (!disabled) add();
+      }}
     >
       <MessageSquarePlusIcon aria-hidden="true" />
-    </SharedTooltipTrigger>
+      <span className="max-sm:sr-only">{label}</span>
+    </Button>
+  ) : (
+    <MediaActionButton
+      icon={MessageSquarePlusIcon}
+      label={label}
+      disabled={disabled}
+      onPress={add}
+    />
   );
 }
 
@@ -101,7 +152,14 @@ function itemMimeType(item: ExpandedImageItem): string | undefined {
   if (fileName) {
     return mediaMimeTypeFromExtension(fileName.slice(fileName.lastIndexOf("."))) ?? undefined;
   }
-  return mediaMimeType(item.src ?? "") ?? undefined;
+  return mediaMimeType(item.src ?? item.name) ?? undefined;
+}
+
+const DRAWABLE_IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
+
+function canDrawOn(item: ExpandedImageItem): boolean {
+  const mimeType = itemMimeType(item);
+  return mimeType === undefined || DRAWABLE_IMAGE_TYPES.has(mimeType);
 }
 
 function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
@@ -129,14 +187,107 @@ function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
   );
 }
 
+type ShownPicture =
+  | { readonly _tag: "Loading" }
+  | { readonly _tag: "Unavailable"; readonly reason: string }
+  | {
+      readonly _tag: "Shown";
+      readonly src: string | null;
+      readonly placeholder?: ImagePlaceholder;
+      readonly originalGone?: string;
+    };
+
+function usePicture(item: ExpandedImageItem | undefined) {
+  const gt = useGT();
+  const [failedSrcs, setFailedSrcs] = useState<ReadonlySet<string>>(new Set());
+  const [retriedAssets, setRetriedAssets] = useState<ReadonlySet<string>>(new Set());
+  const asset = item?.src === null && item.type !== "video" ? item.actionsSource?.asset : undefined;
+  const environmentId = asset?.environmentId ?? null;
+  const resource = asset?.resource ?? null;
+  const entry = asset === undefined ? undefined : item?.stored?.entry;
+  const previewResource =
+    entry === undefined
+      ? null
+      : {
+          _tag: "thread-attachment-preview" as const,
+          threadId: entry.threadId,
+          key: entry.key,
+        };
+  const original = useShownImageAssetUrlState(
+    environmentId,
+    resource,
+    useAssetUrlState(environmentId, resource),
+  );
+  const preview = useShownImageAssetUrlState(
+    environmentId,
+    previewResource,
+    useAssetUrlState(environmentId, previewResource),
+  );
+  const refreshOriginal = useAssetUrlRefresh(environmentId, resource);
+  const connected = useEnvironmentConnected(environmentId);
+
+  const show = (): ShownPicture => {
+    if (asset === undefined) {
+      const src = item?.src ?? null;
+      return src === null || failedSrcs.has(src)
+        ? {
+            _tag: "Unavailable",
+            reason: gt`Image unavailable. The file may have been moved or deleted.`,
+          }
+        : { _tag: "Shown", src };
+    }
+    const originalFailed =
+      original._tag === "Failure" || (original._tag === "Success" && failedSrcs.has(original.url));
+    const small = preview._tag === "Success" && !failedSrcs.has(preview.url) ? preview : undefined;
+    if (!originalFailed) {
+      const placeholder = small?.imageDimensions && {
+        src: small.url,
+        ...small.imageDimensions,
+      };
+      const src = original._tag === "Success" ? original.url : null;
+      return src === null && placeholder === undefined
+        ? { _tag: "Loading" }
+        : { _tag: "Shown", src, ...(placeholder ? { placeholder } : {}) };
+    }
+    if (previewResource !== null && preview._tag === "Loading") return { _tag: "Loading" };
+    const reason =
+      original._tag === "Failure" && original.reason === "missing-file-access"
+        ? gt`This connection cannot read host files. Pair again with a new link to view it.`
+        : connected
+          ? gt`The file is no longer on the disk`
+          : gt`Reconnect to this environment and open the media again.`;
+    return small === undefined
+      ? { _tag: "Unavailable", reason }
+      : { _tag: "Shown", src: small.url, originalGone: reason };
+  };
+
+  const reportFailure = (src: string | null, onFailed: () => void) => {
+    const fail = () => {
+      if (src !== null) setFailedSrcs((current) => new Set(current).add(src));
+      onFailed();
+    };
+    const assetKey = JSON.stringify([environmentId, resource]);
+    if (asset === undefined || retriedAssets.has(assetKey)) {
+      fail();
+      return;
+    }
+    setRetriedAssets((current) => new Set(current).add(assetKey));
+    void refreshOriginal().then((next) => {
+      if (next === null || next === src) fail();
+    }, fail);
+  };
+  return { picture: show(), reportFailure };
+}
+
 export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   preview,
   onClose,
-  onAttachFile,
+  actions,
 }: ExpandedImageDialogProps) {
   const gt = useGT();
-  const [imageOffset, setImageOffset] = useState(0);
-  const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
+  const m = useMessages();
+  const [current, setCurrent] = useState(preview.index);
+  const [deleted, setDeleted] = useState<ReadonlySet<number>>(new Set());
   const [accessibilityDetailsSrc, setAccessibilityDetailsSrc] = useState<string | null>(null);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
@@ -164,9 +315,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Only a press that starts and ends on the empty area closes; a drag across it does not.
   const emptyAreaPressRef = useRef(false);
-  const imageCount = preview.images.length;
-  const index =
-    imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
+  const remaining = preview.images.flatMap((_, position) =>
+    deleted.has(position) ? [] : [position],
+  );
+  const imageCount = remaining.length;
+  const index = remaining.find((position) => position >= current) ?? remaining.at(-1) ?? current;
+  const place = remaining.indexOf(index);
   const previewItem = preview.images[index];
   const editedImage = editedImages[index];
   const item =
@@ -203,6 +357,34 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         },
       }
     : source;
+  const { picture, reportFailure } = usePicture(item);
+  const media = useMediaActions(actionsSource);
+  const stored = item?.stored;
+  const deletion = useStoredAttachmentDelete(stored, (gone) => {
+    if (closeButtonRef.current === null) return;
+    const position = preview.images.findIndex((image) => image.stored === gone);
+    if (remaining.length === 1) close();
+    else setDeleted((positions) => new Set(positions).add(position));
+  });
+  const attach = actions?.addToChat;
+  const addToChat = attach
+    ? async (readFile: () => Promise<File>) => {
+        const added = await attach(readFile);
+        if (added) toastManager.add({ type: "success", title: gt`Added to chat` });
+        return added;
+      }
+    : undefined;
+  const save = async () => {
+    const result = await settlePromise(media.save);
+    if (result._tag === "Success") return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: source.kind === "video" ? gt`Could not save video` : gt`Could not save image`,
+        description: thrownErrorMessage(squashAtomCommandFailure(result), m),
+      }),
+    );
+  };
 
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
@@ -221,7 +403,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
       if (editStatus.dirty) return;
       exitEdit();
     }
-    setImageOffset((current) => current + direction);
+    const next = remaining[(place + direction + imageCount) % imageCount];
+    if (next !== undefined) setCurrent(next);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -247,8 +430,17 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 
   if (!item) return null;
   const isVideo = item.type === "video";
-  const editTarget = editing && !isVideo ? item.edit : undefined;
-  const imageUnavailable = item.src === null || failedImageSrc === item.src;
+  const imageUnavailable = picture._tag !== "Shown" || picture.originalGone !== undefined;
+  const mediaUnavailable =
+    !media.canReadMedia ||
+    (isVideo ? item.src === null && actionsSource.asset === undefined : imageUnavailable);
+  const canDrawCopy = actions?.canDrawOnCopy === true && canDrawOn(item);
+  const drawTarget: ImageAnnotationTarget | undefined =
+    item.edit ??
+    (addToChat && canDrawCopy
+      ? { name: source.name, load: media.readAttachmentFile, addToChat }
+      : undefined);
+  const openThread = actions?.openThread;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
       <OpenMediaLink originalUrl={item.originalUrl} />
@@ -281,6 +473,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         close();
       }}
     >
+      {deletion.dialog}
       <DialogPopup
         {...composerFloatingLayerProps}
         variant="media"
@@ -337,18 +530,23 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
           <div className="relative isolate z-10 flex max-h-full max-w-[var(--media-width)] flex-col items-center">
             <div
               className={cn(
-                "mb-2 flex w-full min-w-[min(14rem,var(--media-width))] items-center gap-2 contain-inline-size",
+                "mb-2 flex w-full items-center gap-2 contain-inline-size",
+                stored
+                  ? "min-w-[min(36rem,var(--media-width))]"
+                  : "min-w-[min(14rem,var(--media-width))]",
                 editing && "invisible",
               )}
             >
-              <span
-                dir="auto"
-                className="mr-auto truncate text-sm font-medium text-white/90"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                {item.name}
-                {imageCount > 1 ? ` (${index + 1}/${imageCount})` : ""}
+              <span className="mr-auto flex min-w-0 flex-col" aria-live="polite" aria-atomic="true">
+                <span dir="auto" className="truncate text-sm font-medium text-white/90">
+                  {item.name}
+                  {imageCount > 1 ? ` (${place + 1}/${imageCount})` : ""}
+                </span>
+                {stored ? (
+                  <span dir="auto" className="truncate text-xs text-white/70">
+                    {stored.detail}
+                  </span>
+                ) : null}
               </span>
               {accessibilityDetails && item.source ? (
                 <SharedTooltipTrigger
@@ -375,17 +573,21 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 <SnapShotContentsButton source={item.source} expanded />
               ) : null}
               {item.onCopySnapshot && <SnapShotCopyButton onCopy={item.onCopySnapshot} expanded />}
-              {onAttachFile ? (
-                <AttachPreviewFileButton
-                  source={actionsSource}
-                  disabled={
-                    (item.src === null && actionsSource.asset === undefined) ||
-                    (!isVideo && failedImageSrc === item.src)
-                  }
-                  onAttach={onAttachFile}
-                />
+              {stored && openThread && stored.entry.threadId !== actions?.currentThreadId ? (
+                <Button
+                  type="button"
+                  variant="media-action"
+                  aria-label={gt`Open thread`}
+                  onClick={() => {
+                    close();
+                    openThread(stored.entry.threadId);
+                  }}
+                >
+                  <ArrowUpRightIcon aria-hidden="true" />
+                  <span className="max-sm:sr-only">{gt`Open thread`}</span>
+                </Button>
               ) : null}
-              {item.edit && !isVideo ? (
+              {drawTarget && !isVideo ? (
                 <SharedTooltipTrigger
                   render={
                     <Button
@@ -401,6 +603,29 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 >
                   <PencilIcon aria-hidden="true" />
                 </SharedTooltipTrigger>
+              ) : null}
+              {stored ? (
+                <MediaActionButton
+                  icon={DownloadIcon}
+                  label={isVideo ? gt`Save video` : gt`Save image`}
+                  disabled={mediaUnavailable}
+                  onPress={() => void save()}
+                />
+              ) : null}
+              {deletion.canDelete ? (
+                <MediaActionButton
+                  icon={Trash2Icon}
+                  label={gt`Delete`}
+                  disabled={deletion.disabled}
+                  onPress={deletion.ask}
+                />
+              ) : null}
+              {addToChat ? (
+                <AddToChatButton
+                  labelled={stored !== undefined}
+                  disabled={mediaUnavailable}
+                  onAdd={() => addToChat(media.readAttachmentFile)}
+                />
               ) : null}
               <Button
                 type="button"
@@ -422,41 +647,52 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   className="h-[min(var(--media-height),40rem)] w-[min(var(--media-width),42rem)] transition-opacity duration-140 ease-out starting:opacity-0 rounded-lg border border-border/70 bg-background p-4 text-xs leading-5 shadow-2xl motion-reduce:transition-none"
                 />
               ) : null
-            ) : item.src === null || failedImageSrc === item.src ? (
+            ) : picture._tag === "Loading" ? (
+              <div
+                role="status"
+                aria-label={gt`Loading image`}
+                className={EXPANDED_MEDIA_STATE_CLASS_NAME}
+              />
+            ) : picture._tag === "Unavailable" ? (
               <ExpandedMediaFailure>
-                <p>
-                  {openOriginalLink
-                    ? gt`This image could not be loaded.`
-                    : gt`Image unavailable. The file may have been moved or deleted.`}
-                </p>
+                <p>{openOriginalLink ? gt`This image could not be loaded.` : picture.reason}</p>
                 {openOriginalLink}
               </ExpandedMediaFailure>
             ) : (
-              <ZoomableImage
-                ref={zoomableImageRef}
-                key={`${index}:${item.src}`}
-                src={item.src}
-                name={item.name}
-                mimeType={itemMimeType(item)}
-                onError={() => {
-                  setFailedImageSrc(item.src);
-                  setEditing(false);
-                  setEditStatus({ dirty: false, saving: false });
-                }}
-                overlay={
-                  editTarget ? (
-                    <ImageAnnotationOverlay
-                      target={editTarget}
-                      onStatusChange={setEditStatus}
-                      onSaved={(edited) => {
-                        setEditedImages((current) => ({ ...current, [index]: edited }));
-                        exitEdit();
-                      }}
-                      onExit={exitEdit}
-                    />
-                  ) : undefined
-                }
-              />
+              <>
+                <ZoomableImage
+                  ref={zoomableImageRef}
+                  key={`${index}:${item.src ?? picture.originalGone ?? "asset"}`}
+                  src={picture.src}
+                  placeholder={picture.placeholder}
+                  name={item.name}
+                  mimeType={itemMimeType(item)}
+                  onError={() =>
+                    reportFailure(picture.src, () => {
+                      setEditing(false);
+                      setEditStatus({ dirty: false, saving: false });
+                    })
+                  }
+                  overlay={
+                    editing && drawTarget ? (
+                      <ImageAnnotationOverlay
+                        target={drawTarget}
+                        onStatusChange={setEditStatus}
+                        onSaved={(edited) => {
+                          setEditedImages((current) => ({ ...current, [index]: edited }));
+                          exitEdit();
+                        }}
+                        onExit={exitEdit}
+                      />
+                    ) : undefined
+                  }
+                />
+                {picture.originalGone ? (
+                  <p role="status" className="mt-2 text-xs text-white/70">
+                    {picture.originalGone}
+                  </p>
+                ) : null}
+              </>
             )}
           </div>
         </MediaActions>
@@ -482,7 +718,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 type ExpandedImagePreviewState = {
   readonly threadKey: string;
   readonly preview: ExpandedImagePreview;
-  readonly fromTimeline: boolean;
+  readonly offersActions: boolean;
 } | null;
 
 const expandedImagePreviewAtom = Atom.make<ExpandedImagePreviewState>(null).pipe(
@@ -505,9 +741,9 @@ function setExpandedImagePreview(next: ExpandedImagePreviewState): void {
 export function openExpandedImagePreview(
   threadKey: string,
   preview: ExpandedImagePreview,
-  fromTimeline = false,
+  offersActions = false,
 ): void {
-  setExpandedImagePreview({ threadKey, preview, fromTimeline });
+  setExpandedImagePreview({ threadKey, preview, offersActions });
 }
 
 function closeExpandedImagePreview(): void {
@@ -522,20 +758,20 @@ registerChatOverlay((shown) => {
 
 export function ExpandedImageDialogHost({
   threadKey,
-  onAttachFile,
+  actions,
 }: {
   readonly threadKey: string;
-  readonly onAttachFile?: AttachPreviewFile | undefined;
+  readonly actions: ImageViewerActions;
 }) {
   const state = useAtomValue(expandedImagePreviewAtom);
   if (state?.threadKey !== threadKey) return null;
-  const { preview, fromTimeline } = state;
+  const { preview, offersActions } = state;
   return (
     <ExpandedImageDialog
       key={expandedImageKey(preview)}
       preview={preview}
       onClose={closeExpandedImagePreview}
-      onAttachFile={fromTimeline ? onAttachFile : undefined}
+      actions={offersActions ? actions : undefined}
     />
   );
 }

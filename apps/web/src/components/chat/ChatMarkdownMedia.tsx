@@ -540,7 +540,6 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly originalUrl?: string | undefined;
   readonly framed?: boolean | undefined;
   readonly fallbackSrc?: string | undefined;
-  /** CoCode's own copy of the image, for when its file is gone from the disk. */
   readonly storedCopy?: ChatMarkdownAssetResource | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly workspaceMutationId?: string | null | undefined;

@@ -2,6 +2,7 @@ import type { AssetCreateUrlResult, AssetResource } from "@cocode/contracts/asse
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { SnapShotSource } from "@cocode/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
@@ -19,7 +20,13 @@ import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import type { MediaActionSource } from "../media/MediaActions";
 import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";
 import { isHeicImageFile } from "../../lib/imageCompression";
-import type { EditedImage, ImageAnnotationTarget } from "./ImageAnnotationOverlay";
+import type { DraftImageTarget, EditedImage } from "./ImageAnnotationOverlay";
+
+export interface StoredAttachment {
+  readonly environmentId: EnvironmentId;
+  readonly entry: ThreadAttachmentEntry;
+  readonly detail: string;
+}
 
 export interface ExpandedImageItem {
   src: string | null;
@@ -31,7 +38,8 @@ export interface ExpandedImageItem {
   source?: SnapShotSource;
   onCopySnapshot?: (() => Promise<void>) | undefined;
   /** Draft images can be drawn on in place; only they have bytes to replace. */
-  edit?: ImageAnnotationTarget | undefined;
+  edit?: DraftImageTarget | undefined;
+  stored?: StoredAttachment;
   autoPlay?: boolean;
   originalUrl?: string;
   srcFragment?: string;
@@ -41,6 +49,39 @@ export interface ExpandedImageItem {
 export interface ExpandedImagePreview {
   images: ExpandedImageItem[];
   index: number;
+}
+
+function storedAttachmentFileName({
+  name,
+  mimeType,
+}: Pick<ThreadAttachmentEntry, "name" | "mimeType">): string {
+  const base =
+    name
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .join("-") || "image";
+  const type = /^image\/(png|jpeg|webp|gif)$/.exec(mimeType ?? "")?.[1];
+  return type === undefined || imageMimeType({ name: base, mimeType: "" }) !== null
+    ? base
+    : `${base}.${type === "jpeg" ? "jpg" : type}`;
+}
+
+export function storedAttachmentItem(stored: StoredAttachment): ExpandedImageItem {
+  const { entry, environmentId } = stored;
+  const isVideo = entry.kind === "video";
+  return {
+    src: null,
+    name: entry.name,
+    ...(entry.mimeType === null ? {} : { mimeType: entry.mimeType }),
+    ...(isVideo ? { type: "video" } : {}),
+    stored,
+    actionsSource: {
+      kind: isVideo ? "video" : "image",
+      name: storedAttachmentFileName(entry),
+      src: null,
+      asset: { environmentId, resource: entry.asset },
+    },
+  };
 }
 
 export async function resolveMarkdownMediaPreview(input: {

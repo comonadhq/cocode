@@ -3841,19 +3841,28 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef !== null;
   const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
     const composer = composerRef.current;
-    if (!canAttachPreviewFile || !composer?.acceptsNewAttachments) return;
+    if (!canAttachPreviewFile || !composer?.acceptsNewAttachments) return false;
     const draftKey = composer.getAttachmentTargetKey();
+    const draftIsOpen = () =>
+      currentRouteThreadKeyRef.current === routeThreadKey &&
+      composerRef.current?.getAttachmentTargetKey() === draftKey;
+    const reportDraftLeft = () => {
+      toastManager.add({
+        type: "info",
+        title: gt`Not added to chat`,
+        description: gt`You left the message before the file was ready.`,
+      });
+    };
     // Claims the clicked draft so it cannot be sent or stashed while the file is read.
     pendingDraftWork.begin(draftKey);
     let staged = false;
     const attach = async () => {
       const file = await readFile();
-      if (
-        currentRouteThreadKeyRef.current !== routeThreadKey ||
-        composerRef.current?.getAttachmentTargetKey() !== draftKey ||
-        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-      )
+      if (!draftIsOpen()) {
+        reportDraftLeft();
         return;
+      }
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
         reservedDraftKey: draftKey,
@@ -3871,11 +3880,10 @@ export default function ChatView(props: ChatViewProps) {
     // A .finally() call, since the React Compiler cannot compile try/finally.
     await attach()
       .catch((error: unknown) => {
-        if (
-          currentRouteThreadKeyRef.current !== routeThreadKey ||
-          composerRef.current?.getAttachmentTargetKey() !== draftKey
-        )
+        if (!draftIsOpen()) {
+          reportDraftLeft();
           return;
+        }
         toastManager.add({
           type: "error",
           title: gt`Unable to add to chat`,
@@ -3886,6 +3894,7 @@ export default function ChatView(props: ChatViewProps) {
         if (!staged) invalidatePendingSubmit(draftKey);
         pendingDraftWork.end(draftKey);
       });
+    return staged;
   });
   const steerShortcuts = effectiveShortcutsForCommand(keybindings, "thread.steerQueuedMessage", {
     context: { terminalFocus: false },
@@ -5112,7 +5121,12 @@ export default function ChatView(props: ChatViewProps) {
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
-        onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}
+        actions={{
+          currentThreadId: threadId,
+          addToChat: canAttachPreviewFile ? onAttachPreviewFile : undefined,
+          canDrawOnCopy: serverConfig?.environment.capabilities.threadAttachments === true,
+          openThread: onOpenRelatedThreadStable,
+        }}
       />
     </div>
   );

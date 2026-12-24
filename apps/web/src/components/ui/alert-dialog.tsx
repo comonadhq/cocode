@@ -53,10 +53,12 @@ function AlertDialogViewport({ className, ...props }: AlertDialogPrimitive.Viewp
 function AlertDialogPopup({
   className,
   bottomStickOnMobile = true,
+  overMedia = false,
   portalContainer,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   bottomStickOnMobile?: boolean;
+  overMedia?: boolean;
   portalContainer?: AlertDialogPrimitive.Portal.Props["container"];
 }) {
   const inheritedContainer = usePortalContainer();
@@ -80,9 +82,12 @@ function AlertDialogPopup({
   });
   return (
     <AlertDialogPortal container={portalContainer ?? inheritedContainer}>
-      <AlertDialogBackdrop />
+      <AlertDialogBackdrop className={overMedia ? "z-[60]" : undefined} />
       <AlertDialogViewport
-        className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}
+        className={cn(
+          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+          overMedia && "z-[60]",
+        )}
       >
         {popup}
       </AlertDialogViewport>
