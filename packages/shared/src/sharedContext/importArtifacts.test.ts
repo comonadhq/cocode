@@ -49,8 +49,7 @@ const fixtureArtifact = (
   return { artifact, bytes };
 };
 
-const fixturePreview = () => {
-  const reviewedText = "alpha\nbeta\n";
+const fixturePreview = (reviewedText = "alpha\nbeta\n") => {
   const { artifact, bytes } = fixtureArtifact(
     reviewedText,
     "markdown",
@@ -127,7 +126,7 @@ describe("shared context artifact import", () => {
           sourceUnitId: expect.stringMatching(/^import:[0-9a-f]{64}$/),
           artifactKey: "artifact-a",
           range: { first: 1, last: 1 },
-          text: "beta\n",
+          body: expect.objectContaining({ text: "beta\n", ranges: [] }),
           fingerprint: preview.fingerprint,
           revision: preview.artifact.revision,
         },
@@ -206,6 +205,51 @@ describe("shared context artifact import", () => {
     const reimported = bindGrant([{ ...preview, generation: next.generation }], next);
     expect(reimported.kind).toBe("bound");
     expect(reimported).not.toEqual(original);
+  });
+
+  it("[control:sc-scanreplay-masked-range] masks a selected range as the complete file is masked", () => {
+    const label = "PRIVATE KEY";
+    const keyLine = "MIIFixtureOnly9+".repeat(4);
+    const pictureLine = "Ab9+/x7Z".repeat(8);
+    const key = [`-----BEGIN ${label}-----`, ...Array(9).fill(keyLine), `-----END ${label}-----`];
+    const file = [
+      "Notes",
+      ...key,
+      "Use pnpm.",
+      "iVBORw0KGgo".padEnd(64, "Ab9+/x7Z"),
+      pictureLine,
+      pictureLine,
+      "Done.",
+      "",
+    ].join("\n");
+    const { preview, grant } = fixturePreview(file);
+    const selection = grant.selections[0];
+    if (selection === undefined) throw new Error("Fixture selection is missing");
+    const queued = (first: number, last: number) => {
+      const bound = bindGrant([preview], {
+        ...grant,
+        selections: [{ ...selection, ranges: [{ first, last }] }],
+      });
+      if (bound.kind !== "bound") throw new Error("Fixture import is not bound");
+      return bound.units.map(({ body }) => ({ text: body.text, ranges: body.ranges }));
+    };
+    const pem = { marker: "detected", detector: "pem-private-key" };
+    const keyLength = key.join("\n").length;
+    const keyEndLength = key.slice(-3).join("\n").length;
+    expect(queued(9, 12)).toEqual([
+      {
+        text: `${"*".repeat(keyEndLength)}\nUse pnpm.\n`,
+        ranges: [{ start: 0, end: keyEndLength, ...pem }],
+      },
+    ]);
+    expect(queued(12, 14)).toEqual([{ text: "Use pnpm.\n[encoded-file-removed]", ranges: [] }]);
+    expect(queued(14, 16)).toEqual([{ text: "[encoded-file-removed]\nDone.\n", ranges: [] }]);
+    expect(queued(0, 16)).toEqual([
+      {
+        text: `Notes\n${"*".repeat(keyLength)}\nUse pnpm.\n[encoded-file-removed]\nDone.\n`,
+        ranges: [{ start: 6, end: 6 + keyLength, ...pem }],
+      },
+    ]);
   });
 
   it("[control:sc-scanreplay-manifest-grant] verifies the exact import grant without treating a masked body digest as its source fingerprint", () => {

@@ -398,8 +398,13 @@ const isCutFile = (text: string, start: number): boolean => {
   return lines.length === fewestUnsignedLines && !lines.every(canBePath);
 };
 
+interface TextSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
 const encodedFilesIn = (text: string) => {
-  const files: Array<{ readonly start: number; readonly end: number }> = [];
+  const files: TextSpan[] = [];
   const fileStart = new RegExp(encodedFileStart, "g");
   for (let match = fileStart.exec(text); match !== null; match = fileStart.exec(text)) {
     if (match.groups?.["unsignedLine"] !== undefined && !isCutFile(text, match.index)) {
@@ -415,8 +420,7 @@ const encodedFilesIn = (text: string) => {
 
 const encodedFileMark = "[encoded-file-removed]";
 
-const withoutEncodedFiles = (source: MaskedText): MaskedText => {
-  const files = encodedFilesIn(source.text);
+const withoutEncodedFiles = (source: MaskedText, files: ReadonlyArray<TextSpan>): MaskedText => {
   let text = "";
   let through = 0;
   for (const file of files) {
@@ -447,8 +451,23 @@ const withoutEncodedFiles = (source: MaskedText): MaskedText => {
   } satisfies MaskedText);
 };
 
+export const capturedSpanMasker = (text: string) => {
+  const masked = maskCredentials(text, { detectors: [], marks: [] });
+  const files = encodedFilesIn(masked.text);
+  return (span: TextSpan): MaskedText =>
+    withoutEncodedFiles(
+      sliceMaskedText(masked, span.start, span.end),
+      files
+        .filter((file) => file.start < span.end && file.end > span.start)
+        .map((file) => ({
+          start: Math.max(file.start - span.start, 0),
+          end: file.end - span.start,
+        })),
+    );
+};
+
 export const maskCapturedText = (text: string): MaskedText =>
-  withoutEncodedFiles(maskCredentials(text, { detectors: [], marks: [] }));
+  capturedSpanMasker(text)({ start: 0, end: text.length });
 
 export const rehydrateMaskedText = (input: {
   readonly text: string;

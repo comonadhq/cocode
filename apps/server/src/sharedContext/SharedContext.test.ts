@@ -980,7 +980,11 @@ it.effect(
       const reviewed = original
         .replace("password=secret", "password=******")
         .replace(picture, "[encoded-file-removed]");
-      yield* fs.writeFileString(filename, original);
+      const label = "PRIVATE KEY";
+      const keyLine = "MIIFixtureOnly9+".repeat(4);
+      const keyEnd = `${keyLine}\n-----END ${label}-----`;
+      const key = `-----BEGIN ${label}-----\n${keyLine}\n${keyEnd}`;
+      yield* fs.writeFileString(filename, `${original}${key}\nUse pnpm.\n`);
       const before = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
       if (before === null)
         return yield* new Service.SharedContextStoreError({
@@ -1048,7 +1052,7 @@ it.effect(
         offset: 18,
         nextOffset: 22,
         maskedText: "****",
-        maskedByteLength: new TextEncoder().encode(reviewed).length,
+        maskedByteLength: new TextEncoder().encode(`${reviewed}${key}\nUse pnpm.\n`).length,
       });
       const grant = entity({
         _tag: "import-grant",
@@ -1064,7 +1068,10 @@ it.effect(
               artifactKey: entry.artifact.artifactKey,
               revision: entry.artifact.revision,
               fingerprint: entry.fingerprint,
-              ranges: [{ first: 0, last: 2 }],
+              ranges: [
+                { first: 0, last: 2 },
+                { first: 5, last: 7 },
+              ],
               sourceKind: "memory",
             },
           ],
@@ -1098,22 +1105,23 @@ it.effect(
           previewId: preview.previewId,
           importGrantId: grant.grant.importGrantId,
         }),
-      ).toEqual({ kind: "queued", units: 1 });
+      ).toEqual({ kind: "queued", units: 2 });
       expect(
         yield* service.enqueueImport({
           previewId: preview.previewId,
           importGrantId: grant.grant.importGrantId,
         }),
-      ).toEqual({ kind: "queued", units: 1 });
-      const queued = yield* store.pendingUploads({ accountId, limit: 10 });
-      expect(queued).toHaveLength(1);
+      ).toEqual({ kind: "queued", units: 2 });
+      const queued = [...(yield* store.pendingUploads({ accountId, limit: 10 }))].sort(
+        (left, right) => left.manifest.range.first - right.manifest.range.first,
+      );
       expect(
-        new TextDecoder().decode(
-          Uint8Array.from(
-            queued.flatMap((unit) => unit.chunks.flatMap((chunk) => [...chunk.bytes])),
+        queued.map((unit) =>
+          new TextDecoder().decode(
+            Uint8Array.from(unit.chunks.flatMap((chunk) => [...chunk.bytes])),
           ),
         ),
-      ).toBe(reviewed);
+      ).toEqual([reviewed, `${"*".repeat(keyEnd.length)}\nUse pnpm.\n`]);
       expect(queued[0]?.manifest.origin).toMatchObject({
         _tag: "import",
         artifactRevision: entry.fingerprint,

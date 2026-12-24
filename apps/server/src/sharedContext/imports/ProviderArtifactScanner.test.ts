@@ -483,7 +483,7 @@ describe("ProviderArtifactScanner", () => {
         const bound = bindGrant(first.stored.entries, grant);
         expect(bound.kind).toBe("bound");
         if (bound.kind !== "bound") throw new Error("Reviewed fixture A did not bind");
-        expect(bound.units.map((unit) => unit.text)).toEqual([original]);
+        expect(bound.units.map((unit) => unit.body.text)).toEqual([original]);
         expect(bindGrant(next.stored.entries, grant)).toEqual({
           kind: "new-preview-required",
           artifactKeys: [entry.artifact.artifactKey],

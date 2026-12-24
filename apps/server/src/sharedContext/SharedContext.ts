@@ -2074,7 +2074,7 @@ const make = Effect.gen(function* () {
         );
       const units: Store.CapturedUnit[] = [];
       for (const unit of bound.units) {
-        const body = maskCapturedText(unit.text);
+        const { body } = unit;
         const bytes = new TextEncoder().encode(body.text);
         const chunks = yield* Effect.forEach(planChunks(body), (chunk) =>
           Effect.map(digest(chunk.bytes), (digest) => ({

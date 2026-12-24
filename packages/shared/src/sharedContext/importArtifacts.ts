@@ -20,6 +20,8 @@ import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { capturedSpanMasker, type MaskedText } from "./capture.ts";
+
 const decodeSourceUnitId = Schema.decodeSync(SourceUnitId);
 
 export const ARTIFACT_FORMATS = [
@@ -460,7 +462,7 @@ export interface ImportUnitPlan {
   readonly sourceUnitId: SourceUnitId;
   readonly artifactKey: ArtifactKey;
   readonly range: UnitRange;
-  readonly text: string;
+  readonly body: MaskedText;
   readonly fingerprint: ContentDigest;
   readonly revision: ContentDigest;
 }
@@ -534,10 +536,15 @@ export const bindGrant = (
       invalid.add(selection.artifactKey);
       continue;
     }
+    const maskSpan = capturedSpanMasker(entry.reviewedText);
+    let length = 0;
+    const lineSpans = lines.map((line) => ({ start: length, end: (length += line.length) }));
     const artifactUnits = unitsByArtifact.get(selection.artifactKey) ?? [];
     unitsByArtifact.set(selection.artifactKey, artifactUnits);
     for (const range of selection.ranges) {
-      if (range.first > range.last || range.last >= lines.length) {
+      const firstLine = lineSpans[range.first];
+      const lastLine = lineSpans[range.last];
+      if (range.first > range.last || firstLine === undefined || lastLine === undefined) {
         invalid.add(selection.artifactKey);
         continue;
       }
@@ -559,7 +566,7 @@ export const bindGrant = (
         sourceUnitId: importUnitId(grant, selection, range),
         artifactKey: selection.artifactKey,
         range,
-        text: lines.slice(range.first, range.last + 1).join(""),
+        body: maskSpan({ start: firstLine.start, end: lastLine.end }),
         fingerprint: selection.fingerprint,
         revision: selection.revision,
       });
