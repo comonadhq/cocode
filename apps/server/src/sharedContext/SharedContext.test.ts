@@ -975,7 +975,11 @@ it.effect(
       const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-preview-" });
       const filename = path.join(directory, "MEMORY.md");
-      const original = `VisibleA\npassword=secret\n${"x".repeat(2_000)}é🧠\n`;
+      const picture = `iVBORw0KGgo${"Ab9+/x7Z".repeat(64)}`;
+      const original = `VisibleA\npassword=secret\n${"x".repeat(2_000)}é🧠 ![logo](data:image/png;base64,${picture})\n`;
+      const reviewed = original
+        .replace("password=secret", "password=******")
+        .replace(picture, "[encoded-file-removed]");
       yield* fs.writeFileString(filename, original);
       const before = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
       if (before === null)
@@ -1044,7 +1048,7 @@ it.effect(
         offset: 18,
         nextOffset: 22,
         maskedText: "****",
-        maskedByteLength: new TextEncoder().encode(original).length,
+        maskedByteLength: new TextEncoder().encode(reviewed).length,
       });
       const grant = entity({
         _tag: "import-grant",
@@ -1109,7 +1113,7 @@ it.effect(
             queued.flatMap((unit) => unit.chunks.flatMap((chunk) => [...chunk.bytes])),
           ),
         ),
-      ).toBe(original.replace("password=secret", "password=******"));
+      ).toBe(reviewed);
       expect(queued[0]?.manifest.origin).toMatchObject({
         _tag: "import",
         artifactRevision: entry.fingerprint,

@@ -73,6 +73,7 @@ import type { PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts"
 import { bindGrant } from "@cocode/shared/sharedContext/importArtifacts";
 import {
   CREDENTIAL_DETECTION_LIMITS,
+  maskCapturedText,
   maskCredentials,
   planChunks,
 } from "@cocode/shared/sharedContext/capture";
@@ -1976,7 +1977,7 @@ const make = Effect.gen(function* () {
           IMPORT_PREVIEW_RESPONSE_MAX_BYTES;
         if (!fits(response)) return { kind: "unavailable", reason: "capacity" } as const;
         for (const entry of preview.stored.entries) {
-          const masked = maskCredentials(entry.reviewedText, { detectors: [], marks: [] });
+          const masked = maskCapturedText(entry.reviewedText);
           const page = pageMaskedText(masked.text, 0, 1_024);
           if (page === null) continue;
           const { reviewedText: _reviewedText, parsed: _parsed, ...metadata } = entry;
@@ -2073,7 +2074,7 @@ const make = Effect.gen(function* () {
         );
       const units: Store.CapturedUnit[] = [];
       for (const unit of bound.units) {
-        const body = maskCredentials(unit.text, { detectors: [], marks: [] });
+        const body = maskCapturedText(unit.text);
         const bytes = new TextEncoder().encode(body.text);
         const chunks = yield* Effect.forEach(planChunks(body), (chunk) =>
           Effect.map(digest(chunk.bytes), (digest) => ({
@@ -2147,7 +2148,7 @@ const make = Effect.gen(function* () {
       )
         return { kind: "unavailable", reason: "not-linked" } as const;
       const page = pageMaskedText(
-        maskCredentials(entry.reviewedText, { detectors: [], marks: [] }).text,
+        maskCapturedText(entry.reviewedText).text,
         input.offset,
         input.maxBytes,
       );
