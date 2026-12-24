@@ -106,6 +106,10 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         if (!onDelete || pendingDeletes.current.has(index)) return;
         pendingDeletes.current.add(index);
         void onDelete(item)
+          .catch((error: unknown) => {
+            console.warn("[file-preview] could not delete a picture", error);
+            return "kept";
+          })
           .finally(() => pendingDeletes.current.delete(index))
           .then((result) =>
             result === "deleted"

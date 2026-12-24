@@ -197,3 +197,24 @@ it("drops a page only after its picture is deleted, and asks once", async () => 
   expect(asked).toEqual(["b.png", "b.png"]);
   expect(viewer.calls.removed).toEqual([[expect.any(String), 1]]);
 });
+
+it("keeps the page and asks again when a delete fails", async () => {
+  const viewer = await installNativeViewer({ supportsActions: true });
+  using warn = vi.spyOn(console, "warn").mockReturnValue();
+  const failure = new Error("The server is gone");
+  let serverIsGone = true;
+  await using _preview = await openGallery({
+    onDelete: async () => {
+      if (serverIsGone) throw failure;
+      return "deleted";
+    },
+  });
+
+  await viewer.press(1, "delete");
+  expect(viewer.calls.removed).toEqual([]);
+  expect(warn.mock.calls).toEqual([["[file-preview] could not delete a picture", failure]]);
+
+  serverIsGone = false;
+  await viewer.press(1, "delete");
+  expect(viewer.calls.removed).toEqual([[expect.any(String), 1]]);
+});
