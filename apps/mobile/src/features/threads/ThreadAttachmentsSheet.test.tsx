@@ -21,7 +21,6 @@ import { expect, it, vi } from "vite-plus/test";
 import * as AppBar from "../../components/ui/AppBar";
 import * as Dialog from "../../components/ui/Dialog";
 import * as SheetHeader from "../../components/ui/SheetHeader";
-import type { OpenedAttachmentFile } from "../../lib/composerImages";
 import * as Assets from "../../state/assets";
 import * as LinkedThread from "../../state/linkedThread";
 import { threadAttachments } from "../../state/threadAttachments";
@@ -201,6 +200,7 @@ async function openPane(options: Partial<ThreadAttachmentsPaneProps> = {}) {
     onFilterChange: note("filter"),
     renderHeader: Header,
     addToChat: async (entries) => ({ added: entries, didNotFit: [], failed: [] }),
+    addDrawing: async (entry) => ({ added: [entry], didNotFit: [], failed: [] }),
     onSent: note("sent"),
     deleteEntries: async (entries) => entries,
     onOpenThread: note("open thread"),
@@ -460,42 +460,32 @@ it("drops a picture from the viewer only when the server deleted it", async () =
   expect(pane.viewer.removed.map(([, index]) => index)).toEqual([1]);
 });
 
-it("sends a marked copy under the name of its picture and removes the copy after that", async () => {
-  const log: unknown[] = [];
-  const copies = Promise.withResolvers<AddedToDraft<ThreadAttachmentEntry>>();
+const drawing = {
+  uri: "file:///tmp/cocode-marked-1.jpeg",
+  name: "/sign-in.jpeg",
+  mimeType: "image/jpeg",
+  sizeBytes: 9,
+};
+
+it.each([
+  ["with a connection", mayAll],
+  ["after the connection dropped", offline],
+])("sends a drawing under the name of its picture %s", async (_, access) => {
   const entry = screenshot("/sign-in");
+  const list = listOf([entry]);
+  const sent: unknown[] = [];
   await using pane = await openPane({
-    list: listOf([entry]),
-    addToChat: async (entries, openFile) => {
-      const [first = entry] = entries;
-      const { dispose, ...copy }: OpenedAttachmentFile = await openFile(
-        first,
-        new AbortController().signal,
-      );
-      dispose();
-      log.push([first.key, copy]);
-      return copies.promise;
+    list,
+    addDrawing: async (of, { dispose: _dispose, ...copy }) => {
+      sent.push([of.key, copy]);
+      return { added: [of], didNotFit: [], failed: [] };
     },
   });
-  const { File } = await import("expo-file-system");
-  const removed = vi.spyOn(File.prototype, "delete").mockImplementation(() => log.push("removed"));
-  vi.spyOn(File.prototype, "exists", "get").mockReturnValue(true);
   await pane.press(tile("/sign-in", "web-check"));
-  await pane.act(0, "marked-up", {
-    uri: "file:///tmp/cocode-marked-1.jpeg",
-    name: "/sign-in.jpeg",
-    mimeType: "image/jpeg",
-    sizeBytes: 9,
-  });
-  expect(log).toEqual([
-    [
-      entry.key,
-      { uri: "file:///tmp/cocode-marked-1.jpeg", name: "sign-in.jpeg", mimeType: "image/jpeg" },
-    ],
-  ]);
+  await pane.show({ access });
+  await pane.act(0, "marked-up", drawing);
 
-  await act(async () => copies.resolve({ added: [entry], didNotFit: [], failed: [] }));
-  await vi.waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
+  expect(sent).toEqual([[entry.key, { ...drawing, name: "sign-in.jpeg" }]]);
   expect(pane.calls).toEqual([["sent"]]);
 });
 

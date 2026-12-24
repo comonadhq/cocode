@@ -18,6 +18,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { threadAttachments } from "../../state/threadAttachments";
 import { foregroundReturnsAtom } from "../../state/threads";
 import {
+  useAddDrawingToThreadChat,
   useAddFilesToThreadChat,
   useDeleteThreadAttachments,
   useThreadAttachmentAccess,
@@ -41,6 +42,7 @@ export function ThreadAttachmentsSheet(
   const openThread = useOpenThreadFromPane(target, { isInspector, openedFrom: "attachments" });
   const access = useThreadAttachmentAccess(target);
   const addToChat = useAddFilesToThreadChat(target);
+  const addDrawing = useAddDrawingToThreadChat(target);
   const deleteEntries = useDeleteThreadAttachments(target);
   const [filter, setFilter] = useState(EVERYTHING);
   const request = {
@@ -77,6 +79,7 @@ export function ThreadAttachmentsSheet(
       filter={filter}
       onFilterChange={setFilter}
       addToChat={addToChat}
+      addDrawing={addDrawing}
       deleteEntries={deleteEntries}
       onSent={() => {
         if (closeInspectorSheet !== null) closeInspectorSheet();

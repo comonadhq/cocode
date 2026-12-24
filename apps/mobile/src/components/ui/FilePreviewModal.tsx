@@ -8,6 +8,7 @@ import type {
   FilePreviewImage,
   FilePreviewModalProps,
   FilePreviewViewerProps,
+  ImagePreviewActions,
   MarkedUpImage,
 } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
@@ -75,8 +76,13 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   const delivered = useRef<(string | null | undefined)[]>([]);
   const onRequestClose = useEffectEvent(props.onRequestClose);
   const pendingDeletes = useRef(new Set<number>());
-  const { onAddToChat, onDelete, onMarkedUp, onOpenThread } = props.imageActions ?? {};
+  const offered = useRef<ImagePreviewActions>({});
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- the native buttons and a drawing outlive the access that offered them, for example when the connection drops
+  useEffect(() => {
+    offered.current = { ...offered.current, ...props.imageActions };
+  }, [props.imageActions]);
   const readViewerOptions = useEffectEvent((images: readonly FilePreviewImage[]): ViewerOptions => {
+    const { onAddToChat, onDelete, onMarkedUp, onOpenThread } = props.imageActions ?? {};
     const labels = {
       ...(onAddToChat ? { addToChat: gt`Add to chat` } : {}),
       ...(onDelete ? { delete: gt`Delete` } : {}),
@@ -100,6 +106,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
     const { index, type } = action;
     const item = presented.images[index]?.item;
     if (!item) return;
+    const { onAddToChat, onDelete, onMarkedUp, onOpenThread } = offered.current;
     switch (type) {
       case "add-to-chat":
         return onAddToChat?.(item);

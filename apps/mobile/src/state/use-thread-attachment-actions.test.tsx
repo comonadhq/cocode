@@ -1,9 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
 import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
 import { OrchestrationV2DispatchCommandError } from "@cocode/contracts/orchestrationV2";
+import { ServerConfig } from "@cocode/contracts/server";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { Image } from "expo-image";
 import { act } from "react";
@@ -11,11 +13,17 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import * as Dialog from "../components/ui/Dialog";
+import * as Download from "../lib/attachmentDownload";
 import { makeRawThreadShell, makeThreadShellFixture } from "../test-fixtures";
+import * as Entities from "./entities";
+import * as Presentation from "./presentation";
+import * as Session from "./session";
+import * as Draft from "./threadAttachmentDraft";
 import { threadEnvironment } from "./threads";
 import {
   takesMessages,
   threadAttachmentAccess,
+  useAddDrawingToThreadChat,
   useDeleteThreadAttachments,
 } from "./use-thread-attachment-actions";
 
@@ -259,5 +267,114 @@ describe("useDeleteThreadAttachments", () => {
 
     expect(alerts).toEqual([alert]);
     expect(deleted).toEqual(names.filter((name) => name === "c"));
+  });
+});
+
+const serverConfig = Schema.decodeSync(ServerConfig)({
+  environment: {
+    environmentId,
+    label: "Host",
+    platform: { os: "linux", arch: "x64" },
+    serverVersion: "1.0.0",
+    capabilities: { repositoryIdentity: true, threadAttachments: true },
+  },
+  auth: {
+    policy: "loopback-browser",
+    bootstrapMethods: [],
+    sessionMethods: ["browser-session-cookie"],
+    sessionCookieName: "cocode_session",
+  },
+  cwd: "/repo",
+  keybindingsConfigPath: "/tmp/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [],
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "/tmp/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+    otlpLogsEnabled: false,
+  },
+  settings: {},
+});
+
+describe("useAddDrawingToThreadChat", () => {
+  async function addDrawing(fits: ReadonlyArray<boolean>, answers: ReadonlyArray<string>) {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const log: unknown[] = [];
+    const tries = fits.values();
+    const buttons = answers.values();
+    using _config = vi.spyOn(Entities, "useEnvironmentServerConfig").mockReturnValue(serverConfig);
+    using _shell = vi.spyOn(Entities, "useQuietThreadShellSelector").mockReturnValue(true);
+    using _scope = vi.spyOn(Session, "useEnvironmentScope").mockReturnValue(true);
+    using _connection = vi.spyOn(Presentation, "useEnvironmentConnection").mockReturnValue({
+      isReady: true,
+      connection: { phase: "connected", error: null, traceId: null },
+    });
+    using _draft = vi.spyOn(Draft, "addFilesToDraft").mockImplementation(async ({ items }) => {
+      const isAdded = tries.next().value === true;
+      log.push(isAdded ? "added" : "does not fit");
+      return { added: isAdded ? items : [], didNotFit: isAdded ? [] : items, failed: [] };
+    });
+    using _share = vi
+      .spyOn(Download, "shareLocalAttachment")
+      .mockImplementation(async ({ uri }) => void log.push(`share ${uri}`));
+    using _alert = vi.spyOn(Dialog, "alert").mockImplementation((_title, reason, choices) => {
+      const answer = buttons.next().value;
+      log.push(reason);
+      choices?.find(({ text }) => text === answer)?.onPress?.();
+    });
+    const done = Promise.withResolvers<void>();
+    function DrawButton() {
+      const add = useAddDrawingToThreadChat({ environmentId, threadId });
+      const drawing = {
+        uri: "file:///marked.png",
+        name: "orders.png",
+        mimeType: "image/png",
+        sizeBytes: 1,
+        dispose: () => void log.push("removed"),
+      };
+      return <button onClick={() => void add("orders", drawing).then(() => done.resolve())} />;
+    }
+    const registry = AtomRegistry.make();
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <RegistryContext value={registry}>
+          <DrawButton />
+        </RegistryContext>,
+      ),
+    );
+    await act(async () => {
+      host.querySelector("button")?.click();
+      await done.promise;
+    });
+    await act(async () => root.unmount());
+    registry.dispose();
+    return log;
+  }
+
+  it("removes the drawing only after it is in the draft", async () => {
+    expect(await addDrawing([true], [])).toEqual(["added", "removed"]);
+  });
+
+  it("keeps a drawing that does not fit until the person adds, shares or discards it", async () => {
+    const full = "1 did not fit in one message.";
+    expect(await addDrawing([false, true], ["Try again"])).toEqual([
+      "does not fit",
+      full,
+      "added",
+      "removed",
+    ]);
+    expect(await addDrawing([false], ["Share", "Discard drawing"])).toEqual([
+      "does not fit",
+      full,
+      "share file:///marked.png",
+      full,
+      "removed",
+    ]);
   });
 });

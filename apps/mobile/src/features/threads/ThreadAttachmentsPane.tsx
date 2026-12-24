@@ -33,6 +33,7 @@ import {
   type FilePreviewItem,
   type FilePreviewSource,
   type ImagePreviewActions,
+  type MarkedUpImage,
 } from "../../components/ui/FilePreviewModal";
 import { IconButton } from "../../components/ui/IconButton";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -275,6 +276,10 @@ export interface ThreadAttachmentsPaneProps {
     entries: ReadonlyArray<ThreadAttachmentEntry>,
     openFile: (entry: ThreadAttachmentEntry, signal: AbortSignal) => Promise<OpenedAttachmentFile>,
   ) => Promise<AddedToDraft<ThreadAttachmentEntry>>;
+  readonly addDrawing: (
+    entry: ThreadAttachmentEntry,
+    drawing: MarkedUpImage,
+  ) => Promise<AddedToDraft<ThreadAttachmentEntry>>;
   readonly onSent: () => void;
   readonly deleteEntries: (
     entries: ReadonlyArray<ThreadAttachmentEntry>,
@@ -365,10 +370,10 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
   };
   const send = async (
     chosen: ReadonlyArray<ThreadAttachmentEntry>,
-    openFile: Parameters<typeof props.addToChat>[1],
+    adding: Promise<AddedToDraft<ThreadAttachmentEntry>>,
   ) => {
     setPending("add");
-    const result = await props.addToChat(chosen, openFile);
+    const result = await adding;
     setPending(null);
     deselect(result.added);
     if (isOpen.current && result.added.length === chosen.length) props.onSent();
@@ -448,7 +453,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
           onAddToChat: (item) => {
             const entry = shownEntry(item);
             closePreview();
-            if (entry) void send([entry], openOriginal);
+            if (entry) void send([entry], props.addToChat([entry], openOriginal));
           },
           onMarkedUp: (item, copy) => {
             const entry = shownEntry(item);
@@ -456,12 +461,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
             if (!entry) return copy.dispose();
             const extension = copy.name.slice(copy.name.lastIndexOf("."));
             const stem = downloadFileName(entry.name).replace(/\.[a-z0-9]{1,8}$/i, "");
-            void send([entry], async () => ({
-              uri: copy.uri,
-              name: stem + extension,
-              mimeType: copy.mimeType,
-              dispose: () => {},
-            })).finally(copy.dispose);
+            void send([entry], props.addDrawing(entry, { ...copy, name: stem + extension }));
           },
         }
       : {}),
@@ -670,7 +670,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
                 }
                 loading={pending === "add"}
                 disabled={pending !== null || selected.length === 0}
-                onPress={() => void send(selected, openOriginal)}
+                onPress={() => void send(selected, props.addToChat(selected, openOriginal))}
               />
             </View>
           ) : (

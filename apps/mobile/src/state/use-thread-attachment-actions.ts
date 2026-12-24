@@ -24,6 +24,8 @@ import { use } from "react";
 import { AccessibilityInfo } from "react-native";
 
 import * as Dialog from "../components/ui/Dialog";
+import type { MarkedUpImage } from "../components/ui/FilePreviewModal.types";
+import { shareLocalAttachment } from "../lib/attachmentDownload";
 import {
   type OpenedAttachmentFile,
   prepareComposerAttachment,
@@ -89,23 +91,27 @@ export function useThreadAttachmentAccess(ref: ScopedThreadRef | null): ThreadAt
   });
 }
 
-export function useAddFilesToThreadChat(ref: ScopedThreadRef) {
+type OpenFile<Item> = (item: Item, signal: AbortSignal) => Promise<OpenedAttachmentFile>;
+
+function useAddFilesToDraft(ref: ScopedThreadRef) {
   const gt = useGT();
   const { canAddToChat } = useThreadAttachmentAccess(ref);
   const maxFileBytes = useEnvironmentServerConfig(ref.environmentId)?.environment.capabilities
     .fileAttachments?.maxUploadBytes;
-  return async <Item>(
-    items: ReadonlyArray<Item>,
-    openFile: (item: Item, signal: AbortSignal) => Promise<OpenedAttachmentFile>,
-  ): Promise<AddedToDraft<Item>> => {
+  return async <Item>(items: ReadonlyArray<Item>, openFile: OpenFile<Item>) => {
     const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
     if (!canAddToChat || isQueuedRunEditSaving(threadKey)) {
-      Dialog.alert(gt`Unable to add to chat`, gt`The chat isn't ready to accept input right now.`);
-      return { added: [], didNotFit: [], failed: items };
+      const result: AddedToDraft<Item> = { added: [], didNotFit: [], failed: items };
+      return {
+        result,
+        isComplete: false,
+        title: gt`Unable to add to chat`,
+        summary: gt`The chat isn't ready to accept input right now.`,
+      };
     }
     const edit = getQueuedRunEdit(threadKey);
     const draftKey = openDraftKey(threadKey, edit);
-    const result = await addFilesToDraft({
+    const result: AddedToDraft<Item> = await addFilesToDraft({
       draftKey,
       items,
       load: async (item, signal) => {
@@ -131,9 +137,72 @@ export function useAddFilesToThreadChat(ref: ScopedThreadRef) {
       ...(didNotFit > 0 ? [gt`${{ didNotFit }} did not fit in one message.`] : []),
       ...(failed > 0 ? [gt`${{ failed }} could not be added.`] : []),
     ].join(" ");
-    if (didNotFit + failed > 0) Dialog.alert(gt`Add to chat`, summary);
-    else AccessibilityInfo.announceForAccessibility(summary);
+    return { result, isComplete: didNotFit + failed === 0, title: gt`Add to chat`, summary };
+  };
+}
+
+export function useAddFilesToThreadChat(ref: ScopedThreadRef) {
+  const addToDraft = useAddFilesToDraft(ref);
+  return async <Item>(
+    items: ReadonlyArray<Item>,
+    openFile: OpenFile<Item>,
+  ): Promise<AddedToDraft<Item>> => {
+    const { result, isComplete, title, summary } = await addToDraft(items, openFile);
+    if (isComplete) AccessibilityInfo.announceForAccessibility(summary);
+    else Dialog.alert(title, summary);
     return result;
+  };
+}
+
+/** A drawing exists only in its copy, so the copy stays until it is in the draft or a person discards it. */
+export function useAddDrawingToThreadChat(ref: ScopedThreadRef) {
+  const gt = useGT();
+  const addToDraft = useAddFilesToDraft(ref);
+
+  const askWhatNext = (reason: string, share: () => Promise<void>) =>
+    new Promise<"try again" | "discard">((resolve) => {
+      const ask = () =>
+        Dialog.alert(gt`Your drawing is not in the chat`, reason, [
+          { text: gt`Try again`, onPress: () => resolve("try again") },
+          {
+            text: gt`Share`,
+            onPress: () =>
+              void share()
+                .catch(() => Dialog.alert(gt`Could not share file`, gt`Please try again.`))
+                .finally(ask),
+          },
+          {
+            text: gt`Discard drawing`,
+            style: "destructive",
+            onPress: () => resolve("discard"),
+          },
+        ]);
+      ask();
+    });
+
+  return async <Item>(item: Item, drawing: MarkedUpImage): Promise<AddedToDraft<Item>> => {
+    const { dispose, sizeBytes: _sizeBytes, ...copy } = drawing;
+    const share = () =>
+      shareLocalAttachment({
+        uri: copy.uri,
+        attachment: { name: copy.name, mimeType: copy.mimeType },
+        signal: new AbortController().signal,
+      });
+    try {
+      for (;;) {
+        const { result, isComplete, summary } = await addToDraft([item], async () => ({
+          ...copy,
+          dispose: () => {},
+        }));
+        if (isComplete) {
+          AccessibilityInfo.announceForAccessibility(summary);
+          return result;
+        }
+        if ((await askWhatNext(summary, share)) === "discard") return result;
+      }
+    } finally {
+      dispose();
+    }
   };
 }
 

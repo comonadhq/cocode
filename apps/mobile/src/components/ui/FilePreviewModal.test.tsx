@@ -66,17 +66,17 @@ async function openGallery(
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const { FilePreviewModal, supportsImagePreviewActions } = await import("./FilePreviewModal");
   const root = createRoot(document.createElement("div"));
-  await act(async () =>
-    root.render(
-      <FilePreviewModal
-        source={{ ...(gallery[1] ?? pictures[1]), gallery }}
-        onRequestClose={() => {}}
-        {...(imageActions ? { imageActions } : {})}
-      />,
-    ),
-  );
+  const source = { ...(gallery[1] ?? pictures[1]), gallery };
+  const show = (actions: ImagePreviewActions | undefined) =>
+    act(async () =>
+      root.render(
+        <FilePreviewModal source={source} onRequestClose={() => {}} imageActions={actions} />,
+      ),
+    );
+  await show(imageActions);
   return {
     supportsImagePreviewActions,
+    show,
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
@@ -154,6 +154,26 @@ it("reports the picture of each action and gives the marked copy to the caller",
     ["add", "c.png"],
     ["thread", "a.png"],
     ["marked", "b.png", copy],
+  ]);
+});
+
+it("gives a drawing to the caller that offered it, also after the connection dropped", async () => {
+  const viewer = await installNativeViewer({ supportsActions: true });
+  const reported: unknown[] = [];
+  await using preview = await openGallery({
+    onMarkedUp: (item, copy) => reported.push(["marked", item.name, copy.uri]),
+    onDelete: async (item) => {
+      reported.push(["delete", item.name]);
+      return "kept";
+    },
+  });
+  await preview.show(undefined);
+  await viewer.press(1, "marked-up", { uri: "file:///tmp/marked.jpeg" });
+  await viewer.press(0, "delete");
+
+  expect(reported).toEqual([
+    ["marked", "b.png", "file:///tmp/marked.jpeg"],
+    ["delete", "a.png"],
   ]);
 });
 

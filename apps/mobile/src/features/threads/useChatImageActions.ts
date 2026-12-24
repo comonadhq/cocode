@@ -1,8 +1,9 @@
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 
-import type { FilePreviewItem, ImagePreviewActions } from "../../components/ui/FilePreviewModal";
+import type { ImagePreviewActions } from "../../components/ui/FilePreviewModal";
 import { openAttachmentFile } from "../../lib/attachmentFile";
 import {
+  useAddDrawingToThreadChat,
   useAddFilesToThreadChat,
   useThreadAttachmentAccess,
 } from "../../state/use-thread-attachment-actions";
@@ -13,18 +14,17 @@ export function useChatImageActions(
 ): ImagePreviewActions | undefined {
   const { canAddToChat } = useThreadAttachmentAccess(ref);
   const addToChat = useAddFilesToThreadChat(ref);
+  const addDrawing = useAddDrawingToThreadChat(ref);
   const { isEnabled, closeViewer } = options;
   if (!isEnabled || !canAddToChat) return undefined;
-  const add = (
-    item: FilePreviewItem,
-    openFile: Parameters<typeof addToChat<FilePreviewItem>>[1],
-  ) => {
-    closeViewer();
-    return addToChat([item], openFile);
-  };
   return {
-    onAddToChat: (item) => void add(item, openAttachmentFile),
-    onMarkedUp: (item, { dispose, ...copy }) =>
-      void add(item, async () => ({ ...copy, dispose: () => {} })).finally(dispose),
+    onAddToChat: (item) => {
+      closeViewer();
+      void addToChat([item], openAttachmentFile);
+    },
+    onMarkedUp: (item, drawing) => {
+      closeViewer();
+      void addDrawing(item, drawing);
+    },
   };
 }
