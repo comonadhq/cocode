@@ -374,26 +374,28 @@ const endOfBase64 = (text: string, start: number): number => {
 
 const readEncodedFile = (text: string, start: number, mostLines = Infinity) => {
   let end = endOfBase64(text, start);
-  let lines = 1;
+  const lines = [text.slice(start, end)];
   const width = end - start;
   if (width > longestPrintedLine || text[end - 1] === "=") return { end, lines };
   const nextLine = new RegExp(nextPrintedLine, "y");
   nextLine.lastIndex = end;
-  while (lines < mostLines) {
+  while (lines.length < mostLines) {
     const line = nextLine.exec(text)?.[1];
     if (line?.length !== width) break;
     end = nextLine.lastIndex;
-    lines += 1;
+    lines.push(line);
     if (line.endsWith("=")) break;
   }
   return { end, lines };
 };
 
-const plusInsideLine = /(?<=[A-Za-z0-9/])(?<!\\n)\+/;
+const longestDiffSign = 2;
+const canBePath = (line: string): boolean =>
+  line.includes("/") && !line.includes("+", longestDiffSign);
 
 const isCutFile = (text: string, start: number): boolean => {
-  const { end, lines } = readEncodedFile(text, start, fewestUnsignedLines);
-  return lines === fewestUnsignedLines && plusInsideLine.test(text.slice(start, end));
+  const { lines } = readEncodedFile(text, start, fewestUnsignedLines);
+  return lines.length === fewestUnsignedLines && !lines.every(canBePath);
 };
 
 const encodedFilesIn = (text: string) => {
