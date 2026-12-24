@@ -9147,8 +9147,6 @@
   "a0ad371da6de2f3a": "Agent",
   "4f73bb754f116319": "Main agent",
   "aafff7419638bdb2": "You",
-  "576bd1ce357746d1": ["By you, ", ["when"]],
-  "e6892017a87c1d36": ["By ", ["maker"], ", ", ["when"]],
   "a61ee7ae043f6edf": "Loading attachments",
   "9a3e7309931d126c": "Could not load attachments",
   "710b4429b8e77959": "You are offline",

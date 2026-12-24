@@ -25,9 +25,22 @@ import type { TileText } from "./threadAttachmentsGrid.logic";
 
 const TALLEST_WHOLE_PICTURE = 3;
 
-function TileNotice({ icon, children }: { icon: ReactNode; children?: ReactNode }) {
+function TileNotice({
+  icon,
+  isUnderLabel = false,
+  children,
+}: {
+  icon: ReactNode;
+  isUnderLabel?: boolean;
+  children?: ReactNode;
+}) {
   return (
-    <span className="flex size-full flex-col items-center justify-center gap-1.5 px-2 text-center text-2xs text-muted-foreground">
+    <span
+      className={cn(
+        "flex size-full flex-col items-center justify-center gap-1.5 px-2 text-center text-2xs text-muted-foreground",
+        isUnderLabel && "pt-6",
+      )}
+    >
       {icon}
       {children}
     </span>
@@ -95,7 +108,10 @@ function PicturePreview(props: {
   }
   if (preview.unavailable) {
     return (
-      <TileNotice icon={<ImageOffIcon aria-hidden className="size-5" />}>
+      <TileNotice
+        icon={props.entry.reverted ? null : <ImageOffIcon aria-hidden className="size-5" />}
+        isUnderLabel={props.entry.reverted}
+      >
         {preview.originalGone ? gt`The file is no longer on the disk` : gt`Image unavailable`}
       </TileNotice>
     );
@@ -205,7 +221,7 @@ export function ThreadAttachmentTile(props: {
             aria-hidden
             className={cn(
               "absolute end-1.5 top-1.5 flex size-4.5 items-center justify-center rounded-full border-2 border-white shadow-sm",
-              selected ? "bg-primary text-primary-foreground" : "bg-black/25",
+              selected ? "bg-primary text-primary-foreground" : "bg-black/25 ring-1 ring-black/30",
             )}
           >
             {selected ? <CheckIcon className="size-3" /> : null}
@@ -215,8 +231,8 @@ export function ThreadAttachmentTile(props: {
       <span className="truncate text-xs font-medium text-foreground" dir="auto">
         {text.name}
       </span>
-      <span className="truncate text-2xs text-muted-foreground tabular-nums">
-        <bdi>{text.maker}</bdi>, {text.time}
+      <span className="flex text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
+        <bdi className="truncate">{text.maker}</bdi>, {text.time}
       </span>
     </div>
   );

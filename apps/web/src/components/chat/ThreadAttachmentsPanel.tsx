@@ -293,12 +293,14 @@ function AttachmentList(props: {
         : formatSubagentDisplayTitle(asked.title).trim() || gt`Agent`,
     );
   }
+  const makerOf = (entry: ThreadAttachmentEntry) =>
+    entry.maker === "user" ? gt`You` : (titles.get(entry.threadId) ?? gt`Agent`);
   const texts = distinctTileTexts(
     entries.map((entry) => {
       const createdAt = DateTime.formatIso(entry.createdAt);
       return {
         name: entry.name,
-        maker: entry.maker === "user" ? gt`You` : (titles.get(entry.threadId) ?? gt`Agent`),
+        maker: makerOf(entry),
         time: formatShortTimestamp(createdAt, timestampFormat),
         timeWithSeconds: formatTimestampWithSeconds(createdAt, timestampFormat),
       };
@@ -312,9 +314,7 @@ function AttachmentList(props: {
       undefined,
       m,
     );
-    return entry.maker === "user"
-      ? gt`By you, ${{ when }}`
-      : gt`By ${{ maker: titles.get(entry.threadId) ?? gt`Agent` }}, ${{ when }}`;
+    return `${makerOf(entry)}, ${when}`;
   };
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
   const columns = isPhone ? PHONE_COLUMNS : panelColumns;

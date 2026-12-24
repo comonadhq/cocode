@@ -567,7 +567,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               className={cn(
                 "mb-2 flex w-full items-center gap-2 contain-inline-size",
                 stored
-                  ? "min-w-[min(36rem,var(--media-width))]"
+                  ? "min-w-[min(36rem,var(--media-width))] rounded-lg bg-black/85 px-2.5 py-1.5"
                   : "min-w-[min(14rem,var(--media-width))]",
                 editing && "invisible",
               )}
