@@ -1357,17 +1357,18 @@ const readPreviewOriginal = Effect.fn("AssetAccess.readPreviewOriginal")(functio
   );
   if (asset?.kind === "bytes") return asset.bytes;
   if (asset?.kind !== "file") return null;
-  if (asset.file === undefined) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    return yield* fileSystem.readFile(asset.path).pipe(Effect.orElseSucceed(() => null));
-  }
-  const size = Number(asset.file.info.size);
+  const file =
+    asset.file ??
+    (yield* canonicalPath(asset.path).pipe(
+      Effect.flatMap((path) => openMediaFile(path)),
+      Effect.orElseSucceed(() => null),
+    ));
+  if (file === null) return null;
+  const size = Number(file.info.size);
   if (size > MAX_PREVIEW_SOURCE_BYTES) {
     return yield* new AttachmentPreview.PreviewRefusedError({ reason: "too-large" });
   }
-  return yield* readMediaFileHeader(asset.path, asset.file, size).pipe(
-    Effect.orElseSucceed(() => null),
-  );
+  return yield* readMediaFileHeader(asset.path, file, size).pipe(Effect.orElseSucceed(() => null));
 }, Effect.scoped);
 
 const resolveAttachmentPreview = Effect.fn("AssetAccess.resolveAttachmentPreview")(function* ({

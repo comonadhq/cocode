@@ -424,6 +424,56 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     ),
   );
 
+  it.effect("makes a preview of a sent picture only while its file is within the read limit", () =>
+    withAssetRoute((get) =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        const sent = {
+          "thread-1-00000000-0000-4000-8000-0000000000a1": 32 * 1024 * 1024,
+          "thread-1-00000000-0000-4000-8000-0000000000a2": 32 * 1024 * 1024 + 1,
+        };
+        for (const [id, sizeBytes] of Object.entries(sent)) {
+          const file = path.join(config.attachmentsDir, `${id}.png`);
+          yield* fs.writeFile(file, plainPicture(960, 480, "red"));
+          yield* fs.truncate(file, sizeBytes);
+        }
+        yield* eventSink.write({
+          events: [
+            messageUpdatedEvent(
+              "event:sent-pictures",
+              makeMessage(
+                screenshotItem.threadId,
+                MessageId.make("sent-pictures"),
+                screenshotItem.startedAt,
+                {
+                  role: "user",
+                  attachments: Object.keys(sent).map((id) => ({
+                    type: "image",
+                    id,
+                    name: "picture.png",
+                    mimeType: "image/png",
+                    sizeBytes: 3,
+                  })),
+                },
+              ),
+            ),
+          ],
+        });
+        const statuses = yield* Effect.forEach(Object.keys(sent), (id) =>
+          issueAssetUrl({ resource: previewResource(`attachment:${id}`) }).pipe(
+            Effect.flatMap(({ relativeUrl }) => get(relativeUrl)),
+            Effect.map(({ status }) => status),
+          ),
+        );
+        expect(statuses).toEqual([200, 302]);
+      }),
+    ),
+  );
+
   it.effect("guards the preview of a shown picture as the picture itself, and keeps it", () =>
     withAssetRoute((get) =>
       Effect.gen(function* () {
