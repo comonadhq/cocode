@@ -24,4 +24,4 @@ A scenario leaves no project, provider, setting, message or machine link on the 
 
 A key in the composer acts at the caret that the browser shows. This is also true when the key arrives before the browser reports the last caret move. [criterion:R9-COMPOSER-CARET]
 
-While a thread synchronizes, the first Up arrow press waits for the sync and then recalls the newest prompt. Typed text, another command key or a lost focus stops the wait. [criterion:R9-PROMPT-RECALL-SYNC]
+While a thread synchronizes, the first Up arrow press waits for the sync and then recalls the newest prompt. Typed text, another key, a new draft text, dictation or a lost focus stops the wait. [criterion:R9-PROMPT-RECALL-SYNC]

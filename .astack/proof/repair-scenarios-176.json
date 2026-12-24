@@ -48,6 +48,10 @@
       "obligation": "R9-PROMPT-RECALL-SYNC"
     },
     {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "R9-PROMPT-RECALL-SYNC"
+    },
+    {
       "path": "apps/web/src/components/chat/composerCommandKey.ts",
       "obligation": "R9-PROMPT-RECALL-SYNC"
     },
