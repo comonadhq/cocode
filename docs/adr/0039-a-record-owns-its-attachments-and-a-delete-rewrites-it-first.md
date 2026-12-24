@@ -28,6 +28,7 @@ A column beside the payload holds the count of each record, and partial indexes 
 
 `thread.attachments.remove` removes each named attachment from every record of the thread that holds it, in one commit.
 The same commit queues the cleanup of the files. The cleanup keeps a file while another live thread, or a live fork, still shows it.
+A saved browser screenshot also leaves the replies and tool rows of other threads that show it, because its file goes.
 A cleanup that fails five times runs again at the next server start.
 A repeated command changes nothing, and the server stores no refusal, so the same command can pass later.
 
@@ -38,10 +39,14 @@ There is no trash. A person confirms once, and the text says that the agent saw 
 
 ### D3. A delete never breaks a turn and never touches the user's disk
 
-The command refuses an attachment that a run can still read, and it names the keys in use.
-A stored prompt that a provider did not get keeps its last file when the prompt would become empty or a sign-out without it.
+The command refuses an attachment that a run can still read. It names the keys and a reason, and removes nothing.
+A run can also read the files of the stopped run that it continues, and each path that a handoff gave it.
+A picture is in use until the provider has the turn.
+A stored prompt that a provider did not get keeps its last file when the prompt would become empty or a command without it.
+An archive, another turn or an open request blocks the send only for a time, so the prompt still keeps its file.
 CoCode removes files only in its attachments folder and its browser artifacts folder. It takes no path from a record.
 An id that comes from a tool output is not proof of ownership.
+Such a file goes only when its name shows that this thread, its fork source or the parent of a provider subagent made it.
 
 [criterion:ATTACHMENTS-DISK-UNTOUCHED] A delete leaves reply pictures, opened files and files of other threads on the disk.
 

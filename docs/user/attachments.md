@@ -27,6 +27,7 @@ Select the item and choose **Delete**. You cannot undo a delete.
 - A picture that an agent opened from your disk leaves CoCode only. The original file stays.
 - You cannot delete a picture that a reply only links to, because the file is yours.
 - You cannot delete an item while an agent is using it. Try again when the agent finishes.
+- A message that did not reach the agent yet can need its last file. Continue the message or send it again first.
 
 A delete does not reach everything. The agent saw the item before, and its provider keeps its own transcript. The event log of CoCode keeps the picture of a tool for up to 2 days. Provider logs can keep a part of it for up to 14 days. Text that [shared context](./shared-context.md) captured before the delete stays in your account.
 

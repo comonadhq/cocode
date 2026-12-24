@@ -652,6 +652,7 @@ Both changes are in one commit.
 The right `orchestration:operate` covers each thread of the environment, so the rewrite needs no other right.
 An ID in a tool result does not prove ownership.
 A removal deletes such a file only when the server made it for that thread or for its fork source.
+For a provider subagent, a file of its parent thread also counts.
 A cleanup takes an ID only in its stored spelling, and it never takes the ID of a pending upload.
 Only the deletion of a thread still finds the pages, recordings and app documents of that thread by the file ID.
 Cleanup keeps a file while another live thread or a live fork shows it, also when both threads held it before this rule.
