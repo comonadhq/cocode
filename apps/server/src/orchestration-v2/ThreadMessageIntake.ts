@@ -402,7 +402,9 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
   }).pipe(Effect.result);
   if (claim._tag === "Failure") {
     const threads = yield* ThreadManagement.ThreadManagementService;
-    if (yield* threads.hasReceipt(input.commandId)) return yield* launches.launch(input);
+    if (yield* threads.hasReceipt(ThreadLaunch.messageCommandId(input))) {
+      return yield* launches.launch(input);
+    }
     return yield* claim.failure;
   }
   const claimed = claim.success;

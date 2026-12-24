@@ -208,7 +208,10 @@ it.effect("refuses a message when the file of the other thread is gone", () =>
 
 const launchWithFile = (
   launch: ThreadLaunchService.ThreadLaunchService["Service"]["launch"],
-  context?: OrchestrationMessageContext,
+  options: {
+    readonly context?: OrchestrationMessageContext;
+    readonly reuseExistingThread?: boolean;
+  } = {},
 ) =>
   ThreadMessageIntake.launchThread({
     commandId: CommandId.make("launch-with-file"),
@@ -222,8 +225,11 @@ const launchWithFile = (
     initialMessage: {
       text: "See the file.",
       attachments: [fileOfFirstThread],
-      ...(context === undefined ? {} : { context }),
+      ...(options.context === undefined ? {} : { context: options.context }),
     },
+    ...(options.reuseExistingThread === undefined
+      ? {}
+      : { reuseExistingThread: options.reuseExistingThread }),
     createdBy: "user",
     creationSource: "web",
   }).pipe(
@@ -264,7 +270,7 @@ it.effect("launches a thread with its own copy of a file from another thread", (
         launched.push(input.initialMessage);
         return Effect.fail(stopAfterIntake);
       },
-      decodeMessageContext({ version: 1, records: [imageContext] }),
+      { context: decodeMessageContext({ version: 1, records: [imageContext] }) },
     ).pipe(Effect.provide(makeIntakeRuntime([])), Effect.flip);
 
     const copiedId = launched[0]?.attachments[0]?.id;
@@ -279,27 +285,39 @@ it.effect("launches a thread with its own copy of a file from another thread", (
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
-it.effect("a launch whose file is gone runs again only when the launch has a receipt", () =>
+const acceptCommand = Effect.fn("acceptCommand")(function* (commandId: string) {
+  const threadId = ThreadId.make("thread-second");
+  const now = yield* DateTime.now;
+  yield* (yield* EventSink.EventSinkV2).commitCommand({
+    commandId: CommandId.make(commandId),
+    threadId,
+    commandType: "accepted-before",
+    acceptedAt: now,
+    events: [threadCreatedEvent(`intake:${commandId}`, makeThread(threadId, now), now)],
+    effects: [],
+  });
+});
+
+it.effect.each([
+  { into: "a new thread", accepted: ["launch-with-file"] },
+  {
+    into: "an existing thread",
+    reuseExistingThread: true,
+    accepted: ["launch-with-file", "launch-with-file:initial-message"],
+  },
+])("a launch into $into whose file is gone runs again only after its message", (launched) =>
   Effect.gen(function* () {
     let launches = 0;
     const launch = launchWithFile(() => {
       launches += 1;
       return Effect.fail(stopAfterIntake);
-    }).pipe(Effect.flip);
+    }, launched).pipe(Effect.flip);
     yield* Effect.gen(function* () {
-      expect(yield* launch).toMatchObject({ _tag: "AttachmentClaimError" });
-      expect(launches).toBe(0);
-
-      const threadId = ThreadId.make("thread-second");
-      const now = yield* DateTime.now;
-      yield* (yield* EventSink.EventSinkV2).commitCommand({
-        commandId: CommandId.make("launch-with-file"),
-        threadId,
-        commandType: "thread.create",
-        acceptedAt: now,
-        events: [threadCreatedEvent("intake:launched", makeThread(threadId, now), now)],
-        effects: [],
-      });
+      for (const commandId of launched.accepted) {
+        expect(yield* launch).toMatchObject({ _tag: "AttachmentClaimError" });
+        expect(launches).toBe(0);
+        yield* acceptCommand(commandId);
+      }
       expect(yield* launch).toBe(stopAfterIntake);
       expect(launches).toBe(1);
     }).pipe(Effect.provide(makeIntakeRuntime([])));

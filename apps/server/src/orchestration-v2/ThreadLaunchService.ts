@@ -288,6 +288,15 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
   }
 }
 
+const initialMessageCommandId = (commandId: CommandId) =>
+  CommandId.make(`${commandId}:initial-message`);
+
+/** The command whose receipt proves that the launch stored its message. */
+export const messageCommandId = (input: {
+  readonly commandId: CommandId;
+  readonly reuseExistingThread?: boolean | undefined;
+}) => (input.reuseExistingThread ? initialMessageCommandId(input.commandId) : input.commandId);
+
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
   {
@@ -476,9 +485,6 @@ const make = Effect.gen(function* () {
     receipts
       .getByCommandId(commandId)
       .pipe(Effect.mapError(mapError(input, "read-receipt", input.threadId)));
-
-  const initialMessageCommandId = (commandId: CommandId) =>
-    CommandId.make(`${commandId}:initial-message`);
 
   const validateReusableThread = Effect.fn("ThreadLaunchService.validateReusableThread")(function* (
     input: ThreadLaunchInput,
@@ -1783,14 +1789,14 @@ const make = Effect.gen(function* () {
         // claim that carried none, takes it in a command of its own.
         let accepted = claimed;
         if (!claimIncludesMessage) {
-          const messageCommandId = initialMessageCommandId(input.commandId);
-          const messageReceipt = yield* readReceipt(input, messageCommandId);
+          const ownCommandId = initialMessageCommandId(input.commandId);
+          const messageReceipt = yield* readReceipt(input, ownCommandId);
           messageWasAlreadyAccepted = Option.isSome(messageReceipt);
           accepted = yield* threads
             .dispatch({
               ...initialMessage,
               type: "message.dispatch",
-              commandId: messageCommandId,
+              commandId: ownCommandId,
               threadId,
               modelSelection: input.modelSelection,
               dispatchMode: { type: "defer_start", workspaceStrategy },
@@ -2071,7 +2077,10 @@ const make = Effect.gen(function* () {
       if (input.commandId !== undefined) {
         const receipt = yield* receipts
           .getByCommandId(
-            input.reuseExistingThread ? initialMessageCommandId(input.commandId) : input.commandId,
+            messageCommandId({
+              commandId: input.commandId,
+              reuseExistingThread: input.reuseExistingThread,
+            }),
           )
           .pipe(Effect.orElseSucceed(() => Option.none()));
         if (
