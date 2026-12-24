@@ -167,9 +167,11 @@ export function useAddDrawingToThreadChat(ref: ScopedThreadRef) {
           {
             text: gt`Share`,
             onPress: () =>
-              void share()
-                .catch(() => Dialog.alert(gt`Could not share file`, gt`Please try again.`))
-                .finally(ask),
+              void share().then(ask, () =>
+                Dialog.alert(gt`Could not share file`, gt`Please try again.`, [
+                  { text: gt`OK`, onPress: ask },
+                ]),
+              ),
           },
           {
             text: gt`Discard drawing`,
@@ -188,21 +190,16 @@ export function useAddDrawingToThreadChat(ref: ScopedThreadRef) {
         attachment: { name: copy.name, mimeType: copy.mimeType },
         signal: new AbortController().signal,
       });
-    try {
-      for (;;) {
-        const { result, isComplete, summary } = await addToDraft([item], async () => ({
-          ...copy,
-          dispose: () => {},
-        }));
-        if (isComplete) {
-          AccessibilityInfo.announceForAccessibility(summary);
-          return result;
-        }
-        if ((await askWhatNext(summary, share)) === "discard") return result;
+    const openCopy = async () => ({ ...copy, dispose: () => {} });
+    const addOrAsk = async (): Promise<AddedToDraft<Item>> => {
+      const { result, isComplete, summary } = await addToDraft([item], openCopy);
+      if (isComplete) {
+        AccessibilityInfo.announceForAccessibility(summary);
+        return result;
       }
-    } finally {
-      dispose();
-    }
+      return (await askWhatNext(summary, share)) === "discard" ? result : addOrAsk();
+    };
+    return addOrAsk().finally(dispose);
   };
 }
 

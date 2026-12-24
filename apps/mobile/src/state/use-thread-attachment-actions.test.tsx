@@ -334,7 +334,11 @@ const serverConfig = Schema.decodeSync(ServerConfig)({
 });
 
 describe("useAddDrawingToThreadChat", () => {
-  async function addDrawing(fits: ReadonlyArray<boolean>, answers: ReadonlyArray<string>) {
+  async function addDrawing(
+    fits: ReadonlyArray<boolean>,
+    answers: ReadonlyArray<string>,
+    isShareBroken = false,
+  ) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const log: unknown[] = [];
     const tries = fits.values();
@@ -353,7 +357,10 @@ describe("useAddDrawingToThreadChat", () => {
     });
     using _share = vi
       .spyOn(Download, "shareLocalAttachment")
-      .mockImplementation(async ({ uri }) => void log.push(`share ${uri}`));
+      .mockImplementation(async ({ uri }) => {
+        log.push(`share ${uri}`);
+        if (isShareBroken) throw new Error("No share sheet");
+      });
     using _alert = vi.spyOn(Dialog, "alert").mockImplementation((_title, reason, choices) => {
       const answer = buttons.next().value;
       log.push(reason);
@@ -406,6 +413,14 @@ describe("useAddDrawingToThreadChat", () => {
       "does not fit",
       full,
       "share file:///marked.png",
+      full,
+      "removed",
+    ]);
+    expect(await addDrawing([false], ["Share", "OK", "Discard drawing"], true)).toEqual([
+      "does not fit",
+      full,
+      "share file:///marked.png",
+      "Please try again.",
       full,
       "removed",
     ]);
