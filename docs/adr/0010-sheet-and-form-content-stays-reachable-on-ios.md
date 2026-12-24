@@ -39,6 +39,7 @@ These scroll views set `automaticallyAdjustKeyboardInsets`:
 - `ServerSettingsDetail`, the [worktrees and other server settings pages](../../apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx)
 - `SettingsProviderAccountsRouteScreen`, the [providers page](../../apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx)
 - `AddProjectShell`, the [add project pages](../../apps/mobile/src/features/projects/AddProjectScreen.tsx)
+- `McpSignInSheet`, the [sign-in sheet for an MCP server](../../apps/mobile/src/features/threads/McpSignInSheet.tsx)
 
 `ReviewCommentComposerSheet`, the [add comment sheet](../../apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx), uses `FitSheet` with `avoidsKeyboard` and `stickyFooter` (without double-insetting via `automaticallyAdjustKeyboardInsets`) so `KeyboardAvoidingView` keeps both its scrollable comment body and pinned `Add image` / `Comment` toolbar above the keyboard on iOS and Android.
 
@@ -57,7 +58,7 @@ The safety model needs no fairness assumption.
 
 The artifact arrow `Sheet` maps `SheetProps` to `BoundedSheetRoot`, a native sheet whose root has the bounds of the host.
 The arrow does not change the props, the header, the close action or the dismiss rules.
-The D2 surfaces `LinkRequestSheet`, `ServerSettingsDetail`, `SettingsProviderAccountsRouteScreen` and `AddProjectShell` are artifact arrows from `FormSurface` to `KeyboardInsetScroll`.
+The D2 surfaces `LinkRequestSheet`, `ServerSettingsDetail`, `SettingsProviderAccountsRouteScreen`, `AddProjectShell` and `McpSignInSheet` are artifact arrows from `FormSurface` to `KeyboardInsetScroll`.
 `KeyboardInsetScroll` is a scroll view whose bottom inset grows by the keyboard overlap while the keyboard is open.
 It declares no custom composition, identity operator, functor or monad.
 
@@ -66,8 +67,8 @@ It declares no custom composition, identity operator, functor or monad.
 `SizeHost` maps to a detent change of the `FormSheet` host, which sets the host size from the sheet content view bounds.
 In `SizeHost`, `root' = h` maps to the `absolute inset-0` root of [Sheet](../../apps/mobile/src/components/ui/Sheet.tsx).
 `ShowKeyboard` and `HideKeyboard` map to the keyboard frame change that React Native applies to a scroll view with `automaticallyAdjustKeyboardInsets`.
-`inset' = Keyboard` maps to that prop on the four D2 scroll views.
-The [control](../../.astack/sheet-bottom-reach.check.mjs) reads the source of the five views and fails when the root pin or a keyboard inset is missing.
+`inset' = Keyboard` maps to that prop on the five D2 scroll views.
+The [control](../../.astack/sheet-bottom-reach.check.mjs) reads the source of the six views and fails when the root pin or a keyboard inset is missing.
 
 #### Verification
 

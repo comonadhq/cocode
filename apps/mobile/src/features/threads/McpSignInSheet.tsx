@@ -178,6 +178,7 @@ export function McpSignInSheet(props: {
         contentContainerClassName="gap-5 p-5"
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
           <T>
