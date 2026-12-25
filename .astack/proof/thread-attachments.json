@@ -476,6 +476,10 @@
       "obligation": "ATTACHMENTS-COUNT"
     },
     {
+      "path": "apps/server/src/orchestration-v2/ThreadFind.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
       "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
       "obligation": "ATTACHMENTS-REMOVE-RETRY"
     },
