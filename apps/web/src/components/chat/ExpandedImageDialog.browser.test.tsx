@@ -87,9 +87,12 @@ const storedPicture = (
 });
 
 type AssetResult = AsyncResult.AsyncResult<AssetCreateUrlResult, Error>;
-const signed = (name: string, fields: Partial<AssetCreateUrlResult> = {}) =>
+const ORIGINAL = picture("#ffffff");
+const PREVIEW = picture("#ffffff", 32, 32);
+const BROKEN = "data:image/png;base64,AAAA";
+const signed = (relativeUrl: string, fields: Partial<AssetCreateUrlResult> = {}) =>
   AsyncResult.success<AssetCreateUrlResult, Error>({
-    relativeUrl: `/api/assets/signed/${name}`,
+    relativeUrl,
     expiresAt: 4_070_908_800_000,
     ...fields,
   });
@@ -113,9 +116,9 @@ interface ConnectedEnvironment {
 
 function connectEnvironment({
   canOperate = true,
-  original = Atom.make<AssetResult>(signed("original.png")),
+  original = Atom.make<AssetResult>(signed(ORIGINAL)),
   originals = {},
-  preview = Atom.make<AssetResult>(signed("preview.png")),
+  preview = Atom.make<AssetResult>(signed(PREVIEW)),
 }: ConnectedEnvironment = {}): Disposable {
   using spies = new DisposableStack();
   const origin = window.location.origin;
@@ -171,32 +174,6 @@ function connectEnvironment({
       ),
   );
   return spies.move();
-}
-
-async function serveAssets(
-  pictures: Readonly<Record<string, string>> = {
-    "original.png": picture("#ffffff"),
-    "preview.png": picture("#ffffff"),
-  },
-): Promise<AsyncDisposable> {
-  const session = cdp();
-  const answer = ({ requestId, request }: { requestId: string; request: { url: string } }) => {
-    const name = request.url.split("/").at(-1) ?? "";
-    void session.send("Fetch.fulfillRequest", {
-      requestId,
-      responseCode: 200,
-      responseHeaders: [{ name: "content-type", value: "image/png" }],
-      body: pictures[name]?.split(",")[1] ?? "",
-    });
-  };
-  session.on("Fetch.requestPaused", answer);
-  await session.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/assets/signed/*" }] });
-  return {
-    [Symbol.asyncDispose]: async () => {
-      session.off("Fetch.requestPaused", answer);
-      await session.send("Fetch.disable");
-    },
-  };
 }
 
 const buttonNames = () =>
@@ -741,7 +718,6 @@ describe("ExpandedImageDialog", () => {
 
   it("shows the next picture after a delete and closes after the only one", async () => {
     using _environment = connectEnvironment();
-    await using _assets = await serveAssets();
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const accepted = Effect.succeed({ sequence: 1 });
     const refusal = (attachmentsInUseReason: ThreadAttachmentInUseReason) =>
@@ -812,7 +788,6 @@ describe("ExpandedImageDialog", () => {
 
   it("cannot draw on a picture while its delete runs", async () => {
     using _environment = connectEnvironment();
-    await using _assets = await serveAssets();
     const answer = Deferred.makeUnsafe<{ readonly sequence: number }>();
     using _remove = vi
       .spyOn(threadEnvironment.removeAttachments, "run")
@@ -866,11 +841,10 @@ describe("ExpandedImageDialog", () => {
   });
 
   it("keeps the marks when the link of the drawn picture goes", async () => {
-    const link = Atom.make<AssetResult>(signed("original.png"));
+    const link = Atom.make<AssetResult>(signed(ORIGINAL));
     const registry = AtomRegistry.make();
-    const preview = Atom.make<AssetResult>(signed("preview.png", { fileRevision: "1" }));
+    const preview = Atom.make<AssetResult>(signed(PREVIEW, { fileRevision: "1" }));
     using _environment = connectEnvironment({ original: link, preview });
-    await using _assets = await serveAssets();
     using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const copies: File[] = [];
     await using _screen = await render(
@@ -893,7 +867,7 @@ describe("ExpandedImageDialog", () => {
     await drawStroke();
     await act(() => registry.set(link, notReadable));
     await expect.element(page.getByRole("img", { name: /^Draw on / })).toBeVisible();
-    await act(() => registry.set(link, signed("original.png")));
+    await act(() => registry.set(link, signed(ORIGINAL)));
     await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
 
     await vi.waitFor(() => expect(copies).toHaveLength(1));
@@ -901,7 +875,7 @@ describe("ExpandedImageDialog", () => {
   });
 
   it("keeps the marks when the link of an earlier picture fails late", async () => {
-    const { relativeUrl, expiresAt } = signed("broken.png").value;
+    const { relativeUrl, expiresAt } = signed(BROKEN).value;
     const secondLink = Deferred.makeUnsafe<AssetCreateUrlResult, Error>();
     let links = 0;
     const one = Atom.make(
@@ -914,7 +888,6 @@ describe("ExpandedImageDialog", () => {
     );
     using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     using _environment = connectEnvironment({ originals: { one } });
-    await using _assets = await serveAssets();
     const copies: File[] = [];
     const images = ["one", "two"].map((name) => storedAttachmentItem(storedPicture(name)));
     await using _screen = await render(
@@ -950,12 +923,11 @@ describe("ExpandedImageDialog", () => {
     },
     { file: "is gone", note: "The file is no longer on the disk", saves: false },
   ])("tells why the original does not show when its file $file", async (row) => {
-    const { original = signed("broken.png"), fileRevision, note, saves } = row;
+    const { original = signed(BROKEN), fileRevision, note, saves } = row;
     using _environment = connectEnvironment({
       original: Atom.make<AssetResult>(original),
-      preview: Atom.make<AssetResult>(signed("preview.png", fileRevision ? { fileRevision } : {})),
+      preview: Atom.make<AssetResult>(signed(PREVIEW, fileRevision ? { fileRevision } : {})),
     });
-    await using _assets = await serveAssets();
     await using _screen = await render(
       <ExpandedImageDialog
         preview={{ images: [storedAttachmentItem(storedPicture("/orders"))], index: 0 }}
@@ -1021,7 +993,6 @@ describe("ExpandedImageDialog", () => {
     },
   ])("offers the actions of $session", async ({ canOperate, sends, mimeType, names }) => {
     using _environment = connectEnvironment({ canOperate });
-    await using _assets = await serveAssets();
     const openThread = vi.fn();
     const onClose = vi.fn();
     await using _screen = await render(
@@ -1047,15 +1018,11 @@ describe("ExpandedImageDialog", () => {
   });
 
   it("shows the preview until the original loads, and alone when the original is gone", async () => {
-    const small = `${window.location.origin}/api/assets/signed/orders-small.png`;
-    const large = `${window.location.origin}/api/assets/signed/orders.png`;
-    await using _assets = await serveAssets({
-      "orders-small.png": picture("#22c55e", 40, 30),
-      "orders.png": picture("#22c55e", 200, 150),
-    });
+    const small = picture("#22c55e", 40, 30);
+    const large = picture("#22c55e", 200, 150);
     const original = Atom.make<AssetResult>(AsyncResult.initial<AssetCreateUrlResult, Error>(true));
     const preview = Atom.make<AssetResult>(
-      signed("orders-small.png", { imageDimensions: { width: 200, height: 150 } }),
+      signed(small, { imageDimensions: { width: 200, height: 150 } }),
     );
     using _environment = connectEnvironment({ original, preview });
     const registry = AtomRegistry.make();
@@ -1085,7 +1052,7 @@ describe("ExpandedImageDialog", () => {
     };
     expect(frame()).toEqual({ width: 200, src: null, placeholder: true });
 
-    await act(() => registry.set(original, signed("orders.png")));
+    await act(() => registry.set(original, signed(large)));
     await vi.waitFor(() => expect(frame()).toEqual({ width: 200, src: large, placeholder: false }));
 
     await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
