@@ -31,6 +31,7 @@ export type ThreadHistoryHandler = {
     range?: ThreadHistoryRangeRequest,
   ) => Effect.Effect<ThreadHistoryLoadEarlierResult>;
   readonly reconcilePendingWork: () => Effect.Effect<void>;
+  readonly reloadSnapshot: () => Effect.Effect<void>;
 };
 
 export type ThreadHistoryRegistration = {
@@ -56,6 +57,10 @@ export class ThreadHistoryController extends Context.Service<
       range?: ThreadHistoryRangeRequest,
     ) => Effect.Effect<ThreadHistoryLoadEarlierResult>;
     readonly reconcilePendingWork: (
+      environmentId: EnvironmentId,
+      threadId: ThreadId,
+    ) => Effect.Effect<void>;
+    readonly reloadSnapshot: (
       environmentId: EnvironmentId,
       threadId: ThreadId,
     ) => Effect.Effect<void>;
@@ -117,6 +122,17 @@ export const layer: Layer.Layer<ThreadHistoryController> = Layer.effect(
             Effect.flatMap(
               (current) =>
                 current.get(threadKey({ environmentId, threadId }))?.reconcilePendingWork() ??
+                Effect.void,
+            ),
+          );
+        },
+      ),
+      reloadSnapshot: Effect.fn("ThreadHistoryController.reloadSnapshot")(
+        function (environmentId, threadId) {
+          return Ref.get(handlers).pipe(
+            Effect.flatMap(
+              (current) =>
+                current.get(threadKey({ environmentId, threadId }))?.reloadSnapshot() ??
                 Effect.void,
             ),
           );

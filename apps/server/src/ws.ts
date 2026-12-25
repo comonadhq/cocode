@@ -182,6 +182,7 @@ import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadAttachments from "./orchestration-v2/ThreadAttachments.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
@@ -275,7 +276,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
-import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import { issueAssetUrl, issueThreadAssetUrl } from "./assets/AssetAccess.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -3151,7 +3152,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | ServerSettings.ServerSettingsService
         | DocumentText.DocumentText
       >();
-      const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+      const sender = { managesProviders: currentSession.scopes.includes(AuthProvidersManageScope) };
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       return OrchestrationDispatchWsRpcGroup.of({
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
@@ -3175,21 +3176,20 @@ export const layerOrchestrationDispatchWsRpc = (options: {
             Effect.andThen(
               startup
                 .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
-                  ).pipe(
+                  Effect.gen(function* () {
+                    if (command.type === "prepared-run.retry") {
+                      return yield* ThreadMessageIntake.retryPreparation(command, sender);
+                    }
+                    return yield* ThreadMessageIntake.dispatchCommand(
+                      ThreadManagementService.withCreationProvenance(command, {
+                        createdBy: "user",
+                        creationSource:
+                          ("creationSource" in command ? command.creationSource : undefined) ??
+                          "web",
+                      }),
+                      sender,
+                    );
+                  }).pipe(
                     Effect.provide(intakeContext),
                     Effect.provideService(
                       CanRememberProjectApproval,
@@ -3207,6 +3207,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                       commandType: command.type,
                       message: detail ?? "Failed to dispatch orchestration V2 command",
                       ...(detail === undefined ? {} : { detail }),
+                      ...(cause._tag === "OrchestratorAttachmentInUseError"
+                        ? { attachmentsInUse: cause.keys, attachmentsInUseReason: cause.reason }
+                        : {}),
                       cause,
                     });
                   }),
@@ -3443,6 +3446,7 @@ const layerWsRpc = (
         const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
         const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
         const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
+        const threadAttachments = yield* ThreadAttachments.ThreadAttachments;
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
         const review = yield* ReviewService.ReviewService;
@@ -3727,6 +3731,8 @@ const layerWsRpc = (
                 Effect.map((resolved) => threadManagement.searchThreadStream(resolved)),
               ),
             ).pipe(Stream.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
+          [ORCHESTRATION_V2_WS_METHODS.listThreadAttachments]: (input) =>
+            threadAttachments.listThreadAttachments(input),
           [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input) =>
             ThreadSearch.searchThreadsWithOlderSettledRows({
               request: input,
@@ -4765,6 +4771,8 @@ const layerWsRpc = (
                 input.resource._tag === "native-app-icon" ||
                 input.resource._tag === "environment-theme-background" ||
                 input.resource._tag === "tool-output-image" ||
+                (input.resource._tag === "thread-attachment-preview" &&
+                  !input.resource.key.startsWith("shown-image:")) ||
                 input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
                 // A network path is served only from the thread's project, looked up below.
                 (input.resource._tag === "media-file" &&
@@ -4808,35 +4816,7 @@ const layerWsRpc = (
                     : {}),
                 });
               }
-              const thread = yield* threadManagement
-                .getThreadRecords(input.resource.threadId, [])
-                .pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new AssetWorkspaceContextResolutionError({
-                        resource: input.resource,
-                        cause,
-                      }),
-                  ),
-                );
-              const project = yield* projectService.getById(thread.thread.projectId).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AssetWorkspaceContextResolutionError({
-                      resource: input.resource,
-                      cause,
-                    }),
-                ),
-              );
-              if (Option.isNone(project)) {
-                return yield* new AssetWorkspaceContextNotFoundError({
-                  resource: input.resource,
-                });
-              }
-              return yield* issueAssetUrl({
-                resource: input.resource,
-                workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
-              });
+              return yield* issueThreadAssetUrl(input.resource);
             }),
           [WS_METHODS.assetsPersistChatAttachments]: (input) =>
             persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),

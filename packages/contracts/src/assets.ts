@@ -6,6 +6,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
+  ThreadAttachmentKey,
 } from "./chatAttachment.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
@@ -57,6 +58,11 @@ export const AssetResource = Schema.Union([
     threadId: ThreadId,
     itemId: TurnItemId,
     index: NonNegativeInt,
+  }),
+  /** A small picture of an image that the thread lists, made on the first request. */
+  Schema.TaggedStruct("thread-attachment-preview", {
+    threadId: ThreadId,
+    key: ThreadAttachmentKey,
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),

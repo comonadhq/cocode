@@ -56,15 +56,23 @@ export interface ZoomableImageHandle {
   pan: (key: string) => boolean;
 }
 
+export interface ImagePlaceholder {
+  readonly src: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export function ZoomableImage({
   src,
+  placeholder,
   name,
   mimeType,
   onError,
   overlay,
   ref,
 }: {
-  src: string;
+  src: string | null;
+  placeholder?: ImagePlaceholder | undefined;
   name: string;
   mimeType?: string | undefined;
   onError: () => void;
@@ -75,7 +83,11 @@ export function ZoomableImage({
   const gt = useGT();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
-  const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
+  const [loadedSize, setLoadedSize] = useState<{ width: number; height: number } | null>(null);
+  const waiting = loadedSize === null ? placeholder : undefined;
+  const naturalWidth = loadedSize?.width ?? waiting?.width ?? 0;
+  const naturalHeight = loadedSize?.height ?? waiting?.height ?? 0;
+  const naturalSize = { width: naturalWidth, height: naturalHeight };
   const view = useOwnerWindow();
   const viewerSize = useSyncExternalStore(
     (onChange) => subscribeViewerSize(view, onChange),
@@ -275,15 +287,18 @@ export function ZoomableImage({
           name={name}
           mimeType={mimeType}
           // A discarded render never attaches the ref that cancels the download.
-          src={mounted ? src : undefined}
+          src={mounted && src !== null ? src : undefined}
           alt={name}
           draggable={false}
-          className="block max-w-none select-none"
-          style={
-            naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
-          }
+          className={cn("block max-w-none select-none", waiting && "bg-cover text-transparent")}
+          style={{
+            ...(naturalSize.width
+              ? { width, height }
+              : { maxWidth: "var(--media-width)", maxHeight }),
+            ...(waiting ? { backgroundImage: `url(${JSON.stringify(waiting.src)})` } : {}),
+          }}
           onLoad={(event) => {
-            setNaturalSize({
+            setLoadedSize({
               width: event.currentTarget.naturalWidth,
               height: event.currentTarget.naturalHeight,
             });

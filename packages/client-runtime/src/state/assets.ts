@@ -1,10 +1,13 @@
-import type {
-  AssetCreateUrlInput,
-  AssetCreateUrlResult,
-  AssetImageDimensions,
-  AssetResource,
+import {
+  AssetAttachmentNotFoundError,
+  type AssetCreateUrlInput,
+  type AssetCreateUrlResult,
+  type AssetImageDimensions,
+  type AssetResource,
+  AssetWorkspaceAssetNotFoundError,
 } from "@cocode/contracts/assets";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { namesHostFile } from "@cocode/contracts/chatAttachment";
 import type { ProjectCloneSnapshot } from "@cocode/contracts/projectClone";
 import { mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@cocode/shared/path";
@@ -48,7 +51,7 @@ export type AssetUrlState =
   | { readonly _tag: "Loading" }
   | {
       readonly _tag: "Failure";
-      readonly reason?: "missing-file-access";
+      readonly reason?: "missing-file-access" | "not-found";
     }
   | {
       readonly _tag: "Success";
@@ -74,6 +77,7 @@ export function blockedAssetUrlState(
     (resource._tag !== "workspace-file" &&
       resource._tag !== "media-file" &&
       resource._tag !== "draft-workspace-file" &&
+      !(resource._tag === "thread-attachment-preview" && namesHostFile(resource.key)) &&
       !(resource._tag === "native-app-icon" && resource.app._tag === "app-path"))
   ) {
     return null;
@@ -84,11 +88,24 @@ export function blockedAssetUrlState(
     : { _tag: "Failure" };
 }
 
+const isNotFound = Schema.is(
+  Schema.Union([AssetAttachmentNotFoundError, AssetWorkspaceAssetNotFoundError]),
+);
+
+export const isPreviewWithoutOriginal = (preview: AssetUrlState) =>
+  preview._tag === "Success"
+    ? preview.fileRevision === undefined
+    : preview._tag === "Failure" && preview.reason === "not-found";
+
 export function assetUrlStateFromResult(
   result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
   httpBaseUrl: string | null,
 ): AssetUrlState {
-  if (result._tag === "Failure") return { _tag: "Failure" };
+  if (result._tag === "Failure") {
+    return Option.exists(Cause.findErrorOption(result.cause), isNotFound)
+      ? { _tag: "Failure", reason: "not-found" }
+      : { _tag: "Failure" };
+  }
   if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };
   const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   if (url === null) return { _tag: "Failure" };

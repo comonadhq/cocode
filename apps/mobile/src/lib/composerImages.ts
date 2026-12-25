@@ -920,3 +920,41 @@ export async function convertPastedImagesToAttachments(input: {
 
   return { attachments, error };
 }
+
+export interface OpenedAttachmentFile {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly dispose: () => void;
+}
+
+export async function prepareComposerAttachment(
+  file: OpenedAttachmentFile,
+  limits: { readonly maxFileBytes: number | undefined; readonly resizeImages: boolean },
+): Promise<DraftComposerAttachment> {
+  const m = await getMessages();
+  try {
+    if (file.mimeType.startsWith("image/") || imageMimeType(file) !== null) {
+      const { attachments, error } = await convertPastedImagesToAttachments({
+        uris: [file.uri],
+        previewNames: [file.name],
+        resizeImages: limits.resizeImages,
+      });
+      const [image] = attachments;
+      if (image === undefined) throw new Error(error ?? m(msg("Could not read a pasted image.")));
+      return image;
+    }
+    if (limits.maxFileBytes === undefined) {
+      throw new Error(m(msg("This server does not support file attachments.")));
+    }
+    return await createComposerFileAttachment({
+      uri: file.uri,
+      name: file.name,
+      mimeType: file.mimeType || "application/octet-stream",
+      sizeBytes: null,
+      maxBytes: clampFileAttachmentUploadBytes(limits.maxFileBytes),
+    });
+  } finally {
+    file.dispose();
+  }
+}

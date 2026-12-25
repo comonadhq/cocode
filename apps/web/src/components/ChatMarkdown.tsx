@@ -74,9 +74,12 @@ import {
   markdownImageSourceFragment,
 } from "@cocode/client-runtime/markdown-images";
 import { mediaUrlReference } from "@cocode/client-runtime/media-reference";
+import { deletedScreenshotAt } from "@cocode/shared/toolOutput";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
+import { DeletedAttachment } from "./chat/DeletedAttachments";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -301,6 +304,7 @@ interface ChatMarkdownProps {
   imageBaseDir?: string | undefined;
   /** Sizes the server read for this message's local images; placeholders take them before loading. */
   mediaSizes?: OrchestrationV2MessageMediaSizes | undefined;
+  removedAttachments?: ReadonlyArray<RemovedThreadAttachment> | undefined;
   workspaceMutationId?: string | null | undefined;
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   /** Keep one object per configuration (a module constant): it keys the shared parse cache. */
@@ -772,6 +776,7 @@ function useChatMarkdownState(
     onRunShellCommand,
     imageBaseDir,
     mediaSizes,
+    removedAttachments,
     workspaceMutationId,
     onImageExpand,
     renderContextReference,
@@ -1374,6 +1379,7 @@ function useChatMarkdownState(
     homeDirectory,
     imageBaseDir,
     mediaSizes,
+    removedAttachments,
     workspaceMutationId,
     inlineCodeFileLinkMetaByText,
     inline,
@@ -2028,6 +2034,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       homeDirectory,
       imageBaseDir,
       mediaSizes,
+      removedAttachments,
       threadRef,
       workspaceMutationId,
       renderContextReference,
@@ -2206,6 +2213,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
     }
     if (imageSource._tag === "WorkspaceFile" && threadRef) {
+      const deleted = deletedScreenshotAt(imageSource.path, removedAttachments);
+      if (deleted) return <DeletedAttachment kind={deleted.kind} />;
       return (
         <ChatMarkdownAssetImage
           environmentId={threadRef.environmentId}

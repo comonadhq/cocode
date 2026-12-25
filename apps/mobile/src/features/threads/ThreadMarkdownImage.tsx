@@ -124,6 +124,7 @@ export function ThreadMarkdownImageView(props: {
   readonly format?: "svg";
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly onImageError?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const withGallery = useFilePreviewGallery();
@@ -232,7 +233,10 @@ export function ThreadMarkdownImageView(props: {
                           : { sourceKey: props.sourceKey, size },
                       )
                     }
-                    onError={() => setFailure({ uri: props.uri, failed: true })}
+                    onError={() => {
+                      setFailure({ uri: props.uri, failed: true });
+                      props.onImageError?.();
+                    }}
                   />
                 )}
               </ZoomableImagePressable>
@@ -312,12 +316,17 @@ function ThreadMarkdownSvg(props: { readonly ast: JsxAST | null }) {
   );
 }
 
+type StoredImageCopy = Extract<AssetResource, { readonly _tag: "tool-output-image" }>;
+
 export function ThreadMarkdownImage(props: {
   readonly environmentId: EnvironmentId;
-  readonly resource: Extract<
-    AssetResource,
-    { readonly _tag: "attachment" | "media-file" | "draft-workspace-file" | "tool-output-image" }
-  >;
+  readonly resource:
+    | StoredImageCopy
+    | Extract<
+        AssetResource,
+        { readonly _tag: "attachment" | "media-file" | "draft-workspace-file" }
+      >;
+  readonly storedCopy?: StoredImageCopy | undefined;
   readonly alt: string | null;
   /** The size its message recorded, used until the asset URL brings the file's own. */
   readonly storedSize?: { readonly width: number; readonly height: number } | undefined;
@@ -328,17 +337,27 @@ export function ThreadMarkdownImage(props: {
   const gt = useGT();
   const withGallery = useFilePreviewGallery();
   const workspaceMutationId = useContext(WorkspaceMutationIdContext);
-  const assetUrl = useImageAssetUrlState(
+  const original = useImageAssetUrlState(
     props.environmentId,
     props.resource,
     props.resource._tag === "media-file" ? workspaceMutationId : undefined,
   );
+  const originalUrl = original._tag === "Success" ? original.url : null;
+  const [lostUrl, setLostUrl] = useState<string | null>(null);
+  const isLost =
+    (original._tag === "Failure" &&
+      (original.reason === "failed" || original.reason === "not-found")) ||
+    (originalUrl !== null && lostUrl === originalUrl);
+  const storedCopy = isLost ? (props.storedCopy ?? null) : null;
+  const storedUrl = useImageAssetUrlState(props.environmentId, storedCopy);
+  const resource = storedCopy ?? props.resource;
+  const assetUrl = storedCopy === null ? original : storedUrl;
   const resourceKey =
-    props.resource._tag === "attachment"
-      ? `attachment:${props.resource.attachmentId}`
-      : props.resource._tag === "tool-output-image"
-        ? `tool-output:${props.resource.itemId}:${props.resource.index}`
-        : `workspace:${props.resource.path}`;
+    resource._tag === "attachment"
+      ? `attachment:${resource.attachmentId}`
+      : resource._tag === "tool-output-image"
+        ? `tool-output:${resource.itemId}:${resource.index}`
+        : `workspace:${resource.path}`;
   // The view keeps the first decoded size per key, so a file edited in place needs a
   // new key; a re-signed URL for the same revision must not get one.
   const sourceKey =
@@ -351,14 +370,14 @@ export function ThreadMarkdownImage(props: {
       uri={assetUrl._tag === "Success" ? assetUrl.url + (props.srcFragment ?? "") : null}
       cacheKey={
         assetUrl._tag === "Success"
-          ? assetImageCacheKey(props.environmentId, props.resource, assetUrl.fileRevision)
+          ? assetImageCacheKey(props.environmentId, resource, assetUrl.fileRevision)
           : undefined
       }
       sourceKey={sourceKey}
       galleryIdentifier={filePreviewSourceIdentifier({
         kind: "image",
         environmentId: props.environmentId,
-        resource: props.resource,
+        resource,
       })}
       unavailable={assetUrl._tag === "Failure"}
       unavailableDetail={
@@ -370,13 +389,18 @@ export function ThreadMarkdownImage(props: {
         (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.storedSize
       }
       format={
-        (props.resource._tag === "media-file" || props.resource._tag === "draft-workspace-file") &&
-        /\.svg$/i.test(props.resource.path)
+        (resource._tag === "media-file" || resource._tag === "draft-workspace-file") &&
+        /\.svg$/i.test(resource.path)
           ? "svg"
           : undefined
       }
       alt={props.alt}
-      actionsSource={props.actionsSource}
+      actionsSource={
+        storedCopy !== null && props.actionsSource && "environmentId" in props.actionsSource
+          ? { ...props.actionsSource, resource: storedCopy }
+          : props.actionsSource
+      }
+      onImageError={() => setLostUrl(originalUrl)}
       onPressPreview={(source) => {
         const { uri: _uri, ...rest } = source as FilePreviewSource & { uri?: string };
         props.onPressPreview(
@@ -384,7 +408,7 @@ export function ThreadMarkdownImage(props: {
             ...rest,
             gallery: undefined,
             environmentId: props.environmentId,
-            resource: props.resource,
+            resource,
             ...(props.srcFragment === undefined ? {} : { srcFragment: props.srcFragment }),
           }),
         );

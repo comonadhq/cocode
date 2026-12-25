@@ -1,0 +1,1253 @@
+{
+  "version": 1,
+  "change": "thread-attachments",
+  "base": "b26fb2f16c4f50d1b38d6b77a77d1ba272033b4b",
+  "scope": [
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": ".astack/models/ThreadAttachments.cfg",
+      "obligation": "ATTACHMENTS-FILE-AFTER-RECORD"
+    },
+    {
+      "path": ".astack/models/ThreadAttachments.tla",
+      "obligation": "ATTACHMENTS-FILE-AFTER-RECORD"
+    },
+    {
+      "path": ".astack/proof/before-0134.json",
+      "obligation": "ATTACHMENTS-FILE-AFTER-RECORD"
+    },
+    {
+      "path": ".astack/proof/thread-attachments.json",
+      "obligation": "ATTACHMENTS-FILE-AFTER-RECORD"
+    },
+    {
+      "path": ".astack/s3-server-controls.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": ".astack/thread-attachments-controls.json",
+      "obligation": "ATTACHMENTS-FILE-AFTER-RECORD"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeImageGalleryOrder.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeControlsModule.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeImageMarkup.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeImageViewer.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/tests/ios/main.swift",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/tests/run-ios.sh",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.types.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.android.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.test.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.types.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewSession.test.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SheetHeader.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SheetHeader.types.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/hardwareKeyboardCommands.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace-overlay-routes.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ComposerAttachmentButton.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/DeletedAttachments.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAgentsSheet.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAttachmentTile.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAttachmentsPane.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAttachmentsSheet.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadAttachmentsSheet.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadHeader.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownImage.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownImage.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-navigation.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-work-log.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useChatImageActions.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useOpenLinkedThread.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useOpenThreadFromPane.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/lib/assetImageSource.test.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/mobile/src/lib/attachmentDownload.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/lib/attachmentFile.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.test.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/lib/time.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/lib/time.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/native/nativeModules.test-support.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/state/asset-url-state.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/state/queued-edit-draft-key.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/state/queued-run-edit.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/threadAttachmentDraft.test.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/threadAttachmentDraft.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/threadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-attachment-actions.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-attachment-actions.test.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-attachment-actions.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-composer-state.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/package.json",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/assets/AssetAccess.test.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/assets/AssetAccess.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/assets/AttachmentPreview.test.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/assets/AttachmentPreview.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/assets/MessageMediaSizes.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/assets/MessageMediaSizes.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/assets/attachmentPreviewWorker.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/attachmentStore.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/binMain.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/http.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/handlers.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/handlers.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/tools.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2Adapter.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandPolicy.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.test.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.attachmentHolders.test.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ResourceCleanupService.test.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ResourceCleanupService.ts",
+      "obligation": "ATTACHMENTS-DISK-UNTOUCHED"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/StepRetention.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadAttachments.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadDeletion.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadDeletion.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadFind.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadMessageIntake.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/attachmentCount.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/attachmentRemoval.test.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/attachmentRemoval.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/openedImages.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/openedImages.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadHistoryPaging.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/toolOutputImageBytes.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/toolOutputImageBytes.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/187_AttachmentCount.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/187_AttachmentCount.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationEventStore.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.deletion.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/provider/AgentContextBudget.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/provider/agentContextBudget.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/stories/AttachmentRemoval.story.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/stories/ProviderEventIngestor.story.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/testkit/McpToolkitSupport.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/testkit/OrchestratorScenario.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/testkit/pictures.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/server/testkit/story/ThreadCommands.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/assets/assetUrls.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/closedViewStore.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.browser.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.previewAttach.browser.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/RightPanelTabs.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatMarkdownMedia.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/DeletedAttachments.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImageDialog.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImagePreview.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ImageAnnotationOverlay.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/StoredAttachmentDelete.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadAttachmentTile.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadAttachmentsPanel.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsAttachments.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2ItemInspector.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ZoomableImage.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerFocusRedirect.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/rightPanelSurfacePreload.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadAttachmentActions.tsx",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadAttachmentsGrid.logic.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadAttachmentsGrid.logic.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadDetailsItems.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadDetailsItems.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineRowContext.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+      "obligation": "ATTACHMENTS-BATCH-DRAFT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useRightPanelActions.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/media/mediaContent.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/ui/alert-dialog.tsx",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/lib/copyThreadReference.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/session-logic.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/state/threadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/timestampFormat.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/src/types.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "apps/web/test/fakeEnvironment.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/adr/0039-a-record-owns-its-attachments-and-a-delete-rewrites-it-first.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/adr/README.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/internals/overview.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/user/README.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/user/attachments.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/user/background-service.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "docs/user/question-attachments.md",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/attachments.ndjson",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/package.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/cocodeToolSummary.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/commands.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/assetImageCacheKey.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/assets.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/assets.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/attachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentThreads.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadAttachmentTiles.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadAttachmentTiles.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadAttachments.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommands.test.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommands.ts",
+      "obligation": "ATTACHMENTS-REMOVE-RETRY"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryController.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadHistoryController.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads-sync.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/presentation.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/presentation.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/threadFeed.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/threadFeed.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/package.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/assets.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/chatAttachment.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/threadAttachments.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/contracts/src/threadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/provider-core/src/server/McpProviderSessions.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/toolItems.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/src/cocodeMcpToolPresentation.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/src/imageDimensions.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "packages/shared/src/threadAttachments.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/src/threadAttachments.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/src/toolOutput.test.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "packages/shared/src/toolOutput.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "scripts/lib/attachment-preview-smoke.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "scripts/lib/cli-external-packages.test.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "scripts/lib/cli-external-packages.ts",
+      "obligation": "ATTACHMENTS-PREVIEW-TIMEOUT"
+    },
+    {
+      "path": "scripts/smoke-cli-archive.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    },
+    {
+      "path": "scripts/smoke-desktop-app.ts",
+      "obligation": "ATTACHMENTS-COUNT"
+    }
+  ],
+  "domain": {
+    "context": "Attachments of a thread",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/shared/src/threadAttachments.ts",
+      "symbol": "attachmentsOf"
+    },
+    "terms": ["Thread attachment", "Attachment key", "Attachment count", "Holder"],
+    "invariants": [
+      {
+        "name": "No committed record names a file that CoCode removed.",
+        "modelRef": "FileOutlivesRecord"
+      },
+      {
+        "name": "A run keeps each file that it can read.",
+        "modelRef": "RunKeepsItsFile"
+      },
+      {
+        "name": "A preview exists only while its record holds the attachment.",
+        "modelRef": "PreviewNeedsRecord"
+      },
+      {
+        "name": "A file with no holder has a cleanup that waits or failed.",
+        "modelRef": "NoFileIsForgotten"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0039-a-record-owns-its-attachments-and-a-delete-rewrites-it-first.md",
+        "decision": "D2"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/thread-attachments-controls.json",
+      "criteria": [
+        "ATTACHMENTS-COUNT",
+        "ATTACHMENTS-FILE-AFTER-RECORD",
+        "ATTACHMENTS-REMOVE-RETRY",
+        "ATTACHMENTS-DISK-UNTOUCHED",
+        "ATTACHMENTS-PREVIEW-RACE",
+        "ATTACHMENTS-PREVIEW-TIMEOUT",
+        "ATTACHMENTS-BATCH-DRAFT"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "pure"
+    },
+    "objects": [
+      {
+        "name": "Attachment record",
+        "link": {
+          "path": "packages/shared/src/threadAttachments.ts",
+          "symbol": "AttachmentRecord"
+        }
+      },
+      {
+        "name": "Attachment list",
+        "link": {
+          "path": "packages/shared/src/threadAttachments.ts",
+          "symbol": "ThreadAttachment"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "attachmentsOf",
+        "from": "Attachment record",
+        "to": "Attachment list",
+        "link": {
+          "path": "packages/shared/src/threadAttachments.ts",
+          "symbol": "attachmentsOf"
+        },
+        "effects": []
+      },
+      {
+        "name": "withoutAttachments",
+        "from": "Attachment record",
+        "to": "Attachment record",
+        "link": {
+          "path": "packages/shared/src/threadAttachments.ts",
+          "symbol": "withoutAttachments"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Two records are equal if their encoded JSON is equal. Two lists are equal if their keys, kinds and names are equal in order.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The proof covers two pure functions on one record. The law of ADR 0039 L1 compares their results, and no arrow chain is claimed."
+      }
+    ],
+    "typedWitness": "packages/shared/src/threadAttachments.test.ts"
+  },
+  "abstraction": {
+    "hides": "Where the bytes of a file or picture are, and how each kind of record names them.",
+    "callersKnow": [
+      "A record is the only owner of its attachments.",
+      "A removal gives a new record. The files go only after its commit."
+    ],
+    "deletionTest": "Without it, the projection, the migration, the list and the delete each need their own reader of tool results.",
+    "alternatives": [
+      {
+        "name": "An index table of attachments",
+        "rejectedBecause": "Retention, expiry and purge change records too, and each one can make the table wrong."
+      },
+      {
+        "name": "Copies of agent pictures in the attachments folder",
+        "rejectedBecause": "One line of reply text can then copy a private file."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/attachmentRemoval.ts",
+          "symbol": "removeAttachments"
+        },
+        "modelAction": "Remove"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ResourceCleanupService.ts",
+          "symbol": "makeAttachmentCleanup"
+        },
+        "modelAction": "CleanUp"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/assets/AttachmentPreview.ts",
+          "symbol": "AttachmentPreview"
+        },
+        "modelAction": "SavePreview"
+      }
+    ],
+    "omitted": [
+      "The model has two holders of one file. The tests cover forks, answers, pages, recordings and app documents.",
+      "The model does not cover the draft, the list, the screens or the native viewer. The matrix and the browser tests cover them."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/ThreadAttachments.tla",
+    "config": ".astack/models/ThreadAttachments.cfg",
+    "dependencies": [],
+    "bounds": ["One file, two holders, one run, one decode and at most two failed cleanups."],
+    "fairness": ["SF_vars(CleanUpWorks)", "WF_vars(RestartAfterFailure)"],
+    "invariants": [
+      "TypeOK",
+      "FileOutlivesRecord",
+      "RunKeepsItsFile",
+      "PreviewNeedsRecord",
+      "NoFileIsForgotten"
+    ],
+    "properties": ["TheLastFileGoes"]
+  },
+  "negative": [
+    {
+      "file": ".astack/models/ThreadAttachments.tla",
+      "action": "CleanUp",
+      "original": "file' = IF holders = {} THEN FALSE ELSE file",
+      "replacement": "file' = FALSE",
+      "defect": "The cleanup removes a file that another thread still shows.",
+      "expect": {
+        "kind": "invariant",
+        "name": "FileOutlivesRecord"
+      }
+    },
+    {
+      "file": ".astack/models/ThreadAttachments.tla",
+      "action": "SavePreview",
+      "original": "preview' = (preview \\/ \"owner\" \\in holders)",
+      "replacement": "preview' = TRUE",
+      "defect": "A decode that ends after the delete stores a preview of a deleted picture.",
+      "expect": {
+        "kind": "invariant",
+        "name": "PreviewNeedsRecord"
+      }
+    }
+  ],
+  "limits": [
+    "The event log keeps the old event of a deleted picture until the next prune, and provider logs can hold a part.",
+    "No real provider ran for this proof. The walks used the free replay provider and invented data.",
+    "The iPhone drawing uses the system tool Quick Look. Its rule for one drawing is proved on iOS 27.3 simulators only."
+  ]
+}

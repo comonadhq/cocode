@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
@@ -14,6 +14,10 @@ import {
   type OrchestrationV2ThreadFamily,
 } from "@cocode/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
+import type {
+  ThreadAttachmentsListInput,
+  ThreadAttachmentsListResult,
+} from "@cocode/contracts/threadAttachments";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -49,6 +53,7 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
+import { createThreadAttachmentAtoms, deletedAttachmentsAtom } from "./threadAttachments.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -113,12 +118,16 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   readonly family?: (input: {
     threadId: ThreadId;
   }) => Effect.Effect<OrchestrationV2ThreadFamily, Error>;
+  readonly listAttachments?: (
+    input: ThreadAttachmentsListInput,
+  ) => Effect.Effect<ThreadAttachmentsListResult>;
 }) {
   const requests = yield* Queue.unbounded<{
     command: OrchestrationV2Command;
     reply: Deferred.Deferred<{ sequence: number }, Error>;
   }>();
   const reconciled = yield* Queue.unbounded<ThreadId>();
+  const reloaded = yield* Queue.unbounded<ThreadId>();
   const liveSession = Option.some({
     client: {
       [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -129,6 +138,8 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
         }),
       [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { threadId: ThreadId }) =>
         options?.family?.(input) ?? Effect.die("unused"),
+      [ORCHESTRATION_V2_WS_METHODS.listThreadAttachments]: (input: ThreadAttachmentsListInput) =>
+        options?.listAttachments?.(input) ?? Effect.die("unused"),
     },
   } as unknown as RpcSession);
   const session = yield* SubscriptionRef.make(
@@ -218,6 +229,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
               saveLatestPage: () => Effect.void,
               reconcilePendingWork: ({ threadId }) =>
                 options?.reconcilePendingWork?.(threadId) ?? Queue.offer(reconciled, threadId),
+              reloadSnapshot: ({ threadId }) => Queue.offer(reloaded, threadId),
             }),
           ),
         ),
@@ -235,6 +247,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     );
   return {
     registry,
+    runtime,
     commands,
     snapshotAtom,
     statusAtom,
@@ -245,6 +258,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     store,
     requests,
     reconciled,
+    reloaded,
     connection,
     connectionFollowed,
   };
@@ -314,6 +328,204 @@ describe("history loading", () => {
       expect(first.command).toMatchObject({ type: "message.dispatch", threadId: THREAD_ID });
       expect(second.command).toMatchObject({ type: "run.interrupt", threadId: controlThreadId });
       expect(results.map((value) => value._tag)).toEqual(["Success", "Success", "Success"]);
+    }),
+  );
+});
+
+describe("thread attachments", () => {
+  it.effect("a removed attachment reloads the forks of its thread and each attachment list", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const forkId = ThreadId.make("fork");
+      const owner = SNAPSHOT.threads[0];
+      if (owner === undefined) throw new Error("Expected a thread");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          owner,
+          {
+            ...owner,
+            id: forkId,
+            forkedFrom: { type: "run", threadId: owner.id, runId: RunId.make("run") },
+          },
+        ],
+      });
+      const removing = yield* Effect.forkChild(
+        h.commands.removeAttachments.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: owner.id, keys: ["attachment:file"] },
+        }),
+        { startImmediately: true },
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(h.registry.get(deletedAttachmentsAtom(ENVIRONMENT_ID))).toEqual([]);
+      yield* Deferred.succeed(request.reply, { sequence: 1 });
+      expect(yield* Fiber.join(removing)).toEqual({ sequence: 1 });
+      expect(yield* Queue.takeAll(h.reloaded)).toEqual([forkId]);
+      expect(h.registry.get(deletedAttachmentsAtom(ENVIRONMENT_ID))).toEqual([
+        `${owner.id}/attachment:file`,
+      ]);
+    }),
+  );
+
+  it.effect(
+    "a list asks once for an answer that names a launched thread, and once per delete",
+    () =>
+      Effect.gen(function* () {
+        const asked: ThreadAttachmentsListInput[] = [];
+        const launchedId = ThreadId.make("launched");
+        const h = yield* makeHarness({
+          listAttachments: (input) =>
+            Effect.sync(() => {
+              asked.push(input);
+              return {
+                entries: [],
+                nextCursor: null,
+                total: 0,
+                threads: [THREAD_ID, launchedId].map((threadId) => ({
+                  threadId,
+                  title: threadId,
+                  parentThreadId: null,
+                })),
+                remoteTasks: [],
+              };
+            }),
+        });
+        const shells = SNAPSHOT.threads.flatMap((shell) => [shell, { ...shell, id: launchedId }]);
+        const input = { threadId: THREAD_ID, scope: "tree" } as const;
+        const pages = createThreadAttachmentAtoms(h.runtime, () => Atom.make(shells)).pages({
+          environmentId: ENVIRONMENT_ID,
+          input,
+        });
+        h.registry.mount(pages);
+        const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+        yield* answered;
+        expect(asked).toEqual([input]);
+
+        const removing = yield* Effect.forkChild(
+          h.commands.removeAttachments.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, keys: ["attachment:file"] },
+          }),
+          { startImmediately: true },
+        );
+        const request = yield* Queue.take(h.requests);
+        yield* Deferred.succeed(request.reply, { sequence: 1 });
+        yield* Fiber.join(removing);
+        yield* answered;
+        expect(asked).toEqual([input, input]);
+      }),
+  );
+
+  it.effect("a list asks again every ten seconds while an agent runs", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      let reads = 0;
+      const h = yield* makeHarness({
+        listAttachments: () =>
+          Effect.sync(() => {
+            reads += 1;
+            return { entries: [], nextCursor: null, total: 0, threads: [], remoteTasks: [] };
+          }),
+      });
+      const shellsWith = (activeRunId: RunId | null) =>
+        SNAPSHOT.threads.map((shell) => ({ ...shell, activeRunId }));
+      const shells = Atom.make(shellsWith(RunId.make("run")));
+      const pages = createThreadAttachmentAtoms(h.runtime, () => shells).pages({
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID, scope: "tree" },
+      });
+      h.registry.mount(pages);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      const readsAfterTenSeconds = Effect.gen(function* () {
+        vi.advanceTimersByTime(10_000);
+        yield* answered;
+        return reads;
+      });
+      yield* answered;
+      expect(reads).toBe(1);
+      expect(yield* readsAfterTenSeconds).toBe(2);
+      expect(yield* readsAfterTenSeconds).toBe(3);
+      expect(yield* readsAfterTenSeconds).toBe(4);
+      h.registry.set(shells, shellsWith(null));
+      yield* answered;
+      expect(reads).toBe(5);
+      expect(yield* readsAfterTenSeconds).toBe(5);
+    }),
+  );
+
+  it.effect("a slow read of a list ends before the timer starts the next one", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const empty = { entries: [], nextCursor: null, total: 0, threads: [], remoteTasks: [] };
+      const slowRead = yield* Deferred.make<void>();
+      let reads = 0;
+      const h = yield* makeHarness({
+        listAttachments: () =>
+          Effect.suspend(() => {
+            reads += 1;
+            return reads === 2 ? Effect.as(Deferred.await(slowRead), empty) : Effect.succeed(empty);
+          }),
+      });
+      const shells = Atom.make(
+        SNAPSHOT.threads.map((shell) => ({ ...shell, activeRunId: RunId.make("run") })),
+      );
+      const pages = createThreadAttachmentAtoms(h.runtime, () => shells).pages({
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID, scope: "tree" },
+      });
+      h.registry.mount(pages);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      yield* answered;
+      vi.advanceTimersByTime(30_000);
+      expect(reads).toBe(2);
+
+      yield* Deferred.succeed(slowRead, undefined);
+      yield* answered;
+      vi.advanceTimersByTime(10_000);
+      yield* answered;
+      expect(reads).toBe(3);
+    }),
+  );
+
+  it.effect("a list asks once for its next page, and never after the last one", () =>
+    Effect.gen(function* () {
+      const asked: ThreadAttachmentsListInput[] = [];
+      const h = yield* makeHarness({
+        listAttachments: (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return {
+              entries: [],
+              nextCursor: input.cursor === undefined ? "page-2" : null,
+              total: 0,
+              threads: [],
+              remoteTasks: [],
+            };
+          }),
+      });
+      const input = { threadId: THREAD_ID, scope: "tree" } as const;
+      const target = { environmentId: ENVIRONMENT_ID, input };
+      const lists = createThreadAttachmentAtoms(h.runtime, () => Atom.make([]));
+      const pages = lists.pages(target);
+      const answered = AtomRegistry.getResult(h.registry, pages, { suspendOnWaiting: true });
+      h.registry.mount(pages);
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      expect(asked).toEqual([input]);
+
+      lists.loadMore(h.registry, target);
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      lists.loadMore(h.registry, target);
+      yield* answered;
+      expect(asked).toEqual([input, input, { ...input, cursor: "page-2" }]);
     }),
   );
 });

@@ -1,5 +1,7 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import { createContext, createElement, Fragment, type ReactNode, type Ref, use } from "react";
 
 interface HostProps {
@@ -35,6 +37,30 @@ export const ScrollView = ({
   refreshControl,
 }: HostProps & { readonly refreshControl?: ReactNode }) =>
   createElement(Fragment, null, refreshControl, children);
+export const LegendList = <Item>(props: {
+  readonly data: ReadonlyArray<Item>;
+  readonly keyExtractor: (item: Item) => string;
+  readonly renderItem: (row: { readonly item: Item }) => ReactNode;
+  readonly onEndReached?: () => void;
+  readonly ListHeaderComponent?: ReactNode;
+  readonly ListEmptyComponent?: ReactNode;
+}) =>
+  createElement(
+    Fragment,
+    null,
+    props.ListHeaderComponent,
+    props.data.length === 0 ? props.ListEmptyComponent : null,
+    props.data.map((item) =>
+      createElement(Fragment, { key: props.keyExtractor(item) }, props.renderItem({ item })),
+    ),
+    createElement(Pressable, { accessibilityLabel: "ListEnd", onPress: props.onEndReached }),
+  );
+export const Image = Object.assign(() => null, {
+  clearDiskCache: async () => true,
+  clearMemoryCache: async () => true,
+});
+export const selectionAsync = async () => undefined;
+export const requireNativeView = () => passThrough;
 export const RefreshControl = ({ onRefresh }: { readonly onRefresh: () => void }) =>
   createElement(Pressable, { accessibilityLabel: "RefreshControl", onPress: onRefresh });
 export const ActivityIndicator = drawNothing;
@@ -53,6 +79,7 @@ export const AccessibilityInfo = {
   sendAccessibilityEvent: nothing,
 };
 export const Alert = { alert: nothing };
+export const Keyboard = { dismiss: nothing };
 export const Appearance = { getColorScheme: () => "light", setColorScheme: nothing };
 export const BackHandler = { addEventListener: subscribe };
 export const StyleSheet = { absoluteFill: {}, hairlineWidth: 1 };
@@ -89,11 +116,17 @@ const navigation = {
   getParent: () => undefined,
   getState: () => navigationState,
   goBack: nothing,
+  navigate: nothing,
   isFocused: () => true,
 };
 export const NavigationContext = createContext(undefined);
 export const NavigationRouteContext = createContext(undefined);
 export const createNavigationContainerRef = () => navigation;
+const stackAction = (type: string) => (name: string, params: object) => ({
+  type,
+  payload: { name, params },
+});
+export const StackActions = { push: stackAction("PUSH"), replace: stackAction("REPLACE") };
 
 const DeviceContext = createContext({
   classStyles: {},
@@ -158,6 +191,16 @@ export const digest = async (algorithm: string, data: Uint8Array) =>
   NodeCrypto.createHash(algorithm).update(data).digest();
 export const randomUUID = NodeCrypto.randomUUID;
 export const getRandomBytes = (size: number) => new Uint8Array(NodeCrypto.randomBytes(size));
+
+export class File {
+  constructor(readonly uri: string) {}
+  get exists() {
+    return NodeFS.existsSync(NodeURL.fileURLToPath(this.uri));
+  }
+  delete() {
+    NodeFS.rmSync(NodeURL.fileURLToPath(this.uri));
+  }
+}
 
 export async function openDatabaseAsync() {
   const sqlite = new NodeSqlite.DatabaseSync(":memory:");

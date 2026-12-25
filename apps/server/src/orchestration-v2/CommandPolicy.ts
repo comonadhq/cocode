@@ -2,21 +2,29 @@ import { CommandId, ThreadId, type RunId } from "@cocode/contracts/baseSchemas";
 import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Command,
   type OrchestrationV2GoalCommand,
   type OrchestrationV2ProviderGoalStatus,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ThreadProjection,
+  WORKSPACE_MISSING_ERROR_CODE,
 } from "@cocode/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import { isSlashCommand } from "@cocode/shared/composerTrigger";
 import { modelSelectionsEqual } from "@cocode/shared/model";
-import { latestExecutedRun } from "@cocode/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+} from "@cocode/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
+import { WORKSPACE_PREPARATION_INPUT } from "./threadHistoryPaging.ts";
 
 export const CanRememberProjectApproval = Context.Reference<boolean>(
   "cocode/orchestration-v2/CanRememberProjectApproval",
@@ -160,6 +168,108 @@ export function isActiveRun(run: OrchestrationV2Run): boolean {
     run.status === "running" ||
     run.status === "waiting"
   );
+}
+
+export const tookItsLastPrompt = ({
+  deletedAt,
+  handoff,
+}: OrchestrationV2ThreadProjection["thread"]) =>
+  deletedAt !== null || handoff?.state === "departed";
+
+const takesPrompts = (thread: OrchestrationV2ThreadProjection["thread"]) =>
+  !tookItsLastPrompt(thread) && thread.archivedAt === null && thread.handoff?.state !== "departing";
+
+export function stoppedRunToContinue({
+  runs,
+  turnItems,
+}: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">): OrchestrationV2Run | null {
+  const run = latestExecutedRun(runs);
+  const failure = latestRootProviderFailure(run, turnItems);
+  return run?.status === "interrupted" ||
+    failure?.class === "usage_limit" ||
+    failure?.code === WORKSPACE_MISSING_ERROR_CODE
+    ? run
+    : null;
+}
+
+export function canContinueRun(
+  runId: RunId,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "turnItems" | "runtimeRequests"
+  >,
+): boolean {
+  return (
+    stoppedRunToContinue(projection)?.id === runId &&
+    takesPrompts(projection.thread) &&
+    !projection.runtimeRequests.some((request) => request.status === "pending")
+  );
+}
+
+type PreparedRunRecords = Pick<
+  OrchestrationV2ThreadProjection,
+  "runs" | "attempts" | "nodes" | "providerThreads" | "turnItems"
+>;
+type TurnItemOf<Type> = Extract<OrchestrationV2TurnItem, { readonly type: Type }>;
+
+export function preparedRunState(
+  runId: RunId,
+  statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
+  projection: PreparedRunRecords,
+) {
+  const run = projection.runs.find((candidate) => candidate.id === runId);
+  const attempt = projection.attempts.find((candidate) => candidate.id === run?.activeAttemptId);
+  const rootNode = projection.nodes.find((candidate) => candidate.id === run?.rootNodeId);
+  const providerThread = projection.providerThreads.find(
+    (candidate) => candidate.id === run?.providerThreadId,
+  );
+  const preparationItem = projection.turnItems.find(
+    (candidate): candidate is TurnItemOf<"command_execution"> =>
+      candidate.runId === runId &&
+      candidate.type === "command_execution" &&
+      candidate.input === WORKSPACE_PREPARATION_INPUT,
+  );
+  return run === undefined ||
+    !statuses.includes(run.status) ||
+    attempt === undefined ||
+    rootNode === undefined ||
+    providerThread === undefined ||
+    preparationItem === undefined
+    ? null
+    : { run, attempt, rootNode, providerThread, preparationItem };
+}
+
+export function stoppedPreparation(runId: RunId, projection: PreparedRunRecords) {
+  const state = preparedRunState(runId, ["failed", "interrupted"], projection);
+  const failureItem = projection.turnItems.find(
+    (candidate): candidate is TurnItemOf<"error"> =>
+      candidate.runId === runId &&
+      candidate.type === "error" &&
+      candidate.status === "failed" &&
+      candidate.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  );
+  return state === null ||
+    state.run.workspacePreparation === undefined ||
+    (state.run.status === "interrupted"
+      ? state.run.workspacePreparation.type !== "worktree" ||
+        state.run.startedAt !== null ||
+        state.preparationItem.status !== "interrupted"
+      : failureItem === undefined)
+    ? null
+    : { ...state, failureItem };
+}
+
+export function preparationToRetry(
+  runId: RunId,
+  projection: PreparedRunRecords & Pick<OrchestrationV2ThreadProjection, "thread">,
+) {
+  const preparation = stoppedPreparation(runId, projection);
+  if (preparation === null || !takesPrompts(projection.thread)) {
+    return { refusal: `Run ${runId} has no workspace preparation to retry.` };
+  }
+  return projection.runs.some((run) => run.id !== runId && isActiveRun(run))
+    ? { refusal: "Another run is active on this thread." }
+    : preparation;
 }
 
 /**

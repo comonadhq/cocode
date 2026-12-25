@@ -1,9 +1,26 @@
+import appCss from "~/index.css?inline";
 import {
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
 } from "@cocode/client-runtime/environment";
+import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@cocode/contracts/auth";
 import {
+  AssetAttachmentNotFoundError,
+  type AssetCreateUrlInput,
+  type AssetCreateUrlResult,
+  AssetSigningKeyLoadError,
+} from "@cocode/contracts/assets";
+import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
+import {
+  type ThreadAttachmentEntry,
+  type ThreadAttachmentsListInput,
+  type ThreadAttachmentsListResult,
+  ThreadAttachmentsReadError,
+} from "@cocode/contracts/threadAttachments";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
+import {
+  EnvironmentId,
   EventId,
   MessageId,
   ProviderThreadId,
@@ -13,6 +30,8 @@ import {
 } from "@cocode/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  OrchestrationV2DispatchCommandError,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@cocode/contracts/orchestrationV2";
@@ -28,7 +47,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
@@ -36,6 +55,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { threadAttachments } from "../state/threadAttachments";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
@@ -49,7 +69,9 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { useClosedViewStore } from "~/closedViewStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { environmentSession } from "~/state/session";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -64,11 +86,13 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
   installFakeEnvironment,
   pushThreadEvent,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { act, stubGlobal } from "../../test/render";
@@ -1575,4 +1599,1053 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
   await expect.element(page.getByText("Ran ls")).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
+});
+
+const PICTURE =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const AGENT = ThreadId.make("web-check");
+
+const URL_EXPIRES_AT = Date.parse("2099-01-01T00:00:00.000Z");
+const minutesAgo = (minutes: number) =>
+  DateTime.subtract(DateTime.nowUnsafe(), { minutes }).pipe(DateTime.toUtc);
+
+function attachment(
+  name: string,
+  threadId: ThreadId,
+  fields: Partial<ThreadAttachmentEntry> = {},
+): ThreadAttachmentEntry {
+  const key: ThreadAttachmentKey = `attachment:${name}`;
+  return {
+    key,
+    kind: "file",
+    maker: "user",
+    name,
+    mimeType: "text/plain",
+    sizeBytes: 2048,
+    asset: { _tag: "attachment", attachmentId: name },
+    threadId,
+    runId: null,
+    record: { _tag: "message", messageId: MessageId.make(`message:${name}`) },
+    createdAt: minutesAgo(1),
+    reverted: false,
+    ...fields,
+  };
+}
+
+const screenshot = (
+  name: string,
+  threadId: ThreadId,
+  fields: Partial<ThreadAttachmentEntry> = {},
+) =>
+  attachment(name, threadId, {
+    key: `tool-image:0:${name}`,
+    kind: "image",
+    maker: "agent",
+    mimeType: "image/png",
+    asset: {
+      _tag: "tool-output-image",
+      threadId,
+      itemId: TurnItemId.make(`item:${name}`),
+      index: 0,
+    },
+    record: { _tag: "turn-item", itemId: TurnItemId.make(`item:${name}`) },
+    ...fields,
+  });
+
+interface Server {
+  entries: ReadonlyArray<ThreadAttachmentEntry>;
+  deletedThreads: ReadonlySet<ThreadId>;
+  remoteTasks: ThreadAttachmentsListResult["remoteTasks"];
+  fails: boolean;
+  pageSize: number;
+  answered: Promise<void>;
+  readonly asked: ThreadAttachmentsListInput[];
+}
+
+function serveAttachments(
+  thread: FakeThread,
+  entries: ReadonlyArray<ThreadAttachmentEntry>,
+): Server & Disposable {
+  const server: Server = {
+    entries,
+    deletedThreads: new Set(),
+    remoteTasks: [],
+    fails: false,
+    pageSize: 60,
+    answered: Promise.resolve(),
+    asked: [],
+  };
+  const answer = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.listThreadAttachments,
+    (input: ThreadAttachmentsListInput) => {
+      server.asked.push(input);
+      if (server.fails) {
+        return Effect.fail(
+          new ThreadAttachmentsReadError({ threadId: thread.id, cause: "broken" }),
+        );
+      }
+      const matching = server.entries.filter(
+        (entry) =>
+          (input.kind === undefined || entry.kind === input.kind) &&
+          (input.makerThreadId === undefined || entry.threadId === input.makerThreadId) &&
+          (input.scope === "tree" || entry.threadId === thread.id),
+      );
+      const start = input.cursor === undefined ? 0 : Number(input.cursor);
+      const end = start + Math.min(input.limit ?? server.pageSize, server.pageSize);
+      const page: ThreadAttachmentsListResult = {
+        entries: matching.slice(start, end),
+        nextCursor: end < matching.length ? String(end) : null,
+        total: matching.length,
+        threads: [
+          { threadId: thread.id, title: thread.title, parentThreadId: null },
+          { threadId: AGENT, title: "Subagent: web-check", parentThreadId: thread.id },
+        ].map((listed) =>
+          server.deletedThreads.has(listed.threadId) ? { ...listed, deleted: true } : listed,
+        ),
+        remoteTasks: input.scope === "tree" ? server.remoteTasks : [],
+      };
+      return Effect.promise(() => server.answered).pipe(Effect.as(page));
+    },
+  );
+  return Object.assign(server, { [Symbol.dispose]: () => answer[Symbol.dispose]() });
+}
+
+function servePictures(
+  previews: Readonly<
+    Record<string, Pick<AssetCreateUrlResult, "fileRevision"> | "not found" | "not readable">
+  > = {},
+): Disposable {
+  return answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) => {
+    const broken =
+      resource._tag === "thread-attachment-preview" ? previews[resource.key] : undefined;
+    if (broken === "not found") return Effect.fail(new AssetAttachmentNotFoundError({ resource }));
+    if (broken === "not readable") {
+      return Effect.fail(new AssetSigningKeyLoadError({ resource, cause: "broken" }));
+    }
+    return Effect.succeed(
+      broken === undefined
+        ? {
+            relativeUrl: resource._tag === "attachment" ? "data:text/plain,hello" : PICTURE,
+            expiresAt: URL_EXPIRES_AT,
+            fileRevision: "1",
+          }
+        : { relativeUrl: "data:image/heic;base64,AAAA", expiresAt: URL_EXPIRES_AT, ...broken },
+    );
+  });
+}
+
+function appStyles(): Disposable {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  return { [Symbol.dispose]: () => style.remove() };
+}
+
+type EnvironmentOptions = NonNullable<Parameters<typeof installFakeEnvironment>[1]>;
+
+const panelOf = (thread: FakeThread) =>
+  selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    scopeThreadRef(ENVIRONMENT_ID, thread.id),
+  );
+const draftOf = (thread: FakeThread) =>
+  useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+const grid = () => page.getByRole("listbox", { name: "Attachments" });
+const tile = (name: string) => page.getByRole("option", { name, exact: false });
+
+async function openPanel(
+  thread: FakeThread,
+  options: EnvironmentOptions & {
+    readonly width?: number;
+    readonly others?: ReadonlyArray<FakeThread>;
+  } = {},
+) {
+  await page.viewport(options.width ?? 1600, 1000);
+  await using stack = new AsyncDisposableStack();
+  stack.use(appStyles());
+  stack.use(
+    installFakeEnvironment([thread, ...(options.others ?? [])], {
+      acceptCommands: true,
+      ...options,
+      capabilities: { threadAttachments: true, ...options.capabilities },
+    }),
+  );
+  const { router } = stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await act(() => appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID)));
+  await act(() =>
+    useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "attachments"),
+  );
+  const opened = stack.move();
+  return { router, [Symbol.asyncDispose]: () => opened.disposeAsync() };
+}
+
+describe("Attachments panel", () => {
+  it("lists the files of a thread and its agents, and filters them by thread, maker and kind", async () => {
+    const thread = threadWithHistory("attachments-filters", 1);
+    using server = serveAttachments(thread, [
+      screenshot("/orders", AGENT, { reverted: true }),
+      screenshot("weekly.png", thread.id, { createdAt: minutesAgo(2) }),
+      attachment("brief.md", thread.id, { createdAt: minutesAgo(3 * 24 * 60) }),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+
+    await expect.element(tile("/orders")).toMatchTextContent(/Reverted.*web-check, /);
+    await expect.element(tile("weekly.png")).toMatchTextContent(/Main agent, /);
+    await expect.element(tile("brief.md")).toMatchTextContent(/2 KB.*You, /);
+    await expect.element(page.getByText("3 attachments from you and 2 agents")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    await expect.element(page.getByText("2 attachments from you and 1 agent")).toBeVisible();
+    await expect.element(tile("/orders")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "All linked", exact: true }));
+    await userEvent.click(page.getByRole("combobox", { name: "Made by" }));
+    await userEvent.click(page.getByRole("option", { name: "web-check" }));
+    await expect.element(page.getByText("1 attachment from 1 agent")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Videos", exact: true }));
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+    const tree = { threadId: thread.id, scope: "tree" };
+    expect(server.asked).toEqual([
+      { ...tree, limit: 1 },
+      tree,
+      { ...tree, scope: "thread" },
+      tree,
+      { ...tree, makerThreadId: AGENT },
+      { ...tree, makerThreadId: AGENT, kind: "video" },
+    ]);
+    await userEvent.click(page.getByRole("button", { name: "Clear filters" }));
+    await expect.element(page.getByText("3 attachments from you and 2 agents")).toBeVisible();
+  });
+
+  it("moves, selects and leaves select mode by keyboard, and types nothing in the message", async () => {
+    const history = threadWithHistory("attachments-keys", 1);
+    const [run] = history.runs;
+    if (run === undefined) throw new Error("Expected a run");
+    const thread = {
+      ...history,
+      runs: [{ ...run, status: "running" as const, completedAt: null }],
+    };
+    using _server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread, {
+      keybindings: DEFAULT_RESOLVED_KEYBINDINGS.map(({ whenAst, ...rule }) =>
+        rule.command === "thread.stop" || whenAst === undefined ? rule : { ...rule, whenAst },
+      ),
+    });
+    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await expect.element(tile("first")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("first"));
+    await expect.element(grid()).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight} x{ArrowLeft}");
+    await expect.element(tile("first")).toHaveAttribute("aria-selected", "true");
+    await expect.element(tile("second")).toHaveAttribute("aria-selected", "false");
+    await expect.element(tile("third")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(grid())
+      .toHaveAttribute("aria-activedescendant", tile("second").element().id);
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await expect.element(page.getByText("3 selected")).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("3 attachments from you")).toBeVisible();
+    await expect.element(grid()).toHaveFocus();
+    expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id))).toBe("");
+    const stops = () =>
+      dispatchedCommands().filter(({ type }) => type === "thread.stop" || type === "run.interrupt");
+    expect(stops()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(stops()).toHaveLength(1));
+  });
+
+  function answerDeletes(
+    server: Server,
+    inUse: ReadonlySet<string>,
+    answered: Promise<void> = Promise.resolve(),
+  ) {
+    const removals: Array<
+      Pick<ThreadAttachmentEntry, "threadId"> & { readonly keys: ReadonlyArray<string> }
+    > = [];
+    const answer = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      (command: OrchestrationV2Command) => {
+        if (command.type !== "thread.attachments.remove") return Effect.succeed({ sequence: 2 });
+        removals.push({ threadId: command.threadId, keys: command.keys });
+        const refused = command.keys.filter((key) => inUse.has(key));
+        if (refused.length > 0) {
+          return Effect.fail(
+            new OrchestrationV2DispatchCommandError({
+              commandId: command.commandId,
+              commandType: command.type,
+              message: "refused",
+              attachmentsInUse: refused,
+            }),
+          );
+        }
+        server.entries = server.entries.filter(
+          (entry) => !command.keys.some((key) => key === entry.key),
+        );
+        return Effect.promise(() => answered).pipe(Effect.as({ sequence: 2 }));
+      },
+    );
+    return { removals, [Symbol.dispose]: () => answer[Symbol.dispose]() };
+  }
+
+  it("deletes from each owning thread, says what is in use, and closes the tab of a deleted file", async () => {
+    const thread = threadWithHistory("attachments-delete", 1);
+    using server = serveAttachments(thread, [
+      attachment("notes.txt", thread.id),
+      attachment("busy.txt", thread.id),
+      screenshot("photo.png", AGENT, { userFilePath: "/tmp/photo.png" }),
+      screenshot("chart.png", AGENT, { userFilePath: "/tmp/chart.png" }),
+      screenshot("reply.png", thread.id, {
+        key: "shown-image:hash:message",
+        asset: { _tag: "media-file", threadId: thread.id, path: "reply.png" },
+        userFilePath: "reply.png",
+      }),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    using deletes = answerDeletes(server, new Set(["attachment:busy.txt"]));
+
+    await userEvent.click(tile("notes.txt"));
+    await vi.waitFor(() =>
+      expect(panelOf(thread).surfaces.map((surface) => surface.id)).toEqual([
+        "attachments",
+        "attachment:notes.txt",
+      ]),
+    );
+    await act(() =>
+      useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "attachments"),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    const question = page.getByRole("alertdialog");
+    const leaves =
+      "They leave this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen them.";
+    const askAbout = async (name: string, text: string) => {
+      await userEvent.click(tile(name));
+      await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
+      await expect.element(question).toMatchTextContent(text);
+      await userEvent.click(question.getByRole("button", { name: "Cancel" }));
+    };
+    await userEvent.click(tile("photo.png"));
+    await askAbout("chart.png", `${leaves} The original files stay on your disk.`);
+    await askAbout("busy.txt", `${leaves} 2 original files stay on your disk.`);
+    await askAbout("chart.png", `${leaves} 1 original file stays on your disk.`);
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
+    await expect.element(question).toMatchTextContent("Delete 4 attachments?");
+    await expect
+      .element(question)
+      .toMatchTextContent("1 file is on your disk. CoCode does not delete it.");
+    await userEvent.click(question.getByRole("button", { name: "Delete" }));
+
+    await expect.element(page.getByText("3 of 4 deleted. 1 is in use.")).toBeVisible();
+    expect(deletes.removals.filter(({ threadId }) => threadId === AGENT)).toEqual([
+      { threadId: AGENT, keys: ["tool-image:0:photo.png", "tool-image:0:chart.png"] },
+    ]);
+    expect(deletes.removals.filter(({ threadId }) => threadId === thread.id)).toEqual([
+      { threadId: thread.id, keys: ["attachment:notes.txt", "attachment:busy.txt"] },
+      { threadId: thread.id, keys: ["attachment:notes.txt"] },
+    ]);
+    await expect.element(tile("notes.txt")).not.toBeInTheDocument();
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await expect.element(grid()).toHaveFocus();
+    expect(panelOf(thread).surfaces.map((surface) => surface.id)).toEqual(["attachments"]);
+    expect(useClosedViewStore.getState().entries).toEqual([]);
+
+    await userEvent.keyboard("{Escape}{Home}{Delete}");
+    await expect.element(question).toMatchTextContent('Delete "busy.txt"?');
+    await expect
+      .element(question)
+      .toMatchTextContent(
+        "It leaves this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen it.",
+      );
+    await userEvent.click(question.getByRole("button", { name: "Delete" }));
+    await expect
+      .element(page.getByText("An agent is using this now. Try again when it finishes."))
+      .toBeVisible();
+
+    await expect.element(grid()).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}{Delete}");
+    await expect
+      .element(page.getByText("This file is on your disk. CoCode does not delete it."))
+      .toBeVisible();
+  });
+
+  it("goes to the neighbor of a deleted file, also when new files came in", async () => {
+    const thread = threadWithHistory("attachments-neighbor", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second", "third", "fourth", "fifth"].map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set());
+    const active = () =>
+      document.getElementById(grid().element().getAttribute("aria-activedescendant") ?? "");
+    await expect.element(tile("first")).toBeVisible();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{ArrowRight} {ArrowRight} ");
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+
+    server.entries = [
+      ...["newest", "newer"].map((name) => attachment(name, thread.id)),
+      ...server.entries,
+    ];
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(tile("newest")).toBeVisible();
+    expect(active()?.textContent).toMatch(/fourth/);
+  });
+
+  it("keeps the keyboard in the panel when the focused control goes away", async () => {
+    const thread = threadWithHistory("attachments-focus", 1);
+    using server = serveAttachments(thread, [attachment("first", thread.id)]);
+    using _files = servePictures();
+    await using _app = await openPanel(thread);
+    const press = async (name: string) => {
+      const control = page.getByRole("button", { name, exact: true });
+      await expect.element(control).toBeEnabled();
+      const element = control.element();
+      if (element instanceof HTMLElement) await act(() => element.focus());
+      await expect.element(control).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+    };
+    const deleteFile = async (name: string) => {
+      await expect.element(tile(name)).toBeVisible();
+      await act(() => grid().element().focus());
+      await userEvent.keyboard("{Delete}");
+      await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    };
+    const scope = page.getByRole("button", { name: "All linked", exact: true });
+
+    await press("Select");
+    await press("Cancel");
+    await expect.element(grid()).toHaveFocus();
+    await press("Select");
+    await press("Select all");
+    await press("Add to chat");
+    await expect.element(page.getByText("1 added.")).toBeVisible();
+    await expect.element(grid()).toHaveFocus();
+    await press("Videos");
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+    await press("Clear filters");
+    await expect.element(tile("first")).toBeVisible();
+    await expect.element(scope).toHaveFocus();
+
+    const deleted = Promise.withResolvers<void>();
+    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    await deleteFile("first");
+    await expect.element(grid()).toHaveFocus();
+    deleted.resolve();
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(scope).toHaveFocus();
+
+    server.entries = [attachment("second", thread.id)];
+    await press("This thread");
+    await deleteFile("second");
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "This thread" })).toHaveFocus();
+
+    server.entries = [screenshot("third.png", thread.id)];
+    await press("All linked");
+    await userEvent.click(tile("third.png"));
+    await press("Delete");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(scope).toHaveFocus();
+  });
+
+  it.each([
+    { state: "live", deletedThreads: [], opens: 1 },
+    { state: "deleted", deletedThreads: [AGENT], opens: 0 },
+  ])("offers Open thread for a picture of a $state thread", async ({ deletedThreads, opens }) => {
+    const thread = threadWithHistory(`attachments-of-${opens}`, 1);
+    using server = serveAttachments(thread, [screenshot("cart.png", AGENT)]);
+    server.deletedThreads = new Set(deletedThreads);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    await userEvent.click(tile("cart.png"));
+    const viewer = page.getByRole("dialog");
+    await expect.element(viewer.getByText(/^web-check, /)).toBeVisible();
+    expect(viewer.getByRole("button", { name: "Open thread" }).elements()).toHaveLength(opens);
+  });
+
+  it("shows a deleted file in no other filter, also before the next answer", async () => {
+    const thread = threadWithHistory("attachments-cached", 1);
+    using server = serveAttachments(thread, [
+      attachment("notes.txt", thread.id),
+      screenshot("cart.png", thread.id),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set());
+    await expect.element(tile("cart.png")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await expect.element(tile("notes.txt")).not.toBeInTheDocument();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+
+    server.answered = Promise.withResolvers<void>().promise;
+    await userEvent.click(page.getByRole("button", { name: "All", exact: true }));
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await expect.element(tile("cart.png")).not.toBeInTheDocument();
+    await expect.element(page.getByText("1 attachment")).toBeVisible();
+  });
+
+  it("says that nothing matches only after the answer", async () => {
+    const thread = threadWithHistory("attachments-unknown", 1);
+    using server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    await using _app = await openPanel(thread);
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    const nothing = page.getByText("Nothing matches these filters");
+    await expect.element(nothing).toBeVisible();
+    const answered = Promise.withResolvers<void>();
+    server.answered = answered.promise;
+    await userEvent.click(page.getByRole("button", { name: "Pages", exact: true }));
+    await expect.element(page.getByRole("status", { name: "Loading attachments" })).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+    answered.resolve();
+    await expect.element(nothing).toBeVisible();
+  });
+
+  it("keeps the active file when a newer one comes, and the select mode after a refused delete", async () => {
+    const thread = threadWithHistory("attachments-steady", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second"].map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set(["attachment:first"]));
+    await expect.element(tile("first")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await act(() => grid().element().focus());
+    server.entries = [attachment("newest", thread.id), ...server.entries];
+    const input = { threadId: thread.id, scope: "tree" } as const;
+    await act(() =>
+      appAtomRegistry.refresh(threadAttachments.pages({ environmentId: ENVIRONMENT_ID, input })),
+    );
+    await expect.element(tile("newest")).toBeVisible();
+    await userEvent.keyboard("{Delete}");
+    const question = page.getByRole("alertdialog", { name: 'Delete "first"?' });
+    await expect.element(question).toBeVisible();
+    await userEvent.click(question.getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText(/^An agent is using this now/)).toBeVisible();
+    await userEvent.click(tile("second"));
+    await expect.element(page.getByText("1 selected")).toBeVisible();
+  });
+
+  it("adds the selected files to the message, and keeps those that fail selected", async () => {
+    const thread = threadWithHistory("attachments-add", 1);
+    using _server = serveAttachments(thread, [
+      screenshot("/orders", AGENT),
+      attachment("notes.txt", thread.id),
+      screenshot("gone.png", thread.id, {
+        asset: { _tag: "media-file", threadId: thread.id, path: "gone.png" },
+      }),
+    ]);
+    using _pictures = answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) =>
+      resource._tag === "media-file"
+        ? Effect.fail(new AssetAttachmentNotFoundError({ resource }))
+        : Effect.succeed({
+            relativeUrl: resource._tag === "attachment" ? "data:text/plain,hello" : PICTURE,
+            expiresAt: URL_EXPIRES_AT,
+            fileRevision: "1",
+          }),
+    );
+    await using _app = await openPanel(thread);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await expect.element(page.getByText("2 added. 1 could not be added.")).toBeVisible();
+    const draft = draftOf(thread);
+    expect(draft?.images.map(({ name, mimeType }) => [name, mimeType])).toEqual([
+      ["orders.png", "image/png"],
+    ]);
+    expect(draft?.files.map(({ name, sizeBytes }) => [name, sizeBytes])).toEqual([
+      ["notes.txt", 5],
+    ]);
+    await expect.element(tile("gone.png")).toHaveAttribute("aria-selected", "true");
+    await expect.element(page.getByText("1 selected")).toBeVisible();
+  });
+
+  it("keeps the files selected that do not fit in one message", async () => {
+    const thread = threadWithHistory("attachments-full", 1);
+    using _server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    const held = Array.from({ length: 99 }, (_, index) => ({
+      type: "file" as const,
+      id: `held-${index}`,
+      name: `held-${index}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      file: new File(["a"], `held-${index}.txt`, { type: "text/plain" }),
+    }));
+    await act(() =>
+      useComposerDraftStore.getState().addFiles(scopeThreadRef(ENVIRONMENT_ID, thread.id), held),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await expect.element(page.getByText("1 added. 2 did not fit in one message.")).toBeVisible();
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    expect(draftOf(thread)?.files).toHaveLength(100);
+  });
+
+  it("says how many files are missing when a person leaves the thread during an add", async () => {
+    const [thread, other] = ["attachments-left", "attachments-next"].map((name) =>
+      threadWithHistory(name, 1),
+    );
+    if (!thread || !other) throw new Error("Expected two threads");
+    using _server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    const late = Promise.withResolvers<void>();
+    using _files = answerRpc(WS_METHODS.assetsCreateUrl, ({ resource }: AssetCreateUrlInput) =>
+      Effect.promise(() =>
+        resource._tag === "attachment" && resource.attachmentId === "first"
+          ? Promise.resolve()
+          : late.promise,
+      ).pipe(Effect.as({ relativeUrl: "data:text/plain,hello", expiresAt: URL_EXPIRES_AT })),
+    );
+    await using app = await openPanel(thread, { others: [other] });
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await vi.waitFor(() => expect(draftOf(thread)?.files).toHaveLength(1));
+    await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+    await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+    late.resolve();
+
+    await expect.element(page.getByText("1 of 3 added to chat")).toBeVisible();
+    expect(draftOf(thread)?.files).toHaveLength(1);
+    expect(draftOf(other)?.files ?? []).toEqual([]);
+  });
+
+  it("does not trust the empty list of an earlier visit", async () => {
+    const thread = threadWithHistory("attachments-empty", 1);
+    using server = serveAttachments(thread, []);
+    await using _app = await openPanel(thread);
+    const empty = page.getByText("No attachments yet");
+    await expect.element(empty).toBeVisible();
+    const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    await act(() => useRightPanelStore.getState().close(target));
+    await expect.element(empty).not.toBeInTheDocument();
+
+    const answer = Promise.withResolvers<void>();
+    server.answered = answer.promise;
+    server.entries = [attachment("notes.txt", thread.id)];
+    await act(() => useRightPanelStore.getState().open(target, "attachments"));
+    await expect.element(page.getByRole("status", { name: "Loading attachments" })).toBeVisible();
+    await expect.element(empty).not.toBeInTheDocument();
+    answer.resolve();
+    await expect.element(tile("notes.txt")).toBeVisible();
+  });
+
+  it("keeps an empty list when the panel becomes a sheet", async () => {
+    const thread = threadWithHistory("attachments-narrow", 1);
+    using _server = serveAttachments(thread, []);
+    await using _app = await openPanel(thread);
+    const empty = page.getByText("No attachments yet");
+    await expect.element(empty).toBeVisible();
+    await page.viewport(800, 1000);
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect.element(empty).toBeVisible();
+
+    using _connection = await dropConnection();
+    await expect.element(page.getByText("You are offline")).toBeVisible();
+    await page.viewport(1600, 1000);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(empty).toBeVisible();
+  });
+
+  it("keeps the files that a person selects while an action runs", async () => {
+    const thread = threadWithHistory("attachments-meanwhile", 1);
+    using server = serveAttachments(
+      thread,
+      ["first", "second", "third"].map((name) => attachment(name, thread.id)),
+    );
+    const loaded = Promise.withResolvers<void>();
+    using _files = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+      Effect.promise(() => loaded.promise).pipe(
+        Effect.as({ relativeUrl: "data:text/plain,hello", expiresAt: URL_EXPIRES_AT }),
+      ),
+    );
+    const deleted = Promise.withResolvers<void>();
+    await using _app = await openPanel(thread);
+    using _deletes = answerDeletes(server, new Set(), deleted.promise);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("first"));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await expect.element(page.getByRole("button", { name: "Adding…" })).toBeVisible();
+    await userEvent.click(tile("second"));
+    loaded.resolve();
+    await expect.element(page.getByText("1 added.")).toBeVisible();
+    await expect.element(tile("first")).toHaveAttribute("aria-selected", "false");
+    await expect.element(tile("second")).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.click(page.getByRole("button", { name: "Delete", exact: true }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await userEvent.click(tile("third"));
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    deleted.resolve();
+    await expect.element(tile("second")).not.toBeInTheDocument();
+    await expect.element(tile("third")).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await expect.element(page.getByText("2 attachments from you")).toBeVisible();
+  });
+
+  it("says what a session cannot do, and hides the actions that it has no permission for", async () => {
+    const thread = threadWithHistory("attachments-read-only", 1);
+    using _server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    await using _app = await openPanel(thread, {
+      scopes: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+    });
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Select", exact: true }))
+      .not.toBeInTheDocument();
+    await userEvent.click(tile("notes.txt"));
+    await vi.waitFor(() => expect(panelOf(thread).activeSurfaceId).toBe("attachment:notes.txt"));
+  });
+
+  it("offers delete but no Add to chat in a thread that a provider started", async () => {
+    const parent = threadWithHistory("attachments-parent", 1);
+    const thread = {
+      ...threadWithHistory("attachments-provider", 1),
+      providerSubagentOf: parent.id,
+    };
+    using _server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    await using _app = await openPanel(thread);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await expect.element(page.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
+  });
+
+  it("shows an empty thread, a failed read with Retry, and why a picture does not show", async () => {
+    const thread = threadWithHistory("attachments-states", 1);
+    using server = serveAttachments(thread, []);
+    server.fails = true;
+    using _pictures = servePictures({
+      "tool-image:0:lost.png": "not found",
+      "tool-image:0:locked.png": "not readable",
+      "tool-image:0:no-original.png": {},
+      "tool-image:0:photo.heic": { fileRevision: "1" },
+    });
+    await using _app = await openPanel(thread);
+    await expect.element(page.getByText("Could not load attachments")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    server.fails = false;
+    await userEvent.click(page.getByRole("button", { name: "Retry" }));
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await expect
+      .element(page.getByText("Files you attach and screenshots your agents take show up here."))
+      .toBeVisible();
+
+    server.entries = ["lost.png", "no-original.png", "locked.png", "photo.heic"].map((name) =>
+      screenshot(name, thread.id),
+    );
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    for (const lost of ["lost.png", "no-original.png"]) {
+      await expect.element(tile(lost)).toMatchTextContent("The file is no longer on the disk");
+    }
+    for (const stored of ["locked.png", "photo.heic"]) {
+      await expect.element(tile(stored)).toMatchTextContent("Image unavailable");
+    }
+  });
+
+  it("keeps the last list without actions when the connection drops", async () => {
+    const thread = threadWithHistory("attachments-offline", 1);
+    using _server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    await using _app = await openPanel(thread);
+    await expect.element(tile("notes.txt")).toBeVisible();
+    using _connection = await dropConnection();
+    await expect.element(page.getByText("You are offline")).toBeVisible();
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Select", exact: true }))
+      .not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await expect.element(tile("notes.txt")).not.toBeInTheDocument();
+    await expect.element(page.getByText("You are offline")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  const remote = {
+    environmentId: EnvironmentId.make("studio"),
+    environmentLabel: "Studio Mac",
+    threadId: ThreadId.make("remote-task"),
+  };
+
+  it("keeps the height of the grid while a filter loads, with the actions off", async () => {
+    const thread = threadWithHistory("attachments-loading", 1);
+    using server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    server.remoteTasks = [remote];
+    await using _app = await openPanel(thread);
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("notes.txt"));
+    const height = () => grid().element().clientHeight;
+    const before = height();
+    const actions = ["Delete", "Add to chat", "Open thread"].map((name) =>
+      page.getByRole("button", { name, exact: true }),
+    );
+    for (const action of actions) await expect.element(action).toBeEnabled();
+
+    const loaded = Promise.withResolvers<void>();
+    server.answered = loaded.promise;
+    await userEvent.click(page.getByRole("button", { name: "Documents", exact: true }));
+    await expect.element(grid()).toHaveAttribute("aria-busy", "true");
+    expect(height()).toBe(before);
+    await expect.element(page.getByText("1 selected")).toBeVisible();
+    for (const action of actions) await expect.element(action).toBeDisabled();
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Delete}");
+
+    loaded.resolve();
+    await expect.element(grid()).toHaveAttribute("aria-busy", "false");
+    expect(height()).toBe(before);
+    for (const action of actions) await expect.element(action).toBeEnabled();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("names a task on a linked environment and opens its thread", async () => {
+    const thread = threadWithHistory("attachments-remote", 1);
+    using server = serveAttachments(thread, []);
+    server.remoteTasks = [remote];
+    await using _app = await openPanel(thread);
+    await expect.element(page.getByText("1 agent ran on Studio Mac")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Open thread" }));
+    await vi.waitFor(() =>
+      expect(panelOf(thread).surfaces.at(-1)).toMatchObject({
+        kind: "linked-thread",
+        environmentId: remote.environmentId,
+        threadId: remote.threadId,
+      }),
+    );
+  });
+
+  it("loads the next page of each filter at the end of the scroll, in two columns on a phone browser", async () => {
+    const thread = threadWithHistory("attachments-pages", 1);
+    const names = Array.from({ length: 70 }, (_, index) => `file-${index}.txt`);
+    using server = serveAttachments(
+      thread,
+      names.map((name) => attachment(name, thread.id)),
+    );
+    await using _app = await openPanel(thread, { width: 390 });
+    await expect.element(page.getByText("70 attachments")).toBeVisible();
+    await expect.element(tile("file-0.txt")).toBeVisible();
+    const top = (name: string) => tile(name).element().getBoundingClientRect().top;
+    expect(top("file-1.txt")).toBe(top("file-0.txt"));
+    expect(top("file-2.txt")).toBeGreaterThan(top("file-0.txt"));
+    expect(document.querySelectorAll('[role="option"]').length).toBeLessThan(40);
+
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{End}");
+    const laterPages = () => server.asked.filter(({ cursor }) => cursor !== undefined);
+    const page2 = { threadId: thread.id, scope: "tree", cursor: "60" };
+    await vi.waitFor(() => expect(laterPages()).toEqual([page2]));
+    await userEvent.keyboard("{End}");
+    await expect.element(tile("file-69.txt")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    await vi.waitFor(() => expect(server.asked.at(-1)?.scope).toBe("thread"));
+    await expect.element(grid()).toHaveAttribute("aria-busy", "false");
+    await act(() => grid().element().focus());
+    await userEvent.keyboard("{Home}{End}");
+    await vi.waitFor(() => expect(laterPages()).toEqual([page2, { ...page2, scope: "thread" }]));
+    await userEvent.keyboard("{End}");
+    await expect.element(tile("file-69.txt")).toBeVisible();
+  });
+
+  it("starts at the newest file after a change of thread, maker or kind", async () => {
+    const thread = threadWithHistory("attachments-top", 1);
+    using _server = serveAttachments(
+      thread,
+      Array.from({ length: 120 }, (_, index) =>
+        index % 2 === 0
+          ? attachment(`file-${index}.txt`, index % 4 === 0 ? thread.id : AGENT)
+          : screenshot(`picture-${index}.png`, index % 4 === 1 ? thread.id : AGENT),
+      ),
+    );
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread, { width: 390 });
+    await expect.element(tile("file-0.txt")).toBeVisible();
+    const active = () =>
+      document.getElementById(grid().element().getAttribute("aria-activedescendant") ?? "");
+    const leaveTheTop = async () => {
+      await act(() => grid().element().focus());
+      await userEvent.keyboard("{End}");
+      await vi.waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(1000));
+    };
+    const scroller = () => {
+      const list = grid().element().firstElementChild;
+      if (list === null) throw new Error("Expected the list");
+      return list;
+    };
+    const startsWith = async (name: string) => {
+      await expect.element(tile(name)).toBeInViewport();
+      expect([scroller().scrollTop, active()?.textContent]).toEqual([
+        0,
+        expect.stringContaining(name),
+      ]);
+    };
+
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await startsWith("picture-1.png");
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("combobox", { name: "Made by" }));
+    await userEvent.click(page.getByRole("option", { name: "web-check" }));
+    await startsWith("picture-3.png");
+    await leaveTheTop();
+    await userEvent.click(page.getByRole("button", { name: "This thread", exact: true }));
+    await startsWith("picture-1.png");
+  });
+
+  it("loads pages until they fill a wide panel, also after a change of kind", async () => {
+    const thread = threadWithHistory("attachments-wide", 1);
+    using server = serveAttachments(thread, [
+      ...Array.from({ length: 60 }, (_, index) => attachment(`file-${index}.txt`, thread.id)),
+      ...Array.from({ length: 200 }, (_, index) => screenshot(`picture-${index}.png`, thread.id)),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread, { width: 2400 });
+    await act(() =>
+      useRightPanelStore.getState().setMaximized(scopeThreadRef(ENVIRONMENT_ID, thread.id), true),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Documents", exact: true }));
+    await expect.element(page.getByText("60 attachments")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Images", exact: true }));
+    await vi.waitFor(() =>
+      expect(server.asked).toContainEqual({
+        threadId: thread.id,
+        scope: "tree",
+        kind: "image",
+        cursor: "60",
+      }),
+    );
+  });
+
+  it.each([
+    { viewport: 319, width: 280 },
+    { viewport: 360, width: 316 },
+  ])("cuts no control and no count in a panel of $width px", async ({ viewport, width }) => {
+    const thread = threadWithHistory("attachments-narrow", 1);
+    using _server = serveAttachments(thread, [
+      attachment("one.txt", thread.id),
+      attachment("two.txt", AGENT),
+    ]);
+    await using _app = await openPanel(thread, { width: viewport });
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Select all" }));
+    for (const name of ["Cancel", "Delete", "Add to chat"]) {
+      await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+
+    const panel = document.querySelector("[data-right-panel-surface-content]");
+    if (panel === null) throw new Error("Expected the panel");
+    const edge = panel.getBoundingClientRect();
+    const cut = [...panel.querySelectorAll("button")].filter((control) => {
+      const { left, right } = control.getBoundingClientRect();
+      return left < edge.left || right > edge.right;
+    });
+    const count = page.getByRole("status").filter({ hasText: "2 selected" }).element();
+    expect({
+      width: Math.round(edge.width),
+      cut: cut.map((control) => control.textContent),
+      countIsWhole: count.clientWidth > 0 && count.scrollWidth === count.clientWidth,
+    }).toEqual({ width, cut: [], countIsWhole: true });
+  });
+
+  it("opens from Thread details with a count, and from the command palette", async () => {
+    const thread = threadWithHistory("attachments-entry", 1);
+    using _server = serveAttachments(thread, [
+      attachment("one.txt", thread.id),
+      attachment("two.txt", AGENT),
+    ]);
+    await page.viewport(1600, 1000);
+    using _styles = appStyles();
+    using _environment = installFakeEnvironment([thread], {
+      capabilities: { threadAttachments: true },
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await userEvent.click(page.getByRole("button", { name: "Attachments 2" }));
+    await expect.element(tile("one.txt")).toBeVisible();
+
+    await act(() =>
+      useRightPanelStore.getState().closeAllSurfaces(scopeThreadRef(ENVIRONMENT_ID, thread.id)),
+    );
+    await expect.element(tile("one.txt")).not.toBeInTheDocument();
+    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    await userEvent.keyboard("Show attachments");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(tile("one.txt")).toBeVisible();
+  });
+
+  it("offers no entry without the capability, and a saved tab asks for an update", async () => {
+    const thread = threadWithHistory("attachments-old-server", 1);
+    await using _app = await openPanel(thread, { capabilities: { threadAttachments: false } });
+    await expect.element(page.getByText("Update this environment's CoCode server")).toBeVisible();
+    await act(() =>
+      useRightPanelStore.getState().closeAllSurfaces(scopeThreadRef(ENVIRONMENT_ID, thread.id)),
+    );
+    await act(() => useRightPanelStore.getState().show(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
+    await expect.element(page.getByText("Open a surface")).toBeVisible();
+    await expect.element(page.getByText("Attachments", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("shows the launcher entry as off in a new thread, and opens it with the letter I after that", async () => {
+    const thread = threadWithHistory("attachments-launcher", 1);
+    using _server = serveAttachments(thread, []);
+    await page.viewport(1600, 1000);
+    using _styles = appStyles();
+    using _environment = installFakeEnvironment([thread], {
+      capabilities: { threadAttachments: true },
+    });
+    const draftId = DraftId.make("draft-attachments");
+    const draftThreadId = ThreadId.make("draft-attachments-thread");
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId({ environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID }, draftId, {
+        threadId: draftThreadId,
+      });
+    await using app = await openApp(`/draft/${draftId}`);
+    await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+    await act(() =>
+      useRightPanelStore.getState().show(scopeThreadRef(ENVIRONMENT_ID, draftThreadId)),
+    );
+    const entry = page.getByRole("button", { name: "Attachments I" });
+    await expect.element(entry).toHaveAttribute("aria-disabled", "true");
+    await userEvent.hover(entry);
+    await expect.element(page.getByText("Send a message first")).toBeVisible();
+
+    await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+    await act(() => useRightPanelStore.getState().show(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
+    await expect.element(page.getByText("Open a surface")).toBeVisible();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) focused.blur();
+    await userEvent.keyboard("i");
+    await expect.element(page.getByText("No attachments yet")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add panel surface" }));
+    await expect.element(page.getByRole("menuitem", { name: "Attachments I" })).toBeVisible();
+  });
 });

@@ -289,7 +289,7 @@ export function compactDynamicToolOutput(
 }
 
 // OpenCode 2 Code Mode reports a script's nested CoCode tool calls as one item with the script's result.
-const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
+export const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
 
 export function htmlRenderFromToolItem(item: {
   readonly toolName: string | null | undefined;
@@ -439,6 +439,12 @@ function outputBlocks(value: unknown): ReadonlyArray<unknown> {
   return [value];
 }
 
+export function base64DecodedLength(encoded: string): number {
+  let length = encoded.length;
+  while (length > 0 && encoded.charCodeAt(length - 1) === 0x3d) length -= 1;
+  return Math.floor((length * 3) / 4);
+}
+
 export const MAX_TOOL_OUTPUT_IMAGES = 8;
 
 export const MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH =
@@ -474,16 +480,153 @@ export function mcpToolResultOutput(result: {
   return structuredContent ?? result.content;
 }
 
-export function omitToolOutputImageData(value: unknown): unknown {
+export function omitToolOutputImageData(
+  value: unknown,
+  omitsIndex: (index: number) => boolean = () => true,
+): unknown {
+  let index = -1;
   const omit = (block: unknown) => {
     const image = readToolOutputImage(block);
-    return image?.data === undefined ? block : { type: "image", mimeType: image.mimeType };
+    if (image === null) return block;
+    index += 1;
+    return image.data === undefined || !omitsIndex(index)
+      ? block
+      : { type: "image", mimeType: image.mimeType };
   };
   if (Array.isArray(value)) return value.map(omit);
   if (Predicate.isObject(value) && Array.isArray(value.content)) {
     return { ...value, content: value.content.map(omit) };
   }
   return omit(value);
+}
+
+const MAX_FILE_REFERENCE_DEPTH = 32;
+
+/** Drops a stored file's reference from each envelope that `readResult` can read it in. */
+export function omitToolOutputFile(value: unknown, attachmentId: string, depth = 0): unknown {
+  if (depth > MAX_FILE_REFERENCE_DEPTH) return value;
+  const next = (nested: unknown) => omitToolOutputFile(nested, attachmentId, depth + 1);
+  if (typeof value === "string") {
+    if (!value.includes(attachmentId)) return value;
+    const marker = value.indexOf(TERMINAL_OUTPUT_MARKER);
+    const start = marker === -1 ? 0 : marker + TERMINAL_OUTPUT_MARKER.length;
+    const body = value.slice(start);
+    if (!JSON_ENVELOPE_START.test(body)) return value;
+    try {
+      return value.slice(0, start) + JSON.stringify(next(JSON.parse(body)));
+    } catch {
+      return value;
+    }
+  }
+  if (Array.isArray(value)) return value.map(next);
+  if (!Predicate.isObject(value)) return value;
+  if (value.id === attachmentId) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, entry]) =>
+      key === "htmlRender" && Predicate.isObject(entry) && entry.attachmentId === attachmentId
+        ? []
+        : [[key, next(entry)]],
+    ),
+  );
+}
+
+const SAVED_SCREENSHOT_PATH =
+  /[\\/](?:userdata|dev)[\\/]browser-artifacts[\\/](browser-screenshot-[a-z0-9-]+\.png)$/;
+
+export const savedScreenshotName = (path: string) => SAVED_SCREENSHOT_PATH.exec(path)?.[1];
+
+const SCREENSHOT_FILE_KEY = /^saved-screenshot:(browser-screenshot-[a-z0-9-]+\.png)$/;
+
+/** The file that the attachment key of a reply names. The key of a tool row names the row. */
+export const screenshotFileOf = (key: string) => SCREENSHOT_FILE_KEY.exec(key)?.[1];
+
+export function deletedScreenshotAt<Removed extends { readonly key: string }>(
+  path: string,
+  removed: ReadonlyArray<Removed> | undefined,
+): Removed | undefined {
+  const file = savedScreenshotName(path);
+  return file === undefined
+    ? undefined
+    : removed?.find(({ key }) => screenshotFileOf(key) === file);
+}
+
+const screenshotPathIn = (value: unknown) =>
+  Predicate.isObject(value) &&
+  typeof value.screenshotPath === "string" &&
+  SAVED_SCREENSHOT_PATH.test(value.screenshotPath)
+    ? value.screenshotPath
+    : undefined;
+
+/** The file `preview_snapshot` saved. Another tool can name any path, so its result is not read. */
+export function savedScreenshotPath(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  if (resolveCoCodeMcpToolId(item.toolName) !== "preview_snapshot") return undefined;
+  return (
+    screenshotPathIn(item.output) ??
+    (Predicate.isObject(item.output) ? screenshotPathIn(item.output.structuredContent) : undefined)
+  );
+}
+
+const textOf = (block: unknown) =>
+  typeof block === "string"
+    ? block
+    : Predicate.isObject(block) && typeof block.text === "string"
+      ? block.text
+      : "";
+
+function parsedObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return Predicate.isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Some providers give a `preview_snapshot` result only as text. Its path goes where each reader looks. */
+export function withSavedScreenshotPath<
+  Item extends {
+    readonly type: string;
+    readonly toolName?: string | null | undefined;
+    readonly output?: unknown;
+  },
+>(item: Item): Item {
+  if (
+    item.type !== "dynamic_tool" ||
+    resolveCoCodeMcpToolId(item.toolName) !== "preview_snapshot" ||
+    savedScreenshotPath({ toolName: item.toolName, output: item.output }) !== undefined
+  ) {
+    return item;
+  }
+  const saved = outputBlocks(item.output)
+    .flatMap((block) => textOf(block).split("\n"))
+    .filter((text) => text.includes('"screenshotPath"'))
+    .map(parsedObject)
+    .find((result) => screenshotPathIn(result) !== undefined);
+  if (saved === undefined) return item;
+  const { screenshotPath, title } = saved;
+  const structuredContent = { screenshotPath, ...(title === undefined ? {} : { title }) };
+  return {
+    ...item,
+    output: Predicate.isObject(item.output)
+      ? { ...item.output, structuredContent }
+      : {
+          content: Array.isArray(item.output)
+            ? item.output
+            : [{ type: "text", text: textOf(item.output) }],
+          structuredContent,
+        },
+  };
+}
+
+export function omitSavedScreenshotPath(output: unknown): unknown {
+  if (!Predicate.isObject(output)) return output;
+  const { screenshotPath: _saved, ...rest } = output;
+  return Predicate.isObject(rest.structuredContent)
+    ? { ...rest, structuredContent: omitSavedScreenshotPath(rest.structuredContent) }
+    : rest;
 }
 
 /** The widget `cocode_widget_set` saved, which clients show as a card the user can place. */

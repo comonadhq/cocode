@@ -20,6 +20,7 @@ import {
 } from "@cocode/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
+import { attachmentsOf, storedFilesOf } from "@cocode/shared/threadAttachments";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -138,6 +139,76 @@ describe("ProviderEventIngestor plan updates", () => {
       yield* createThread;
       assert.equal(yield* reportedBy(laterRunId), laterRunId);
       assert.equal(yield* reportedBy(originRunId), originRunId);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProviderEventIngestor browser screenshots", () => {
+  const saved = "/data/userdata/browser-artifacts/browser-screenshot-orders-1.png";
+  const result = JSON.stringify({
+    url: "https://shop.test/",
+    title: "Orders",
+    screenshotPath: saved,
+  });
+  const image = { type: "image", mimeType: "image/png", data: "AAAA" };
+  const textOnly = [{ type: "text", text: result }];
+
+  it.effect.each([
+    ["text", result, "saved-screenshot:item"],
+    [
+      "joined text and a picture",
+      { content: [{ type: "text", text: `{"url":"https://shop.test/"}\n\n${result}` }, image] },
+      "tool-image:0:item",
+    ],
+    [
+      "lines and a picture",
+      { content: [{ type: "text", text: `{"url":"https://shop.test/"}\n${result}` }, image] },
+      "tool-image:0:item",
+    ],
+    ["text blocks", { content: textOnly, isError: false }, "saved-screenshot:item"],
+    [
+      "a result with fields",
+      { structuredContent: { screenshotPath: saved } },
+      "saved-screenshot:item",
+    ],
+  ])("finds the saved file in %s", ([, output, key]) =>
+    Effect.gen(function* () {
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const [event] = yield* ingestor.normalize({
+        providerSessionId: ProviderSessionId.make("provider-session:ingest-screenshot"),
+        providerInstanceId: instanceId,
+        threadId,
+        event: {
+          type: "turn_item.updated",
+          driver: ProviderDriverKind.make("acp"),
+          turnItem: {
+            type: "dynamic_tool",
+            id: TurnItemId.make("item"),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: null,
+            toolName: "cocode_preview_snapshot",
+            input: {},
+            output,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe(0),
+          },
+        },
+      });
+      assert(event?.type === "turn-item.updated");
+      assert.deepEqual(
+        attachmentsOf(event.payload).map((entry) => entry.key),
+        [key],
+      );
+      assert.deepEqual(storedFilesOf(event.payload), ["browser-screenshot-orders-1.png"]);
     }).pipe(Effect.provide(layer)),
   );
 });

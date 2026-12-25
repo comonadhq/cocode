@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
-import { ChatFileAttachment } from "@cocode/contracts/chatAttachment";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { ChatFileAttachment, type ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import { ScopedThreadRef } from "@cocode/contracts/environment";
 import { PreviewSessionSnapshot } from "@cocode/contracts/preview";
 import * as Schema from "effect/Schema";
@@ -28,6 +29,10 @@ interface ClosedViewStoreState {
   defer: (id: string) => void;
   remove: (id: string) => void;
   forget: (view: ClosedView) => void;
+  forgetAttachments: (
+    environmentId: EnvironmentId,
+    keys: ReadonlyArray<ThreadAttachmentKey>,
+  ) => void;
 }
 
 const sameTarget = (entry: ClosedViewEntry, view: ClosedView): boolean => {
@@ -64,6 +69,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "files":
     case "pull-requests":
     case "subagents":
+    case "attachments":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
@@ -157,6 +163,17 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
           const entries = state.entries.filter((entry) => !sameTarget(entry, view));
           return entries.length === state.entries.length ? state : { entries };
         }),
+      forgetAttachments: (environmentId, keys) => {
+        const forgotten = new Set<string>(keys);
+        set((state) => ({
+          entries: state.entries.filter(
+            (entry) =>
+              entry.kind !== "panel-tab" ||
+              entry.threadRef.environmentId !== environmentId ||
+              !forgotten.has(entry.surface.id),
+          ),
+        }));
+      },
     }),
     {
       name: "cocode:closed-views:v2",

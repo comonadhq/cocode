@@ -239,6 +239,15 @@ export function openCodeCodeModeSentMessages(
   return openCodeCodeModeToolCalls(completedMetadata, mcpServerName, SEND_TO_USER_TOOL_NAME);
 }
 
+export function openCodeCodeModeSavedScreenshots(
+  completedMetadata: unknown,
+  mcpServerName: string,
+): ReadonlyArray<{ readonly index: number; readonly input: Record<string, unknown> }> {
+  return openCodeCodeModeToolCalls(completedMetadata, mcpServerName, "preview_snapshot").filter(
+    ({ input }) => input.save === true,
+  );
+}
+
 const MAX_JSON_STRING_UNWRAP_DEPTH = 4;
 
 function stripSentMessageFromJsonText(

@@ -167,6 +167,42 @@ describe("stripUnservedToolOutputImageBytes", () => {
     },
   );
 
+  it.each([
+    [
+      "Claude",
+      {
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_BASE64 } },
+        ],
+        structuredContent: { type: "image", file: { base64: PNG_BASE64, type: "image/png" } },
+      },
+    ],
+    [
+      "Pi",
+      {
+        content: [
+          { type: "text", text: "Read image file [image/png]" },
+          { type: "image", data: PNG_BASE64, mimeType: "image/png" },
+        ],
+        structuredContent: { type: "image", data: PNG_BASE64, mimeType: "image/png", page: 1 },
+      },
+    ],
+    [
+      "ACP",
+      {
+        attachments: [{ type: "image", url: `data:image/png;base64,${PNG_BASE64}` }],
+        content: [{ type: "image", data: PNG_BASE64, mimeType: "image/png" }],
+      },
+    ],
+  ])("keeps one copy of the image that %s opened outside the workspace", (_, output) => {
+    const stripped = outputOf(
+      stripUnservedToolOutputImageBytes(toolItem(output, "Read", "/tmp/shot.png"), true),
+    );
+
+    expect(toolOutputImages(stripped)).toEqual([{ mimeType: "image/png", data: PNG_BASE64 }]);
+    expect(JSON.stringify(stripped).split(PNG_BASE64)).toHaveLength(2);
+  });
+
   it.each([["a non-image path", "/repo/notes.txt"]])(
     "keeps served images when viewedImagePath is %s",
     (_, viewedImagePath) => {

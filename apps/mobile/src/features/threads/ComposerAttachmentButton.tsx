@@ -14,6 +14,11 @@ const MEDIA_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
 ];
 const FILES_MENU_ACTION: MenuAction = { id: "files", title: msg("Choose Files"), image: "folder" };
+const THREAD_MENU_ACTION: MenuAction = {
+  id: "thread",
+  title: msg("From This Thread"),
+  image: "paperclip",
+};
 const SECRET_MENU_ACTION: MenuAction = { id: "secret", title: msg("Add Secret"), image: "lock" };
 
 export function ComposerAttachmentButton(props: {
@@ -23,6 +28,7 @@ export function ComposerAttachmentButton(props: {
   readonly children?: ReactNode;
   readonly onPickMedia: (source: ComposerMediaSource) => Promise<void>;
   readonly onPickFiles?: () => Promise<void>;
+  readonly onPickFromThread?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat. */
   readonly onAddSecret?: () => void;
 }) {
@@ -52,6 +58,7 @@ export function ComposerAttachmentButton(props: {
   const actions = [
     ...MEDIA_MENU_ACTIONS,
     ...(props.supportsFiles && props.onPickFiles ? [FILES_MENU_ACTION] : []),
+    ...(props.onPickFromThread ? [THREAD_MENU_ACTION] : []),
     ...(props.onAddSecret ? [SECRET_MENU_ACTION] : []),
   ];
 
@@ -76,6 +83,8 @@ export function ComposerAttachmentButton(props: {
               void props.onPickMedia("library");
             } else if (nativeEvent.event === "files") {
               void props.onPickFiles?.();
+            } else if (nativeEvent.event === "thread") {
+              props.onPickFromThread?.();
             } else if (nativeEvent.event === "secret") {
               props.onAddSecret?.();
             }

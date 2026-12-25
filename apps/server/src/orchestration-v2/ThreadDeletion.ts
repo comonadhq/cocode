@@ -7,6 +7,7 @@ import {
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { isDeletableAttachmentId } from "../attachmentStore.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import type * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 
@@ -283,7 +284,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     threadId: command.threadId,
     request: { type: "preview.cleanup" },
   });
-  const attachmentIds = Array.from(new Set(input.attachmentIds));
+  const attachmentIds = Array.from(new Set(input.attachmentIds)).filter(isDeletableAttachmentId);
   if (attachmentIds.length > 0) {
     effects.push({
       id: `effect:${command.commandId}:attachment.cleanup`,

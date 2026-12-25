@@ -21,10 +21,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -64,6 +66,30 @@ function makeWorkerLayer(
     ),
   );
 }
+
+it("a stored file cleanup takes an attachment id only in its stored spelling", () => {
+  const decode = Schema.decodeUnknownOption(EffectOutbox.OrchestrationEffectRequestV2);
+  const uuid = "00000000-0000-4000-8000-000000000001";
+  const id = `thread-1-${uuid}`;
+  const spellings = [
+    id,
+    `${id}-html`,
+    id.toUpperCase(),
+    `./${id}`,
+    `../attachments/${id}`,
+    `${id}.png`,
+    ` ${id}`,
+    "",
+    `pending-${uuid}`,
+    `pending-${uuid}-png`,
+  ];
+  assert.deepEqual(
+    spellings.filter((attachmentId) =>
+      Option.isSome(decode({ type: "attachment.cleanup", attachmentIds: [attachmentId] })),
+    ),
+    [id, `${id}-html`],
+  );
+});
 
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
   it.effect("keeps one durable effect across command retries and executes it once", () =>
@@ -1252,6 +1278,43 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         assert.equal(resumed.request.type, "provider-runtime.continue");
         yield* outbox.succeed({ effectId: resumed.id, workerId: "activated" });
 
+        const failedCleanups = [
+          {
+            id: "effect:outbox-failed-a-removal",
+            request: {
+              type: "attachment.cleanup",
+              attachmentIds: [DeletableAttachmentId.make("removed")],
+              skipReferenced: true,
+            },
+            afterStart: "pending",
+          },
+          {
+            id: "effect:outbox-failed-b-thread-delete",
+            request: {
+              type: "attachment.cleanup",
+              attachmentIds: [DeletableAttachmentId.make("deleted")],
+            },
+            afterStart: "failed",
+          },
+          {
+            id: "effect:outbox-failed-c-terminal",
+            request: { type: "terminal.cleanup" },
+            afterStart: "failed",
+          },
+        ] as const;
+        for (const { id, request } of failedCleanups) {
+          yield* outbox.enqueue([
+            {
+              id,
+              commandId: CommandId.make(`command:${id}`),
+              threadId: ThreadId.make(id),
+              request,
+            },
+          ]);
+          yield* outbox.claimNext({ workerId: "failing" });
+          yield* outbox.fail({ effectId: id, workerId: "failing", error: "disk error" });
+        }
+
         const reclaimCommand = CommandId.make("command:outbox-reclaim");
         yield* outbox.enqueue([
           {
@@ -1271,7 +1334,15 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
         assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, {
           cancelled: 1,
-          requeued: 1,
+          requeued: 2,
+        });
+        for (const { id, afterStart } of failedCleanups) {
+          assert.equal(Option.getOrThrow(yield* outbox.get(id)).status, afterStart);
+        }
+        yield* outbox.cancelUnsettled({
+          threadId: ThreadId.make(failedCleanups[0].id),
+          effectTypes: ["attachment.cleanup"],
+          reason: "fixture complete",
         });
         assert.equal(
           Option.getOrThrow(yield* outbox.get("effect:outbox-reclaim-a-provider-start")).status,

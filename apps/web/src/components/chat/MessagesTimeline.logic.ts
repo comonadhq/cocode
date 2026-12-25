@@ -44,6 +44,7 @@ import {
   toolGroupSummaryKind,
   contextCompactionTokenCounts,
   latestRunningWork,
+  workEntriesDeletedAttachments,
   workEntriesViewedImages,
   type ToolGroupSummaryKind,
   type ViewedImage,
@@ -84,6 +85,7 @@ import type { WorktreeSetupSnapshot } from "@cocode/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@cocode/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@cocode/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import { resolveCoCodeMcpToolDefinition } from "@cocode/shared/cocodeMcpToolPresentation";
 import { compactDynamicToolOutput } from "@cocode/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@cocode/shared/htmlRender";
@@ -665,6 +667,7 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       images: ReadonlyArray<ViewedImage>;
+      deleted: ReadonlyArray<RemovedThreadAttachment>;
     }
   | {
       kind: "turn-fold";
@@ -804,9 +807,10 @@ function viewedImagesRows(
   groupedEntries: ReadonlyArray<WorkLogEntry>,
 ): Array<Extract<MessagesTimelineRow, { kind: "viewed-images" }>> {
   const images = workEntriesViewedImages(groupedEntries);
-  return images.length === 0
+  const deleted = workEntriesDeletedAttachments(groupedEntries);
+  return images.length === 0 && deleted.length === 0
     ? []
-    : [{ kind: "viewed-images", id: `${groupId}:viewed-images`, createdAt, images }];
+    : [{ kind: "viewed-images", id: `${groupId}:viewed-images`, createdAt, images, deleted }];
 }
 
 export function resolveAssistantMessageCopyState({
@@ -3486,8 +3490,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
           (image, index) =>
             image.path === bv.images[index]?.path &&
             image.pending === bv.images[index]?.pending &&
-            image.dimensions === bv.images[index]?.dimensions,
-        )
+            image.dimensions === bv.images[index]?.dimensions &&
+            image.stored?.itemId === bv.images[index]?.stored?.itemId,
+        ) &&
+        a.deleted.length === bv.deleted.length &&
+        a.deleted.every(({ key }, index) => key === bv.deleted[index]?.key)
       );
     }
 

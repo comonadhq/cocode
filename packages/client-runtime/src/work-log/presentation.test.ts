@@ -14,6 +14,7 @@ import {
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
+  workEntriesDeletedAttachments,
   workEntriesViewedImages,
 } from "./presentation.js";
 
@@ -226,6 +227,85 @@ describe("workEntriesViewedImages", () => {
         read("done", "/repo/b.png", "completed"),
       ]),
     ).toEqual([{ path: "/repo/b.png", pending: false }]);
+  });
+
+  it("names the copy in the tool row, from the last finished Read of the file", () => {
+    const readWithItem = (id: string, status: "completed" | "inProgress") => ({
+      ...read(id, "/tmp/shot.png", status),
+      structuredPayload: {
+        id: TurnItemId.make(id),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed" as const,
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        type: "dynamic_tool" as const,
+        toolName: "Read",
+        viewedImagePath: "/tmp/shot.png",
+        input: {},
+      },
+    });
+    expect(
+      workEntriesViewedImages([
+        readWithItem("first", "completed"),
+        readWithItem("second", "completed"),
+        readWithItem("running", "inProgress"),
+      ]).map(({ stored }) => stored),
+    ).toEqual([{ _tag: "tool-output-image", threadId: "thread", itemId: "second", index: 0 }]);
+  });
+
+  it("asks for no deleted image, also when the row still names its path", () => {
+    const image = { key: "tool-image:0:shot", kind: "image" };
+    const page = { key: "attachment:page", kind: "page" };
+    const deleted = (
+      toolName: string,
+      removedAttachments: ReadonlyArray<typeof image>,
+    ): WorkLogPresentationEntry => ({
+      id: "shot",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      label: "Read",
+      detail: "/tmp/shot.png",
+      tone: "tool",
+      itemType: "dynamic_tool",
+      toolLifecycleStatus: "completed",
+      structuredPayload: {
+        id: TurnItemId.make("shot"),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        type: "dynamic_tool",
+        toolName,
+        input: { file_path: "/tmp/shot.png" },
+        removedAttachments,
+      },
+    });
+    const entries = [
+      deleted("Read", [image]),
+      deleted("html_render", [page]),
+      deleted("mcp__browser__snapshot", [image]),
+    ];
+    expect({
+      images: workEntriesViewedImages(entries),
+      deleted: workEntriesDeletedAttachments(entries),
+    }).toEqual({ images: [], deleted: [image, page] });
   });
 });
 

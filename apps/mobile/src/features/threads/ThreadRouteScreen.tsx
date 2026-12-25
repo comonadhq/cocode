@@ -56,10 +56,11 @@ import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
 import { recoverFailedThreadDraft } from "../../state/recover-failed-thread-draft";
 import { useEnvironmentQuery } from "../../state/query";
+import { useThreadAttachmentAccess } from "../../state/use-thread-attachment-actions";
 import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { Platform, Pressable, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -108,6 +109,7 @@ import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { ThreadAgentsSheet, useThreadHasSubagents } from "./ThreadAgentsSheet";
+import { ThreadAttachmentsSheet } from "./ThreadAttachmentsSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
@@ -198,7 +200,7 @@ function useRouteConnectionState(
   return runtimeConnectionState ?? fallbackConnectionState;
 }
 const EMPTY_THREAD_KEYBOARD_COMMANDS: ReadonlyArray<never> = [];
-const AGENTS_THREAD_KEYBOARD_COMMANDS = ["agents"] as const;
+const PANE_THREAD_KEYBOARD_COMMANDS = ["agents", "attachments"] as const;
 const UNREACHABLE_WAIT_SETTLE_MS = 1_000;
 
 // The inspector pane's bar belongs to ThreadInspectorHeader; the fallback must not draw its own.
@@ -1001,19 +1003,33 @@ function ThreadRouteContent(
     setChosenInspectorMode(props.renderInspector === undefined ? "files" : "route");
     showInspector();
   };
-  const handleOpenAgentsInspector = () => {
+  const openInspectorPane = (pane: "agents" | "attachments") => {
     if (selectedThread === null) {
       return;
     }
     navigation.setParams({ inspector: undefined });
-    setChosenInspectorMode("agents");
+    setChosenInspectorMode(pane);
     showInspector();
   };
+  const handleOpenAgentsInspector = () => openInspectorPane("agents");
+  const handleOpenAttachments = () => {
+    if (selectedThread === null) return;
+    Keyboard.dismiss();
+    if (layout.usesSplitView) return openInspectorPane("attachments");
+    navigation.navigate("ThreadAttachments", {
+      environmentId: selectedThread.environmentId,
+      threadId: selectedThread.id,
+    });
+  };
+  const attachmentAccess = useThreadAttachmentAccess(
+    props.inspectorPresentation ? null : selectedThreadDetailRef,
+  );
   useHardwareKeyboardCommand(
-    props.inspectorPresentation ? EMPTY_THREAD_KEYBOARD_COMMANDS : AGENTS_THREAD_KEYBOARD_COMMANDS,
-    () => {
+    props.inspectorPresentation ? EMPTY_THREAD_KEYBOARD_COMMANDS : PANE_THREAD_KEYBOARD_COMMANDS,
+    (command) => {
       if (selectedThread === null || !navigation.isFocused()) return false;
-      handleOpenAgentsInspector();
+      if (command === "attachments") handleOpenAttachments();
+      else handleOpenAgentsInspector();
       return true;
     },
   );
@@ -1038,12 +1054,23 @@ function ThreadRouteContent(
   );
   const renderAgentsInspector = () =>
     environmentId !== null && threadId !== null ? (
-      <ThreadAgentsInspectorWhileVisible
-        key={`${environmentId}:${threadId}`}
-        active={inspectorMode === "agents"}
-        environmentId={environmentId}
-        threadId={ThreadId.make(threadId)}
-      />
+      <PaneWhileVisible isActive={inspectorMode === "agents"}>
+        <ThreadAgentsSheet
+          key={`${environmentId}:${threadId}`}
+          presentation="inspector"
+          route={{ params: { environmentId, threadId: ThreadId.make(threadId) } }}
+        />
+      </PaneWhileVisible>
+    ) : null;
+  const renderAttachmentsInspector = () =>
+    environmentId !== null && threadId !== null ? (
+      <PaneWhileVisible isActive={inspectorMode === "attachments"}>
+        <ThreadAttachmentsSheet
+          key={`${environmentId}:${threadId}`}
+          presentation="inspector"
+          route={{ params: { environmentId, threadId: ThreadId.make(threadId) } }}
+        />
+      </PaneWhileVisible>
     ) : null;
   const renderFilesInspector = () =>
     selectedThread !== null && selectedThreadCwd !== null ? (
@@ -1067,7 +1094,13 @@ function ThreadRouteContent(
     previewTarget ? (
       <ThreadInspectorPreviewWhileVisible
         target={previewTarget}
-        onBack={previewTarget.fromAgents ? handleOpenAgentsInspector : undefined}
+        onBack={
+          previewTarget.openedFrom === "agents"
+            ? handleOpenAgentsInspector
+            : previewTarget.openedFrom === "attachments"
+              ? handleOpenAttachments
+              : undefined
+        }
         renderThread={(screen) => <ThreadRouteScreen {...screen} />}
         onClose={toggleAuxiliaryPane}
         onOpen={(inspector) => {
@@ -1081,8 +1114,8 @@ function ThreadRouteContent(
           }
           navigation.setParams({
             inspector:
-              previewTarget.fromAgents && inspector.fromAgents === undefined
-                ? { ...inspector, fromAgents: true }
+              previewTarget.openedFrom && inspector.openedFrom === undefined
+                ? { ...inspector, openedFrom: previewTarget.openedFrom }
                 : inspector,
           });
         }}
@@ -1106,6 +1139,7 @@ function ThreadRouteContent(
             { key: "files", render: renderFilesInspector, prewarm: true },
             { key: "git", render: renderGitInspector, prewarm: true },
             { key: "agents", render: renderAgentsInspector },
+            { key: "attachments", render: renderAttachmentsInspector },
             ...(props.renderInspector ? [{ key: "route", render: props.renderInspector }] : []),
           ],
         };
@@ -1650,6 +1684,7 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenAttachments={attachmentAccess.isSupported ? handleOpenAttachments : undefined}
               onReturnToThread={props.onReturnToThread}
             />
           )
@@ -1736,6 +1771,7 @@ function ThreadRouteContent(
         onChangeDraftMessage={composer.onChangeDraftMessage}
         onPickDraftMedia={composer.onPickDraftMedia}
         onPickDraftFiles={composer.onPickDraftFiles}
+        onPickFromThread={attachmentAccess.canAddToChat ? handleOpenAttachments : undefined}
         onNativePasteImages={composer.onNativePasteImages}
         onAttachPreviewFile={composer.onAttachPreviewFile}
         onNativePasteText={composer.onNativePasteText}
@@ -1782,19 +1818,9 @@ function ThreadInspectorPreviewWhileVisible(props: Parameters<typeof ThreadInspe
   return panes.auxiliaryPaneVisible ? <ThreadInspectorPreview {...props} /> : null;
 }
 
-/** Avoids keeping overview derivations and live timers active while the Agents pane is detached or hidden. */
-function ThreadAgentsInspectorWhileVisible(props: {
-  readonly active: boolean;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
+function PaneWhileVisible(props: { readonly isActive: boolean; readonly children: ReactNode }) {
   const { panes } = useWorkspacePaneState();
   const closeInspectorSheet = use(InspectorSheetContext);
-  if (!props.active || (!panes.auxiliaryPaneVisible && closeInspectorSheet === null)) return null;
-  return (
-    <ThreadAgentsSheet
-      presentation="inspector"
-      route={{ params: { environmentId: props.environmentId, threadId: props.threadId } }}
-    />
-  );
+  const isVisible = panes.auxiliaryPaneVisible || closeInspectorSheet !== null;
+  return props.isActive && isVisible ? props.children : null;
 }

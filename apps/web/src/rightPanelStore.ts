@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@cocode/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -30,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "attachments",
   "issue",
   "thread",
   "linked-thread",
@@ -94,6 +96,7 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  | { id: "attachments"; kind: "attachments" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -227,6 +230,10 @@ interface RightPanelStoreState {
   closeStoppedDevice: (
     environmentId: string,
     device: Pick<DeviceTabTarget, "hostId" | "deviceId">,
+  ) => void;
+  closeDeletedAttachments: (
+    environmentId: EnvironmentId,
+    keys: ReadonlyArray<ThreadAttachmentKey>,
   ) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string, fallback: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
@@ -362,6 +369,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "attachments":
+      return { id: "attachments", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -711,6 +720,18 @@ const withoutSurfaces = (
     activeSurfaceId,
   };
 };
+
+const closeInEveryThread = (
+  state: RightPanelStoreData,
+  environmentId: string,
+  closing: ReadonlySet<string>,
+): RightPanelStoreData =>
+  Object.keys(state.byThreadKey)
+    .filter((key) => parseScopedThreadKey(key)?.environmentId === environmentId)
+    .reduce<RightPanelStoreData>(
+      (next, key) => updateThread(next, key, (current) => withoutSurfaces(current, closing)),
+      state,
+    );
 
 const withoutTerminal = (
   current: ThreadRightPanelState,
@@ -1191,17 +1212,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      closeStoppedDevice: (environmentId, device) => {
-        const closing = new Set([deviceSurfaceId(device)]);
+      closeStoppedDevice: (environmentId, device) =>
         set((state) =>
-          Object.keys(state.byThreadKey)
-            .filter((key) => parseScopedThreadKey(key)?.environmentId === environmentId)
-            .reduce<RightPanelStoreData>(
-              (next, key) =>
-                updateThread(next, key, (current) => withoutSurfaces(current, closing)),
-              state,
-            ),
-        );
+          closeInEveryThread(state, environmentId, new Set([deviceSurfaceId(device)])),
+        ),
+      closeDeletedAttachments: (environmentId, keys) => {
+        set((state) => closeInEveryThread(state, environmentId, new Set<string>(keys)));
+        useClosedViewStore.getState().forgetAttachments(environmentId, keys);
       },
       renameDevice: (ref, surfaceId, title, fallback) =>
         set((state) =>

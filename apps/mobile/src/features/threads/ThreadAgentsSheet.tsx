@@ -23,13 +23,12 @@ import {
 } from "@cocode/contracts/orchestrationV2";
 import { deriveSubagentElapsedMs } from "@cocode/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@cocode/shared/orchestrationTimingCopy";
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as Haptics from "expo-haptics";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react-native";
-import { use, useState } from "react";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -48,7 +47,6 @@ import {
   environmentThreadShells,
   threadFamilies,
 } from "../../state/threads";
-import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import {
   buildSubagentProviderLookup,
   SubagentMetadataSegments,
@@ -62,8 +60,7 @@ import { MetaSeparator, ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 
-import { useOpenThreadInspector } from "./thread-inspector-navigation";
-import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
+import { useOpenThreadFromPane } from "./useOpenThreadFromPane";
 
 const CARD_RADIUS = LIST_SECTION_RADIUS;
 
@@ -304,9 +301,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const target = props.route.params;
   const isInspector = props.presentation === "inspector";
   const navigation = useNavigation();
-  const openInspector = useOpenThreadInspector();
-  const openLinkedRead = useOpenLinkedThreadRead();
-  const closeInspectorSheet = use(InspectorSheetContext);
+  const openChildThread = useOpenThreadFromPane(target, { isInspector, openedFrom: "agents" });
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const messages = useMessages();
@@ -350,57 +345,6 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   ];
   const reach = useLinkedThreadReach(target.environmentId, reachSubagents);
   const hasLiveAgent = overview.liveCount > 0;
-
-  const openChildThread = (child: SubagentThreadTarget, title: string | null = null) => {
-    void Haptics.selectionAsync();
-    if (child.linked !== undefined) {
-      if (closeInspectorSheet !== null) {
-        closeInspectorSheet(() =>
-          openLinkedRead(child, child.linked!, title, {
-            source: target,
-            replace: false,
-            fromAgents: true,
-          }),
-        );
-        return;
-      }
-      openLinkedRead(child, child.linked, title, {
-        source: target,
-        replace: !isInspector,
-        fromAgents: true,
-      });
-      return;
-    }
-    if (
-      closeInspectorSheet === null &&
-      openInspector(target, {
-        type: "thread",
-        environmentId: child.environmentId,
-        threadId: child.threadId,
-        fromAgents: true,
-      })
-    ) {
-      return;
-    }
-    if (closeInspectorSheet !== null) {
-      closeInspectorSheet(() =>
-        navigation.dispatch(
-          StackActions.push("Thread", {
-            environmentId: child.environmentId,
-            threadId: child.threadId,
-          }),
-        ),
-      );
-      return;
-    }
-    // Replace a standalone leaf sheet so the child enters the stack cleanly; push if an inspector fell back mid-resize.
-    navigation.dispatch(
-      (isInspector ? StackActions.push : StackActions.replace)("Thread", {
-        environmentId: child.environmentId,
-        threadId: child.threadId,
-      }),
-    );
-  };
 
   const [selectedPhaseByWorkflow, setSelectedPhaseByWorkflow] = useState<
     Readonly<Record<string, string | null>>

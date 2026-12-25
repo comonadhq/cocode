@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-11-06
+Amended by: [0039](./0039-a-record-owns-its-attachments-and-a-delete-rewrites-it-first.md)
 
 ## Context
 
@@ -642,9 +643,18 @@ The [control matrix](../../.astack/integration-controls.json) links the provider
 A queued edit records file cleanup with its committed edit.
 A live descendant keeps ownership of inherited files even after deletion of earlier owners.
 A message, an answer or a launch that names a file of another thread gets its own copy of that file.
-The messages, answers and pending guest messages of all threads decide who holds a file.
+The messages, answers, tool results, MCP App documents and pending guest messages of all threads decide who holds a file.
 The file ID does not decide it, because long thread IDs share its prefix.
-Only a page or a recording that no message names still counts by its file ID.
+The same rule holds for a saved browser screenshot, which the tool result of its agent names by its file name.
+A reply only shows the screenshot, so it does not keep the file.
+When no other record holds the screenshot, a removal also takes it out of the replies and tool rows of all other threads.
+Both changes are in one commit.
+The right `orchestration:operate` covers each thread of the environment, so the rewrite needs no other right.
+An ID in a tool result does not prove ownership.
+A removal deletes such a file only when the server made it for that thread or for its fork source.
+For a provider subagent, a file of its parent thread also counts.
+A cleanup takes an ID only in its stored spelling, and it never takes the ID of a pending upload.
+Only the deletion of a thread still finds the pages, recordings and app documents of that thread by the file ID.
 Cleanup keeps a file while another live thread or a live fork shows it, also when both threads held it before this rule.
 An attachment lock protects both admission of a new reference and cleanup of the same file.
 A receipt replay adds no reference.

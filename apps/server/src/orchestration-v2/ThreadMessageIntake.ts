@@ -1,5 +1,6 @@
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@cocode/shared/composerContextReferences";
+import { unsentManualContinuationSource } from "@cocode/shared/orchestrationV2ManualContinuation";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import { AuthProvidersManageScope } from "@cocode/contracts/auth";
 import type { CommandId, ThreadId } from "@cocode/contracts/baseSchemas";
@@ -156,10 +157,37 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
   return { ...command, attachments };
 });
 
+type StoredPromptCommand = Extract<
+  OrchestrationV2Command,
+  { readonly type: "message.dispatch" | "prepared-run.retry" }
+>;
+
+const refuseStoredSignOut = Effect.fn("ThreadMessageIntake.refuseStoredSignOut")(function* (
+  command: StoredPromptCommand,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  if (yield* threads.hasReceipt(command.commandId)) return;
+  const history = yield* threads.getThreadRecords(command.threadId, [
+    "runs",
+    "attempts",
+    "providerTurns",
+  ]);
+  const run =
+    command.type === "prepared-run.retry"
+      ? history.runs.find(({ id }) => id === command.runId)
+      : unsentManualContinuationSource(command, history);
+  if (run === undefined) return;
+  const messages = yield* threads.getMessagesById(command.threadId, [run.userMessageId]);
+  const message = messages.get(run.userMessageId);
+  if (message !== undefined && isProviderSignOutPrompt(message)) {
+    return yield* rpcAuthorizationError(AuthProvidersManageScope);
+  }
+});
+
 /**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
- * has already checked every command whose payload shows a provider sign-out; a queued edit
- * that keeps its attachments is the one case decided here.
+ * has already checked every command whose payload shows a provider sign-out. A command that
+ * sends a stored message, such as a Continue, is decided here.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
@@ -172,6 +200,13 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  if (
+    command.type === "message.dispatch" &&
+    command.manualContinuationOfRunId !== undefined &&
+    !sender.managesProviders
+  ) {
+    yield* refuseStoredSignOut(command);
+  }
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;
@@ -334,6 +369,15 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           : Effect.void,
       ),
     );
+});
+
+export const retryPreparation = Effect.fn("ThreadMessageIntake.retryPreparation")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.retry" }>,
+  sender: { readonly managesProviders: boolean },
+) {
+  if (!sender.managesProviders) yield* refuseStoredSignOut(command);
+  const launches = yield* ThreadLaunch.ThreadLaunchService;
+  return yield* launches.retryPreparation(command);
 });
 
 class AttachmentSendConflictError extends Schema.TaggedError<AttachmentSendConflictError>()(

@@ -418,6 +418,8 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   return armed;
 }
 
+type ComposerAttachmentIntake = ReturnType<typeof useComposerAttachmentIntake>;
+
 export interface ChatComposerHandle {
   focusAtEnd: () => void;
   focusAt: (cursor: number) => void;
@@ -433,6 +435,8 @@ export interface ChatComposerHandle {
     options?: { readonly focus?: boolean; readonly reservedDraftKey?: string },
   ) => Promise<boolean> | null;
   getAttachmentTargetKey: () => string;
+  reservedAttachments: ComposerAttachmentIntake["reservedAttachments"];
+  attachPrepared: ComposerAttachmentIntake["attachPrepared"];
   /** The largest such file `threadRef`'s composer stages, or why it can't; null for another thread. */
   attachmentLimitFor: (
     threadRef: ScopedThreadRef,
@@ -3893,38 +3897,44 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertLocalFileFallbackPathsStable = useStableCallback(insertLocalFileFallbackPaths);
 
-  const { addComposerAttachments, stageComposerAttachments, removeComposerImage, foldPastedText } =
-    useComposerAttachmentIntake({
-      activeThreadId,
-      activePendingProgress,
-      activePendingIsResponding,
-      pendingUserInputs,
-      supportsQuestionAttachments,
-      isLiteralPendingAnswer,
-      projectSelectionRequired,
-      questionAttachmentTarget,
-      attachmentTargetKey,
-      attachmentDraftTarget,
-      fileStagingLimit,
-      indirectUploadRoute,
-      existingAttachmentNames: activeEditingQueuedAttachments?.map(
-        ({ attachment }) => attachment.name,
-      ),
-      promptRef,
-      composerImagesRef,
-      composerFilesRef,
-      composerEditorRef,
-      isRevertingCheckpointRef,
-      setThreadError,
-      countReservedAttachments,
-      addComposerImage,
-      addComposerImagesToDraft,
-      addComposerFilesToDraft,
-      removeComposerImageFromDraft,
-      insertAttachmentReferences,
-      createLocalFileFallbackPathResolver,
-      insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
-    });
+  const {
+    addComposerAttachments,
+    attachPrepared,
+    foldPastedText,
+    removeComposerImage,
+    reservedAttachments,
+    stageComposerAttachments,
+  } = useComposerAttachmentIntake({
+    activeThreadId,
+    activePendingProgress,
+    activePendingIsResponding,
+    pendingUserInputs,
+    supportsQuestionAttachments,
+    isLiteralPendingAnswer,
+    projectSelectionRequired,
+    questionAttachmentTarget,
+    attachmentTargetKey,
+    attachmentDraftTarget,
+    fileStagingLimit,
+    indirectUploadRoute,
+    existingAttachmentNames: activeEditingQueuedAttachments?.map(
+      ({ attachment }) => attachment.name,
+    ),
+    promptRef,
+    composerImagesRef,
+    composerFilesRef,
+    composerEditorRef,
+    isRevertingCheckpointRef,
+    setThreadError,
+    countReservedAttachments,
+    addComposerImage,
+    addComposerImagesToDraft,
+    addComposerFilesToDraft,
+    removeComposerImageFromDraft,
+    insertAttachmentReferences,
+    createLocalFileFallbackPathResolver,
+    insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
+  });
 
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     if (speechInput.freezesEditor) return;
@@ -4627,6 +4637,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       },
       getAttachmentTargetKey: () => attachmentTargetKeyRef.current,
+      reservedAttachments,
+      attachPrepared,
       attachmentLimitFor: (threadRef, file) => {
         if (!composerBelongsToThread(threadRef)) return null;
         // Images are compressed during intake, so only the app ceiling applies before reading.
@@ -4909,6 +4921,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThread,
       activeThreadId,
       addComposerAttachments,
+      attachPrepared,
+      reservedAttachments,
       stageComposerAttachments,
       fileStagingLimit,
       indirectUploadRoute,

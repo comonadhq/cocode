@@ -2,16 +2,22 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { readViewedImageSize } from "./MessageMediaSizes.ts";
+import * as ServerConfig from "../config.ts";
+import { readViewedImage } from "./MessageMediaSizes.ts";
 
 const PNG_3X2 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==",
   "base64",
 );
 
-it.layer(NodeServices.layer)("readViewedImageSize", (it) => {
+const layerTest = ServerConfig.layerTest(process.cwd(), { prefix: "viewed-image-config-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+
+it.layer(layerTest)("readViewedImage", (it) => {
   it.effect("reads the image a tool opened, but never touches a network path", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -20,7 +26,7 @@ it.layer(NodeServices.layer)("readViewedImageSize", (it) => {
       yield* fileSystem.writeFile(path.join(root, "shot 100%25#1.png"), PNG_3X2);
       const opened: string[] = [];
       const read = (viewedPath: string) =>
-        readViewedImageSize(viewedPath, root).pipe(
+        readViewedImage(viewedPath, root, 0).pipe(
           Effect.provideService(FileSystem.FileSystem, {
             ...fileSystem,
             realPath: (file) => {
@@ -30,7 +36,10 @@ it.layer(NodeServices.layer)("readViewedImageSize", (it) => {
           }),
         );
 
-      assert.deepEqual(yield* read("shot 100%25#1.png"), { width: 3, height: 2 });
+      assert.deepEqual(yield* read("shot 100%25#1.png"), {
+        dimensions: { width: 3, height: 2 },
+        block: null,
+      });
       assert.lengthOf(opened, 1);
 
       // Windows signs in to a share's host as soon as anything opens the path.

@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { OrchestrationEffectRequestV2 } from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -362,7 +363,7 @@ it.effect(
         const request = yield* decodeEffectRequest(cleanup[0]?.payload_json);
         assert.deepEqual(request, {
           type: "attachment.cleanup",
-          attachmentIds: ["legacy_screenshot"],
+          attachmentIds: [DeletableAttachmentId.make("legacy_screenshot")],
         });
       }).pipe(Effect.provide(layerServices));
     }).pipe(Effect.provide(layerDatabase)),

@@ -502,6 +502,7 @@ import {
 } from "./chat/useSystemComposerBanners";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
+import { useAddAttachmentsToChat } from "./chat/threadAttachmentActions";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
 import {
   isCompactCommandMessage,
@@ -2483,6 +2484,7 @@ export default function ChatView(props: ChatViewProps) {
         shells: childSubagentShells,
         childShellsComplete: subagentChildShellsComplete,
       }));
+  const attachmentsSupported = serverConfig?.environment.capabilities.threadAttachments === true;
   // Built only from hook outputs that keep their identity, so the compiler reuses the map and
   // timeline rows skip a render each time this view does.
   let subagentRequests: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
@@ -2936,6 +2938,7 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const {
     activateRightPanelSurfaceStable,
+    addAttachmentsSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
@@ -2976,6 +2979,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
+    attachmentsSurfaceAvailable: attachmentsSupported && isServerThread,
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
@@ -3839,21 +3843,37 @@ export default function ChatView(props: ChatViewProps) {
     supportsAttachmentUploads &&
     !isProviderSubagent &&
     activeThreadRef !== null;
+  const addAttachmentsToChat = useAddAttachmentsToChat({
+    environmentId,
+    routeThreadKey,
+    currentRouteThreadKeyRef,
+    composerRef,
+    enabled: canAttachPreviewFile,
+  });
   const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
     const composer = composerRef.current;
-    if (!canAttachPreviewFile || !composer?.acceptsNewAttachments) return;
+    if (!canAttachPreviewFile || !composer?.acceptsNewAttachments) return false;
     const draftKey = composer.getAttachmentTargetKey();
+    const draftIsOpen = () =>
+      currentRouteThreadKeyRef.current === routeThreadKey &&
+      composerRef.current?.getAttachmentTargetKey() === draftKey;
+    const reportDraftLeft = () => {
+      toastManager.add({
+        type: "info",
+        title: gt`Not added to chat`,
+        description: gt`You left the message before the file was ready.`,
+      });
+    };
     // Claims the clicked draft so it cannot be sent or stashed while the file is read.
     pendingDraftWork.begin(draftKey);
     let staged = false;
     const attach = async () => {
       const file = await readFile();
-      if (
-        currentRouteThreadKeyRef.current !== routeThreadKey ||
-        composerRef.current?.getAttachmentTargetKey() !== draftKey ||
-        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-      )
+      if (!draftIsOpen()) {
+        reportDraftLeft();
         return;
+      }
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
         reservedDraftKey: draftKey,
@@ -3871,11 +3891,10 @@ export default function ChatView(props: ChatViewProps) {
     // A .finally() call, since the React Compiler cannot compile try/finally.
     await attach()
       .catch((error: unknown) => {
-        if (
-          currentRouteThreadKeyRef.current !== routeThreadKey ||
-          composerRef.current?.getAttachmentTargetKey() !== draftKey
-        )
+        if (!draftIsOpen()) {
+          reportDraftLeft();
           return;
+        }
         toastManager.add({
           type: "error",
           title: gt`Unable to add to chat`,
@@ -3886,6 +3905,7 @@ export default function ChatView(props: ChatViewProps) {
         if (!staged) invalidatePendingSubmit(draftKey);
         pendingDraftWork.end(draftKey);
       });
+    return staged;
   });
   const steerShortcuts = effectiveShortcutsForCommand(keybindings, "thread.steerQueuedMessage", {
     context: { terminalFocus: false },
@@ -4187,6 +4207,10 @@ export default function ChatView(props: ChatViewProps) {
             : undefined,
       }}
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      attachments={{
+        supported: serverConfig === null || attachmentsSupported,
+        onAddToChat: canAttachPreviewFile ? addAttachmentsToChat : undefined,
+      }}
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
@@ -5063,6 +5087,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          onAddAttachments={attachmentsSupported ? addAttachmentsSurfaceStable : undefined}
+          attachmentsAvailable={isServerThread}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
@@ -5112,7 +5138,12 @@ export default function ChatView(props: ChatViewProps) {
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
-        onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}
+        actions={{
+          currentThreadId: threadId,
+          addToChat: canAttachPreviewFile ? onAttachPreviewFile : undefined,
+          canDrawOnCopy: serverConfig?.environment.capabilities.threadAttachments === true,
+          openThread: onOpenRelatedThreadStable,
+        }}
       />
     </div>
   );

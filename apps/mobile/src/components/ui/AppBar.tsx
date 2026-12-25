@@ -257,8 +257,9 @@ export function AppBar(props: AppBarProps) {
       {props.onClose ? (
         <Toolbar placement="left">
           <Toolbar.Button
-            icon="xmark"
-            accessibilityLabel={props.closeAccessibilityLabel ?? gt`Close`}
+            icon={props.iosCloseText ? undefined : "xmark"}
+            label={props.iosCloseText}
+            accessibilityLabel={props.closeAccessibilityLabel ?? props.iosCloseText ?? gt`Close`}
             onPress={props.onClose}
           />
         </Toolbar>
@@ -290,7 +291,7 @@ export function AppBar(props: AppBarProps) {
       props.confirm ||
       closeInspector ? (
         <Toolbar placement="right">
-          {actions.map(({ loading, ...action }) =>
+          {actions.map(({ loading, iosText, ...action }) =>
             loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View
@@ -304,7 +305,8 @@ export function AppBar(props: AppBarProps) {
               <ScreenHeaderButton
                 key={action.accessibilityLabel}
                 {...action}
-                icon={iosIcon(action.icon)}
+                icon={iosText ? undefined : iosIcon(action.icon)}
+                label={iosText}
                 separateBackground={action.separateBackground ?? true}
               />
             ),

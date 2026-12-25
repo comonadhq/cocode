@@ -31,6 +31,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@cocode/shared/AgentScope";
 import { modelSelectionsEqual } from "@cocode/shared/model";
+import { withSavedScreenshotPath } from "@cocode/shared/toolOutput";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -41,6 +42,7 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@cocode/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { openedOutside } from "./openedImages.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { capToolItemForStorage } from "./toolItemStorage.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
@@ -220,6 +222,8 @@ export interface ProviderEventIngestInput {
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
   readonly rawEventId?: RawEventId;
+  readonly workspaceRoot?: string;
+  readonly storageDirs?: ReadonlyArray<string>;
   readonly event: ProviderAdapter.ProviderAdapterEvent;
 }
 
@@ -761,7 +765,14 @@ export const layer: Layer.Layer<
                   threadId: input.event.turnItem.threadId,
                   payload: capToolItemForStorage(
                     boundFileChangeForStorage(
-                      stripUnservedToolOutputImageBytes(input.event.turnItem),
+                      stripUnservedToolOutputImageBytes(
+                        withSavedScreenshotPath(input.event.turnItem),
+                        openedOutside(
+                          input.event.turnItem,
+                          input.workspaceRoot,
+                          input.storageDirs ?? [],
+                        ),
+                      ),
                     ),
                   ),
                   runId: input.event.turnItem.runId,

@@ -6,6 +6,17 @@ import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
 
+struct CoCodeImageViewerActionRecord: Record {
+  @Field var addToChat: String?
+  @Field var delete: String?
+  @Field var markUp: String?
+  @Field var openThread: String?
+
+  var labels: CoCodeImageViewerActionLabels {
+    CoCodeImageViewerActionLabels(addToChat: addToChat, delete: delete, markUp: markUp, openThread: openThread)
+  }
+}
+
 @ExpoModule("CoCodeNativeControls")
 public final class CoCodeNativeControlsModule: Module {
   private let presentationSources = CoCodePresentationSources()
@@ -17,7 +28,7 @@ public final class CoCodeNativeControlsModule: Module {
   private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange")
+    Events("videoPlaybackChange", "imageViewerAction")
     Constants {
       if #available(iOS 26.0, *) {
         return [
@@ -94,9 +105,9 @@ public final class CoCodeNativeControlsModule: Module {
     }.runOnQueue(.main)
 
     // A nil URL is still resolving in JS and arrives later through updateFile.
-    AsyncFunction("presentFiles") { (urls: [URL?], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, promise: Promise) in
+    AsyncFunction("presentFiles") { (urls: [URL?], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, actions: CoCodeImageViewerActionRecord?, subtitles: [String]?, promise: Promise) in
       guard !urls.isEmpty, urls.count == titles.count, urls.count == sourceIdentifiers.count,
-        urls.indices.contains(selectedIndex)
+        urls.count == subtitles?.count ?? urls.count, urls.indices.contains(selectedIndex)
       else {
         throw URLError(.badURL)
       }
@@ -107,6 +118,10 @@ public final class CoCodeNativeControlsModule: Module {
       else { throw URLError(.cannotLoadFromNetwork) }
       let viewer = CoCodeNativeImageViewer(
         identifier: identifier, sources: self.presentationSources, sourceIdentifiers: sourceIdentifiers,
+        actions: actions?.labels,
+        onAction: { [weak self] index, action in
+          self?.sendImageViewerAction(action, index: index, identifier: identifier)
+        },
         onFinish: { [weak self] in self?.setFinishedFilePreview(identifier) },
         completion: { [weak self] error in
           if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
@@ -114,7 +129,8 @@ public final class CoCodeNativeControlsModule: Module {
         }
       )
       self.imageViewer = viewer
-      viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
+      viewer.present(
+        urls: urls, titles: titles, subtitles: subtitles ?? [], selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
 
     // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
@@ -208,6 +224,12 @@ public final class CoCodeNativeControlsModule: Module {
   @MainActor
   func dismissFile(identifier: String) async {
     dismissFilePresentation(identifier: identifier)
+  }
+
+  @JS
+  @MainActor
+  func removeFile(identifier: String, index: Int) async {
+    if imageViewer?.identifier == identifier { imageViewer?.remove(index: index) }
   }
 
   // Rotates the interface without Simulator menu UI scripting, which CI
@@ -357,6 +379,23 @@ public final class CoCodeNativeControlsModule: Module {
     let file = try makeFilePresentation(sourceIdentifier: sourceIdentifier, identifier: identifier, promise: promise)
     guard let presenter = appContext?.utilities?.currentViewController() else { file.dismiss(); return }
     file.present(url: url, title: title, from: presenter)
+  }
+
+  private func sendImageViewerAction(_ action: CoCodeImageViewerAction, index: Int, identifier: String) {
+    var event: [String: Any] = ["identifier": identifier, "index": index]
+    switch action {
+    case .addToChat: event["type"] = "add-to-chat"
+    case .delete: event["type"] = "delete"
+    case .openThread: event["type"] = "open-thread"
+    case .reload: event["type"] = "reload"
+    case .markedUp(let copy):
+      event["type"] = "marked-up"
+      event["uri"] = copy.file.absoluteString
+      event["name"] = copy.name
+      event["mimeType"] = copy.mimeType
+      event["sizeBytes"] = copy.sizeBytes
+    }
+    sendEvent("imageViewerAction", event)
   }
 
   private func dismissFilePresentation(identifier: String) {

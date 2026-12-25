@@ -18,6 +18,7 @@ import {
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
 } from "@cocode/contracts/auth";
+import { namesHostFile } from "@cocode/contracts/chatAttachment";
 import {
   CLIENT_GUARDED_RPC_SCOPES,
   clientRpcRequiredScopes,
@@ -57,6 +58,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.searchThreads]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.searchThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: AuthOrchestrationReadScope,
+  [ORCHESTRATION_V2_WS_METHODS.listThreadAttachments]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: AuthOrchestrationReadScope,
@@ -318,8 +320,8 @@ const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerIn
 const decodeSecretStorePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
 
 /**
- * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
- * ThreadMessageIntake.dispatchCommand decides that case.
+ * A queued edit that omits `attachments`, a Continue and a retry send a stored message, which a
+ * payload cannot show; ThreadMessageIntake decides those cases.
  */
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
@@ -356,6 +358,7 @@ const requiredScopesForRpcCall = (
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||
       resource._tag === "draft-workspace-file" ||
+      (resource._tag === "thread-attachment-preview" && namesHostFile(resource.key)) ||
       (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,

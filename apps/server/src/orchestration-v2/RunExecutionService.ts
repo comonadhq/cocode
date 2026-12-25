@@ -58,7 +58,9 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@cocode/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-import { readMessageMediaSizes, readViewedImageSize } from "../assets/MessageMediaSizes.ts";
+import { readMessageMediaSizes } from "../assets/MessageMediaSizes.ts";
+import * as ServerConfig from "../config.ts";
+import { openedImagePath, storageDirsOf, withOpenedImage } from "./openedImages.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -796,6 +798,7 @@ export const layer: Layer.Layer<
   | Path.Path
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
+  | ServerConfig.ServerConfig
 > = Layer.effect(
   RunExecutionServiceV2,
   Effect.gen(function* () {
@@ -819,15 +822,20 @@ export const layer: Layer.Layer<
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystem = yield* FileSystem.FileSystem;
+    const serverConfig = yield* ServerConfig.ServerConfig;
     // A stalled read (an unresponsive mount) must not hold the run's event stream.
     const readWithinDeadline = <A, E>(
       read: Effect.Effect<
         A,
         E,
-        Path.Path | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+        | Path.Path
+        | ChildProcessSpawner.ChildProcessSpawner
+        | FileSystem.FileSystem
+        | ServerConfig.ServerConfig
       >,
     ) =>
       read.pipe(
+        Effect.provideService(ServerConfig.ServerConfig, serverConfig),
         Effect.provideService(Path.Path, path),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -1905,15 +1913,13 @@ export const layer: Layer.Layer<
             event.type === "turn_item.updated" &&
             event.turnItem.type === "dynamic_tool" &&
             event.turnItem.status === "completed" &&
-            event.turnItem.viewedImagePath !== undefined &&
-            event.turnItem.viewedImageDimensions === undefined
+            event.turnItem.viewedImageDimensions === undefined &&
+            openedImagePath(event.turnItem) !== undefined
           ) {
-            const viewedImageDimensions = yield* readWithinDeadline(
-              readViewedImageSize(event.turnItem.viewedImagePath, input.checkpointScope.cwd),
+            const turnItem = yield* readWithinDeadline(
+              withOpenedImage(event.turnItem, input.checkpointScope.cwd),
             );
-            return viewedImageDimensions
-              ? { ...event, turnItem: { ...event.turnItem, viewedImageDimensions } }
-              : event;
+            return turnItem === undefined ? event : { ...event, turnItem };
           }
           return event;
         });
@@ -2012,6 +2018,8 @@ export const layer: Layer.Layer<
             threadId: input.run.threadId,
             runId: input.run.id,
             nodeId: input.rootNode.id,
+            workspaceRoot: input.checkpointScope.cwd,
+            storageDirs: storageDirsOf(serverConfig),
             event: deliveredEvent,
             ...(isRootProviderThreadUpdate
               ? rootTerminalAlreadySeen

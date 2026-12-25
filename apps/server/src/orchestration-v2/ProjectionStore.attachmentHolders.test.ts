@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
+  makeDynamicToolItem,
   makeMessage,
   makeRun,
   makeThread,
@@ -133,6 +134,30 @@ const answer: Array<OrchestrationV2DomainEvent> = [
   ),
 ];
 
+const screenshot = "browser-screenshot-orders-1-abcdef12.png";
+const screenshotPath = `/data/userdata/browser-artifacts/${screenshot}`;
+const tool = (toolName: string, output: unknown): Array<OrchestrationV2DomainEvent> => [
+  thread(holder),
+  turnItemUpdatedEvent(
+    "event:tool",
+    makeDynamicToolItem(holder, TurnItemId.make("tool"), now, { toolName, output }),
+  ),
+];
+const app = {
+  attachmentId: file.id,
+  server: "maps",
+  tool: "show",
+  resourceUri: "ui://maps/show",
+};
+const page = { htmlRender: { attachmentId: file.id, title: "Report", height: 400 } };
+const reply = messageUpdatedEvent(
+  "event:reply",
+  makeMessage(holder, MessageId.make("reply"), now, {
+    text: `![Orders](${screenshotPath})`,
+    mediaSizes: { [screenshotPath]: { width: 1, height: 1 } },
+  }),
+);
+
 const waitingGuest: Pick<OrchestrationV2AppThread, "guestShare"> = {
   guestShare: {
     id: GuestShareId.make("share"),
@@ -158,22 +183,70 @@ const shownElsewhere = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     yield* Effect.forEach([thread(cleaned), ...events], store.apply, { discard: true });
-    return yield* store.getAttachmentIdsShownElsewhere(cleaned, [file.id, "file-of-nobody"]);
+    return yield* store.getShownFiles(
+      cleaned,
+      { attachmentIds: [file.id, "file-of-nobody"], browserScreenshots: [screenshot] },
+      { includeOwnThread: false },
+    );
   });
 
 it.effect.each([
-  { holder: "a message", events: [thread(holder), ...turn(1, [file])], shown: true },
-  { holder: "an answer", events: [thread(holder), ...answer], shown: true },
-  { holder: "a waiting guest message", events: [thread(holder, waitingGuest)], shown: true },
+  { holder: "a message", events: [thread(holder), ...turn(1, [file])], shown: [file.id] },
+  { holder: "an answer", events: [thread(holder), ...answer], shown: [file.id] },
+  { holder: "a waiting guest message", events: [thread(holder, waitingGuest)], shown: [file.id] },
+  { holder: "a page", events: tool("mcp__cocode__html_render", page), shown: [file.id] },
+  {
+    holder: "a recording",
+    events: tool("mcp__cocode__preview_recording_stop", { id: file.id }),
+    shown: [file.id],
+  },
+  {
+    holder: "a code mode result",
+    events: tool("execute", JSON.stringify(page)),
+    shown: [file.id],
+  },
+  {
+    holder: "an MCP App",
+    events: tool("mcp__maps__show", { cocodeMcpApp: app }),
+    shown: [file.id],
+  },
+  {
+    holder: "an MCP App whose result also has a picture",
+    events: tool("mcp__maps__show", {
+      content: [
+        { type: "text", text: JSON.stringify({ cocodeMcpApp: app }) },
+        { type: "image", mimeType: "image/png", data: "AAAA" },
+      ],
+    }),
+    shown: [file.id],
+  },
+  {
+    holder: "a saved screenshot",
+    events: tool("mcp__cocode__preview_snapshot", { structuredContent: { screenshotPath } }),
+    shown: [screenshot],
+  },
+  {
+    holder: "a reply that shows a saved screenshot",
+    events: [thread(holder), reply],
+    shown: [],
+  },
+  {
+    holder: "a result of another tool that names the same path",
+    events: tool("mcp__other__preview_snapshot", {
+      screenshotPath,
+      content: [{ type: "image", mimeType: "image/png", data: "AAAA" }],
+    }),
+    shown: [],
+  },
   {
     holder: "a message of a deleted thread",
     events: [thread(holder, deleted), ...turn(1, [file])],
-    shown: false,
+    shown: [],
   },
   {
     holder: "a live fork of a deleted thread",
     events: [thread(holder, deleted), ...turn(1, [file]), ...forkAt("fork", 1)],
-    shown: true,
+    shown: [file.id],
   },
   {
     holder: "a turn of a deleted thread after its only live fork",
@@ -183,13 +256,13 @@ it.effect.each([
       ...turn(2, [file]),
       ...forkAt("early-fork", 1),
     ],
-    shown: false,
+    shown: [],
   },
 ])(
-  "[control:attachment-holders] a file in $holder counts as shown elsewhere: $shown",
+  "[control:attachment-holders] the files in $holder count as shown elsewhere: $shown",
   ({ events, shown }) =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* shownElsewhere(events), shown ? [file.id] : []);
+      assert.deepEqual(yield* shownElsewhere(events), shown);
     }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
 );
 
@@ -209,7 +282,10 @@ it.effect("rows that SQLite cannot parse do not stop the search in the other thr
     yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = ${cut} WHERE thread_id = ${broken}`;
     yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${cut} WHERE thread_id = ${broken}`;
     yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = ${cut} WHERE thread_id = ${holder}`;
-    assert.deepEqual(yield* store.getAttachmentIdsShownElsewhere(cleaned, [file.id]), [file.id]);
+    const files = { attachmentIds: [file.id], browserScreenshots: [] };
+    assert.deepEqual(yield* store.getShownFiles(cleaned, files, { includeOwnThread: false }), [
+      file.id,
+    ]);
     assert.deepEqual(yield* store.getForeignAttachmentIds(cleaned, [file.id]), [file.id]);
   }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
 );

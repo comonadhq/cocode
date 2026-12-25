@@ -25,6 +25,7 @@ import {
 } from "react";
 
 import {
+  type AssetUrlState,
   useAssetUrlRefresh,
   useAssetUrlState,
   useShownImageAssetUrlState,
@@ -34,6 +35,7 @@ import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@cocode/shared/markdownClipboard";
 import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
 import { readProject, readThreadShell } from "../../state/entities";
+import { useEnvironmentConnected } from "../../state/environments";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -251,6 +253,7 @@ export function ChatMarkdownImage(props: {
   readonly actionsSource: MediaActionSource;
   readonly originalUrl?: string | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
+  readonly onLoadFailed?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -279,6 +282,7 @@ export function ChatMarkdownImage(props: {
     onError: () => {
       setFailedSrc(loadingSrc);
       setLoadedSrc(null);
+      props.onLoadFailed?.();
     },
   });
 
@@ -484,6 +488,41 @@ export function assetMediaActionsSource(input: {
   };
 }
 
+function useOriginalOrStoredCopy(
+  environmentId: EnvironmentId,
+  original: ChatMarkdownAssetResource,
+  liveOriginalUrl: AssetUrlState,
+  storedCopy: ChatMarkdownAssetResource | undefined,
+) {
+  const originalUrl = useShownImageAssetUrlState(environmentId, original, liveOriginalUrl);
+  const [unreadableUrl, setUnreadableUrl] = useState<string | null>(null);
+  const originalFailed =
+    originalUrl._tag === "Failure" ||
+    (originalUrl._tag === "Success" && originalUrl.url === unreadableUrl);
+  const wantedCopy = originalFailed && storedCopy !== undefined ? storedCopy : null;
+  const copyUrl = useShownImageAssetUrlState(
+    environmentId,
+    wantedCopy,
+    useAssetUrlState(environmentId, wantedCopy),
+  );
+  const isWithoutCopy =
+    wantedCopy !== null && copyUrl._tag === "Failure" && copyUrl.reason === "not-found";
+  const copy = isWithoutCopy ? null : wantedCopy;
+  const bothAreGone =
+    isWithoutCopy && originalUrl._tag === "Failure" && originalUrl.reason === "not-found";
+  const connected = useEnvironmentConnected(bothAreGone ? environmentId : null);
+  const accessIsMissing =
+    originalUrl._tag === "Failure" && originalUrl.reason === "missing-file-access";
+  return {
+    resource: copy ?? original,
+    assetUrl: copy === null ? originalUrl : copyUrl,
+    accessIsMissing,
+    fileIsGone: bothAreGone && connected && !accessIsMissing,
+    onLoadFailed:
+      originalUrl._tag === "Success" ? () => setUnreadableUrl(originalUrl.url) : undefined,
+  };
+}
+
 export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props: {
   readonly environmentId: EnvironmentId;
   readonly resource: ChatMarkdownAssetResource;
@@ -505,37 +544,44 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly originalUrl?: string | undefined;
   readonly framed?: boolean | undefined;
   readonly fallbackSrc?: string | undefined;
+  readonly storedCopy?: ChatMarkdownAssetResource | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly workspaceMutationId?: string | null | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
   const gt = useGT();
-  const resource = props.resource;
+  const original = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
   const liveAssetUrl = useAssetUrlState(
     props.environmentId,
-    props.pending ? null : resource,
+    props.pending ? null : original,
     workspaceMutationId !== undefined &&
       props.kind !== "video" &&
-      (resource._tag === "media-file" ||
-        resource._tag === "workspace-file" ||
-        resource._tag === "draft-workspace-file")
+      (original._tag === "media-file" ||
+        original._tag === "workspace-file" ||
+        original._tag === "draft-workspace-file")
       ? workspaceMutationId
       : undefined,
   );
-  const shownAssetUrl = useShownImageAssetUrlState(props.environmentId, resource, liveAssetUrl);
+  const shown = useOriginalOrStoredCopy(
+    props.environmentId,
+    original,
+    liveAssetUrl,
+    props.storedCopy,
+  );
+  const { resource } = shown;
   // Playback fetches from the URL, so a video follows the live state.
-  const assetUrl = props.kind === "video" ? liveAssetUrl : shownAssetUrl;
+  const assetUrl = props.kind === "video" ? liveAssetUrl : shown.assetUrl;
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   const fallbackSrc = assetUrl._tag === "Failure" ? props.fallbackSrc : undefined;
   const missingFileAccess =
-    assetUrl._tag === "Failure" &&
-    assetUrl.reason === "missing-file-access" &&
-    fallbackSrc === undefined;
+    assetUrl._tag === "Failure" && shown.accessIsMissing && fallbackSrc === undefined;
   const unavailableDetail = missingFileAccess
     ? gt`This connection cannot read host files. Pair again with a new link to view it.`
-    : undefined;
+    : shown.fileIsGone
+      ? gt`The file is no longer on the disk`
+      : undefined;
   const src =
     assetUrl._tag === "Success"
       ? assetUrl.url + (props.srcFragment ?? "")
@@ -587,7 +633,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
 
   return (
     <ChatMarkdownImage
-      key={JSON.stringify([props.environmentId, props.resource, props.srcFragment])}
+      key={JSON.stringify([props.environmentId, resource, props.srcFragment])}
       src={src}
       sourceFailed={unavailable}
       unavailableDetail={unavailableDetail}
@@ -604,6 +650,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       actionsSource={actionsSource}
       originalUrl={props.originalUrl}
       onImageExpand={props.onImageExpand}
+      onLoadFailed={shown.onLoadFailed}
     />
   );
 });

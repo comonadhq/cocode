@@ -1,0 +1,61 @@
+export interface TileText {
+  readonly name: string;
+  readonly maker: string;
+  readonly time: string;
+}
+
+const lineOf = ({ name, maker, time }: TileText) => JSON.stringify([name, maker, time]);
+
+export function distinctTileTexts(
+  tiles: ReadonlyArray<TileText & { readonly timeWithSeconds: string }>,
+): ReadonlyArray<TileText> {
+  const count = new Map<string, number>();
+  for (const tile of tiles) count.set(lineOf(tile), (count.get(lineOf(tile)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return tiles.map((tile) => {
+    const { name, maker } = tile;
+    const time = (count.get(lineOf(tile)) ?? 0) > 1 ? tile.timeWithSeconds : tile.time;
+    const line = lineOf({ name, maker, time });
+    const place = (seen.get(line) ?? 0) + 1;
+    seen.set(line, place);
+    return { name: place > 1 ? `${name} (${place})` : name, maker, time };
+  });
+}
+
+export type AttachmentGridRow =
+  | { readonly kind: "day"; readonly key: string; readonly day: string }
+  | {
+      readonly kind: "tiles";
+      readonly key: string;
+      readonly day: string;
+      readonly start: number;
+      readonly length: number;
+    };
+
+export function attachmentGridRows(
+  days: ReadonlyArray<string>,
+  columns: number,
+): ReadonlyArray<AttachmentGridRow> {
+  const rows: AttachmentGridRow[] = [];
+  for (let start = 0; start < days.length;) {
+    const day = days[start] ?? "";
+    let end = start;
+    while (end < days.length && days[end] === day) end += 1;
+    rows.push({ kind: "day", key: `day:${start}`, day });
+    for (let first = start; first < end; first += columns) {
+      const length = Math.min(columns, end - first);
+      rows.push({ kind: "tiles", key: `tiles:${first}`, day, start: first, length });
+    }
+    start = end;
+  }
+  return rows;
+}
+
+const TALLEST_WHOLE_PICTURE = 3;
+
+export const showsWholePicture = (
+  size: { readonly width: number; readonly height: number } | undefined,
+) =>
+  size !== undefined &&
+  size.height > size.width &&
+  size.height < size.width * TALLEST_WHOLE_PICTURE;

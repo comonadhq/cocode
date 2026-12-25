@@ -206,6 +206,19 @@ it.effect("refuses a message when the file of the other thread is gone", () =>
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+const launchService = (
+  overrides: Partial<ThreadLaunchService.ThreadLaunchService["Service"]>,
+): ThreadLaunchService.ThreadLaunchService["Service"] => ({
+  launch: () => Effect.die("The retry launches nothing"),
+  retryPreparation: () => Effect.die("The launch does not retry"),
+  prepareRun: () => Effect.void,
+  checkWorktreeBase: () => Effect.void,
+  isNonGitProject: () => Effect.succeed(false),
+  childWorktreeRepositories: () => Effect.undefined,
+  resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
+  ...overrides,
+});
+
 const launchWithFile = (
   launch: ThreadLaunchService.ThreadLaunchService["Service"]["launch"],
   options: {
@@ -233,15 +246,7 @@ const launchWithFile = (
     createdBy: "user",
     creationSource: "web",
   }).pipe(
-    Effect.provideService(ThreadLaunchService.ThreadLaunchService, {
-      launch,
-      retryPreparation: () => Effect.die("The launch does not retry"),
-      prepareRun: () => Effect.void,
-      checkWorktreeBase: () => Effect.void,
-      isNonGitProject: () => Effect.succeed(false),
-      childWorktreeRepositories: () => Effect.undefined,
-      resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
-    }),
+    Effect.provideService(ThreadLaunchService.ThreadLaunchService, launchService({ launch })),
   );
 
 const stopAfterIntake = new ThreadLaunchService.ThreadLaunchError({
@@ -624,6 +629,90 @@ it.effect(
         expect(missingEdit._tag).toBe("AttachmentClaimError");
         expect(captured).toHaveLength(3);
       }).pipe(Effect.provide(makeIntakeRuntime(captured)));
+    }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect.each([
+  { text: " /LOGOUT ", managesProviders: false, sent: [] },
+  { text: "/logout", managesProviders: true, sent: ["continue", "retry"] },
+  { text: "Read /logout", managesProviders: false, sent: ["continue", "retry"] },
+])(
+  "a stored '$text' goes out again for managesProviders $managesProviders as $sent",
+  ({ text, managesProviders, sent }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-sent-again");
+      const messageId = MessageId.make("never-delivered");
+      const runId = RunId.make("never-delivered");
+      const captured: Array<OrchestrationV2ServerCommand> = [];
+      const retried: Array<ThreadLaunchService.ThreadLaunchPreparationInput> = [];
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("intake:again:thread", makeThread(threadId, now), now),
+            messageUpdatedEvent(
+              "intake:again:message",
+              makeMessage(threadId, messageId, now, { runId, role: "user", text }),
+              now,
+            ),
+            runEvent(
+              "intake:again:run",
+              "run.created",
+              makeRun(threadId, runId, now, {
+                userMessageId: messageId,
+                status: "interrupted",
+                startedAt: null,
+              }),
+              now,
+            ),
+          ],
+        });
+        const refusals = [
+          yield* dispatchCommand(
+            {
+              type: "message.dispatch",
+              commandId: CommandId.make("continue"),
+              threadId,
+              messageId: MessageId.make("continue"),
+              text: "",
+              attachments: [],
+              manualContinuationOfRunId: runId,
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            },
+            { managesProviders },
+          ).pipe(Effect.flip),
+          yield* ThreadMessageIntake.retryPreparation(
+            { type: "prepared-run.retry", commandId: CommandId.make("retry"), threadId, runId },
+            { managesProviders },
+          ).pipe(Effect.flip),
+        ];
+        expect(refusals.map(({ _tag }) => _tag)).toEqual(
+          Array.from({ length: 2 }, () =>
+            sent.length === 0 ? "EnvironmentAuthorizationError" : "OrchestratorDispatchError",
+          ),
+        );
+      }).pipe(
+        Effect.provide(makeIntakeRuntime(captured)),
+        Effect.provideService(
+          ThreadLaunchService.ThreadLaunchService,
+          launchService({
+            retryPreparation: (input) => {
+              retried.push(input);
+              return Effect.fail(
+                new OrchestratorDispatchError({
+                  commandId: input.commandId,
+                  commandType: "prepared-run.retry",
+                  cause: "Stop after intake",
+                }),
+              );
+            },
+          }),
+        ),
+      );
+      expect([...captured, ...retried].map((command) => command.commandId)).toEqual(sent);
     }).pipe(Effect.provide(layerIntakeTest)),
 );
 

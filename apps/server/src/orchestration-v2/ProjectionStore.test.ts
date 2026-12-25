@@ -70,6 +70,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
+import { projectTurnItemForWire } from "./WireProjection.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
@@ -5206,7 +5207,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         Effect.provideService(Statement.CurrentTransformer, (statement) => {
           const [query, params] = statement.compile();
           if (
-            query.includes("SELECT item.thread_id, item.turn_item_id, item.payload_json") &&
+            query.includes("SELECT item.thread_id, item.turn_item_id,") &&
             typeof params[0] === "string"
           ) {
             bytePageMaterializedRows += (JSON.parse(params[0]) as ReadonlyArray<unknown>).length;
@@ -5217,6 +5218,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.isAbove(bytePage.items.length, 0);
       assert.isBelow(bytePage.items.length, 70);
       // Ordinary history pages bound payload_json decoding before hitting the byte cap.
+      assert.isAtLeast(bytePageMaterializedRows, bytePage.items.length);
       assert.isAtMost(bytePageMaterializedRows, bytePage.items.length + 2);
       assert.isAtMost(
         Buffer.byteLength(JSON.stringify(bytePage.items), "utf8"),
@@ -5778,27 +5780,40 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         projectionStore.apply(
           turnItemUpdatedEvent(`event:bounded-sql-history:item-2:${item.type}`, item, now),
         );
+      const openedImage = "A".repeat(100_000);
       for (const inline of [
         { toolName: "cocode.delegate_task" },
         { toolName: "mcp__cocode__delegate_task" },
         { toolName: "mcp__docs__search", output: { next: "Delegate-Task" } },
         { toolName: "view_image", viewedImagePath: "/repo/screenshot.png" },
+        {
+          toolName: "view_image",
+          viewedImagePath: "/tmp/screenshot.png",
+          output: { content: [{ type: "image", mimeType: "image/png", data: openedImage }] },
+        },
         { toolName: "mcp__docs__chart", output: { [MCP_APP_OUTPUT_KEY]: { uri: "ui://chart" } } },
         { toolName: "mcp__cocode__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
         { toolName: "execute", output: JSON.stringify({ sentMessage: "Draft" }) },
       ]) {
-        yield* writeSecondItem({
+        const inlineToolItem: OrchestrationV2TurnItem = {
           ...secondItem,
           type: "dynamic_tool",
           input: {},
           ...inline,
-        });
+        };
+        yield* writeSecondItem(inlineToolItem);
         const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,
           userTurnLimit: 10,
           deferWork: true,
         });
+        const windowItems = window.projection.turnItems.filter((item) => item.id === secondItemId);
+        assert.isFalse(JSON.stringify(windowItems).includes(openedImage));
+        assert.deepEqual(
+          windowItems.map((item) => projectTurnItemForWire(item)),
+          [projectTurnItemForWire(inlineToolItem)],
+        );
         assert.isUndefined(
           window.projection.visibleTurnItems.find((row) => row.item.ordinal === 2)?.item
             .deferredWork,
@@ -5833,6 +5848,27 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
         );
       }
+      const deeperThanSqliteReads: unknown = JSON.parse(`${"[".repeat(1_100)}${"]".repeat(1_100)}`);
+      yield* writeSecondItem({
+        ...secondItem,
+        type: "dynamic_tool",
+        input: {},
+        toolName: "view_image",
+        viewedImagePath: "/tmp/screenshot.png",
+        output: {
+          content: [{ type: "image", mimeType: "image/png", data: openedImage }],
+          structuredContent: deeperThanSqliteReads,
+        },
+      });
+      const deepWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
+        rowLimit: sqlPageLimit,
+        userTurnLimit: 10,
+        deferWork: true,
+      });
+      assert.include(
+        deepWindow.projection.turnItems.map((item) => item.id),
+        secondItemId,
+      );
       // A cursor on inline output must resolve to its own row, even inside a work group.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
         payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'cocode.delegate_task'),
@@ -15097,7 +15133,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             // not by a second seek through the text key.
             for (const select of [
               "octet_length(item.payload_json) AS bytes",
-              "SELECT item.thread_id, item.turn_item_id, item.payload_json",
+              "SELECT item.thread_id, item.turn_item_id, CASE",
             ]) {
               const rowQuery = traced.statements.find((statement) => statement.includes(select));
               assert.isDefined(rowQuery);

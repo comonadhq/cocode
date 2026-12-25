@@ -69,7 +69,7 @@ const notConnected = () =>
     ...translatableDetail(msg("The environment is not connected.")),
   });
 
-const requestError = (cause: Cause.Cause<unknown>): unknown =>
+export const requestError = (cause: Cause.Cause<unknown>): unknown =>
   isLostTransportCause(cause) ? notConnected() : Cause.squash(cause);
 
 export type PersistedAttachmentVerification =

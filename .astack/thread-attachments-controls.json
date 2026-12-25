@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0039-a-record-owns-its-attachments-and-a-delete-rewrites-it-first.md"],
+  "tests": [
+    "packages/shared/src/threadAttachments.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+    "apps/server/src/orchestration-v2/attachmentRemoval.test.ts",
+    "apps/server/src/assets/AttachmentPreview.test.ts",
+    "packages/client-runtime/src/state/threadAttachments.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "ATTACHMENTS-COUNT",
+      "controls": ["attachments-count-law", "attachments-stored-count"]
+    },
+    {
+      "criterion": "ATTACHMENTS-FILE-AFTER-RECORD",
+      "controls": ["attachments-file-after-record"]
+    },
+    {
+      "criterion": "ATTACHMENTS-REMOVE-RETRY",
+      "controls": ["attachments-remove-retry", "attachments-cleanup-retry"]
+    },
+    {
+      "criterion": "ATTACHMENTS-DISK-UNTOUCHED",
+      "controls": ["attachments-disk-untouched"]
+    },
+    {
+      "criterion": "ATTACHMENTS-PREVIEW-RACE",
+      "controls": ["attachments-preview-race"]
+    },
+    {
+      "criterion": "ATTACHMENTS-PREVIEW-TIMEOUT",
+      "controls": ["attachments-preview-timeout"]
+    },
+    {
+      "criterion": "ATTACHMENTS-BATCH-DRAFT",
+      "controls": ["attachments-batch-draft", "attachments-batch-retry"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "prune-retained-day",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-head-anchor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-appended-anchor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-capture-floor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-missing-cursor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "s3-prune-receipt-cutoffs",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "s3-prune-receipt-race-and-interrupt",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "s3-prune-anchors-and-resume",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "s3-prune-capture-headers",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "s3-prune-legacy-partial-index",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    }
+  ]
+}

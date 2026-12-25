@@ -52,6 +52,7 @@ CoCode is an open-source control plane for coding agents. It gives the coding ag
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel CoCode-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
+- [Attachments of a thread](./attachments.md) — Finding, marking up, sending back and deleting the files and pictures of a thread and its agents.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
 

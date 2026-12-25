@@ -144,6 +144,10 @@ export class McpProviderSessions extends Context.Service<
       input: unknown,
       reported?: Record<string, unknown>,
     ) => Effect.Effect<Record<string, unknown> | undefined>;
+    readonly takeSavedScreenshots: (
+      threadId: ThreadId,
+      input: unknown,
+    ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>>;
     readonly clearToolResults: (threadId: ThreadId) => Effect.Effect<void>;
     // The provider's client hands an adapter a server name and the message. This is how the
     // adapter learns a request is CoCode's own, and what it names, from CoCode itself: kept from when
@@ -563,6 +567,25 @@ const make = Effect.gen(function* () {
             entries.set(threadId, rest);
           }
           return [kept[index]!.output, { ...current, toolResultState: { ...state, entries } }];
+        });
+      },
+    ),
+    takeSavedScreenshots: Effect.fn("McpProviderSessions.takeSavedScreenshots")(
+      function (threadId, input) {
+        const inputHash = hashToolInput(input);
+        return Ref.modify(store, (current) => {
+          const state = current.toolResultState;
+          const kept = state.entries.get(threadId) ?? [];
+          const isSaved = (entry: KeptToolResult) =>
+            entry.toolName === "preview_snapshot" && entry.inputHash === inputHash;
+          const entries = new Map(state.entries).set(
+            threadId,
+            kept.filter((entry) => !isSaved(entry)),
+          );
+          return [
+            kept.filter(isSaved).map(({ output }) => output),
+            { ...current, toolResultState: { ...state, entries } },
+          ];
         });
       },
     ),

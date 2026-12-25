@@ -549,6 +549,7 @@ const layerBase: Layer.Layer<
         const staleNodes = new Set<string>();
         let restored: OrchestrationV2DomainEvent[] | undefined;
         for (const [index, event] of events.entries()) {
+          if (event.removesAttachments === true) continue;
           const requestId =
             event.type === "runtime-request.updated"
               ? event.payload.id

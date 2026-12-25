@@ -15,6 +15,11 @@ import * as Tracer from "effect/Tracer";
 import * as ServerConfig from "../src/config.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 
+const PNG_3X2 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 describe("Spec: Provider Event Ingestion", () => {
   const story = Story.make({ name: "provider-event-ingestor" });
 
@@ -323,6 +328,95 @@ describe("Regressions: Provider Event Ingestion", () => {
         Story.emit(Provider.turnCompleted(t1)),
       );
     },
+  );
+
+  it.effect("keeps one copy of each image an agent opened outside the thread's workspace", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "ingestor-story-opened-" });
+      const workspace = `${directory}/workspace`;
+      yield* fs.makeDirectory(workspace);
+      const image = (seed: number) => Buffer.concat([PNG_3X2, Buffer.alloc(3_000, seed)]);
+      const opened = image(1);
+      const embedded = image(2);
+      const data = opened.toString("base64");
+      yield* fs.writeFile(`${directory}/shot.png`, opened);
+      yield* fs.writeFile(`${workspace}/shot.png`, opened);
+      yield* fs.writeFile(`${directory}/reply.png`, embedded);
+
+      const t1 = Thread.ref("opened-images");
+      const itemsIn = (folder: string) => {
+        const path = `${folder}/shot.png`;
+        const shared = { type: "dynamic_tool", status: "completed", input: {} } as const;
+        return [
+          {
+            ...shared,
+            id: `claude:${folder}`,
+            toolName: "Read",
+            viewedImagePath: path,
+            output: {
+              content: [
+                { type: "image", source: { type: "base64", media_type: "image/png", data } },
+              ],
+              structuredContent: { type: "image", file: { base64: data, type: "image/png" } },
+            },
+          },
+          {
+            ...shared,
+            id: `pi:${folder}`,
+            toolName: "read",
+            viewedImagePath: path,
+            output: { content: [{ type: "image", mimeType: "image/png", data }] },
+          },
+          { ...shared, id: `codex:${folder}`, toolName: "view_image", viewedImagePath: path },
+          {
+            ...shared,
+            id: `codex-generated:${folder}`,
+            toolName: "image_gen.imagegen",
+            output: { status: "completed", savedPath: path },
+          },
+          {
+            ...shared,
+            id: `acp:${folder}`,
+            toolName: "Read",
+            viewedImagePath: path,
+            output: {
+              output: "Image read successfully",
+              attachments: [{ type: "image", url: `data:image/png;base64,${data}` }],
+            },
+          },
+        ];
+      };
+      const outsideItems = itemsIn(directory);
+      const insideItems = itemsIn(workspace);
+      return yield* story(
+        Story.when(Thread.create(t1, { worktreePath: workspace })),
+        Story.when(Thread.send(t1, "look at these")),
+        Story.turnStarts(t1, "look at these"),
+        [...outsideItems, ...insideItems].map((item) => Story.emit(Provider.turnItem(t1, item))),
+        Story.emit(Provider.assistantMessage(t1, `![shot](${directory}/reply.png)`)),
+        Story.projection(t1, (p) => {
+          const copies = (id: string) => {
+            const item = p.turnItems.find((candidate) => candidate.id === id);
+            const output = item?.type === "dynamic_tool" ? item.output : undefined;
+            return {
+              served: toolOutputImages(output).filter((image) => image.data === data).length,
+              stored: (JSON.stringify(output) ?? "").split(data).length - 1,
+            };
+          };
+          for (const { id } of outsideItems) {
+            assert.deepEqual(copies(id), { served: 1, stored: 1 }, id);
+          }
+          for (const { id } of insideItems) {
+            assert.deepEqual(copies(id), { served: 0, stored: 0 }, id);
+          }
+        }),
+        Story.events(t1, (events) =>
+          assert.isFalse(JSON.stringify(events).includes(embedded.toString("base64"))),
+        ),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect.each([

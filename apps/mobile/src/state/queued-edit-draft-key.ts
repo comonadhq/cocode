@@ -5,6 +5,9 @@ export function queuedEditDraftKey(threadKey: string, runId: string): string {
   return `${threadKey}${QUEUED_EDIT_DRAFT_MARKER}${runId}`;
 }
 
+export const openDraftKey = (threadKey: string, edit: { readonly runId: string } | null): string =>
+  edit === null ? threadKey : queuedEditDraftKey(threadKey, edit.runId);
+
 export function isQueuedEditDraftKey(draftKey: string): boolean {
   return draftKey.includes(QUEUED_EDIT_DRAFT_MARKER);
 }

@@ -44,6 +44,7 @@ import {
   summarizeToolGroup,
   toolGroupSummaryKind,
   latestRunningWork,
+  workEntriesDeletedAttachments,
   workEntriesViewedImages,
   type ToolGroupSummaryKind,
   type ViewedImage,
@@ -52,6 +53,7 @@ import {
   workEntryHiddenByToolCallVisibility,
 } from "./presentation.ts";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import {
   resolveCoCodeMcpToolDefinition,
   type CoCodeMcpToolLogo,
@@ -163,6 +165,7 @@ export interface ThreadFeedMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly removedAttachments?: ReadonlyArray<RemovedThreadAttachment> | undefined;
   readonly mediaSizes?:
     | import("@cocode/contracts/orchestrationV2").OrchestrationV2MessageMediaSizes
     | undefined;
@@ -307,6 +310,7 @@ type ThreadFeedEntryContent =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly images: ReadonlyArray<ViewedImage>;
+      readonly deleted: ReadonlyArray<RemovedThreadAttachment>;
     }
   | {
       readonly type: "run-fold";
@@ -1237,7 +1241,8 @@ function isEmptyMessage(entry: RawThreadFeedEntry): boolean {
   return (
     entry.type === "message" &&
     entry.message.text.trim().length === 0 &&
-    entry.message.attachments.length === 0
+    entry.message.attachments.length === 0 &&
+    !entry.message.removedAttachments?.length
   );
 }
 
@@ -3131,14 +3136,17 @@ function appendActivityGroupRows(
       resolve,
       locale,
     );
-    const images = workEntriesViewedImages(groupableRun.map((activity) => activity.workEntry));
-    if (images.length > 0) {
+    const workEntries = groupableRun.map((activity) => activity.workEntry);
+    const images = workEntriesViewedImages(workEntries);
+    const deleted = workEntriesDeletedAttachments(workEntries);
+    if (images.length + deleted.length > 0) {
       result.push({
         type: "viewed-images",
         id: `${groupId}:viewed-images`,
         createdAt: groupableRun[0]!.createdAt,
         runId: groupableRun[0]!.runId,
         images,
+        deleted,
       });
     }
     groupableRun = [];
@@ -3650,6 +3658,7 @@ export function buildThreadFeed(
           text: item.text,
           ...(item.type === "user_message" && item.context ? { context: item.context } : {}),
           attachments: item.attachments ?? [],
+          ...(item.removedAttachments ? { removedAttachments: item.removedAttachments } : {}),
           ...(item.type === "assistant_message" && item.mediaSizes
             ? { mediaSizes: item.mediaSizes }
             : {}),

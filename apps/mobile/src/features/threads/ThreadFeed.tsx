@@ -132,6 +132,7 @@ import {
 } from "@cocode/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@cocode/shared/promptLinks";
 import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
+import { deletedScreenshotAt } from "@cocode/shared/toolOutput";
 import { parseWorkflowRunHref } from "@cocode/shared/workflowRunLinks";
 import {
   parseComposerContextHref,
@@ -450,6 +451,8 @@ import {
   ThreadMarkdownImageUnavailable,
   ThreadMarkdownImageView,
 } from "./ThreadMarkdownImage";
+import { DeletedAttachments } from "./DeletedAttachments";
+import { useChatImageActions } from "./useChatImageActions";
 import { INLINE_SVG_DATA_URL } from "../../lib/svgDataUrl";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { openSettings } from "../settings/settings-navigation";
@@ -2290,7 +2293,11 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
   const renderedText = liveText ?? message.text;
   // Only an agent's reply holds a Codex question block; plans and reasoning stay as written.
   const shownMarkdown = useMemo(() => blankCodexQuestionFences(renderedText), [renderedText]);
-  if (renderedText.trim().length === 0 && attachments.length === 0) {
+  if (
+    renderedText.trim().length === 0 &&
+    attachments.length === 0 &&
+    !message.removedAttachments?.length
+  ) {
     return null;
   }
 
@@ -2330,6 +2337,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
         onPressPreview={props.onPressPreview}
         onPlaybackStart={props.onPlaybackStart}
       />
+      <DeletedAttachments removed={message.removedAttachments} />
       {props.questionRoundComposer && props.isQuestionRound ? (
         <QuestionRoundCard
           key={message.id}
@@ -2640,7 +2648,7 @@ function renderFeedEntry(
     const thumbnailWidth = Math.floor((props.contentWidth - VIEWED_IMAGE_GAP) / 2);
     return (
       <View className="flex-row flex-wrap pb-2" style={{ gap: VIEWED_IMAGE_GAP }}>
-        {entry.images.map(({ path, pending, dimensions }) => (
+        {entry.images.map(({ path, pending, dimensions, stored }) => (
           <View key={path} style={{ width: thumbnailWidth }}>
             {pending ? (
               // The running Read may not have written the file yet, so hold its frame unrequested.
@@ -2652,10 +2660,11 @@ function renderFeedEntry(
                 onPressPreview={props.onPressPreview}
               />
             ) : (
-              props.renderViewedImage(path, dimensions, thumbnailWidth)
+              props.renderViewedImage(path, dimensions, stored, thumbnailWidth)
             )}
           </View>
         ))}
+        <DeletedAttachments removed={entry.deleted} />
       </View>
     );
   }
@@ -2989,6 +2998,11 @@ function renderFeedEntry(
                 onPressPreview={props.onPressPreview}
                 onPlaybackStart={props.onPlaybackStart}
               />
+            </View>
+          ) : null}
+          {bubbleBodyVisible && message.removedAttachments?.length ? (
+            <View className="mb-2" style={{ maxWidth: props.userBubbleMaxWidth }}>
+              <DeletedAttachments removed={message.removedAttachments} alignEnd />
             </View>
           ) : null}
           {fileCards ? (
@@ -3910,6 +3924,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   const closeFilePreview = () =>
     setPreview((current) => (current === null ? null : { ...current, file: null }));
+  const imageActions = useChatImageActions(scopeThreadRef(props.environmentId, props.threadId), {
+    isEnabled: props.onAttachPreviewFile !== undefined,
+    closeViewer: closeFilePreview,
+  });
   const closeVideoPreview = () =>
     setPreview((current) => (current === null ? null : { ...current, video: null }));
   const [toast, setToast] = useState<{ message: string; until: number } | null>(null);
@@ -4474,6 +4492,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     return sizes;
   }, [props.feed]);
+  const removedAttachments = useMemo(
+    () =>
+      props.feed.flatMap((entry) =>
+        entry.type === "message" ? (entry.message.removedAttachments ?? []) : [],
+      ),
+    [props.feed],
+  );
   const renderMarkdownImage: MarkdownImageRenderer = (image) => {
     const media = resolveMarkdownMediaPreview(image.href, {
       environmentId: props.environmentId,
@@ -4547,6 +4572,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     ) {
       return <ThreadMarkdownImageUnavailable alt={image.alt} />;
     }
+    const deleted = deletedScreenshotAt(media.source.resource.path, removedAttachments);
+    if (deleted) return <></>;
     return (
       <ThreadMarkdownImage
         environmentId={media.source.environmentId}
@@ -4562,6 +4589,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const renderViewedImage: ViewedImageRenderer = (
     path,
     storedSize,
+    storedCopy,
     availableWidth = contentWidth,
   ) => {
     const viewedImage = resolveViewedImageAsset(path, {
@@ -4582,6 +4610,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         <ThreadMarkdownImage
           environmentId={props.environmentId}
           resource={viewedImage.resource}
+          storedCopy={storedCopy}
           alt={viewedImage.alt}
           storedSize={storedSize}
           srcFragment={viewedImage.srcFragment}
@@ -5812,6 +5841,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           source={expandedFile}
           onRequestClose={closeFilePreview}
           onAttachFile={props.onAttachPreviewFile}
+          imageActions={imageActions}
         />
         {toast && !toastExpired ? (
           <View

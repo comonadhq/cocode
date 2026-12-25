@@ -169,6 +169,29 @@ describe("rightPanelStore", () => {
     expect(deviceIds(refA)).toEqual(["device:nucbox:emulator-5580"]);
   });
 
+  it("closes a deleted attachment's tabs in that environment, and reopening does not find it", () => {
+    const store = useRightPanelStore.getState();
+    const file = (id: string) =>
+      ({ type: "file", id, name: `${id}.pdf`, mimeType: "application/pdf", sizeBytes: 1 }) as const;
+    const otherEnv = scopeThreadRef(EnvironmentId.make("env-2"), ThreadId.make("thread-A"));
+    for (const ref of [refA, refB, otherEnv]) store.openAttachment(ref, file("deleted"));
+    store.openAttachment(refA, file("kept"));
+    store.closeSurface(refB, "attachment:deleted");
+    store.closeSurface(refA, "attachment:kept");
+    store.closeDeletedAttachments(refA.environmentId, ["attachment:deleted"]);
+
+    const tabIds = (ref: typeof refA) =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces.map(
+        (surface) => surface.id,
+      );
+    expect([refA, refB, otherEnv].map(tabIds)).toEqual([[], [], ["attachment:deleted"]]);
+    expect(
+      useClosedViewStore
+        .getState()
+        .entries.map((entry) => (entry.kind === "panel-tab" ? entry.surface.id : entry.kind)),
+    ).toEqual(["attachment:kept"]);
+  });
+
   const completedDiff = { kind: "diff", turnId: RunId.make("turn-1") } as const;
   const linkedPullRequest = pullRequestSurface({
     projectId: "project-a",

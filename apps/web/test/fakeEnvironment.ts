@@ -1,7 +1,7 @@
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
-import { AuthStandardClientScopes } from "@cocode/contracts/auth";
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@cocode/contracts/auth";
 import {
   EnvironmentId,
   MessageId,
@@ -555,6 +555,23 @@ const client = new Proxy(handlers, {
     }),
 });
 
+let connectionLost = Deferred.makeUnsafe<never, ConnectionAttemptError>();
+let refusal: ConnectionAttemptError | null = null;
+
+export async function dropConnection(): Promise<Disposable> {
+  // The driver mock waits for this module, so a static import of its package never ends.
+  const { ConnectionTransientError } = await import("@cocode/client-runtime/connection");
+  refusal = new ConnectionTransientError({ reason: "transport", detail: "The host went away." });
+  const lost = connectionLost;
+  connectionLost = Deferred.makeUnsafe();
+  Effect.runSync(Deferred.fail(lost, refusal));
+  return {
+    [Symbol.dispose]: () => {
+      refusal = null;
+    },
+  };
+}
+
 const session: EnvironmentConnectionLease["session"] = {
   client: client as unknown as WsRpcProtocolClient,
   initialConfig: Effect.sync(serverConfig),
@@ -563,7 +580,7 @@ const session: EnvironmentConnectionLease["session"] = {
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
   awaitingReply: Effect.succeed(false),
-  closed: Effect.never,
+  closed: Effect.suspend(() => Deferred.await(connectionLost)),
 };
 
 /** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
@@ -572,7 +589,7 @@ export const fakeDriver = {
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
     // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
+    Effect.suspend(() => (refusal === null ? session.ready : Effect.fail(refusal))).pipe(
       Effect.as({
         prepared: {
           environmentId: ENVIRONMENT_ID,
@@ -617,16 +634,23 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly capabilities?: Partial<ServerConfig["environment"]["capabilities"]>;
+    readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   },
 ): Disposable {
   threads = fixtures;
+  const config = makeServerConfig(
+    options?.providers ?? [CODEX_PROVIDER],
+    fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+    options?.settings,
+    options?.scratchWorkspaceRoot,
+  );
   baseServerConfig = {
-    ...makeServerConfig(
-      options?.providers ?? [CODEX_PROVIDER],
-      fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
-      options?.settings,
-      options?.scratchWorkspaceRoot,
-    ),
+    ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, ...options?.capabilities },
+    },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
   dispatched = [];
@@ -649,7 +673,7 @@ export function installFakeEnvironment(
       return json({
         authenticated: true,
         auth,
-        scopes: AuthStandardClientScopes,
+        scopes: options?.scopes ?? AuthStandardClientScopes,
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });

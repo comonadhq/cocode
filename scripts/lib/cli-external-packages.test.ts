@@ -31,7 +31,7 @@ type PackageManifest = typeof PackageManifest.Type;
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest));
 
 describe("shouldBundleCliDependency", () => {
-  it("leaves native addons and their dlopen wrappers external", () => {
+  it("leaves packages that load files from the disk external", () => {
     for (const id of [
       "node-pty",
       "ffi-rs",
@@ -42,6 +42,7 @@ describe("shouldBundleCliDependency", () => {
       "@transcribe-cpp/win32-x64-cpu-vulkan",
       "koffi",
       "onnxruntime-node",
+      "@silvia-odwyer/photon-node",
       "node-addon-api",
     ]) {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);

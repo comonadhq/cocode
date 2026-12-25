@@ -1,4 +1,6 @@
 import type { OrchestrationV2MessageMediaSizes } from "@cocode/contracts/orchestrationV2";
+import { imageMimeTypeFromBytes } from "@cocode/shared/image";
+import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@cocode/shared/imageDimensions";
 import {
   classifyMarkdownImageSource,
   markdownImageSizeKey,
@@ -8,8 +10,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
-import { HEADER_IMAGE_EXTENSIONS, readImageDimensionsFromHeader } from "./MediaFile.ts";
+import {
+  HEADER_IMAGE_EXTENSIONS,
+  openMediaFile,
+  readImageDimensionsFromHeader,
+  readMediaFileHeader,
+} from "./MediaFile.ts";
 
 // Later images in a reply that embeds more size themselves as their asset URLs arrive.
 const MESSAGE_MEDIA_SIZES_MAX = 32;
@@ -27,14 +35,51 @@ const readHostImageSize = Effect.fn("MessageMediaSizes.readHostImageSize")(funct
   );
 });
 
-/** The pixel size of the image a tool opened, from the path the tool reported. */
-export const readViewedImageSize = Effect.fn("MessageMediaSizes.readViewedImageSize")(function* (
+const readImageFile = Effect.fn("MessageMediaSizes.readImageFile")(function* (
+  hostPath: string,
+  maxBytes: number,
+) {
+  const file = yield* openMediaFile(hostPath);
+  if (file === null) return null;
+  const size = Number(file.info.size);
+  const readsWholeFile = size <= maxBytes;
+  const bytes = yield* readMediaFileHeader(
+    hostPath,
+    file,
+    readsWholeFile ? size : IMAGE_DIMENSIONS_HEADER_BYTES,
+  );
+  const dimensions = readImageDimensions(bytes);
+  const mimeType = readsWholeFile && bytes.length === size ? imageMimeTypeFromBytes(bytes) : null;
+  const block =
+    mimeType === null
+      ? null
+      : { type: "image", mimeType, data: Buffer.from(bytes).toString("base64") };
+  return dimensions === null && block === null ? null : { dimensions, block };
+}, Effect.scoped);
+
+/**
+ * The image a tool opened, from the path the tool reported: its pixel size, and its bytes as a tool
+ * output block when the file is not over `maxBytes`. Null when the file has neither.
+ */
+export const readViewedImage = Effect.fn("MessageMediaSizes.readViewedImage")(function* (
   viewedPath: string,
   workspaceRoot: string,
+  maxBytes: number,
 ) {
   // The clients' own rule. It refuses network paths, which Windows would sign in to.
   const source = classifyMarkdownImageSource(viewedImageMarkdownSource(viewedPath), workspaceRoot);
-  return source._tag === "WorkspaceFile" ? yield* readHostImageSize(source.path) : null;
+  if (source._tag !== "WorkspaceFile") return null;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const isServerInternalPath = yield* makeIsServerInternalPath;
+  return yield* toHostDrivePath(source.path).pipe(
+    Effect.flatMap((hostPath) => fileSystem.realPath(hostPath)),
+    Effect.flatMap((hostPath) =>
+      Effect.flatMap(isServerInternalPath(hostPath), (isInternal) =>
+        isInternal ? Effect.succeed(null) : readImageFile(hostPath, maxBytes),
+      ),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
 });
 
 /**

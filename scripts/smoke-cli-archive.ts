@@ -18,6 +18,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { previewFailureOf } from "./lib/attachment-preview-smoke.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -41,6 +42,15 @@ const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
     ),
   );
 
+// Isolate system Node and inherited launcher context from the archive smoke check.
+const isolatedEnvironment = (cwd: string) => ({
+  PATH: "",
+  HOME: cwd,
+  USERPROFILE: cwd,
+  TMPDIR: cwd,
+  TEMP: cwd,
+});
+
 const runExecutable = Effect.fn("runExecutable")(function* (
   executable: string,
   args: ReadonlyArray<string>,
@@ -50,8 +60,7 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   const child = yield* spawner.spawn(
     ChildProcess.make(executable, args, {
       cwd,
-      // Isolate system Node and inherited launcher context from the archive smoke check.
-      env: { PATH: "", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd },
+      env: isolatedEnvironment(cwd),
       extendEnv: false,
     }),
   );
@@ -148,6 +157,16 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
+  const previewFailure = yield* Effect.promise(() =>
+    previewFailureOf({ executable, cwd: contentDir, env: isolatedEnvironment(contentDir) }),
+  );
+  if (previewFailure !== null) {
+    return yield* new CliArchiveSmokeError({
+      step: "making an attachment preview",
+      detail: previewFailure,
+    });
+  }
+
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
@@ -202,7 +221,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version and __service-launcher passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version and __service-launcher passed, a preview was made, and serve answered on ${String(port)}.`,
   );
 });
 

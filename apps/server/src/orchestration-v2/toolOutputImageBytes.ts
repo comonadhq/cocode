@@ -1,6 +1,7 @@
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@cocode/shared/mcpApp";
 import { viewedImagePreviewPath } from "@cocode/shared/mediaPreview";
 import {
+  base64DecodedLength,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
   toolOutputImageBlocks,
@@ -43,14 +44,6 @@ function imageDataUrlBody(value: unknown): string | undefined {
   if (prefix === null) return undefined;
   const body = value.slice(prefix[0].length);
   return isBase64Body(body) ? body : undefined;
-}
-
-function base64DecodedLength(encoded: string): number {
-  let length = encoded.length;
-  while (length > 0 && encoded.charCodeAt(length - 1) === 0x3d) {
-    length -= 1;
-  }
-  return Math.floor((length * 3) / 4);
 }
 
 // An MCP app receives `result` as its tool result, so those images are served too.
@@ -130,22 +123,27 @@ function strip(
 }
 
 /** Image bytes are stored twice; retain only size-limited toolOutputImageBlocks that are served.
- * A viewedImagePath previews the file itself, so its item serves none; context handoffs skip tools. */
+ * A viewedImagePath previews the file itself, so its item serves none unless the file can go away;
+ * context handoffs skip tools. */
 export function stripUnservedToolOutputImageBytes<
   Item extends {
     readonly type: string;
     readonly output?: unknown;
     readonly viewedImagePath?: string | null | undefined;
   },
->(item: Item): Item {
+>(item: Item, openedOutside = false): Item {
   if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
     return item;
   }
-  const served = viewedImagePreviewPath(item.viewedImagePath) === undefined ? undefined : [];
+  const previewsFile = viewedImagePreviewPath(item.viewedImagePath) !== undefined;
   const output = strip(
     item.output,
     undefined,
-    { output: servedImageSource(item.output), stripDataUrls: served !== undefined, served },
+    {
+      output: servedImageSource(item.output),
+      stripDataUrls: previewsFile,
+      served: previewsFile && !openedOutside ? [] : undefined,
+    },
     0,
   );
   return output === item.output ? item : { ...item, output };

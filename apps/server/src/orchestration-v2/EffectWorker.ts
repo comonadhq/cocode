@@ -699,25 +699,18 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           case "attachment.cleanup": {
-            const request = effect.request;
+            const { attachmentIds, browserScreenshots = [], skipReferenced } = effect.request;
             return Effect.gen(function* () {
-              // Another message or answer may share the file, or a stale queued edit may restore it.
-              const referenced = new Set(
-                request.skipReferenced
-                  ? yield* projectionStore.getThreadAttachmentIds(effect.threadId, {
-                      includeShownByLiveFork: true,
-                    })
-                  : [],
-              );
-              const unreferenced = request.attachmentIds.filter((id) => !referenced.has(id));
-              const shownElsewhere = new Set(
-                yield* projectionStore.getAttachmentIdsShownElsewhere(
+              const shown = new Set(
+                yield* projectionStore.getShownFiles(
                   effect.threadId,
-                  unreferenced,
+                  { attachmentIds, browserScreenshots },
+                  { includeOwnThread: skipReferenced === true },
                 ),
               );
               yield* resourceCleanup.cleanupAttachments(
-                unreferenced.filter((id) => !shownElsewhere.has(id)),
+                attachmentIds.filter((id) => !shown.has(id)),
+                browserScreenshots.filter((name) => !shown.has(name)),
               );
             }).pipe(
               Effect.mapError(

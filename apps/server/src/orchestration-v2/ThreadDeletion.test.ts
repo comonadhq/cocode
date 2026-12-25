@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
+import { DeletableAttachmentId } from "../attachmentStore.ts";
 import { applyToProjection, emptyProjection } from "./ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -303,7 +304,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         { type: "scheduled-tasks.cleanup" },
         { type: "terminal.cleanup" },
         { type: "preview.cleanup" },
-        { type: "attachment.cleanup", attachmentIds: ["shared_file"] },
+        { type: "attachment.cleanup", attachmentIds: [DeletableAttachmentId.make("shared_file")] },
         { type: "thread-content.purge" },
       ],
     );

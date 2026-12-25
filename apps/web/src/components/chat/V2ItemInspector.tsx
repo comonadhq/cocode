@@ -3,6 +3,7 @@ import { providerErrorPresentation } from "@cocode/client-runtime/work-log/prese
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
@@ -34,6 +35,7 @@ import { useTurnItemDetail } from "../../state/queries";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
+import { DeletedAttachments } from "./DeletedAttachments";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { FileReadResult } from "./FileReadResult";
 import { FileSearchResults } from "./FileSearchResults";
@@ -159,16 +161,18 @@ function useFetchedTurnItem(
   );
   const fetchedItem = detail.data?.item;
   const item = fetchedItem?.type === wireItem.type ? fetchedItem : wireItem;
+  const removed = "removedAttachments" in item ? item.removedAttachments : undefined;
   return {
     item,
     output: {
       output: turnItemOutputText(item),
       images: turnItemOutputImages(item),
+      removed,
       environmentId,
       pending: item === wireItem && detail.isPending,
       unavailable: item === wireItem && detail.data?.item === null,
       error: item === wireItem ? detail.error : null,
-      empty: fetches && item !== wireItem,
+      empty: fetches && item !== wireItem && !removed?.length,
     },
   };
 }
@@ -176,6 +180,7 @@ function useFetchedTurnItem(
 interface ToolOutputState {
   readonly output: string | null;
   readonly images: ReturnType<typeof turnItemOutputImages>;
+  readonly removed: ReadonlyArray<RemovedThreadAttachment> | undefined;
   readonly environmentId: EnvironmentId;
   readonly pending: boolean;
   readonly unavailable: boolean;
@@ -186,16 +191,21 @@ interface ToolOutputState {
 
 function ToolOutputImages(props: ToolOutputState) {
   const gt = useGT();
-  return props.images.map((resource) => (
-    <ChatMarkdownAssetImage
-      key={resource.index}
-      environmentId={props.environmentId}
-      resource={resource}
-      alt={gt`Tool output image`}
-      maxHeightRem={16}
-      onImageExpand={props.onImageExpand}
-    />
-  ));
+  return (
+    <>
+      {props.images.map((resource) => (
+        <ChatMarkdownAssetImage
+          key={resource.index}
+          environmentId={props.environmentId}
+          resource={resource}
+          alt={gt`Tool output image`}
+          maxHeightRem={16}
+          onImageExpand={props.onImageExpand}
+        />
+      ))}
+      <DeletedAttachments removed={props.removed} />
+    </>
+  );
 }
 
 export function TurnItemDetailStatus(props: {

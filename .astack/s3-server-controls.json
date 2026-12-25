@@ -122,6 +122,11 @@
       "control": "issue-all",
       "kind": "shared",
       "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "attachments-stored-count",
+      "kind": "shared",
+      "reason": "Tracked in .astack/thread-attachments-controls.json."
     }
   ]
 }

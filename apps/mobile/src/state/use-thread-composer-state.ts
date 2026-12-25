@@ -129,6 +129,7 @@ import {
   getQueuedRunEdit,
   isQueuedRunEditSaving,
   keptQueuedEditAttachments,
+  openDraftKey,
   queuedEditDraftKey,
   removeQueuedRunEditAttachment,
   resolveQueuedEditPayload,
@@ -255,8 +256,7 @@ function activeComposerDraftKey(thread: {
   readonly id: ThreadId;
 }): string {
   const threadKey = scopedThreadKey(thread.environmentId, thread.id);
-  const edit = getQueuedRunEdit(threadKey);
-  return edit === null ? threadKey : queuedEditDraftKey(threadKey, edit.runId);
+  return openDraftKey(threadKey, getQueuedRunEdit(threadKey));
 }
 
 export function useThreadDraftForThread(input: {
@@ -372,11 +372,7 @@ export function useThreadComposerState(input: {
   );
   const queuedRunEdit = useQueuedRunEdit(selectedThreadKey);
   const composerDraftKey =
-    selectedThreadKey === null
-      ? null
-      : queuedRunEdit === null
-        ? selectedThreadKey
-        : queuedEditDraftKey(selectedThreadKey, queuedRunEdit.runId);
+    selectedThreadKey === null ? null : openDraftKey(selectedThreadKey, queuedRunEdit);
   const selectedDraft = useComposerDraftSettings(composerDraftKey);
   const threadDraftSettings = useComposerDraftSettings(selectedThreadKey);
   const selectedThreadQueueCount = selectedThreadQueuedMessages.length;

@@ -115,6 +115,7 @@ import { turnScopedSelectionTransition } from "@cocode/provider-core/server/sele
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
 import {
   openCodeCodeModeHtmlRenders,
+  openCodeCodeModeSavedScreenshots,
   openCodeCodeModeSentMessages,
   openCodeCommandFailed,
   openCodeToolTurnItem,
@@ -209,6 +210,7 @@ interface ActiveTurn {
   readonly settledInbox: Set<string>;
   // Reconnects replay finished tools, so each nested html_render / send_to_user takes its record only once.
   readonly takenPages: Set<string>;
+  readonly takenScreenshots: Set<string>;
   readonly takenSentMessages: Map<string, string | null>;
   heldEnd: TurnTerminal | undefined;
   awaitingStart: boolean;
@@ -1729,6 +1731,22 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           output: { htmlRender: page },
         });
       }
+      const screenshots = openCodeCodeModeSavedScreenshots(result?.metadata, mcpServerName);
+      for (const { index, input } of screenshots) {
+        const screenshotId = `${nativeId}:preview_snapshot:${index}`;
+        if (turn.takenScreenshots.has(screenshotId)) continue;
+        turn.takenScreenshots.add(screenshotId);
+        const saved = yield* mcpSessions.takeSavedScreenshots(mcpOwnerThreadId, input);
+        recoveredItems.push(
+          ...saved.map((output, position) => ({
+            index,
+            id: `${screenshotId}:${position}`,
+            toolName: "cocode.preview_snapshot",
+            input,
+            output,
+          })),
+        );
+      }
       recoveredItems.sort((left, right) => left.index - right.index);
       for (const item of recoveredItems) {
         yield* emitNode(state, turn, item.id, "tool_call", "completed", startedAt, updatedAt);
@@ -1911,6 +1929,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       acceptedSteers: new Set(),
       settledInbox: new Set(),
       takenPages: new Set(),
+      takenScreenshots: new Set(),
       takenSentMessages: new Map(),
       heldEnd: undefined,
       awaitingStart: options.awaitingStart,

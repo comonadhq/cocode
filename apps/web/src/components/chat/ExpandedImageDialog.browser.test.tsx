@@ -1,3 +1,28 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  type EnvironmentConnectionPhase,
+  PrimaryConnectionTarget,
+} from "@cocode/client-runtime/connection";
+import {
+  AssetAttachmentNotFoundError,
+  type AssetCreateUrlResult,
+  AssetSigningKeyLoadError,
+} from "@cocode/contracts/assets";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  type AuthSessionState,
+} from "@cocode/contracts/auth";
+import { CommandId, EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts/baseSchemas";
+import { OrchestrationV2DispatchCommandError } from "@cocode/contracts/orchestrationV2";
+import type { ThreadAttachmentInUseReason } from "@cocode/contracts/threadAttachments";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -7,9 +32,191 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
+import { assetEnvironment } from "../../state/assets";
+import { environmentPresentations } from "../../state/presentation";
+import { environmentSession } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import type { MediaActionSource } from "../media/MediaActions";
 import { PortalContainerContext } from "../ui/portal-container";
+import { toastManager } from "../ui/toast";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
+import { type StoredAttachment, storedAttachmentItem } from "./ExpandedImagePreview";
 import { ZoomableImage } from "./ZoomableImage";
+
+const ENVIRONMENT_ID = EnvironmentId.make("environment-local");
+const OPEN_THREAD = ThreadId.make("open-thread");
+const AGENT_THREAD = ThreadId.make("agent-thread");
+
+function picture(color: string, width = 64, height = 64): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Expected a 2d canvas context");
+  context.fillStyle = color;
+  context.fillRect(0, 0, width, height);
+  return canvas.toDataURL("image/png");
+}
+
+const storedPicture = (
+  name: string,
+  fields: Partial<StoredAttachment["entry"]> = {},
+): StoredAttachment => ({
+  environmentId: ENVIRONMENT_ID,
+  detail: `Browser screenshot by web-check, ${name}`,
+  entry: {
+    key: `tool-image:0:${name}`,
+    kind: "image",
+    maker: "agent",
+    name,
+    mimeType: "image/png",
+    sizeBytes: 70,
+    asset: {
+      _tag: "tool-output-image",
+      threadId: AGENT_THREAD,
+      itemId: TurnItemId.make(name),
+      index: 0,
+    },
+    threadId: AGENT_THREAD,
+    runId: null,
+    record: { _tag: "turn-item", itemId: TurnItemId.make(name) },
+    createdAt: DateTime.makeUnsafe("2026-12-24T14:02:00.000Z"),
+    reverted: false,
+    ...fields,
+  },
+});
+
+type AssetResult = AsyncResult.AsyncResult<AssetCreateUrlResult, Error>;
+const ORIGINAL = picture("#ffffff");
+const PREVIEW = picture("#ffffff", 32, 32);
+const BROKEN = "data:image/png;base64,AAAA";
+const signed = (relativeUrl: string, fields: Partial<AssetCreateUrlResult> = {}) =>
+  AsyncResult.success<AssetCreateUrlResult, Error>({
+    relativeUrl,
+    expiresAt: 4_070_908_800_000,
+    ...fields,
+  });
+const refused = AsyncResult.fail<Error, AssetCreateUrlResult>(
+  new AssetAttachmentNotFoundError({ resource: { _tag: "attachment", attachmentId: "gone" } }),
+);
+
+const notReadable = AsyncResult.fail<Error, AssetCreateUrlResult>(
+  new AssetSigningKeyLoadError({
+    resource: { _tag: "attachment", attachmentId: "locked" },
+    cause: "broken",
+  }),
+);
+
+interface ConnectedEnvironment {
+  readonly canOperate?: boolean;
+  readonly original?: Atom.Atom<AssetResult>;
+  readonly originals?: Readonly<Record<string, Atom.Atom<AssetResult>>>;
+  readonly preview?: Atom.Atom<AssetResult>;
+}
+
+function connectEnvironment({
+  canOperate = true,
+  original = Atom.make<AssetResult>(signed(ORIGINAL)),
+  originals = {},
+  preview = Atom.make<AssetResult>(signed(PREVIEW)),
+}: ConnectedEnvironment = {}): Disposable {
+  using spies = new DisposableStack();
+  const origin = window.location.origin;
+  spies.use(
+    vi
+      .spyOn(environmentPresentations, "connectionPhaseAtom")
+      .mockReturnValue(Atom.make<EnvironmentConnectionPhase | undefined>("connected")),
+  );
+  spies.use(
+    vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(
+      Atom.make(
+        AsyncResult.success<AuthSessionState>({
+          authenticated: true,
+          auth: {
+            policy: "loopback-browser",
+            bootstrapMethods: ["one-time-token"],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "cocode_session",
+          },
+          scopes: canOperate
+            ? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+            : [AuthOrchestrationReadScope],
+        }),
+      ),
+    ),
+  );
+  spies.use(
+    vi.spyOn(environmentSession, "preparedConnectionValueAtom").mockReturnValue(
+      Atom.make(
+        Option.some({
+          environmentId: ENVIRONMENT_ID,
+          label: "Studio",
+          httpBaseUrl: origin,
+          socketUrl: origin.replace(/^http/, "ws"),
+          httpAuthorization: null,
+          target: new PrimaryConnectionTarget({
+            environmentId: ENVIRONMENT_ID,
+            label: "Studio",
+            httpBaseUrl: origin,
+            wsBaseUrl: origin.replace(/^http/, "ws"),
+          }),
+        }),
+      ),
+    ),
+  );
+  spies.use(
+    vi
+      .spyOn(assetEnvironment, "createUrl")
+      .mockImplementation(({ input: { resource } }) =>
+        resource._tag === "thread-attachment-preview"
+          ? preview
+          : (resource._tag === "tool-output-image" && originals[resource.itemId]) || original,
+      ),
+  );
+  return spies.move();
+}
+
+const buttonNames = () =>
+  page
+    .getByRole("dialog")
+    .getByRole("button")
+    .elements()
+    .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+async function hasMarks(whitePicture: File): Promise<boolean> {
+  const bitmap = await createImageBitmap(whitePicture);
+  using _bitmap = { [Symbol.dispose]: () => bitmap.close() };
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+  if (!context) throw new Error("Expected a 2d canvas context");
+  context.drawImage(bitmap, 0, 0);
+  return context
+    .getImageData(0, 0, bitmap.width, bitmap.height)
+    .data.some((channel) => channel < 200);
+}
+
+async function drawStroke() {
+  const overlay = page.getByRole("img", { name: /^Draw on / });
+  await expect.element(overlay).toBeVisible();
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const box = overlay.element().getBoundingClientRect();
+  for (const [type, x] of [
+    ["mousePressed", 10],
+    ["mouseMoved", 45],
+    ["mouseReleased", 45],
+  ] as const) {
+    await cdp().send("Input.dispatchMouseEvent", {
+      type,
+      x: frame.left + box.left + x,
+      y: frame.top + box.top + 20,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  }
+  await vi.waitFor(() =>
+    expect(overlay.element().querySelectorAll(":scope > path")).toHaveLength(1),
+  );
+}
 
 describe("ExpandedImageDialog", () => {
   it("cancels unfinished images when advancing and closing the gallery", async () => {
@@ -443,5 +650,428 @@ describe("ExpandedImageDialog", () => {
     const modKey = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
     await press("z", modKey);
     expect(overlay.querySelector("text")).toBeNull();
+  });
+
+  it("sends a marked copy of a sent picture to the chat and keeps the picture", async () => {
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const src = picture("#ffffff");
+    const name = "Fig 1. Revenue by month";
+    const chart: MediaActionSource = {
+      kind: "image",
+      name,
+      src,
+      reference: { kind: "file", path: "/repo/out/chart.png" },
+    };
+    const copies: File[] = [];
+    let takesFiles = false;
+    const onClose = vi.fn();
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [{ src, name, actionsSource: chart }], index: 0 }}
+        onClose={onClose}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          addToChat: async (readFile) => {
+            copies.push(await readFile());
+            return takesFiles;
+          },
+        }}
+      />,
+      { router: false },
+    );
+    expect(buttonNames()).toEqual(["Draw on image", "Add to chat", "Close image preview"]);
+
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The picture was not added to the chat. Try again or cancel.");
+    const drawing = page.getByRole("img", { name: `Draw on ${name}` });
+    await expect.element(drawing).toBeVisible();
+
+    takesFiles = true;
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    const draw = page.getByRole("button", { name: "Draw on image" });
+    await expect.element(draw).toHaveFocus();
+    expect(copies.map(({ name, type }) => [name, type])).toEqual([
+      ["chart.png", "image/png"],
+      ["chart.png", "image/png"],
+    ]);
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true, true]);
+    await expect.element(page.getByRole("img", { name, exact: true })).toHaveAttribute("src", src);
+
+    await userEvent.keyboard("{Enter}");
+    await expect.element(drawing).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await drawStroke();
+    expect(copies).toHaveLength(2);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(draw).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+    const hideTooltip = "{Escape}";
+    const closeViewer = "{Escape}";
+    await userEvent.keyboard(hideTooltip + closeViewer);
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("shows the next picture after a delete and closes after the only one", async () => {
+    using _environment = connectEnvironment();
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const accepted = Effect.succeed({ sequence: 1 });
+    const refusal = (attachmentsInUseReason: ThreadAttachmentInUseReason) =>
+      Effect.fail(
+        new OrchestrationV2DispatchCommandError({
+          commandId: CommandId.make("refused"),
+          commandType: "thread.attachments.remove",
+          message: "Refused",
+          attachmentsInUse: ["tool-image:0:two"],
+          attachmentsInUseReason,
+        }),
+      );
+    using remove = vi
+      .spyOn(threadEnvironment.removeAttachments, "run")
+      .mockReturnValueOnce(refusal("agent-running"))
+      .mockReturnValueOnce(refusal("message-not-sent"))
+      .mockReturnValue(accepted);
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    using _opener = { [Symbol.dispose]: () => opener.remove() };
+    opener.focus();
+    const onClose = vi.fn();
+    const images = ["one", "two", "three"].map((name) => storedAttachmentItem(storedPicture(name)));
+    await using _screen = await render(
+      <ExpandedImageDialog preview={{ images, index: 1 }} onClose={onClose} />,
+      { router: false },
+    );
+    const shownName = (name: string) =>
+      expect.element(page.getByRole("dialog").getByText(name, { exact: true })).toBeVisible();
+    const deletePicture = async (name: string, confirmed = true) => {
+      await userEvent.click(page.getByRole("button", { name: "Delete" }));
+      const question = page.getByRole("alertdialog", { name: `Delete "${name}"?` });
+      await expect.element(question).toBeVisible();
+      if (confirmed) await userEvent.click(question.getByRole("button", { name: "Delete" }));
+      else await userEvent.keyboard("{Escape}");
+      await expect.element(question).not.toBeInTheDocument();
+    };
+
+    await shownName("two (2/3)");
+    await deletePicture("two", false);
+    expect({ closed: onClose.mock.calls.length, removed: remove.mock.calls.length }).toEqual({
+      closed: 0,
+      removed: 0,
+    });
+    for (const reason of [
+      "An agent is using this now. Try again when it finishes.",
+      "This message did not reach the agent yet. Continue it or send it again first.",
+    ]) {
+      await deletePicture("two");
+      await vi.waitFor(() => expect(toast.mock.lastCall?.[0].title).toBe(reason));
+    }
+    await shownName("two (2/3)");
+    await deletePicture("two");
+    await shownName("three (2/2)");
+    await deletePicture("three");
+    await shownName("one");
+    expect(onClose).not.toHaveBeenCalled();
+    await deletePicture("one");
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(document.activeElement).toBe(opener);
+    expect(remove.mock.calls.map(([, { input }]) => input)).toEqual(
+      ["two", "two", "two", "three", "one"].map((name) => ({
+        threadId: AGENT_THREAD,
+        keys: [`tool-image:0:${name}`],
+      })),
+    );
+  });
+
+  it("cannot draw on a picture while its delete runs", async () => {
+    using _environment = connectEnvironment();
+    const answer = Deferred.makeUnsafe<{ readonly sequence: number }>();
+    using _remove = vi
+      .spyOn(threadEnvironment.removeAttachments, "run")
+      .mockReturnValue(Deferred.await(answer));
+    const images = ["one", "two"].map((name) => storedAttachmentItem(storedPicture(name)));
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images, index: 0 }}
+        onClose={vi.fn()}
+        actions={{ currentThreadId: OPEN_THREAD, canDrawOnCopy: true, addToChat: async () => true }}
+      />,
+      { router: false },
+    );
+    const draw = page.getByRole("button", { name: "Draw on image" });
+    await expect.element(draw).toBeEnabled();
+    await userEvent.click(page.getByRole("button", { name: "Delete" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(draw).toBeDisabled();
+    await act(() => Deferred.doneUnsafe(answer, Effect.succeed({ sequence: 1 })));
+    await expect.element(page.getByRole("dialog").getByText("two", { exact: true })).toBeVisible();
+    await expect.element(draw).toBeEnabled();
+  });
+
+  it("keeps a drawing while the session cannot add to the chat", async () => {
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const src = picture("#ffffff");
+    const copies: File[] = [];
+    const viewer = (canAdd: boolean) => (
+      <ExpandedImageDialog
+        preview={preview}
+        onClose={onClose}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          ...(canAdd ? { addToChat: async (readFile) => copies.push(await readFile()) > 0 } : {}),
+        }}
+      />
+    );
+    const onClose = vi.fn();
+    const preview = { images: [{ src, name: "Orders" }], index: 0 };
+    await using screen = await render(viewer(true), { router: false });
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await screen.rerender(viewer(false));
+    await expect.element(page.getByRole("img", { name: "Draw on Orders" })).toBeVisible();
+    await screen.rerender(viewer(true));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
+  it("keeps the marks when the link of the drawn picture goes", async () => {
+    const link = Atom.make<AssetResult>(signed(ORIGINAL));
+    const registry = AtomRegistry.make();
+    const preview = Atom.make<AssetResult>(signed(PREVIEW, { fileRevision: "1" }));
+    using _environment = connectEnvironment({ original: link, preview });
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const copies: File[] = [];
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <ExpandedImageDialog
+          preview={{ images: [storedAttachmentItem(storedPicture("one"))], index: 0 }}
+          onClose={vi.fn()}
+          actions={{
+            currentThreadId: OPEN_THREAD,
+            canDrawOnCopy: true,
+            addToChat: async (readFile) => copies.push(await readFile()) > 0,
+          }}
+        />
+      </RegistryContext>,
+      { router: false },
+    );
+    const draw = page.getByRole("button", { name: "Draw on image" });
+    await expect.element(draw).toBeEnabled();
+    await userEvent.click(draw);
+    await drawStroke();
+    await act(() => registry.set(link, notReadable));
+    await expect.element(page.getByRole("img", { name: /^Draw on / })).toBeVisible();
+    await act(() => registry.set(link, signed(ORIGINAL)));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
+  it("keeps the marks when the link of an earlier picture fails late", async () => {
+    const { relativeUrl, expiresAt } = signed(BROKEN).value;
+    const secondLink = Deferred.makeUnsafe<AssetCreateUrlResult, Error>();
+    let links = 0;
+    const one = Atom.make(
+      Effect.suspend(() => {
+        links += 1;
+        return links === 1
+          ? Effect.succeed<AssetCreateUrlResult>({ relativeUrl, expiresAt })
+          : Deferred.await(secondLink);
+      }),
+    );
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    using _environment = connectEnvironment({ originals: { one } });
+    const copies: File[] = [];
+    const images = ["one", "two"].map((name) => storedAttachmentItem(storedPicture(name)));
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images, index: 0 }}
+        onClose={vi.fn()}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          addToChat: async (readFile) => copies.push(await readFile()) > 0,
+        }}
+      />,
+      { router: false },
+    );
+    await vi.waitFor(() => expect(links).toBe(2));
+    await userEvent.click(page.getByRole("button", { name: "Next media" }));
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await act(() => Deferred.doneUnsafe(secondLink, Effect.failCause(refused.cause)));
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await Promise.all(copies.map(hasMarks))).toEqual([true]);
+  });
+
+  it.each([
+    { file: "exists", fileRevision: "rev-1", note: "This image could not be loaded.", saves: true },
+    {
+      file: "cannot be read",
+      original: notReadable,
+      fileRevision: "rev-1",
+      note: "This image could not be loaded.",
+      saves: true,
+    },
+    { file: "is gone", note: "The file is no longer on the disk", saves: false },
+  ])("tells why the original does not show when its file $file", async (row) => {
+    const { original = signed(BROKEN), fileRevision, note, saves } = row;
+    using _environment = connectEnvironment({
+      original: Atom.make<AssetResult>(original),
+      preview: Atom.make<AssetResult>(signed(PREVIEW, fileRevision ? { fileRevision } : {})),
+    });
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [storedAttachmentItem(storedPicture("/orders"))], index: 0 }}
+        onClose={vi.fn()}
+        actions={{ currentThreadId: OPEN_THREAD, canDrawOnCopy: true, addToChat: async () => true }}
+      />,
+      { router: false },
+    );
+    await expect.element(page.getByRole("status")).toHaveTextContent(note);
+    await expect.element(page.getByRole("button", { name: "Draw on image" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Save image" }))
+      .toHaveAttribute("aria-disabled", String(!saves));
+  });
+
+  it("never deletes the file that a reply shows from the disk", async () => {
+    using _environment = connectEnvironment();
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    using remove = vi.spyOn(threadEnvironment.removeAttachments, "run");
+    const shown = storedPicture("chart.png", {
+      key: "shown-image:0011:reply",
+      asset: { _tag: "media-file", threadId: AGENT_THREAD, path: "/tmp/chart.png" },
+    });
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [storedAttachmentItem(shown)], index: 0 }}
+        onClose={vi.fn()}
+      />,
+      { router: false },
+    );
+    await userEvent.click(page.getByRole("button", { name: "Delete" }));
+    expect(toast.mock.calls.map(([{ title }]) => title)).toEqual([
+      "This file is on your disk. CoCode does not delete it.",
+    ]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      session: "a session that can send",
+      canOperate: true,
+      sends: true,
+      names: ["Open thread", "Draw on image", "Save image", "Delete", "Add to chat"],
+    },
+    {
+      session: "a session that looks at a GIF, which can be animated",
+      canOperate: true,
+      sends: true,
+      mimeType: "image/gif",
+      names: ["Open thread", "Save image", "Delete", "Add to chat"],
+    },
+    {
+      session: "a provider subagent thread",
+      canOperate: true,
+      sends: false,
+      names: ["Open thread", "Save image", "Delete"],
+    },
+    {
+      session: "a read-only session",
+      canOperate: false,
+      sends: false,
+      names: ["Open thread", "Save image"],
+    },
+  ])("offers the actions of $session", async ({ canOperate, sends, mimeType, names }) => {
+    using _environment = connectEnvironment({ canOperate });
+    const openThread = vi.fn();
+    const onClose = vi.fn();
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{
+          images: [storedAttachmentItem(storedPicture("/orders", mimeType ? { mimeType } : {}))],
+          index: 0,
+        }}
+        onClose={onClose}
+        actions={{
+          currentThreadId: OPEN_THREAD,
+          canDrawOnCopy: true,
+          openThread,
+          ...(sends ? { addToChat: async () => true } : {}),
+        }}
+      />,
+      { router: false },
+    );
+    expect(buttonNames()).toEqual([...names, "Close image preview"]);
+    await userEvent.click(page.getByRole("button", { name: "Open thread" }));
+    expect(openThread).toHaveBeenCalledExactlyOnceWith(AGENT_THREAD);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("shows the preview until the original loads, and alone when the original is gone", async () => {
+    const small = picture("#22c55e", 40, 30);
+    const large = picture("#22c55e", 200, 150);
+    const original = Atom.make<AssetResult>(AsyncResult.initial<AssetCreateUrlResult, Error>(true));
+    const preview = Atom.make<AssetResult>(
+      signed(small, { imageDimensions: { width: 200, height: 150 } }),
+    );
+    using _environment = connectEnvironment({ original, preview });
+    const registry = AtomRegistry.make();
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <ExpandedImageDialog
+          preview={{ images: [storedAttachmentItem(storedPicture("/orders"))], index: 0 }}
+          onClose={vi.fn()}
+          actions={{
+            currentThreadId: OPEN_THREAD,
+            canDrawOnCopy: true,
+            addToChat: async () => true,
+          }}
+        />
+      </RegistryContext>,
+      { router: false },
+    );
+    const image = page.getByRole("img", { name: "/orders", exact: true });
+    const frame = () => {
+      const element = image.element();
+      return {
+        width: element.clientWidth,
+        src: element.getAttribute("src"),
+        placeholder: getComputedStyle(element).backgroundImage !== "none",
+      };
+    };
+    expect(frame()).toEqual({ width: 200, src: null, placeholder: true });
+
+    await act(() => registry.set(original, signed(large)));
+    await vi.waitFor(() => expect(frame()).toEqual({ width: 200, src: large, placeholder: false }));
+
+    await userEvent.click(page.getByRole("button", { name: "Draw on image" }));
+    await drawStroke();
+    await act(() => registry.set(original, refused));
+    await expect.element(page.getByText("The file is no longer on the disk")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Cancel drawing" }))
+      .not.toBeInTheDocument();
+    await vi.waitFor(() => expect(frame()).toEqual({ width: 40, src: small, placeholder: false }));
+    await expect.element(page.getByRole("button", { name: "Draw on image" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Add to chat" }))
+      .toHaveAttribute("aria-disabled", "true");
+
+    await act(() => registry.set(preview, refused));
+    await expect.element(image).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The file is no longer on the disk");
   });
 });

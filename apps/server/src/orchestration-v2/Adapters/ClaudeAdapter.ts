@@ -3201,6 +3201,7 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__cocode__cocode_project_list",
   "mcp__cocode__cocode_project_read",
   "mcp__cocode__cocode_thread_search",
+  "mcp__cocode__cocode_thread_attachments",
   "mcp__cocode__cocode_preview_list",
   "mcp__cocode__cocode_environment_read",
   "mcp__cocode__cocode_environment_links",

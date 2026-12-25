@@ -5,6 +5,7 @@ import type { AppSymbolName } from "./AppSymbol";
 export interface AppBarAction {
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
+  readonly iosText?: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly loading?: boolean;
@@ -112,6 +113,7 @@ export interface AppBarProps {
   readonly onClose?: () => void;
   /** Defaults to "Close". */
   readonly closeAccessibilityLabel?: string;
+  readonly iosCloseText?: string;
   /** A sheet's confirm button, last in the bar. */
   readonly confirm?: AppBarConfirm;
   /** Android: replaces the sidebar button at the start of the bar. */

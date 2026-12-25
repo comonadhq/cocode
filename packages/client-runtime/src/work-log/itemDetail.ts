@@ -13,6 +13,7 @@ import {
   isJavaScriptReplTool,
   truncatedCommandNotificationPrefix,
 } from "@cocode/shared/toolActivity";
+import { toolImageKey } from "@cocode/shared/threadAttachments";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -696,12 +697,12 @@ export function turnItemOutputImages(
   ) {
     return [];
   }
-  return toolOutputImages(item.output).map((_, index) => ({
-    _tag: "tool-output-image",
-    threadId: item.threadId,
-    itemId: item.id,
-    index,
-  }));
+  const removedKeys = new Set(item.removedAttachments?.map(({ key }) => key));
+  return toolOutputImages(item.output).flatMap((_, index) =>
+    removedKeys.has(toolImageKey(item.id, index))
+      ? []
+      : [{ _tag: "tool-output-image", threadId: item.threadId, itemId: item.id, index }],
+  );
 }
 
 export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {

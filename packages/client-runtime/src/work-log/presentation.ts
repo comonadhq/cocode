@@ -12,6 +12,7 @@ import {
   type ToolActivityIcon,
 } from "@cocode/contracts/providerRuntime";
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import {
   resolveCoCodeMcpSummaryAction,
   resolveCoCodeMcpToolDefinition,
@@ -674,19 +675,39 @@ export function workEntryViewedImageDimensions(
   return item?.type === "dynamic_tool" ? item.viewedImageDimensions : undefined;
 }
 
-function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
-  return (
-    viewedImagePreviewPath(entry.viewedImagePath) ??
-    (toolGroupAction(entry) === "read" ? viewedImagePreviewPath(entry.detail) : undefined) ??
-    null
+const removedAttachmentsOf = (
+  entry: WorkLogPresentationEntry,
+): ReadonlyArray<RemovedThreadAttachment> =>
+  entry.structuredPayload?.type === "dynamic_tool"
+    ? (entry.structuredPayload.removedAttachments ?? [])
+    : [];
+
+export function workEntriesDeletedAttachments(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+): ReadonlyArray<RemovedThreadAttachment> {
+  return entries.flatMap((entry) =>
+    removedAttachmentsOf(entry).filter(
+      ({ kind }) => kind === "page" || (kind === "image" && toolGroupAction(entry) === "read"),
+    ),
   );
 }
 
-/** Distinct images the agent opened across a tool group, in viewing order. */
-export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
-): string[] {
-  return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
+function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
+  const viewed = viewedImagePreviewPath(entry.viewedImagePath);
+  if (viewed !== undefined) return viewed;
+  if (toolGroupAction(entry) !== "read") return null;
+  if (removedAttachmentsOf(entry).some(({ kind }) => kind === "image")) return null;
+  return viewedImagePreviewPath(entry.detail) ?? null;
+}
+
+type StoredImage = Extract<AssetResource, { readonly _tag: "tool-output-image" }>;
+
+/** The copy that a tool row keeps of an image it opened, for when the file is gone. */
+export function workEntryStoredImage(entry: WorkLogPresentationEntry): StoredImage | undefined {
+  const item = entry.structuredPayload;
+  return item?.type === "dynamic_tool" && workEntryViewedImagePath(entry) !== null
+    ? { _tag: "tool-output-image", threadId: item.threadId, itemId: item.id, index: 0 }
+    : undefined;
 }
 
 export interface ViewedImage {
@@ -694,9 +715,10 @@ export interface ViewedImage {
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
   readonly pending: boolean;
   readonly dimensions?: AssetImageDimensions;
+  readonly stored?: StoredImage;
 }
 
-/** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
+/** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImages(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): ViewedImage[] {
@@ -708,10 +730,12 @@ export function workEntriesViewedImages(
     const pending = entry.toolLifecycleStatus === "inProgress";
     const earlier = imagesByPath.get(path);
     const dimensions = workEntryViewedImageDimensions(entry) ?? earlier?.dimensions;
+    const stored = workEntryStoredImage(entry) ?? earlier?.stored;
     imagesByPath.set(path, {
       path,
       pending: (earlier?.pending ?? true) && pending,
       ...(dimensions ? { dimensions } : {}),
+      ...(stored ? { stored } : {}),
     });
   }
   return [...imagesByPath.values()];

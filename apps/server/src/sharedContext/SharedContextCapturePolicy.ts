@@ -231,6 +231,7 @@ const classifyCommittedSource = (event: OrchestrationV2DomainEvent): SourceClass
 export const committedCaptureDecision = (
   event: OrchestrationV2DomainEvent,
 ): CommittedCaptureDecision => {
+  if (event.removesAttachments === true) return { kind: "skip" };
   if (event.type === "run.updated") {
     return {
       kind: "seal-run",

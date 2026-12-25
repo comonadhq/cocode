@@ -191,6 +191,15 @@ export function formatShortTimestamp(
   return getTimestampFormatter(timestampFormat, false, "UTC", locale).format(wallClockAsUtc(date));
 }
 
+export function formatTimestampWithSeconds(
+  isoDate: string,
+  timestampFormat: TimestampFormat,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  return getTimestampFormatter(timestampFormat, true).format(wallClockAsUtc(date));
+}
+
 const dateTimeFormatterCache = new Map<TimestampFormat, Intl.DateTimeFormat>();
 
 export function formatDateTimeTimestamp(isoDate: string, timestampFormat: TimestampFormat): string {
@@ -266,6 +275,20 @@ function formatNumericDate(date: Date, sameYear: boolean, timeZone: string | und
     ...(sameYear ? numericDateOptions : numericDateWithYearOptions),
     timeZone,
   }).format(date);
+}
+
+export function formatDayHeading(
+  isoDate: string,
+  nowMs: number,
+  resolve: MessageResolver = mSource,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const dayDiff =
+    calendarDay(new Date(nowMs), undefined).index - calendarDay(date, undefined).index;
+  if (dayDiff <= 0) return resolve(msg("Today"));
+  if (dayDiff === 1) return resolve(msg("Yesterday"));
+  return getLongDateFormatter(getLocale()).format(wallClockAsUtc(date));
 }
 
 export function formatDayAwareTimestamp(

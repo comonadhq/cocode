@@ -30,11 +30,13 @@ import {
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
+  type RemoveThreadAttachmentsInput,
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
   resolveGuestMessage,
   cancelQueuedRun,
+  removeThreadAttachments,
   confirmSideChatTurn,
   deleteThread,
   editQueuedRun,
@@ -80,6 +82,7 @@ import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentNotRegisteredError, EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
+import { attachmentIdentity, deletedAttachmentsAtom, forksOf } from "./threadAttachments.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
@@ -132,7 +135,10 @@ export function createThreadEnvironmentAtoms<R, E>(
     | R;
   function threadCommand<Input extends { readonly threadId: ThreadId }, A, CE>(
     name: string,
-    execute: (input: Input) => Effect.Effect<A, CE, CommandServices>,
+    execute: (
+      input: Input,
+      registry: AtomRegistry.AtomRegistry,
+    ) => Effect.Effect<A, CE, CommandServices>,
   ): AtomCommand<Target<Input>, A, CE | E | EnvironmentNotRegisteredError>;
   function threadCommand<Input, A, CE>(
     name: string,
@@ -141,7 +147,10 @@ export function createThreadEnvironmentAtoms<R, E>(
   ): AtomCommand<Target<Input>, A, CE | E | EnvironmentNotRegisteredError>;
   function threadCommand<Input, A, CE>(
     name: string,
-    execute: (input: Input) => Effect.Effect<A, CE, CommandServices>,
+    execute: (
+      input: Input,
+      registry: AtomRegistry.AtomRegistry,
+    ) => Effect.Effect<A, CE, CommandServices>,
     threadOf: (input: Input) => ThreadId = (input) => (input as { threadId: ThreadId }).threadId,
   ) {
     return inThreadOrder(
@@ -200,6 +209,20 @@ export function createThreadEnvironmentAtoms<R, E>(
           .pipe(Effect.forkDetach, Effect.asVoid),
       ),
     );
+  });
+
+  const removeAttachmentsAndReloadForks = Effect.fn("ThreadCommands.removeAttachments")(function* (
+    input: RemoveThreadAttachmentsInput,
+    registry: AtomRegistry.AtomRegistry,
+  ) {
+    const { environmentId } = (yield* EnvironmentSupervisor.EnvironmentSupervisor).target;
+    const threads = yield* EnvironmentThreads.EnvironmentThreads;
+    const result = yield* removeThreadAttachments(input);
+    const forks = forksOf(registry.get(snapshotAtom(environmentId))?.threads ?? [], input.threadId);
+    yield* Effect.forEach(forks, (threadId) => threads.reloadSnapshot({ environmentId, threadId }));
+    const removed = input.keys.map((key) => attachmentIdentity({ threadId: input.threadId, key }));
+    registry.update(deletedAttachmentsAtom(environmentId), (deleted) => [...deleted, ...removed]);
+    return result;
   });
 
   const armTitleRegeneration = Effect.fn("ThreadCommands.armTitleRegeneration")(function* (input: {
@@ -319,6 +342,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     resumeThreadQueue: threadCommand("resume-queue", resumeThreadQueue),
     promoteQueuedRun: threadCommand("promote-queued-run", promoteQueuedRun),
     cancelQueuedRun: threadCommand("cancel-queued-run", cancelQueuedRun),
+    removeAttachments: threadCommand("remove-attachments", removeAttachmentsAndReloadForks),
     reorderQueuedRun: threadCommand("reorder-queued-run", reorderQueuedRun),
     retryWorkspacePreparation: threadCommand(
       "retry-workspace-preparation",

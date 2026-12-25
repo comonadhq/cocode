@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./ProjectionStore.ts";
 import { DEFERRED_WORK_ITEM_TYPES, STEP_NODE_ITEM_TYPES } from "./threadHistoryPaging.ts";
@@ -52,6 +53,17 @@ export const shownThreads = (sql: SqlClient.SqlClient) => sql`shown(thread_id) A
     WHERE json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
   )`;
 
+/** A provider's own subagent works in turns without a run. */
+export const worksWithoutRun = (
+  sql: SqlClient.SqlClient,
+  threadId: Statement.Fragment,
+) => sql`EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_nodes AS root
+      INDEXED BY orchestration_v2_projection_nodes_live_idx
+    WHERE root.thread_id = ${threadId} AND root.kind = 'root_turn' AND root.run_id IS NULL
+      AND root.status IN ('pending', 'starting', 'running', 'waiting')
+  )`;
+
 /**
  * Deletes tool calls, their output and reasoning that nobody reads anymore. Messages, answers,
  * failed steps, checkpoints and anything the timeline shows inline stay.
@@ -67,19 +79,13 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
       SELECT thread_id FROM shown WHERE thread_id IS NOT NULL
     )
   )`;
-  // A provider's own subagent works in turns without a run.
   const working = sql`(
     EXISTS (
       SELECT 1 FROM orchestration_v2_projection_runs AS run
       WHERE run.thread_id = thread.thread_id
         AND run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
     )
-    OR EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_nodes AS root
-        INDEXED BY orchestration_v2_projection_nodes_live_idx
-      WHERE root.thread_id = thread.thread_id AND root.kind = 'root_turn' AND root.run_id IS NULL
-        AND root.status IN ('pending', 'starting', 'running', 'waiting')
-    )
+    OR ${worksWithoutRun(sql, sql`thread.thread_id`)}
   )`;
 
   // Deleting a thread frees the recording that a preview_recording_stop result names.
@@ -241,7 +247,8 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
           const payload = encodeItem(expireToolItemOutput(item.value));
           return [
             sql`
-            UPDATE orchestration_v2_projection_turn_items AS item SET payload_json = ${payload}
+            UPDATE orchestration_v2_projection_turn_items AS item
+            SET payload_json = ${payload}, attachment_count = 0
             WHERE item.rowid = ${row.row_id} AND item.thread_id = ${threadId}
               AND item.payload_json = ${row.payload_json} AND ${compactedPast}
               AND EXISTS (

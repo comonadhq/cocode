@@ -1,19 +1,24 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { WS_METHODS } from "@cocode/contracts/rpc";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 // The route loads ChatView lazily; importing it here keeps its first transform out of the timeout.
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { stubGlobal } from "../../test/render";
 
 // A 1x1 PNG: screenshots go through image intake, which decodes them.
 const PNG_BYTES = Uint8Array.from(
@@ -204,5 +209,94 @@ it.each(["screenshot", "recording"] as const)(
     });
     expect(desktop.preview.readArtifact).toHaveBeenLastCalledWith(artifact.id, expect.any(Number));
     await expect.element(page.getByText("Unable to add to chat")).not.toBeInTheDocument();
+  },
+);
+
+it.each(["stays", "leaves"] as const)(
+  "an older server offers no pencil, and a sent picture joins the draft only when the person %s",
+  async (person) => {
+    setup();
+    await page.viewport(1200, 900);
+    const [open, other] = ["picture-open", "picture-other"].map((name) => {
+      const thread = threadWithHistory(`${name}-${person}`, 1);
+      return {
+        ...thread,
+        items: thread.items.map((item) =>
+          item.type === "user_message"
+            ? {
+                ...item,
+                attachments: [
+                  {
+                    type: "image" as const,
+                    id: `${name}-shot`,
+                    name: "shot.png",
+                    mimeType: "image/png",
+                    sizeBytes: PNG_BYTES.length,
+                  },
+                ],
+              }
+            : item,
+        ),
+      };
+    });
+    if (open === undefined || other === undefined) throw new Error("Expected two threads");
+    using _environment = installFakeEnvironment([open, other], { acceptCommands: true });
+    using _assetUrl = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+      Effect.succeed({
+        relativeUrl: "/api/assets/signed/shot.png",
+        expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
+      }),
+    );
+    const session = cdp();
+    const servePicture = ({ requestId }: { requestId: string }) =>
+      void session.send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "content-type", value: "image/png" }],
+        body: btoa(String.fromCharCode(...PNG_BYTES)),
+      });
+    session.on("Fetch.requestPaused", servePicture);
+    await session.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/assets/*" }] });
+    await using _interception = {
+      [Symbol.asyncDispose]: async () => {
+        session.off("Fetch.requestPaused", servePicture);
+        await session.send("Fetch.disable");
+      },
+    };
+    const environmentFetch = globalThis.fetch;
+    const download = Promise.withResolvers<void>();
+    const downloadStarted = Promise.withResolvers<void>();
+    using _fetch = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes("/api/assets/")) return environmentFetch(input, init);
+      downloadStarted.resolve();
+      await download.promise;
+      return new Response(PNG_BYTES, { headers: { "content-type": "image/png" } });
+    });
+    await using app = await openApp(`/${ENVIRONMENT_ID}/${open.id}`);
+
+    await userEvent.click(page.getByRole("button", { name: "Preview shot.png" }));
+    await expect
+      .element(page.getByRole("button", { name: "Draw on image" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Add to chat" }));
+    await downloadStarted.promise;
+    if (person === "leaves") {
+      await app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ENVIRONMENT_ID, threadId: other.id },
+      });
+      await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+    }
+    download.resolve();
+    await expect
+      .element(page.getByText(person === "stays" ? "Added to chat" : "Not added to chat"))
+      .toBeVisible();
+    const imageNames = (threadId: string) =>
+      draftOf(threadId)?.images.map((image) => image.name) ?? [];
+    expect([imageNames(open.id), imageNames(other.id)]).toEqual([
+      person === "stays" ? ["shot.png"] : [],
+      [],
+    ]);
   },
 );

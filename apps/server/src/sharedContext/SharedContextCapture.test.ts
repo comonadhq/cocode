@@ -50,6 +50,7 @@ import * as Result from "effect/Result";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { makeDynamicToolItem, makeMessage } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -68,6 +69,7 @@ import * as SharedContextStore from "./SharedContextStore.ts";
 import * as SharedContextRuntime from "./runtimeLayer.ts";
 import { capture } from "./SharedContextCapture.ts";
 import {
+  committedCaptureDecision,
   readCaptureHeader,
   sealPendingCaptures,
   stampCaptureHeader,
@@ -182,6 +184,50 @@ const initialize = Effect.gen(function* () {
   ]);
   yield* updateControls(2, false);
   return store;
+});
+
+const lostPicture = { removedAttachments: [{ key: "attachment:one", kind: "image" }] };
+
+it.each([
+  { change: "a recovery", marks: { cleanup: true as const }, fields: {}, kind: "terminal" },
+  {
+    change: "an attachment removal",
+    marks: { cleanup: true as const, removesAttachments: true as const },
+    fields: lostPicture,
+    kind: "skip",
+  },
+  {
+    change: "a recovery of a record without its attachment",
+    marks: { cleanup: true as const },
+    fields: lostPicture,
+    kind: "terminal",
+  },
+  {
+    change: "a later edit of a record without its attachment",
+    marks: {},
+    fields: lostPicture,
+    kind: "terminal",
+  },
+])("$change of a stored record gives the capture decision $kind", ({ marks, fields, kind }) => {
+  const now = DateTime.makeUnsafe(0);
+  const base = {
+    id: EventId.make("event:capture-decision"),
+    threadId,
+    occurredAt: now,
+    ...marks,
+  };
+  expect([
+    committedCaptureDecision({
+      ...base,
+      type: "message.updated",
+      payload: makeMessage(threadId, MessageId.make("message:capture-decision"), now, fields),
+    }).kind,
+    committedCaptureDecision({
+      ...base,
+      type: "turn-item.updated",
+      payload: makeDynamicToolItem(threadId, TurnItemId.make("item:capture-decision"), now, fields),
+    }).kind,
+  ]).toEqual([kind, kind]);
 });
 
 it.effect(

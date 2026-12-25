@@ -18,6 +18,24 @@ const harness = vi.hoisted(() => ({
   previews: [] as unknown[],
   mounts: 0,
   presentationFinished: false,
+  native: {
+    opened: "",
+    linked: new Array<readonly [index: number, uri: string | null]>(),
+    act: (_action: { identifier: string; index: number; type: string }): void => {},
+    removeFile: async () => {},
+    dismissFile: async () => {},
+    presentFiles(...args: readonly unknown[]) {
+      harness.native.opened = String(args[4]);
+      return new Promise<void>(() => {});
+    },
+    async updateFile(_identifier: string, index: number, uri: string | null) {
+      harness.native.linked.push([index, uri]);
+    },
+    addListener(_event: string, listener: typeof harness.native.act) {
+      harness.native.act = listener;
+      return { remove: () => {} };
+    },
+  },
 }));
 
 vi.mock("../../state/assets", () => ({
@@ -86,7 +104,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => AsyncResult.success(grant) },
 }));
-vi.mock("expo", () => ({ requireNativeModule: vi.fn() }));
+vi.mock("expo", () => ({ requireNativeModule: () => harness.native }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-haptics", () => ({ notificationAsync: vi.fn() }));
 vi.mock("react-native", () => ({
@@ -121,6 +139,7 @@ vi.mock("react-native-image-viewing", () => ({
   },
 }));
 
+import { FilePreviewModal as IosFilePreviewModal } from "./FilePreviewModal";
 import { FilePreviewModal as AndroidFilePreviewModal } from "./FilePreviewModal.android";
 import type { FilePreviewItem, FilePreviewViewerProps } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
@@ -241,6 +260,48 @@ it.each([
     });
   },
 );
+
+it("resolves only the images that the viewer wants, and again after a failure", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const asked: string[] = [];
+  let isOffline = false;
+  harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
+    asked.push(resource.url);
+    return isOffline ? null : `${resource.url}?${asked.length}`;
+  });
+  const selected = image("https://github.com/b.png");
+  const gallery = [image("https://github.com/a.png"), selected, image("https://github.com/c.png")];
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <IosFilePreviewModal source={{ ...selected, gallery }} onRequestClose={() => {}} />,
+    ),
+  );
+  const want = (index: number) =>
+    act(async () =>
+      harness.native.act({ identifier: harness.native.opened, index, type: "reload" }),
+    );
+  expect(asked.splice(0)).toEqual(["https://github.com/b.png"]);
+  harness.native.linked.length = 0;
+
+  isOffline = true;
+  await want(2);
+  await want(2);
+  expect(harness.native.linked.splice(0)).toEqual([
+    [2, null],
+    [2, null],
+  ]);
+  isOffline = false;
+  await want(2);
+  await want(1);
+  expect(harness.native.linked).toEqual([
+    [2, "https://github.com/c.png?3"],
+    [1, "https://github.com/b.png?4"],
+  ]);
+  expect(asked).not.toContain("https://github.com/a.png");
+
+  await act(async () => root.unmount());
+});
 
 it("closes the preview when the selected image cannot be resolved", async () => {
   harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
