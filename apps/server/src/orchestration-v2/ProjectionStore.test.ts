@@ -5207,7 +5207,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         Effect.provideService(Statement.CurrentTransformer, (statement) => {
           const [query, params] = statement.compile();
           if (
-            query.includes("SELECT item.thread_id, item.turn_item_id, item.payload_json") &&
+            query.includes("SELECT item.thread_id, item.turn_item_id,") &&
             typeof params[0] === "string"
           ) {
             bytePageMaterializedRows += (JSON.parse(params[0]) as ReadonlyArray<unknown>).length;
@@ -5218,6 +5218,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.isAbove(bytePage.items.length, 0);
       assert.isBelow(bytePage.items.length, 70);
       // Ordinary history pages bound payload_json decoding before hitting the byte cap.
+      assert.isAtLeast(bytePageMaterializedRows, bytePage.items.length);
       assert.isAtMost(bytePageMaterializedRows, bytePage.items.length + 2);
       assert.isAtMost(
         Buffer.byteLength(JSON.stringify(bytePage.items), "utf8"),
