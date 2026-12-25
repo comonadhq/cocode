@@ -441,7 +441,11 @@ it.effect("generates every place an attachment can hide", () =>
   Effect.gen(function* () {
     const seen = new Set<string>();
     for (const [name, records] of sources) {
-      for (const record of yield* Arbitrary.sampleEffect(records, { count: 500, size: 12 })) {
+      for (const record of yield* Arbitrary.sampleEffect(records, {
+        count: 500,
+        size: 12,
+        seed: 1,
+      })) {
         for (const { key, kind } of attachmentsOf(record))
           seen.add(`${name}: ${key.split(":")[0]} ${kind}`);
       }
