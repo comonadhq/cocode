@@ -18,7 +18,7 @@ import {
 import {
   countUpdatedProviders,
   type ProviderUpdateRunOutcome,
-} from "../ProviderUpdateLaunchNotification.logic";
+} from "@cocode/client-runtime/provider-update-all";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 
 export interface UpdateEverythingMachine {

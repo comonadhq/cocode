@@ -58,7 +58,7 @@ import {
 } from "../../threadAccess.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { deliverLaunchNotice } from "./launchNotice.ts";
-import { ProjectToolkit } from "./tools.ts";
+import { type ProjectListRow, ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
@@ -222,6 +222,27 @@ const withSavedProjectSettings = Effect.gen(function* () {
 const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
   Effect.orElseSucceed(() => (project: ProjectRecord) => project),
 );
+
+/** Clients outside a thread keep the full row: the CLI and linked environments can run an older version. */
+const agentProjectRow = ({
+  id,
+  title,
+  workspaceRoot,
+  repositoryIdentity,
+  trackedFolders,
+  pinnedAt,
+  archivedAt,
+}: ProjectListRow): ProjectListRow => ({
+  id,
+  title,
+  workspaceRoot,
+  ...(repositoryIdentity == null
+    ? {}
+    : { repositoryIdentity: { canonicalKey: repositoryIdentity.canonicalKey } }),
+  ...(trackedFolders === undefined || trackedFolders.length === 0 ? {} : { trackedFolders }),
+  ...(pinnedAt == null ? {} : { pinnedAt }),
+  ...(archivedAt == null ? {} : { archivedAt }),
+});
 
 const startLaunchNotice = (launch: Parameters<typeof deliverLaunchNotice>[0]) =>
   deliverLaunchNotice(launch).pipe(
@@ -405,6 +426,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           } else {
             workspaceStrategy = input.workspaceStrategy;
           }
+          let requestedStrategy = workspaceStrategy;
+          const inheritsWorktreeBase =
+            requestedStrategy?.type === "worktree" &&
+            requestedStrategy.startFromOrigin === undefined;
+          const projectSettings =
+            !replaying &&
+            project !== undefined &&
+            (caller === undefined ||
+              inheritsWorktreeBase ||
+              (linkOrigin !== undefined && input.delegatedFrom !== undefined))
+              ? yield* ServerSettings.ServerSettingsService.pipe(
+                  Effect.flatMap((settings) => settings.getSettings),
+                  Effect.mapError(unavailable),
+                  Effect.map(
+                    (settings) => resolveProjectSettings(settings, projectId, project).settings,
+                  ),
+                )
+              : undefined;
           let validatedModelSelection = input.modelSelection;
           if (!replaying && input.modelSelection !== undefined) {
             const requestedSelection = input.modelSelection;
@@ -440,6 +479,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               if (optionCatalogModel === undefined) {
                 yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
               }
+              const savedOptions =
+                requestedSelection.options === undefined &&
+                linkOrigin !== undefined &&
+                input.delegatedFrom !== undefined &&
+                projectSettings !== undefined
+                  ? OrchestrationMcp.savedModelOptions(projectSettings, provider, model)
+                  : undefined;
+              if (savedOptions !== undefined)
+                return { ...requestedSelection, options: savedOptions };
               const options = yield* OrchestrationMcp.validateModelOptions(
                 provider,
                 model,
@@ -455,7 +503,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               ? checked
               : checked.pipe(
                   Effect.catchIf(
-                    (error) => error.code === "model_unavailable",
+                    (error) =>
+                      error.code === "model_unavailable" || error.code === "invalid_request",
                     () =>
                       Project.ProjectService.pipe(
                         Effect.flatMap((projects) => projects.workspaceScanDirectory(cwd)),
@@ -467,20 +516,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                   ),
                 );
           }
-          let requestedStrategy = workspaceStrategy;
-          const inheritsWorktreeBase =
-            requestedStrategy?.type === "worktree" &&
-            requestedStrategy.startFromOrigin === undefined;
-          const projectSettings =
-            !replaying && project !== undefined && (caller === undefined || inheritsWorktreeBase)
-              ? yield* ServerSettings.ServerSettingsService.pipe(
-                  Effect.flatMap((settings) => settings.getSettings),
-                  Effect.mapError(unavailable),
-                  Effect.map(
-                    (settings) => resolveProjectSettings(settings, projectId, project).settings,
-                  ),
-                )
-              : undefined;
           // An outside caller that names no workspace follows the new-threads-in-a-worktree
           // default, as the composer does.
           if (
@@ -813,15 +848,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // A moved thread carries the link that moved it, like a launch.
     "stamped",
   ),
-  cocode_project_list: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      const projects = yield* access;
-      // Identities are resolved: linked environments find this side's project by repository.
-      const page = yield* projects
-        .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
-        .pipe(Effect.mapError(unavailable));
-      return { ...page, projects: page.projects.map(yield* withSavedProjectSettings) };
-    }),
+  cocode_project_list: McpToolAccess.afterForwarding(
+    McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const projects = yield* access;
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        // Identities are resolved: linked environments find this side's project by repository.
+        const page = yield* projects
+          .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
+          .pipe(Effect.mapError(unavailable));
+        if (scope.thread !== undefined)
+          return { ...page, projects: page.projects.map(agentProjectRow) };
+        return { ...page, projects: page.projects.map(yield* withSavedProjectSettings) };
+      }),
+    ),
+    (_input, _environmentId, listed) =>
+      Effect.map(McpInvocationContext.McpInvocationContext, (scope) =>
+        scope.thread === undefined
+          ? listed
+          : { ...listed, projects: listed.projects.map(agentProjectRow) },
+      ),
   ),
   cocode_project_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {

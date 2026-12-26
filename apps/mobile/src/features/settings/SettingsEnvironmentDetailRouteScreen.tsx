@@ -4,6 +4,7 @@ import { isProviderCheckPending } from "@cocode/client-runtime/state/provider-in
 import {
   serverUpdateFailureText,
   writeAgentMcpServerOff,
+  splitMoreInfoLink,
 } from "@cocode/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -141,6 +142,14 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     managedPolicy && isManagedSettingPath(managedPolicy, "disabledAgentMcpServers")
       ? gt`Managed by ${{ organization: managedPolicy.organization }}.`
       : undefined;
+  const parsedError = error ? splitMoreInfoLink(error) : null;
+  const updateFailure =
+    updateState.status === "failed"
+      ? splitMoreInfoLink(serverUpdateFailureText(updateState, messages))
+      : null;
+
+  const errorUrl = parsedError?.moreInfoUrl;
+  const updateUrl = updateFailure?.moreInfoUrl;
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -316,8 +325,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               <ListRow
                 icon="person.2"
                 label={gt`Sharing & access`}
-                description={gt`Pairing links and the clients that can connect.`}
-                onPress={() => navigation.navigate("SettingsAccess", { environmentId })}
+                description={gt`Clients and pairing links`}
+                onPress={() => navigation.navigate("SettingsAccess", { scope: environmentId })}
               />
             </SettingsSection>
             <SharedContextEnvironmentSection
@@ -349,9 +358,21 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                   : gt`This connection does not have permission to manage the environment.`}
               </Text>
             ) : null}
-            {error ? (
+            {parsedError ? (
               <Text selectable className="px-2 text-sm text-danger-foreground">
-                {error}
+                {parsedError.text}
+                {errorUrl ? (
+                  <>
+                    {" "}
+                    <Text
+                      accessibilityRole="link"
+                      className="underline"
+                      onPress={() => void tryOpenExternalUrl(errorUrl)}
+                    >
+                      {gt`More info`}
+                    </Text>
+                  </>
+                ) : null}
               </Text>
             ) : null}
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
@@ -392,9 +413,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           ? gt`Restarting and reconnecting…`
                           : gt`Downloading update…`}
                       </Text>
-                    ) : updateState.status === "failed" ? (
+                    ) : updateFailure ? (
                       <Text selectable className="text-sm text-danger-foreground">
-                        {serverUpdateFailureText(updateState, messages)}
+                        {updateFailure.text}
                       </Text>
                     ) : null}
                     {checkedRelease && !updatesDenial ? (
@@ -414,6 +435,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       </Text>
                     ) : null}
                   </View>
+                  {updateUrl ? (
+                    <SettingsActionRow
+                      icon="safari"
+                      label={gt`More info`}
+                      onPress={() => void tryOpenExternalUrl(updateUrl)}
+                    />
+                  ) : null}
                   {supportUrl ? (
                     <SettingsActionRow
                       icon="questionmark.bubble"

@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
 import type { DeleteProjectInput, UpdateProjectInput } from "@cocode/client-runtime/state/projects";
 import {
@@ -425,6 +426,24 @@ describe("project settings permissions", () => {
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
     expect(state.clearDraft).toHaveBeenCalledOnce();
     expect(screen.router.state.location.href).toBe(initialHref);
+  });
+
+  it("does not navigate when removal finishes after leaving for another project", async () => {
+    setup();
+    state.projects = [requirePresent(state.projects[0])];
+    const deletion = deferred<AsyncResult.Success<void>>();
+    state.delete.mockReturnValueOnce(deletion.promise);
+    await using screen = await mountPanel();
+
+    await userEvent.click(page.getByRole("button", { name: "Remove project" }));
+    await vi.waitFor(() => expect(state.delete).toHaveBeenCalledOnce());
+    await screen.router.navigate({ to: "/settings/projects", search: { project: "another" } });
+    await act(async () => deletion.resolve(AsyncResult.success(undefined)));
+
+    await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(screen.router.state.location.search).toEqual({ project: "another" }),
+    );
   });
 
   it("moves a draft on the removed checkout to a remaining checkout of the group", async () => {

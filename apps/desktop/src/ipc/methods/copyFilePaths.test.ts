@@ -7,7 +7,7 @@ import { expect, it } from "vite-plus/test";
 
 import { copiedFileName, hostFileOutsideState } from "./copyFilePaths.ts";
 
-it("turns any remote name into one safe path segment", () => {
+it("[control:sync018-remote-copy] turns any remote name into one safe path segment", () => {
   const names = (platform: NodeJS.Platform, ...values: string[]) =>
     values.map((name) => copiedFileName(name, platform));
   expect(names("linux", "..", "", "../../a.sh", "a\\b:c.txt", `${"é".repeat(200)}.apk`)).toEqual([

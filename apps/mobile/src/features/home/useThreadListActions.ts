@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@cocode/client-runtime/errors";
 import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
+import { atomCommandFailureMessage } from "@cocode/client-runtime/state/runtime";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import { getThreadListOrderedSection } from "@cocode/client-runtime/state/thread-list";
@@ -1044,7 +1045,7 @@ export function useThreadListActions(): {
             input: { threadId: thread.id, ...(orderKey === undefined ? {} : { orderKey }) },
           });
           if (result._tag === "Failure") {
-            Dialog.alert(m(msg("Could not pin thread")), String(Cause.squash(result.cause)));
+            Dialog.alert(m(msg("Could not pin thread")), atomCommandFailureMessage(result, m));
             return false;
           }
         } else {

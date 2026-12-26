@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-sync-018-contract.md"],
+  "tests": [
+    ".astack/integration-migrations.test.ts",
+    ".astack/integration-selection.test.ts",
+    "apps/desktop/src/ipc/methods/copyFilePaths.test.ts",
+    "apps/desktop/src/window/DesktopWindow.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts",
+    "apps/server/src/wrapped/modelNames.test.ts",
+    "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx",
+    "packages/client-runtime/src/accessMatrix.test.ts",
+    "packages/client-runtime/src/secretRequest.test.ts",
+    "packages/provider-copilot/src/server/adapter.test.ts",
+    "packages/secret-provider-onepassword/src/server/driver.test.ts",
+    "packages/shared/src/terminalOutput.test.ts",
+    "packages/shared/src/wrappedReport.test.ts",
+    "scripts/lib/server-compile-cache.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "V18-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-shipped",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int-selection-branding",
+        "int7-selection-excluded"
+      ]
+    },
+    {
+      "criterion": "V18-MIGRATIONS",
+      "controls": [
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids",
+        "v17-sync-migration-ids",
+        "r9-sync-migration-ids",
+        "sync018-migrations"
+      ]
+    },
+    {
+      "criterion": "V18-COPY",
+      "controls": ["sync018-remote-copy"]
+    },
+    {
+      "criterion": "V18-TRAY",
+      "controls": ["sync018-mac-tray"]
+    },
+    {
+      "criterion": "V18-SECRETS",
+      "controls": [
+        "sync-fix-53631-punctuation",
+        "sync-fix-53631-normalization",
+        "sync-fix-53631",
+        "sync018-secret"
+      ]
+    },
+    {
+      "criterion": "V18-VAULT",
+      "controls": ["sync018-vault"]
+    },
+    {
+      "criterion": "V18-PROXY",
+      "controls": [
+        "int-caller-tool-discovery",
+        "delegate-object",
+        "sync-fix-53062-ask",
+        "int-gemini-schema-selection",
+        "int-mcp-origin",
+        "sync018-proxy-output",
+        "sco-s3-mcp-exposure-auth",
+        "b02-issue-draft-mcp-http"
+      ]
+    },
+    {
+      "criterion": "V18-COPILOT",
+      "controls": ["sync018-copilot"]
+    },
+    {
+      "criterion": "V18-CLAUDE",
+      "controls": [
+        "sync-fix-31540-claude",
+        "int-claude-current-title",
+        "policy-ceiling-claude-mode",
+        "sync-fix-50903-copy",
+        "sync-fix-50823",
+        "sco-s3-claude-native-capture",
+        "sync-fix-51141-mcp-claude",
+        "nightly-native-content",
+        "sync-fix-53529",
+        "sync-usage-51299",
+        "sync-resume-prompt-51746",
+        "sync-wait-claude",
+        "int-claude-monitor-wake",
+        "sync-fix-50903",
+        "sync-fix-50227",
+        "sync-fix-50390",
+        "sync018-claude-release",
+        "sync-fix-52609"
+      ]
+    },
+    {
+      "criterion": "V18-WRAPPED",
+      "controls": ["sync018-wrapped", "sync018-wrapped-providers"]
+    },
+    {
+      "criterion": "V18-PRIVACY",
+      "controls": ["sync018-private-model"]
+    },
+    {
+      "criterion": "V18-REDRAW",
+      "controls": [
+        "sync-tear-terminal",
+        "sync-fix-53425",
+        "int-terminal-unicode-cell",
+        "sync-fix-52494",
+        "sync-fix-51914"
+      ]
+    },
+    {
+      "criterion": "V18-ACCESS",
+      "controls": ["s2-web-connect-devices", "v18-access-policy", "policy-web-connect-approval"]
+    },
+    {
+      "criterion": "V18-CACHE",
+      "controls": ["release-server-cache"]
+    }
+  ]
+}

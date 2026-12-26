@@ -44,7 +44,8 @@ The host's CoCode Connect address failed DNS, TLS, connection, or timed out.
 
 1. Confirm the host is online and run `cocode connect status`.
 2. If only the host fails, check DNS/VPN/proxy (stale DNS caches clear in ~30 minutes).
-3. If the address no longer points to this host, re-link it: toggle **CoCode Connect** off and on in **Settings → Sharing & access**, or run `cocode connect link` and restart the server.
+3. If the address is missing from public DNS, wait: the host asks CoCode Connect to publish it again after 5 minutes, and it can take 30 more to appear everywhere.
+4. If the address no longer points to this host, re-link it: toggle **CoCode Connect** off and on in **Settings → Sharing & access**, or run `cocode connect link` and restart the server.
 
 ## This device can't reach CoCode Connect
 

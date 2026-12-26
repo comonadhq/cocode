@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- reads one binary test fixture.
 import * as NodeFS from "node:fs";
 import JSZip from "jszip";
@@ -47,7 +48,6 @@ describe("file comment annotations", () => {
               startLine: 1,
               endLine: 3,
               text: "First",
-              restored: true,
             },
             {
               id: "single",
@@ -55,7 +55,6 @@ describe("file comment annotations", () => {
               startLine: 3,
               endLine: 3,
               text: "Second",
-              restored: true,
             },
           ],
         },
@@ -337,6 +336,31 @@ describe("document preview contents", () => {
     );
   });
 
+  it("shows ruby text saved as an RTF EQ field with an empty result", () => {
+    const eq = (code: string, result = "{}") =>
+      String.raw`{\field{\*\fldinst { EQ ${code}}}{\fldrslt ${result}}}`;
+    const ruby = String.raw`\\* jc2 \\* "Font:Arial" \\* hps12 \\o\\ad(\\s\\up 10(\u12363\'3f\u12435\'3f),\u28450\'3f)`;
+    const result = openRtf(
+      bytes(
+        String.raw`{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}{\f1\fcharset128 MS Mincho;}}A${eq(ruby)}B ` +
+          // Centred ruby has no \a switch, and other runs can split the field code.
+          String.raw`{\b ${eq(String.raw`\\* jc0 \\o(\\s\\up 11(}{\f1\fs12 \'82\'a9}{),}{\f1\b R&D}{)`)}} ` +
+          // A result is not doubled, and hidden ruby and other equations stay out.
+          String.raw`${eq(ruby, "shown")}{\v ${eq(ruby)}}${eq(String.raw`\\f(1,2)`)} ` +
+          // A code with a break in it is left out and the text around it stays.
+          String.raw`${eq(ruby.replace("),", String.raw`),\par `))}end` +
+          // Many formatting words stay quick to read.
+          eq(String.raw`\cs1\langfe1\insrsid1 `.repeat(60) + ruby, "shown") +
+          "}",
+      ),
+    );
+    if (result.type !== "document") throw new Error("Expected document");
+    expect(result.pages[0]!.html).toBe(
+      "<p data-rtf-whitespace>A<ruby>漢<rt>かん</rt></ruby>B " +
+        "<strong><ruby>R&amp;D<rt>か</rt></ruby></strong> shown endshown</p>",
+    );
+  });
+
   it("shows the text of LibreOffice placeholder fields saved as MACROBUTTON", () => {
     const result = openRtf(
       bytes(
@@ -539,14 +563,6 @@ describe("document preview contents", () => {
                   data: { "text/plain": "\u001b]0;Analysis\u0007Finished\u001b]2;x\u001b\\" },
                 },
                 { output_type: "stream", name: "stdout", text: "\u001b]0;Run\u0007Streamed" },
-                {
-                  output_type: "display_data",
-                  data: { "text/plain": "\u009d0;C1\u009cEight-bit" },
-                },
-                {
-                  output_type: "display_data",
-                  data: { "text/plain": "\u001b]0;Analysis\u009cKept\u0007Done" },
-                },
               ],
             },
           ],
@@ -588,8 +604,6 @@ describe("document preview contents", () => {
             { kind: "text", text: "Next" },
             { kind: "text", text: "Finished" },
             { kind: "text", text: "Streamed" },
-            { kind: "text", text: "Eight-bit" },
-            { kind: "text", text: "Kept\u0007Done" },
           ],
         },
       ],
@@ -1168,7 +1182,7 @@ describe("document preview contents", () => {
     );
     const result = await openDocument(archive, "odt");
     if (result.type !== "document") throw new Error("Expected document");
-    expect(result.pages[0]!.html).toBe(
+    expect(requirePresent(result.pages[0]).html).toBe(
       '<ul><li data-odf-bullet="☐"><p>Open</p><ul><li data-odf-bullet="☒"><p>Dropped</p></li></ul></li>' +
         '<li data-odf-bullet="☑"><p>Ticked</p></li><li><p>Bullet</p></li></ul>',
     );
@@ -2298,7 +2312,7 @@ describe("document preview contents", () => {
       )
       .file(
         "Book/book.opf",
-        '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="two&amp;&#x26;&#38;.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+        '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id=" b " href="two&amp;&#x26;&#38;.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref=" b "/><itemref idref=" a "/></spine></package>',
       )
       .file(
         "Book/one.xhtml",

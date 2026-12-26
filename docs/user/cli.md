@@ -29,11 +29,11 @@ Older hosts can start scheduled tasks without the gate check.
 
 ## Threads, projects, and workflows
 
-| Command           | Description                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cocode thread`   | Manage threads on the host (`start`, `send`, `show`, `configure`, `list`, `questions`, `answer`). See [Host scripts](./outside-agents.md#host-scripts-cocode-thread).  |
-| `cocode project`  | Manage projects on the host (e.g. `cocode project add <path> --track <folder>`).                                                                                       |
-| `cocode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md). |
+| Command           | Description                                                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cocode thread`   | Manage threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`, `questions`, `answer`). See [Host scripts](./outside-agents.md#host-scripts-cocode-thread). |
+| `cocode project`  | Manage projects on the host (e.g. `cocode project add <path> --track <folder>`).                                                                                                            |
+| `cocode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                      |
 
 ## Environments, auth, themes, and policy
 

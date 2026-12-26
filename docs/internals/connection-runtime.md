@@ -170,6 +170,7 @@ canceled loading state.
 A replay cursor is a sequence number plus the `eventLogId` it came with. A database restored from a
 backup hands out the same numbers again, so a number alone can name a history the server no longer has.
 Keep, save and send the two together. The server answers a pair it does not hold with a snapshot.
+Check the stored cursor again at write time. Another tab may have saved a newer snapshot or changed the event log in the meantime.
 
 The [RPC boundary](../../packages/client-runtime/src/rpc/client.ts) resolves
 requests against the current session at execution time. Durable subscriptions

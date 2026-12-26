@@ -135,8 +135,11 @@ test(
         return null;
       }, active);
     const saveReplies = () => browser.evaluate(() => window.configHold?.saveReplies.size ?? 0);
-    const rename = async (slug: string, name: string) => {
-      await screen.getByRole("button", `Edit ${slug}`, { exact: true }).tap();
+    const actions = (name: string) =>
+      screen.getByRole("button", `More actions for ${name}`, { exact: true });
+    const rename = async (slug: string, original: string, name: string) => {
+      await actions(original).tap();
+      await screen.getByRole("menuitem", "Edit name and options", { exact: true }).tap();
       await screen.getByPlaceholder(slug, { exact: true }).fill(name);
       await screen.getByRole("button", "Save", { exact: true }).tap();
     };
@@ -145,13 +148,13 @@ test(
     try {
       await runPromise(settings.seed);
       await cocode.open("/settings/providers?instanceId=codex");
-      await expect(screen.getByRole("button", "Edit model-a", { exact: true })).toBeVisible();
+      await expect(actions("Original A")).toBeVisible();
 
       const before = await saveReplies();
       await hold(true);
-      await rename("model-a", "Entered A");
+      await rename("model-a", "Original A", "Entered A");
       await expect.poll(saveReplies).toBe(before + 1);
-      await rename("model-b", "Entered B");
+      await rename("model-b", "Original B", "Entered B");
       await expect.poll(saveReplies).toBe(before + 2);
       await hold(false);
 

@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
 import type { AuthConnectDevice, AuthPairingLink } from "@cocode/contracts/auth";
 import { EnvironmentId } from "@cocode/contracts/baseSchemas";
@@ -486,5 +487,26 @@ describe("connectDeviceSettings", () => {
         revoke: { kind: "available" },
       },
     ]);
+  });
+
+  it("opens a request again on demand, and never beside the prompt on screen", () => {
+    const shown: string[] = [];
+    const answers: Array<(outcome: "done" | "retry" | "later") => void> = [];
+    const queue = createApprovalPromptQueue<{ pairingLinkId: string }>((prompt, answer) => {
+      shown.push(prompt.pairingLinkId);
+      answers.push(answer);
+    });
+    queue.offer([{ pairingLinkId: "a" }, { pairingLinkId: "b" }, { pairingLinkId: "c" }]);
+    queue.open({ pairingLinkId: "a" });
+    queue.open({ pairingLinkId: "c" });
+    expect(shown).toEqual(["a"]);
+
+    requirePresent(answers.at(-1))("later");
+    expect(shown).toEqual(["a"]);
+    queue.open({ pairingLinkId: "a" });
+    requirePresent(answers.at(-1))("done");
+    requirePresent(answers.at(-1))("done");
+    requirePresent(answers.at(-1))("done");
+    expect(shown).toEqual(["a", "a", "c", "b"]);
   });
 });

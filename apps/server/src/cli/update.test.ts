@@ -185,37 +185,44 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect("[control:sync-fix-51339] repoints a link and a generated script", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
-      const oldExe = path.join(root, "runtime/versions/1.0.0/cocode");
-      const newExe = path.join(root, "runtime/versions/2.0.0/cocode");
-      const launcher = path.join(root, "bin/cocode");
-      for (const file of [oldExe, newExe]) {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "");
-      }
-      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
-      yield* fs.symlink(oldExe, launcher);
-      const script = path.join(root, "bin/cocode-script");
-      yield* fs.writeFileString(script, posixLauncherScript(oldExe), { mode: 0o755 });
-      yield* fs.writeFileString(path.join(root, "runtime/launchers"), `${script}\n`);
+  it.effect.each([false, true])(
+    "[control:sync-fix-51339] repoints a link and a generated script through an alias: %s",
+    (throughAlias) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" }),
+        );
+        const oldExe = path.join(root, "runtime/versions/1.0.0/cocode");
+        const newExe = path.join(root, "runtime/versions/2.0.0/cocode");
+        const launcher = path.join(root, "bin/cocode");
+        for (const file of [oldExe, newExe]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "");
+        }
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        yield* fs.symlink(oldExe, launcher);
+        const command = throughAlias ? path.join(root, "cocode") : launcher;
+        if (throughAlias) yield* fs.symlink("bin/cocode", command);
+        const script = path.join(root, "bin/cocode-script");
+        yield* fs.writeFileString(script, posixLauncherScript(oldExe), { mode: 0o755 });
+        yield* fs.writeFileString(path.join(root, "runtime/launchers"), `${script}\n`);
 
-      const repointed = yield* repointLauncher({
-        launchedAs: launcher,
-        baseDir: root,
-        targetEntryPath: newExe,
-      }).pipe(Effect.provideService(HostProcess.Environment, { PATH: "" }));
+        const repointed = yield* repointLauncher({
+          launchedAs: command,
+          baseDir: root,
+          targetEntryPath: newExe,
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: "" }));
 
-      assert.deepStrictEqual(Option.getOrUndefined(repointed), launcher);
-      for (const file of [launcher, script]) {
-        assert.equal(yield* fs.readFileString(file), posixLauncherScript(newExe));
-      }
-      // Replaced, not written through.
-      assert.equal(yield* fs.readFileString(oldExe), "");
-    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
+        assert.deepStrictEqual(Option.getOrUndefined(repointed), launcher);
+        if (throughAlias) assert.equal(yield* fs.readLink(command), "bin/cocode");
+        for (const file of [launcher, script]) {
+          assert.equal(yield* fs.readFileString(file), posixLauncherScript(newExe));
+        }
+        // Replaced, not written through.
+        assert.equal(yield* fs.readFileString(oldExe), "");
+      }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect(
@@ -224,7 +231,9 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" }),
+        );
         const home = path.join(root, "home");
         const alias = path.join(root, "home-link");
         const secondAlias = path.join(root, "second-home-link");
@@ -496,7 +505,9 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
   const launcherFixture = Effect.fnUntraced(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
+    const root = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" }),
+    );
     const oldExe = path.join(root, "runtime/versions/1.0.0/cocode");
     const newExe = path.join(root, "runtime/versions/2.0.0/cocode");
     const launcher = path.join(root, "cocode");

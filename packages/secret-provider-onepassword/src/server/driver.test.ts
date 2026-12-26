@@ -103,7 +103,7 @@ describe("1Password driver", () => {
     }).pipe(Effect.provide(op.layer));
   });
 
-  it.effect("reads every reference in a single call", () => {
+  it.effect("[control:sync018-vault] reads every reference in a single call", () => {
     const op = fakeOp(
       injectFrom({
         "op://Private/OpenAI/credential": "sk-a",

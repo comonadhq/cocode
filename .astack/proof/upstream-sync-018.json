@@ -1,0 +1,6070 @@
+{
+  "version": 1,
+  "change": "upstream-sync-018",
+  "base": "eb37580e3ffa53b48236c41540a423c84be963c7",
+  "scope": [
+    {
+      "path": ".astack/integration-migrations.test.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": ".astack/models/UpstreamSync018.cfg",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": ".astack/models/UpstreamSync018.tla",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": ".astack/proof/thread-attachments.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": ".astack/proof/upstream-sync-018.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": ".astack/upstream-sync-018-contract.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": ".astack/upstream-sync-018-controls.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/scripts/main-process-bundle.test.mjs",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopEarlyElectronStartup.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopEarlyElectronStartup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopLifecycle.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopPreReadyPlatform.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopWaylandOutputWorker.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/stdioErrors.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/stdioErrors.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopHomeOwner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopLocalEnvironmentAuth.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronClipboard.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronUpdater.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronWindow.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronWindow.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/electron/appImageRelaunch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/en.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/ipc/channels.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/clientSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/copyFile.ts",
+      "obligation": "V18-COPY"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/copyFilePaths.test.ts",
+      "obligation": "V18-COPY"
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/window.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/main.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/permissions/MacPermissionHelper.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/permissions/macPermissionHelper.html",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preload.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/settings/DesktopClientSettings.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/settings/DesktopClientSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/updates/DesktopUpdates.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/updates/DesktopUpdates.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/ContextMenuImage.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/ContextMenuImage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopApplicationMenu.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopTray.ts",
+      "obligation": "V18-TRAY"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopWindow.test.ts",
+      "obligation": "V18-TRAY"
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopWindow.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/LinuxTrayHost.ts",
+      "obligation": "V18-TRAY"
+    },
+    {
+      "path": "apps/desktop/src/wsl/DesktopWslEnvironment.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/wsl/DesktopWslEnvironment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/desktop/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/assets/context-chip-icons/provider-githubCopilot.png",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "apps/mobile/assets/link-icons/bitbucket-data-center.png",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/assets/link-icons/tanstack-source.png",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-composer-editor/ios/CoCodeComposerEditorView.swift",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-composer-editor/tests/ios/main.swift",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeControlsModule.swift",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/scripts/sync-context-chip-icons.mjs",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/App.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/AssistantCitationSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ComposerEditor.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/EnvironmentMachineSymbol.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/PdfPreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.types.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.types.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ListActionRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ListInputRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ListRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ListRowLayout.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Menu.types.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ScopedSwitchRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SecretRevealButton.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Sheet.android.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Sheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Sheet.types.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SheetFormScrollView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/ThemedSwitch.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/Toast.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/useBarInset.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/connection/environment-cache-store.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/app-store/StoreUpdateToast.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/app-store/reviewPrompt.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/app-store/storeUpdate.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/archive/ArchivedThreadsScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/connectDeviceApproval.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/devices/DevicePreviewRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/AttachmentDocumentBody.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/FileMarkdownPreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/FileTreeBrowser.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/ZipArchiveView.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/files/ZipArchiveView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HostPressurePill.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/homeThreadList.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/keyboardControllerState.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/useSoftKeyboardShowing.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceThreadSidebar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/projects/AddProjectScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestDiscussionScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestListFilters.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestsScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestActivityFilter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestPermissions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestReviewDraft.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/read-aloud/playback.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/read-aloud/playback.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/AddProviderSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ArgumentsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ClaudeAccounts.tsx",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/CustomModelSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/FormEnvironments.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/McpServerSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/OutdatedServerUpdateSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderAccount.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderFields.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderModelList.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderModelsRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderProgram.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderSecretSheets.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProviderUsageAccess.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ProvidersAdvancedSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ReadAloudSection.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ReadAloudSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsOpenSourceLicensesRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderEnvironmentsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderModelsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProviderSessionsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsTextGeneratorModelsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsTextGeneratorRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsThreadRowsRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsToolsServerRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsUsageSourceRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/TextGeneratorsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/UpdateAllProviders.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/UsageSourcesSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/AccessRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/AccessSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/PairingLinkDetails.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/PermissionTable.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/SessionPermissions.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/SettingsAccessClientRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/SettingsAccessRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/SettingsPairingLinkRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/access/accessClients.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/DatabaseStorageNotice.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/EnvironmentMatrix.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/ProblemRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/ProviderStatusDot.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/ScopedSettingChoice.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/ScopedSettingSwitch.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/SettingsEnvironmentFilterHeader.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/SettingsScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/providers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-environment-filter.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/textGenerators.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/usageSources.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/useProviderInstanceEditor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/useProviderModels.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/sharing/IncomingShareProvider.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/DraftThreadHeader.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/HtmlRenderWebView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/LinkRequestCard.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/NewTaskDraftRouteScreen.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/NewTaskDraftRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/QuestionAttachments.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/SecretRequestCard.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadHeader.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsRows.shared.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/git/GitBranchesSheet.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/incomingShareImport.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/incomingShareImport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/new-task-flow-provider.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-command-output.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-items.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-route-state.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-work-log.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadMessageJump.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.select.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-environment-projects-loading.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useSecurePastedKeys.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useStartSideChat.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/work-log-layout.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/UsageAccessCard.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/UsageLimitsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/UsageRouteScreen.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/providerColors.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/usageBreakdown.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/usage/usageProviders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/voice-input/rawAudio.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/wrapped/WrappedHorizonVisuals.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/mobile/src/features/wrapped/WrappedRouteScreen.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/mobile/src/features/wrapped/wrappedWebBundle.generated.json",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/attachmentDownload.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerFiles.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/contextChipIcons.generated.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/layout.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownDocument.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownInlineFileLinks.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownLinkIcons.generated.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownMedia.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/modelOptions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/pdfPreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/lib/projectThreadStartTurn.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/native/workspace-stack-projection.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/native/workspace-stack-projection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-preferences.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/reactCompilerCoverage.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/reactCompilerCoverage.worker.mts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/composerDraftOperations.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/environmentSymbol.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/mediaActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/question-attachment-preparation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/queued-run-edit.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/queued-run-edit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-composer-error.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-outbox-model.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-task-permissions.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/threadOutboxDelivery.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/threadOutboxDelivery.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-attachment-actions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-model-option-memory.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-selected-thread-git-actions.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-selected-thread-git-actions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-composer-state.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/wrapped-notice.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/mobile/src/state/wrapped.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/mobile/src/widgets/AgentActivity.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/widgets/AgentActivityWidget.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/replays/Claude.replay.test.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/replays/Codex.replay.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/replays/OpenCode.replay.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/auth/SessionStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/auth/SessionStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/background/KeepAwake.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/background/KeepAwake.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/binMain.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/checkpointing/CheckpointStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/checkpointing/CheckpointStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/deferredImports.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/invocation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/pair.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/servicePreflight.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/thread.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/thread.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/update.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/update.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cli/usage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.lifecycle.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/managedTunnelStartup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/pinnedRuntime.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/pinnedRuntime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/servicePreflight.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/cloud/servicePreflight.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/DeviceHost.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/DeviceHubOperations.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/SimlockDeviceHost.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/git/GitManager.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/git/GitManager.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/git/GitWorkflowService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/http.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/http.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/httpClientErrors.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/keybindings.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/keybindings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/AgentMcpServers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/CommandRelay.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/CommandRelay.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/McpGateway.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/McpGateway.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
+      "obligation": "V18-PROXY"
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/McpToolExposure.ts",
+      "obligation": "V18-PROXY"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/StdioCatalog.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/StdioMcp.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/resolveAgentTools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/core.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/device/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/tools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/html/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/orchestrator/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/tools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/handlers.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/patchFile.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/shortenStatusComment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/handlers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/worktree/handlers.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpSignIn.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterSupport.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeStdio.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterSupport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexSteerReceipts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2Adapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2Adapter.testkit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCodeAdapter.testkit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/AgentPullRequestEnds.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegateLaunches.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/IdleCompaction.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/IdleCompactionService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionControlReads.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionSettlement.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RestartBackgroundNote.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RuntimeRequestService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/StepRetention.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadDeletion.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadDeletion.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadFind.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadImportService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/TurnStartReads.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/UserFacingErrors.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/assistantStreaming.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/assistantStreaming.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/pullRequestWatch.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/pullRequestWatch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runExecutionRouting.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/turnUsageCheckpoints.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/PeerForwarding.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/HandoffGit.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/HandoffGit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/peer/handoff/ThreadHandoff.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/AuthSessions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseStorage.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseStorage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.test.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/188_WorkflowStepMessage.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/189_DeletedThreadCleanupClaims.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/190_LatestAuthoredMessageIndex.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/191_FewerEventIndexWrites.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationEventStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/Sqlite.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/policy/fixtures/current.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/policy/managedProviders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/policy/managedSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/PortScanner.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/PortScanner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserPage.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserPage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserStream.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/passkeys.raw.js",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/processRunner.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionImporter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionImporter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.deletion.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/AcpRegistrySessions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeProvider.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/provider/CodexProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/CodexProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/CodexSound.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeDriver.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkills.test.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "apps/server/src/provider/OpenCode2Client.events.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderOrchestrationAdapterInfrastructure.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityAcpSupport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityChildWork.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityTurnOutcome.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/agentContextBudget.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityAuthSupport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/builtInDrivers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/providerInstallation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/providerMaintenanceCommandCoordinator.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/providerStatusCache.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/testFixtures/codexSoundWire.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestWatchService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestWatchService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/pullRequest/pullRequestTarget.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/HostResources.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/HostResources.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/Model.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/windowsFixedDrives.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/resourceTelemetry/windowsFixedDrives.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/Schedule.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/Schedule.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduling/DueHint.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/scheduling/HostTimeZone.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serverSettings.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serverSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serviceLauncher.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serviceLauncher.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/sourceControl/builtInDrivers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/LocalSpeechSynthesis.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/LocalSpeechSynthesis.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/SpeechService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/customWords.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/synthesis.raw.mjs",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/synthesisStreams.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/speech/synthesisStreams.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/storageCleanup.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/storageCleanup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/textGeneration/AntigravityTextGeneration.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/textGeneration/AntigravityTextGeneration.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/cliproxyApi.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/usageAggregation.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/usageAggregation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/usageScanCache.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/usage/usageScanCache.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsDriver.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsProcess.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsProcess.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/checkpointCaptureIndex.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/checkpointTargetedRestore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/gitIndexLock.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/gitIndexStat.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/gitIndexStat.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeCheckoutCache.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeCheckoutCache.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeContentsWorker.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeRemoval.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgentThreads.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgents.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowEngine.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowForge.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/Workflows.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/workflowAgent.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.testkit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/TaskFolders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFileSystem.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFileSystem.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFolders.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceFolders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/restoreMissingWorktree.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/wrapped/WrappedService.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/server/src/wrapped/modelNames.test.ts",
+      "obligation": "V18-PRIVACY"
+    },
+    {
+      "path": "apps/server/src/wrapped/modelNames.ts",
+      "obligation": "V18-PRIVACY"
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/DelegatedTasks.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/ProviderSwitch.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/ProviderTurnStart.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/RunExecution.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/SelectionRestart.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/stories/ThreadLifecycle.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/CheckpointFixtures.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/PullRequestFixtures.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/ScheduledTaskHarness.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/fixtures/command_output_streaming/output.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/fixtures/opencode2_resume_after_restart/opencode_transcript.ndjson",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/ProviderEvents.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/ProviderOps.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/Report.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/Runner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/Step.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/Story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/StubAdapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/testkit/story/ThreadCommands.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/server/vite.config.ts",
+      "obligation": "V18-CACHE"
+    },
+    {
+      "path": "apps/web/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/authBootstrap.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/browser/ServerBrowserSurface.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/browser/openFileInPreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/cloudLinkState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/cocodeConnectState.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/cocodeConnectState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/linkEnvironment.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/linkEnvironment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/linkEnvironmentAtoms.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/relayClientInstall.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/relayFailureReason.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/useCloudLinkController.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/useCloudLinkController.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/cloud/useCoCodeConnectTurnOn.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/AddProjectToMachineDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/AppSidebarLayout.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbar.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbarBranchSelector.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteResults.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ConfirmDialogHost.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ConnectionStatusDot.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/GitActionsControl.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Icons.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ProviderUpdateLaunchNotification.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ProviderUpdatesAction.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ReopenClosedViewShortcut.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ServerUpdateAction.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.list.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantCitationSource.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantSelectionMenu.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatGptSharingControl.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatHeader.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatHeader.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatMarkdownMedia.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerBanner.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerFooterControls.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/HtmlRenderDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/HtmlRenderFrame.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/LinkRequestCard.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownCodeBlock.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownCodeBlock.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownCodeBlock.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownTable.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelListRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelPickerContent.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/SecretRequestCard.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/web/src/components/chat/SideThreadPane.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadNow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadRelationshipsControl.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineMinimap.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineWorkGroupRows.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/chatCanvasLayout.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/chatViewSend.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/citationProcedure.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerAttachmentFiles.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerCommandKey.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownFileChips.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownFragments.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownHast.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownRenderer.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownUrlTransform.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/preparingComposerImages.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/providerIconUtils.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/queuedMessageEdit.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/queuedMessageEdit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineRowContext.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useChatTerminalActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerContextImport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerMenuItems.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSelection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSend.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerTriggerState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useRightPanelActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useSideChat.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useSystemComposerBanners.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadLifecycle.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/cloud/HostRequests.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/composerAttachmentInsertion.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/desktop/SnapShotCoordinator.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/device/DevicePanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/device/DevicePanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/device/DeviceSetup.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/StyledDiffCodeView.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/StyledDiffCodeView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/diffHeaderClick.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/diffTextSelection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/useCodeViewScrollRestore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/AudioPreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/BrowserDocumentFrame.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/ChunkedMarkdown.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/ChunkedMarkdown.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/DocumentPages.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FileBrowserPanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FileBrowserPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FileMarkdownPreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/LargeFilePreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/NotebookPreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/ProjectFilePicker.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/ReadOnlySourcePreview.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/epubPreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/extendedDocumentPreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileCommentAnnotations.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSaveCoordinator.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSaveSessions.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSaveSessions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fullFileText.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/markdownPieces.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/projectFilesQueryState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/sourceSelection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/useFileDownload.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssuesPage.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/logoPaths.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/mcp/mcpGate.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomeAgentSetup.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/onboarding/WelcomePage.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewView.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/RightPanelResizeHandle.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/addBrowserSurface.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/openDiscoveredPort.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/openTerminalLinkInPreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/previewMiniPlayerGesture.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/previewMiniPlayerLayout.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/showPreviewPopup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/preview/threadPreviewMiniPlayerState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestReviewAnnotation.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestList.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestListGroups.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/useThreadLinkedPullRequest.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/search/ProjectContentSearchDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AccessClientsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AccessRevokeDialog.tsx",
+      "obligation": "V18-ACCESS"
+    },
+    {
+      "path": "apps/web/src/components/settings/AccessSettingsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AcpRegistrySearchStep.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AcpSessionManagementSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddCodexAccountDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceDialog.environment.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceDialog.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceDialog.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddProviderInstanceWizardSteps.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ArgumentRows.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/BackgroundActivitySettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ChatGptAccountPicker.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/CodexSetupSection.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/CodexSetupSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx",
+      "obligation": "V18-ACCESS"
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/CustomModelEditor.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/DatabaseStorageNotice.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/DeviceSourcesSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/FoldedSettingsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/FontFamilyPicker.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/InlineCodeText.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/McpServerDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/MultipleAccountsNote.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/NotificationSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectDefaultsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderAccentColorPicker.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderAuthTerminal.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderAuthenticationSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderEnvironmentSection.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderEnvironmentSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceCard.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceDetail.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceParts.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderModelsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsForm.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSetupSection.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSetupSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderWizardAuthenticationStep.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/RevokeConnectDeviceDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SaveFeedback.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SecretInput.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SecretSourceInput.tsx",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingInheritance.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsBreadcrumb.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsFontPreviews.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsItemRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeNotice.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsScopeSentence.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/SourceControlWritingSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/StorageSettings.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/StorageSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/TextGeneratorsSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/UsageProviderSettings.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/VoiceSettingsPanel.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/accessEnvironments.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/customModelEditor.logic.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/customModelEditor.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/profile/ProfileSections.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/providerStatus.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/providerStatus.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/scopedSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsLayout.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/useNotificationMode.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/useScopedModelAvailability.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/useScopedSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarChrome.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadGroup.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarUpdateCapsule.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/mainAppLocation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/routeReveal.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/updateEverything.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/updateEverythingRun.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/useUpdateEverything.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/button.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/menu.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/scroll-area.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/shared-tooltip.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/sidebar.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/table.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/toast.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/tooltip.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/tooltip.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageAccessDialog.browser.test.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageAccessDialog.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageAccessReads.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageLimits.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageLimitsPooled.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsagePage.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsagePriceOverrides.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/usageProviders.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/workflows/WorkflowThreadPane.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/WrappedPage.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/WrappedStory.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/city.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/families.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/format.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/laps.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/machineArt.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/mobileWrappedEntry.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/mobileWrappedUtilsShim.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/scene.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/shareCard.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/slides.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/stage.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/styles.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/thread.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/components/wrapped/titles.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/composer-logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composer-rich-text-doc.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/confirmDialog.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/connection/platform.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/connection/platform.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/connection/storage.browser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/connection/storage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/diffFileActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/environments/primary/auth.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/environments/primary/desktopAuth.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/environments/primary/httpLayer.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/homeDraft.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useEnvironmentTheme.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useFinishedToast.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useHandleNewThread.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useHandleNewThread.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useProjectGroupUpdate.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useRemoveProjectMembers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActionMenu.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/index.css",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/addProjectToMachine.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/addProjectToMachine.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/composerDraftImageStorage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/discardComposerDraft.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/draftThreadGroup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/ownerWindow.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/runtime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/selectionActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/sideChatPane.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/storage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/workspaceFocus.browser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/workspaceFocus.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.browser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown/htmlBlocks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown/wordsHast.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown/wordsHast.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdownFileHostPath.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/modelOrdering.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/modelSelection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomePage.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/onboarding/welcomeSetup.logic.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/providerModels.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/reactCompilerCoverage.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/reopenClosedView.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/reopenClosedView.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/reviewCommentContext.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/routeTree.gen.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.settings.providers.tsx",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/routes/wrapped.tsx",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/session-logic.runtime-diagnostics.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/shortcutModifierState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/shortcuts/chatRouteCommands.browser.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/shortcuts/chatRouteCommands.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/shortcuts/commandPaletteCommands.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/speech/readAloud.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/speech/useEnvironmentSpeechInput.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/state/linkedThreadView.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/state/pagePanel.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/state/server.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/state/wrapped.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/state/wrappedNotice.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "apps/web/src/terminal-links.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/core.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/textGenerators.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/textGenerators.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/themePalette.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/src/workspaceBasenameLookup.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/test/fakeEnvironment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/tsconfig.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/internals/connection-runtime.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/internals/environment-auth.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/internals/server-updates.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/README.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/browser.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/cli.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/cocode-connect-troubleshooting.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/install.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/managed-policy.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/outside-agents.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/permission-modes.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/project-settings.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/prompt-links.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-acp.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-antigravity.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-claude.md",
+      "obligation": "V18-CLAUDE"
+    },
+    {
+      "path": "docs/user/providers-codex.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-copilot.md",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "docs/user/providers-fx.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-kiro.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-muse.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/providers-pi.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/remote-access.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/source-control.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/subagents.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/text-generation.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/thread-sidebar.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/tools.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/updating.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "docs/user/usage.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/README.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/device-manager.ndjson",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/orchestration.ndjson",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/pull-request-diffs.ndjson",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/pull-requests.ndjson",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/pull-request-diffs.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/pull-request-machine.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/mcp-tool-use/run.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/thread-titles/cases.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/thread-titles/run.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "evals/workflow-authoring/grade.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "infra/relay/src/http/Api.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "infra/relay/src/http/Api.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "knip.jsonc",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "oxlint-plugin-cocode/rules/no-untranslated-copy.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/audio-cpp/src/runtime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/accessMatrix.test.ts",
+      "obligation": "V18-ACCESS"
+    },
+    {
+      "path": "packages/client-runtime/src/accessMatrix.ts",
+      "obligation": "V18-ACCESS"
+    },
+    {
+      "path": "packages/client-runtime/src/accessSettings.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/accessSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/acpAgents.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/acpSessions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/appStore.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/appStore.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/argumentRows.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/changeRequestLinks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/chatGptAccounts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/cloudLink.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/cloudLink.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/cocodeConnectState.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/cocodeConnectState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/cocodeWordmarkPath.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/attachmentInsertion.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/inlineContextReferences.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/richText.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/richTextDoc.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/triggerContinuation.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerEditor/triggerContinuation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/contractLabels.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/createdPairingLinks.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/createdPairingLinks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/customModelEditor.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/customModelEditor.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/environmentAccess.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/environmentForm.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/environmentMatrix.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/groupedRowDrag.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/htmlRenderCitation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/iconSearch.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/iconSearch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/machineSymbols.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/mcpServerForm.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/mcpServerForm.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/modelOptionMemory.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/modelOrdering.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/newProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/newProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/commands.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/commands.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/projects.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/operations/projects.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/persistence.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/preview/epubLocation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/promptLinks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerAdvanced.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerClients.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerEnvironmentVariables.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstall.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstall.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstanceDraft.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstanceSaves.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstanceSaves.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstanceSettings.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerInstanceSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerModels.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerModels.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerPageText.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerSecretForms.ts",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "packages/client-runtime/src/providerSettingsForm.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerSignIn.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerStatus.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerStatus.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerUpdate.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerUpdate.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providerUpdateAll.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providersMatrix.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/providersMatrix.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestActions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReactions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReviewDrafts.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReviewDrafts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/readAloud.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/readAloud.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/relativeTime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/failureReason.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/index.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/http.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/session.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/scheduledTaskModel.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/scheduledTaskModel.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/scopedChoice.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/scopedSwitch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/secretRequest.test.ts",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "packages/client-runtime/src/secretRequest.ts",
+      "obligation": "V18-SECRETS"
+    },
+    {
+      "path": "packages/client-runtime/src/sourceControlClients.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/attachments.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/attachments.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentThreads.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/homeProjectScopes.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/projectGrouping.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/runtime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommandQueue.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadCommands.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadExecution.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadGroups.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadGroups.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadShellUpdates.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadState.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSubagents.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadTriageOutbox.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads-sync.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/usageAccess.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/vcs.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/wrapped.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/client-runtime/src/state/wrappedNotice.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/client-runtime/src/state/wrappedThreadHistory.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/client-runtime/src/textGenerators.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/textGenerators.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/threadMessageJump.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/toolsMatrix.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/toolsMatrix.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/toolsSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/unconfirmedSideChatFork.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/unconfirmedSideChatFork.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/usageSources.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/usageSources.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/presentation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/threadFeed.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/threadFeed.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/workspaceBasenameLookup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/stories/ConnectionLifecycle.story.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/testkit/FakePlatform.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/testkit/environmentFixture.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/agentTools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/auth.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/git.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/ipc.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/model.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/orchestratorMcp.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/project.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/providerSetup.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/providerUsageLimits.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/pullRequest.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/relay.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/server.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/threadPullRequest.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/usage.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/worktreeMcp.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/wrapped.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/effect-acp/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/effect-acp/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-copilot/package.json",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/client.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/adapter.test.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/adapter.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/adapterContract.test.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/auth.test.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/auth.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/capabilities.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/driver.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/fakeCopilotSdk.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/images.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/maintenance.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/mcpSignIn.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/models.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/projection.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/requests.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/sdk.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/status.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/textGeneration.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/toolItems.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/usage.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/usageLimits.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/server/userSettings.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/src/settings.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/tsconfig.json",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-copilot/vite.config.ts",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "packages/provider-core/src/client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/ProviderAdapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/failure.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenance.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenanceResolver.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/maintenanceResolver.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/mcpSession.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/orchestrationInstructions.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/pathExpansion.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGeneration.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationOperations.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/textGenerationPrompts.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/usageLimits.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/usageLimits.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/workspaceMcpServers.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-fx/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-fx/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-fx/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-fx/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/src/client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/driver.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/src/server/status.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-kiro/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/src/server/status.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/src/server/textGeneration.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-muse/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeServerOwner.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeServerOwner.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/appNotes.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/OpenCode2Client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/OpenCode2ClientService.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/OpenCode2Server.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/client.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapterContract.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/settings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-testing/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-testing/src/adapterHarness.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/provider-testing/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/secret-provider-onepassword/src/server/driver.test.ts",
+      "obligation": "V18-VAULT"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/agentTools.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/changedFileKind.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/changedFileKind.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/cocodeMcpToolPresentation.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/codexArtifactTemplates.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/codexArtifactTemplates.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/codexMarkdownDirectives.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/composerContextReferences.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/filePreview.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/filePreview.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/generatedImageMarkdown.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/git.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/git.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/htmlRender.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/htmlRender/assets.generated.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/htmlRender/protocol.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/htmlRender/selection.js",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/image.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/legacyTextEncoding.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownClipboard.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownRanges.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/nodeSqliteClient.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/notebookOutput.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/notebookOutput.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/orchestrationTimingCopy.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/pullRequestComposerTrigger.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/readAloud.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/relayClient.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/serverSettings.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/shell.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/shell.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.test.ts",
+      "obligation": "V18-REDRAW"
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.ts",
+      "obligation": "V18-REDRAW"
+    },
+    {
+      "path": "packages/shared/src/testing/workerLimit.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/textDirection.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/threadFindText.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/threadFindText.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/usageLimitsCopy.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/usageMerge.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/video.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/video.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/vscodeThemeImport.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/vscodeThemeImport.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/wrappedEveryone.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/shared/src/wrappedMachines.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/shared/src/wrappedReport.test.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/shared/src/wrappedReport.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/shared/definition.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenter.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterApi.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterPullRequestProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterSourceControlProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/bitbucketDataCenterJson.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/driver.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/server/gitPatchPrefixes.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/shared/definition.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/shared/definition.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/shared/icon.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/src/shared/repositoryAddress.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket-data-center/tsconfig.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-bitbucket/src/server/BitbucketPullRequestProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/IssueTracker.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/PullRequestProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/SourceControlProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/discovery.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/shared/definition.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-definitions/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-definitions/src/registry.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-forgejo/src/server/ForgejoCli.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubCredentials.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubIssueTracker.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubIssueTracker.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubRequestPolicy.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubIssueJson.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubMediaFetch.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubMediaFetch.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubPullRequestJson.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubPullRequestJson.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubPullRequestLists.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubRepositoryResolution.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/gitHubRepositoryResolution.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/issues.graphql",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/issues.graphql.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestListings.graphql",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestListings.graphql.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestReads.graphql",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/server/pullRequestReads.graphql.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/shared/definition.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/shared/definition.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-github/src/shared/gitHubMedia.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/shared/definition.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-tanstack-source/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/source-control-tanstack-source/vite.config.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/terminal-ghostty/src/README.md",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/terminal-ghostty/src/core.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/terminal-ghostty/src/links.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "packages/terminal-ghostty/src/runtime.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "patches/@effect__platform-node-shared@4.2.0.patch",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "patches/@effect__platform-node-shared@4.2.2.patch",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "patches/@legendapp__list@3.9.0.patch",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "patches/@microsoft__copilot-sdk@2.0.16.patch",
+      "obligation": "V18-COPILOT"
+    },
+    {
+      "path": "patches/effect@4.2.0.patch",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "patches/effect@4.2.2.patch",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/generate-html-render.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/generate-mobile-wrapped.ts",
+      "obligation": "V18-WRAPPED"
+    },
+    {
+      "path": "scripts/knip-check.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/knip-schemas.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/lib/server-compile-cache.test.ts",
+      "obligation": "V18-CACHE"
+    },
+    {
+      "path": "scripts/lib/server-compile-cache.ts",
+      "obligation": "V18-CACHE"
+    },
+    {
+      "path": "scripts/package.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/release-smoke.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/custom-model-edits-saved-before-echo-both-persist.e2e.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/pairing-completion-keeps-reopened-dialog.e2e.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/start-app.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "third-party-licenses.config.json",
+      "obligation": "V18-SELECTION"
+    },
+    {
+      "path": "vite.config.ts",
+      "obligation": "V18-SELECTION"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "symbol": "migrationManifest"
+    },
+    "terms": ["Selected snapshot", "Upstream mirror repository"],
+    "invariants": [
+      {
+        "name": "Excluded upstream parts stay outside CoCode.",
+        "modelRef": "ExcludedArtifactsStayOut"
+      },
+      {
+        "name": "Installed migrations 1 to 187 retain their identities.",
+        "modelRef": "InstalledIdentitiesStable"
+      },
+      {
+        "name": "Every release operation follows its predecessor.",
+        "modelRef": "ReleaseOrder"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D36"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-018-controls.json",
+      "criteria": [
+        "V18-CACHE",
+        "V18-ACCESS",
+        "V18-SELECTION",
+        "V18-MIGRATIONS",
+        "V18-COPY",
+        "V18-TRAY",
+        "V18-SECRETS",
+        "V18-VAULT",
+        "V18-PROXY",
+        "V18-COPILOT",
+        "V18-CLAUDE",
+        "V18-WRAPPED",
+        "V18-PRIVACY",
+        "V18-REDRAW"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The selected artifact set keeps excluded integrations outside CoCode."
+    },
+    "objects": [
+      {
+        "name": "Selected repository files",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "readRepoFiles"
+        }
+      },
+      {
+        "name": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "TRACKING_PATTERNS"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "findTrackingViolations",
+        "from": "Selected repository files",
+        "to": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Repository paths and lists of tracking violations compare by value.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      }
+    ],
+    "typedWitness": ".astack/upstream-sync-018-contract.md"
+  },
+  "abstraction": {
+    "hides": "The import keeps installed migration identities and fork-only surfaces while upstream modules move and their import paths change.",
+    "callersKnow": [
+      "The selected snapshot preserves fork branding and excludes product telemetry, Clerk, the second mobile client and upstream deployment workflows.",
+      "Installed operations 1 through 187 keep their identities and bodies. New operations append in order at 188 through 191.",
+      "Wrapped resolves known model aliases and omits private deployment names."
+    ],
+    "deletionTest": "Installing an upstream operation at 187 changes the identity of AttachmentCount.",
+    "alternatives": [
+      {
+        "name": "Use upstream migration numbers unchanged",
+        "rejectedBecause": "Operations 182 through 185 already belong to installed CoCode releases."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": ".agents/skills/sync-upstream/scripts/selection.mjs",
+          "symbol": "selectParts"
+        },
+        "modelAction": "Next"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "migrationManifest"
+        },
+        "modelAction": "AppendMigration"
+      }
+    ],
+    "omitted": ["The tests cover SQL writes and user actions separately."]
+  },
+  "model": {
+    "module": ".astack/models/UpstreamSync018.tla",
+    "config": ".astack/models/UpstreamSync018.cfg",
+    "dependencies": [".astack/models/IntegrationSelection.tla"],
+    "bounds": ["Five dispositions, 187 installed migrations and four ordered appends."],
+    "fairness": [],
+    "invariants": [
+      "InstalledIdentitiesStable",
+      "ExcludedArtifactsStayOut",
+      "ReleaseOrder",
+      "TypeOK"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/UpstreamSync018.tla",
+    "action": "AppendMigration",
+    "original": "  /\\ registry' = [id \\in 1..NextId |-> IF id = NextId THEN id ELSE registry[id]]",
+    "replacement": "  /\\ registry' = [id \\in 1..NextId |-> IF id = 187 THEN 188 ELSE id]",
+    "defect": "One appended operation replaces AttachmentCount.",
+    "expect": {
+      "kind": "invariant",
+      "name": "InstalledIdentitiesStable"
+    }
+  },
+  "limits": [
+    "The model checks selection and migration identities. It cannot measure resource use or verify native clients, provider accounts, or SQL effects."
+  ]
+}

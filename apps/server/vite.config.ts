@@ -145,6 +145,15 @@ export default mergeConfig(
             ]
           : []),
         {
+          // CoCode always launches the user's Copilot CLI. The SDK's in-process runtime is unused, and
+          // it imports koffi, which a single executable cannot load.
+          name: "cocode:copilot-in-process-runtime",
+          load: {
+            filter: { id: /copilot-sdk[\\/]dist[\\/]ffiRuntimeHost\.js$/ },
+            handler: () => ({ code: "export const FfiRuntimeHost = undefined;", moduleType: "js" }),
+          },
+        },
+        {
           // The web client beside the bundle already ships these engines.
           name: "cocode:office-engines",
           transform: {
@@ -168,11 +177,12 @@ export default mergeConfig(
         },
       ],
       // SEA embeds one entry; expose the workers as hidden subcommands.
+      // Desktop precompiles server.mjs. Shared chunks can also be named server-<hash>.mjs.
       entry: packBootstrap
         ? ["src/bin.ts"]
         : packExecutable
           ? ["src/binMain.ts"]
-          : ["src/bin.ts", "src/claude-history-worker.ts"],
+          : ["src/bin.ts", "src/claude-history-worker.ts", "src/server.ts"],
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
       minify: true,

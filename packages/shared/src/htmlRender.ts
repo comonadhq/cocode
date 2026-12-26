@@ -12,6 +12,7 @@ import {
   SHORTCUTS_METHOD,
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
+  SELECTION_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   INERT_LINKS_FRAGMENT_KEY,
@@ -24,6 +25,7 @@ import {
   bootstrap,
   escape,
   nativeOpenImage,
+  selection,
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
@@ -308,7 +310,8 @@ export const HTML_RENDER_ESCAPE_SCRIPT = `<script>${escape}</script>`;
 
 export function readHtmlRenderContentSize(data: unknown) {
   if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (!("jsonrpc" in data && "method" in data && "params" in data)) return undefined;
+  const { jsonrpc, method, params } = data;
   if (jsonrpc !== "2.0" || method !== SIZE_CHANGED_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { height, width } = params as Record<string, unknown>;
@@ -405,7 +408,8 @@ export function readHtmlRenderImageRequest(
   data: unknown,
 ): { readonly images: ReadonlyArray<HtmlRenderImage>; readonly index: number } | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (!("jsonrpc" in data && "method" in data && "params" in data)) return undefined;
+  const { jsonrpc, method, params } = data;
   if (jsonrpc !== "2.0" || method !== OPEN_IMAGE_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { src, name, images, index } = params as Record<string, unknown>;
@@ -442,7 +446,8 @@ export function readHtmlRenderKeyDown(data: unknown):
     }
   | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (!("jsonrpc" in data && "method" in data && "params" in data)) return undefined;
+  const { jsonrpc, method, params } = data;
   if (jsonrpc !== "2.0" || method !== KEY_DOWN_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { key, code, metaKey, ctrlKey, shiftKey, altKey, repeat } = params as Record<
@@ -605,7 +610,8 @@ export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>${filePreviewScroll}</script>
 
 export function readFilePreviewScroll(data: unknown): FilePreviewScroll | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (!("jsonrpc" in data && "method" in data && "params" in data)) return undefined;
+  const { jsonrpc, method, params } = data;
   if (jsonrpc !== "2.0" || method !== FILE_PREVIEW_SCROLL_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { x, y } = params as Record<string, unknown>;
@@ -629,4 +635,31 @@ export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
     method: FILE_PREVIEW_RESTORE_SCROLL_METHOD,
     params: { x: scroll.x, y: scroll.y },
   } as const;
+}
+
+export const HTML_RENDER_SELECTION_PARAM = "cocode-selection";
+export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}</script>`;
+export const HTML_RENDER_NATIVE_SELECTION_SCRIPT = `${selection}true;`;
+
+export function readHtmlRenderSelection(data: unknown) {
+  if (typeof data !== "object" || data === null) return undefined;
+  if (!("jsonrpc" in data && "method" in data && "params" in data)) return undefined;
+  const { jsonrpc, method, params } = data;
+  if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  if (!("text" in params && "left" in params && "top" in params && "bottom" in params))
+    return undefined;
+  const { text, left, top, bottom } = params;
+  if (
+    typeof text !== "string" ||
+    text.length > 8001 ||
+    typeof left !== "number" ||
+    !Number.isFinite(left) ||
+    typeof top !== "number" ||
+    !Number.isFinite(top) ||
+    typeof bottom !== "number" ||
+    !Number.isFinite(bottom)
+  )
+    return undefined;
+  return text.trim() ? { text, left, top, bottom } : null;
 }

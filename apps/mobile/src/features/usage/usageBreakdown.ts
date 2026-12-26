@@ -8,6 +8,7 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   codex: "Codex",
   grok: "Grok Build",
   cursor: "Cursor",
+  githubCopilot: "GitHub Copilot",
   opencode: "OpenCode",
   antigravity: "Antigravity",
   pi: "Pi",

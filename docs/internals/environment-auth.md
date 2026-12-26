@@ -19,6 +19,9 @@ not capped by the caller's scopes. The
 [auth handlers](../../apps/server/src/auth/http.ts) enforce this at issuance;
 client labels and device metadata have no authorization role.
 
+The client groups sessions by device key across environments. Each environment supplies its own list and could claim a key that never connected there.
+A revocation must target only the environments named in the confirmation, even if new sessions arrive while the dialog is open.
+
 Two extra scope checks prevent indirect privilege escalation:
 
 - **Secret references need `providers:manage`.** Any request naming a secret reference for the

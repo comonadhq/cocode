@@ -187,6 +187,7 @@ describe("question round gate", () => {
     type: "html-render",
     runId,
     id: `render:${runId}`,
+    itemId: TurnItemId.make(`item:${runId}`),
     render: { attachmentId: "render", title: "Chart", height: 200 },
     createdAt: "2026-09-06T11:00:00.000Z",
   });

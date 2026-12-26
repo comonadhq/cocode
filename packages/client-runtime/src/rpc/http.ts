@@ -1,3 +1,4 @@
+import { msg, type Msg } from "gt-i18n";
 import type { EnvironmentScopeRequiredError } from "@cocode/contracts/environmentConnectHttp";
 import {
   EnvironmentHttpApi,
@@ -65,6 +66,26 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
 }
 
 const isRemoteEnvironmentAuthTimeoutError = Schema.is(RemoteEnvironmentAuthTimeoutError);
+const isUnansweredRequest = Schema.is(
+  Schema.Union([RemoteEnvironmentAuthTimeoutError, RemoteEnvironmentAuthFetchError]),
+);
+const isUnexpectedAnswer = Schema.is(
+  Schema.Union([RemoteEnvironmentAuthUndeclaredStatusError, RemoteEnvironmentAuthInvalidJsonError]),
+);
+
+/**
+ * A request to `environment` that failed on the way, without the address and status its error is
+ * worded with. Null for an error the environment itself explained.
+ */
+export const environmentRequestFailure = (
+  error: unknown,
+  environment: string,
+): string | Msg | null =>
+  isUnansweredRequest(error)
+    ? msg`${{ environment }} didn't answer.`
+    : isUnexpectedAnswer(error)
+      ? msg`${{ environment }} gave an unexpected answer.`
+      : null;
 
 export type RemoteEnvironmentRequestError =
   | EnvironmentRequestInvalidError

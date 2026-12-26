@@ -18,6 +18,7 @@ import {
   toReviewThreadCommentsPage,
   toReviewThreadPage,
   toViewerPermissions,
+  toHeadWorkflowRuns,
 } from "./gitHubPullRequestJson.ts";
 import { PullRequestWatchFingerprint } from "./pullRequestBatches.graphql.ts";
 import {
@@ -1304,5 +1305,52 @@ describe("pull request watch fingerprints", () => {
     // GitHub's totalCount counts every timeline item, whatever itemTypes asks for.
     const queued = fingerprint({ ...base, timelineItems: 4 });
     expect(queued.status).toBe(before.status);
+  });
+});
+
+describe("head workflow runs", () => {
+  const url = "https://github.com/acme/web/actions/runs/51531903326";
+  const run = { __typename: "WorkflowRun", id: "WFR_1", url, workflow: { name: "CI" } } as const;
+  const suite = { status: "COMPLETED", conclusion: "SUCCESS", workflowRun: run } as const;
+  const read = (
+    suites: ReadonlyArray<{
+      status: "COMPLETED" | "QUEUED";
+      conclusion: "SUCCESS" | "ACTION_REQUIRED" | null;
+      workflowRun: typeof run | null;
+    }>,
+    totalCount = suites.length,
+  ) =>
+    toHeadWorkflowRuns({
+      repository: {
+        pullRequest: {
+          state: "OPEN",
+          headRefOid: "abc",
+          commits: {
+            nodes: [
+              { commit: { statusCheckRollup: null, checkSuites: { totalCount, nodes: suites } } },
+            ],
+          },
+        },
+      },
+    });
+
+  // Undefined sends the caller to the runs API, which alone can tell these apart.
+  it.each([
+    { name: "a run the credential may not see", runs: read([{ ...suite, workflowRun: null }]) },
+    { name: "more suites than one page", runs: read([suite], 101) },
+  ])("does not vouch for $name", ({ runs }) => {
+    expect(runs).toBeUndefined();
+  });
+
+  it("reports a queued run that has no jobs yet and one held for approval", () => {
+    const queued = { ...suite, status: "QUEUED", conclusion: null } as const;
+    expect(read([suite, queued])).toEqual({
+      awaitingApproval: false,
+      unfinished: [{ pullRequestNumbers: [], id: 51531903326, name: "CI", url, status: "pending" }],
+    });
+    expect(read([{ ...suite, conclusion: "ACTION_REQUIRED" }])).toEqual({
+      awaitingApproval: true,
+      unfinished: [],
+    });
   });
 });

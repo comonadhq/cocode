@@ -13,9 +13,9 @@ import { UsageDay, type UsageSummary } from "@cocode/contracts/usage";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
+  collectLimitNotices,
   remainingPercent,
 } from "@cocode/shared/usageLimits";
-import { collectLimitNotices } from "@cocode/shared/usageLimitsCopy";
 import { CacheSavings } from "@cocode/shared/usageMerge";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";

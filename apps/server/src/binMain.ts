@@ -19,7 +19,20 @@ export async function runCliCommand() {
   extendConnectionAttemptTimeout();
   if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
-    removeWorktreeContents(process.argv[3]!);
+    const [, , , worktree, mark, parent] = process.argv;
+    if (!worktree || !mark || !parent || !Number.isSafeInteger(Number(parent))) {
+      throw new TypeError("Invalid worktree cleanup arguments");
+    }
+    removeWorktreeContents(worktree, mark, Number(parent));
+  } else if (command === "__remove-rebuildable-folders") {
+    const { removeRebuildableFolders } = await import("./vcs/worktreeContentsWorker.ts");
+    const { text } = await import("node:stream/consumers");
+    // A worktree can hold more folders than fit in a Windows command line.
+    const folders: unknown = JSON.parse(await text(process.stdin));
+    if (!Array.isArray(folders) || !folders.every((folder) => typeof folder === "string")) {
+      throw new TypeError("Expected a list of rebuildable folders");
+    }
+    removeRebuildableFolders(folders);
   } else if (command === "__document-text") {
     const { extractOfficeText } = await import("./provider/officeText.ts");
     try {

@@ -45,7 +45,7 @@ import { fakeDriver } from "../../../test/fakeEnvironment";
 import { act, render } from "../../../test/render";
 import { AuthProvider } from "../../auth/AuthProvider";
 import { CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY } from "../../cloud/connectOnboarding";
-import { CloudEnvironmentLinkError } from "../../cloud/linkEnvironment";
+import { CloudEnvironmentLinkError } from "@cocode/client-runtime/cloud-link";
 import { linkEnvironment, updateEnvironmentPreferences } from "../../cloud/linkEnvironmentAtoms";
 import { environmentCatalog } from "../../connection/catalog";
 import * as ConnectionPlatform from "../../connection/platform";
@@ -326,6 +326,7 @@ function setup(input: {
     vi.spyOn(linkEnvironment, "run").mockImplementation((_reg, req) =>
       Effect.sync(() => {
         lastManagedTunnel = req.mode !== "publish_only";
+        return undefined;
       }),
     ),
   );

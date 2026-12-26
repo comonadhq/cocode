@@ -51,6 +51,7 @@ const environment = (
     machine: "server",
     online: true,
     canManage: true,
+    canWriteSettings: true,
     config: loaded
       ? {
           environment: {

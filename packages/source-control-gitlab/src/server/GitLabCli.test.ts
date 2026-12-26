@@ -131,7 +131,7 @@ layer("GitLabCli.layer", (it) => {
         mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
 
         const glab = yield* GitLabCli.GitLabCli;
-        yield* glab.createMergeRequest({
+        const created = yield* glab.createMergeRequest({
           cwd: "/repo",
           baseBranch: "main",
           headSelector: "feature/mr",
@@ -139,6 +139,7 @@ layer("GitLabCli.layer", (it) => {
           bodyFile,
         });
 
+        assert.isUndefined(created);
         const call = mockedRun.mock.calls.at(-1)?.[0];
         expect(call?.args.join(" ")).not.toContain(bodyFile);
         expect(call?.args).toContain("description=@-");

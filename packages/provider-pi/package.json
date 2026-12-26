@@ -10,8 +10,7 @@
     "./server/usage": "./src/server/usage.ts"
   },
   "scripts": {
-    "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@cocode/contracts": "workspace:*",

@@ -1,25 +1,21 @@
-import { maskMarkdownFrontmatter } from "@cocode/shared/markdownFrontmatter";
-import { prepareMarkdownChunk, splitMarkdown } from "@cocode/shared/markdownChunks";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskEdits";
 import { countThreadSearchOccurrences } from "@cocode/shared/threadSearch";
+import type { Element, Nodes } from "hast";
 import { expect, it } from "vite-plus/test";
-import { wordsHast } from "~/markdown/wordsHast";
-import {
-  chunkedMarkdownFragmentIds,
-  collectChunkFragments,
-  findDocumentFragment,
-  findFragmentDestination,
-  renderedMarkdownText,
-} from "./ChunkedMarkdown";
 
-const count = (
-  markdown: string,
-  query: string,
-  extensions?: Parameters<typeof renderedMarkdownText>[3],
-) =>
-  countThreadSearchOccurrences(
-    renderedMarkdownText(markdown, false, { cwd: "/repo", dir: "/repo" }, extensions),
-    query,
-  );
+import { renderedMarkdownText } from "./ChunkedMarkdown";
+import { findMarkdownFragment, type MarkdownPiece, markdownPieces } from "./markdownPieces";
+
+const shownText = (markdown: string, windowsDrivePaths?: boolean) =>
+  markdownPieces(markdown, false)
+    .map((piece) =>
+      renderedMarkdownText(piece.tree, { cwd: "/repo", dir: "/repo", windowsDrivePaths }),
+    )
+    .join("\0");
+
+const count = (markdown: string, query: string) =>
+  countThreadSearchOccurrences(shownText(markdown), query);
 
 it("[control:sync-markdown-50954] [control:sync-markdown-50965] counts a phrase across repeated spaces in a block, but not across two blocks", () => {
   expect(count("Please deploy  Café today", "deploy Café")).toBe(1);
@@ -30,21 +26,14 @@ it("[control:sync-markdown-52536] skips the footnotes label that only screen rea
   const markdown = "Release notes are out.[^1]\n\n[^1]: Footnotes live here.";
   expect(count(markdown, "notes")).toBe(2);
   expect(count(markdown, "Footnotes")).toBe(1);
-  expect(count("[^1]\n\n[^1]: Detail here.", "Footnotes", { footnotes: "only" })).toBe(0);
-  expect(count("[^1]\n\n[^1]: Detail here.", "Detail", { footnotes: "only" })).toBe(1);
 });
 
 it("[control:sync-fix-53085-chunk] searches a descriptive file link's label, not its hidden filename", () => {
   const markdown = "[Get the `notes.ts` packet](/repo/cases.zip) and [notes.ts](/repo/notes.ts)";
-  expect(renderedMarkdownText(markdown, false, { cwd: "/repo", dir: "/repo" })).toBe(
-    "Get the notes.ts packet and notes.ts",
+  expect(shownText(markdown)).toBe("Get the notes.ts packet and notes.ts");
+  expect(shownText("[Get ![the manifest](./manifest.json)](/repo/cases.zip)")).toBe(
+    "Get the manifest",
   );
-  expect(
-    renderedMarkdownText("[Get ![the manifest](./manifest.json)](/repo/cases.zip)", false, {
-      cwd: "/repo",
-      dir: "/repo",
-    }),
-  ).toBe("Get the manifest");
 });
 
 it.each([
@@ -52,146 +41,169 @@ it.each([
   { windowsDrivePaths: true, text: "See app.ts · ci/src, app.ts · c:/x and app.ts · repo/src." },
 ])("keeps inline drive paths as code when windowsDrivePaths is $windowsDrivePaths", (row) => {
   const markdown = "See `C:\\ci\\src\\app.ts`, `c:\\x\\app.ts` and `src/app.ts`.";
-  expect(
-    renderedMarkdownText(markdown, false, {
-      cwd: "/repo",
-      dir: "/repo",
-      windowsDrivePaths: row.windowsDrivePaths,
-    }),
-  ).toBe(row.text);
+  expect(shownText(markdown, row.windowsDrivePaths)).toBe(row.text);
 });
 
-const fragmentHast = (markdown: string) =>
-  wordsHast(markdown, {
-    math: false,
-    breaks: false,
-    escapeHtml: false,
-    insights: false,
-    extensions: {},
-  });
+const elements = (node: Nodes): Element[] =>
+  node.type === "element"
+    ? [node, ...node.children.flatMap(elements)]
+    : node.type === "root"
+      ? node.children.flatMap(elements)
+      : [];
+const find = (pieces: readonly MarkdownPiece[], matches: (node: Element) => boolean) =>
+  pieces.flatMap((piece, index) =>
+    elements(piece.tree)
+      .filter(matches)
+      .map((node) => ({ index, piece, node })),
+  );
+const filler = `${"Words. ".repeat(1200)}\n\n`;
 
-const chunkFragments = (markdown: string) => {
-  const { chunks, definitions, footnotes } = splitMarkdown(markdown, undefined, {
-    math: false,
-    mathHtmlBlocks: true,
+it("resolves references, footnotes and repeated headings across the pieces of a file", () => {
+  const pieces = markdownPieces(
+    `# Setup\n\nSee [the docs][docs] and a note[^a].\n\n${filler}# Setup\n\nAgain[^a].\n\n${filler}[docs]: https://example.com/docs\n[^a]: Details.\n`,
+    false,
+  );
+  const last = pieces.length - 1;
+  expect(last).toBeGreaterThan(2);
+  expect(find(pieces, (node) => node.properties.href === "https://example.com/docs")).toHaveLength(
+    1,
+  );
+  expect(findMarkdownFragment(pieces, "#setup")).toEqual({ index: 0, id: "setup" });
+  const second = requirePresent(findMarkdownFragment(pieces, "#setup-1"));
+  expect(second.id).toBe("setup-1");
+  expect(second.index).toBeGreaterThan(0);
+  expect(findMarkdownFragment(pieces, "#user-content-fn-1")?.index).toBe(last);
+  expect(findMarkdownFragment(pieces, "#user-content-fnref-1")?.index).toBe(0);
+  expect(findMarkdownFragment(pieces, "#user-content-fnref-1-2")).toEqual({
+    index: second.index,
+    id: "user-content-fnref-1-2",
   });
-  return chunks.map((chunk, index) => {
-    const { text } = prepareMarkdownChunk(chunk.text, index, definitions, footnotes);
-    return { index, fragments: collectChunkFragments(fragmentHast(maskMarkdownFrontmatter(text))) };
-  });
-};
+  expect(findMarkdownFragment(pieces, "#missing")).toBeNull();
+});
 
-function resolveFragment(pieces: ReturnType<typeof chunkFragments>, href: string) {
-  const { id, fallbackId } = chunkedMarkdownFragmentIds(href, false);
-  return findDocumentFragment(pieces, id, fallbackId);
-}
+it("[control:sync-fix-50867] [control:sync-fix-51468] resolves links defined after quoted headings and fences", () => {
+  const pieces = markdownPieces(
+    [
+      "[Heading][h] [Code][c] [Underlined][u]",
+      filler,
+      "> # Heading\n[h]: /heading",
+      "> ```sh\n> npm i\n> ```\n[c]: /code",
+      "> Heading\n> ===\n[u]: /underlined",
+    ].join("\n\n"),
+    false,
+  );
+  expect(
+    find(pieces, (node) => node.tagName === "a").map(({ node }) => node.properties.href),
+  ).toEqual(["/heading", "/code", "/underlined"]);
+});
 
-it.each([false, true])(
-  "resolves literal heading IDs without confusing them with aliases (split: %s)",
-  (split) => {
-    const padding = split ? "Words. ".repeat(870) + "\n\n" : "";
-    const pieces = chunkFragments("# Deployment\n\n" + padding + "# User Content Deployment\n");
-    expect(pieces.length > 1).toBe(split);
-    expect(resolveFragment(pieces, "#deployment")).toEqual({ index: 0, id: "deployment" });
-    expect(resolveFragment(pieces, "#user-content-deployment")).toEqual({
-      index: pieces.length - 1,
-      id: "user-content-deployment",
-    });
+it("[control:sync-fix-50830] [control:sync-fix-51969] ignores footnotes in inline HTML, link destinations and titles", () => {
+  const pieces = markdownPieces(
+    `See [doc](/a/[^1] "See [^1]") <?x [^1] ?><![CDATA[ [^1] ]]><!X [^1]> and note[^1].\n\n${filler}[^1]: Details.`,
+    false,
+  );
+  expect(find(pieces, (node) => node.properties.href === "#user-content-fn-1")).toHaveLength(1);
+});
+
+it.each([true, false])(
+  "[control:sync-fix-50796] [control:sync-fix-50751] [control:sync-fix-50955] finds references outside inline TeX with math set to %s",
+  (math) => {
+    const pieces = markdownPieces(
+      `$$x$$ after[^1] and \\(y[^1]\\).\n\n${filler}[^1]: Details.`,
+      math,
+    );
+    expect(find(pieces, (node) => node.properties.href === "#user-content-fn-1")).toHaveLength(
+      math ? 1 : 2,
+    );
   },
 );
 
-it("keeps a literal authored HTML ID ahead of an earlier alias and reserves it for heading numbering", () => {
-  const separateChunks = Array.from(
-    { length: 10 },
-    (_, index) => "## Filler " + index + "\n\n" + "Words. ".repeat(300),
-  ).join("\n\n");
-  const pieces = chunkFragments(
-    "# Deployment\n\n" +
-      separateChunks +
-      '\n\n<a id="user-content-deployment">Custom</a>\n\n# User Content Deployment\n',
-  );
-  const target = resolveFragment(pieces, "#user-content-deployment");
-  expect(target?.index).toBeGreaterThan(0);
-  expect(target?.index).toBeLessThan(pieces.length - 1);
-  expect(target?.id).toBe("user-content-deployment");
-  expect(resolveFragment(pieces, "#user-content-deployment-1")).toEqual({
-    index: pieces.length - 1,
-    // The heading has an unnumbered ID inside its own chunk.
-    id: "user-content-deployment",
-  });
-  expect(resolveFragment(chunkFragments('<a id="#topic">Topic</a>'), "#%23topic")).toEqual({
-    index: 0,
-    id: "#topic",
-  });
-});
-
-it("preserves legacy aliases but does not treat an empty fallback as a match", () => {
-  expect(resolveFragment(chunkFragments("# Deployment"), "#user-content-deployment")).toEqual({
-    index: 0,
-    id: "deployment",
-  });
-  expect(resolveFragment(chunkFragments("# User Content Deployment"), "#deployment")).toEqual({
-    index: 0,
-    id: "user-content-deployment",
-  });
-  const explicit = chunkFragments('<a id="user-content-">Custom</a>');
-  expect(resolveFragment(explicit, "#user-content-")).toEqual({ index: 0, id: "user-content-" });
-  expect(resolveFragment(explicit, "#user-content-user-content-")).toBeNull();
-});
-
-it("uses the file preview lookup IDs for both directions of a footnote link", () => {
-  const tree = fragmentHast("See note[^a].\n\n[^a]: Details.");
-  const fragments = collectChunkFragments(tree).map((fragment) => fragment.id);
-  const hrefs = new Set<string>();
-  function visit(node: typeof tree | (typeof tree.children)[number]) {
-    if (node.type === "element" && typeof node.properties.href === "string") {
-      hrefs.add(node.properties.href);
-    }
-    if ("children" in node) {
-      for (const child of node.children) visit(child);
-    }
-  }
-  visit(tree);
-  expect([...hrefs]).toEqual(["#user-content-fn-1", "#user-content-fnref-1"]);
-  const note = chunkedMarkdownFragmentIds("#user-content-fn-1", true);
-  const backlink = chunkedMarkdownFragmentIds("#user-content-fnref-1", true);
-  expect(note.isFootnoteTarget).toBe(true);
-  expect(backlink.refMatch?.[1]).toBe("1");
-  expect(note.id).toBe("user-content-fn-1");
-  expect(backlink.id).toBe("user-content-fnref-1");
-  expect(fragments).toContain(note.id);
-  expect(fragments).toContain(backlink.id);
-  expect(fragments).toContain(note.decodedId);
-  // An authored id that looks like a footnote is still found where it is mounted.
-  const authored = chunkedMarkdownFragmentIds("#fn-2", true);
-  expect(authored.isFootnoteTarget).toBe(true);
-  expect(
-    collectChunkFragments(fragmentHast('<span id="fn-2">Target</span>')).map((f) => f.id),
-  ).toEqual([authored.decodedId]);
-
-  // A missing note does not claim the footnotes row; the link reaches the authored id instead.
-  const file = [
-    "[Jump](#user-content-fn-2)",
-    "Words. ".repeat(180),
-    '<span id="fn-2">Target</span>',
-    "Note[^a].",
-    "More. ".repeat(1100),
-    "# End",
-    "[^a]: Only note.",
-  ].join("\n\n");
-  const { footnotes } = splitMarkdown(file, undefined, { math: false, mathHtmlBlocks: true });
-  const pieces = chunkFragments(file);
-  expect(pieces.length).toBeGreaterThan(1);
-  const destination = (href: string) =>
-    findFragmentDestination(
-      chunkedMarkdownFragmentIds(href, true),
-      footnotes,
-      pieces.length,
-      () => pieces,
+it.each(["", "> "])(
+  "[control:sync-fix-51449] [control:sync-fix-51517] keeps an inline expression in a footnote with prefix %j",
+  (prefix) => {
+    const pieces = markdownPieces(
+      `See[^1].\n\n${filler}${prefix}[^1]: Footnote\n${prefix}$$x = 1$$ continues the note.`,
+      true,
     );
-  expect(destination("#user-content-fn-2")).toEqual({ index: 0, id: "fn-2" });
-  expect(destination("#user-content-fn-1")).toEqual({
-    index: pieces.length,
-    id: "user-content-fn-1",
+    const notes = find(pieces, (node) => node.tagName === "section");
+    expect(
+      notes.map(({ node }) =>
+        renderedMarkdownText({ type: "root", children: [node] }, { cwd: "/repo", dir: "/repo" }),
+      ),
+    ).toEqual([expect.stringContaining("continues the note.")]);
+  },
+);
+
+it("[control:sync-fix-52642] [control:sync-fix-53426] keeps bracket math together and out of link destinations", () => {
+  const pieces = markdownPieces(
+    `[label]:\n\\[\nx = 1\n\ny = 2\n\\]\n\n${filler}[label] here`,
+    true,
+  );
+  expect(find(pieces, (node) => node.tagName === "a")).toHaveLength(0);
+  expect(
+    find(pieces, (node) => typeof node.properties.dataThreadFindMath === "string").map(
+      ({ node }) => node.properties.dataThreadFindMath,
+    ),
+  ).toEqual([expect.stringMatching(/x = 1[\s\S]+y = 2/)]);
+});
+
+it("[control:sync-fix-52975] keeps HTML after quoted math together without turning its text into a heading", () => {
+  const pieces = markdownPieces(`${filler}> $$\n> x\n> $$\n<span>\n# literal\n</span>`, true);
+  expect(find(pieces, (node) => node.tagName === "h1")).toHaveLength(0);
+  expect(
+    pieces.map(({ tree }) => renderedMarkdownText(tree, { cwd: "/repo", dir: "/repo" })),
+  ).toContainEqual(expect.stringContaining("# literal"));
+});
+
+it("prefers the id a link names over an earlier one that only an older link form matches", () => {
+  const pieces = markdownPieces(
+    `# Deployment\n\n${filler}# User Content Deployment\n\n<a id="#topic">Topic</a>`,
+    false,
+  );
+  expect(findMarkdownFragment(pieces, "#user-content-deployment")).toEqual({
+    index: pieces.length - 1,
+    id: "user-content-deployment",
   });
+  expect(findMarkdownFragment(pieces, "#%23topic")?.id).toBe("#topic");
+  expect(
+    findMarkdownFragment(markdownPieces("# Deployment", false), "#user-content-deployment"),
+  ).toEqual({ index: 0, id: "deployment" });
+});
+
+it("checks the task that was clicked, in any piece and in a footnote", () => {
+  const file = `---\ntitle: Plan\n---\n\n- [ ] one\n\n${filler}Text[^a].\n\n> - [ ] two\n\n[^a]: Note\n\n    - [ ] three\n\n${filler}`;
+  const boxes = find(markdownPieces(file, false), (node) => node.tagName === "input");
+  expect(boxes.map(({ index }) => index > 0)).toEqual([false, true, true]);
+  for (const [at, task] of ["one", "two", "three"].entries()) {
+    const { piece, node } = requirePresent(boxes[at]);
+    const offset = piece.start + requirePresent(requirePresent(node.position).start.offset);
+    expect(setMarkdownTaskChecked(file, offset, true)).toBe(
+      file.replace(`[ ] ${task}`, `[x] ${task}`),
+    );
+  }
+});
+
+it("drops unsafe link protocols", () => {
+  const pieces = markdownPieces(
+    `[a](javascript:alert(1)) <a href="javascript:alert(1)">b</a> [c][c]\n\n[c]: javascript:alert(1)`,
+    false,
+  );
+  const links = find(pieces, (node) => node.tagName === "a");
+  expect(links).toHaveLength(3);
+  for (const { node } of links) expect(node.properties.href ?? "").toBe("");
+});
+
+it("cuts inside a wrapper around the whole file, and shows one huge block as text", () => {
+  const code = "    x = 1\n".repeat(20_000);
+  const pieces = markdownPieces(
+    `<div align="center" id="top">\n\n${`${filler}## Part\n\n`.repeat(3)}\`\`\`py\n${code}\`\`\`\n\n</div>\n\nEnd`,
+    false,
+  );
+  expect(pieces.length).toBeGreaterThan(4);
+  const wrappers = find(pieces, (node) => node.tagName === "div");
+  expect(wrappers.map(({ node }) => node.properties.align)).toEqual(
+    pieces.slice(0, -1).map(() => "center"),
+  );
+  expect(wrappers.filter(({ node }) => node.properties.id !== undefined)).toHaveLength(1);
+  expect(pieces.flatMap((piece) => piece.plainText ?? [])).toEqual([code.trimEnd()]);
 });

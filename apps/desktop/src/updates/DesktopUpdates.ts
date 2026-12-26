@@ -619,8 +619,8 @@ export const make = Effect.gen(function* () {
     const allowsPrerelease = channel === "nightly";
     yield* electronUpdater.setChannel(channel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
-    // An older build can lack migrations this one ran. Only a guarded track switch's own check
-    // may offer one.
+    // An older build can lack migrations this one ran. Only checks for a track switch may offer
+    // one.
     yield* electronUpdater.setAllowDowngrade(false);
     yield* electronUpdater.setFullChangelog(allowsPrerelease);
     yield* logUpdaterInfo("using update channel", {
@@ -674,8 +674,12 @@ export const make = Effect.gen(function* () {
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
+      // The release a guarded switch cleared stays on offer until this build leaves its track.
+      const switchPending =
+        state.channel !== desktopUpdateChannelOf(environment.appVersion) &&
+        Option.isSome(yield* Ref.get(releaseFloorRef));
       const tokenAtStart = yield* Ref.get(feedTokenRef);
-      return yield* runUpdaterCheck(allowDowngrade).pipe(
+      return yield* runUpdaterCheck(allowDowngrade || switchPending).pipe(
         Effect.catchIf(
           (error) => isUnauthorizedUpdateCause(error.cause),
           (error) =>
@@ -684,7 +688,7 @@ export const make = Effect.gen(function* () {
                 currentToken !== null && currentToken !== tokenAtStart
                   ? logUpdaterInfo("retrying update check with newly arrived feed token", {
                       reason,
-                    }).pipe(Effect.andThen(runUpdaterCheck(allowDowngrade)))
+                    }).pipe(Effect.andThen(runUpdaterCheck(allowDowngrade || switchPending)))
                   : Effect.fail(error),
               ),
             ),

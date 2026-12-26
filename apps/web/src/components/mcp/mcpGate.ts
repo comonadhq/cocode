@@ -7,7 +7,10 @@ import type { RelayManagedEndpoint } from "@cocode/contracts/relay";
 
 import { mSource, msg } from "gt-react";
 
-import { isManagedTunnelActive, cocodeConnectMcpUrl } from "~/cloud/cocodeConnectState";
+import {
+  isManagedTunnelActive,
+  cocodeConnectMcpUrl,
+} from "@cocode/client-runtime/cocode-connect-state";
 import type { MessageResolver } from "~/i18n/messages";
 
 type Unreachable = Extract<EnvironmentConnectReachability, { readonly status: "unreachable" }>;

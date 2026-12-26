@@ -669,6 +669,7 @@ describe("PreviewManager", () => {
               layerBrowserSession,
               layerDialog,
               Layer.mock(DesktopBrowserHost.DesktopBrowserHost)({
+                personTookPage: () => {},
                 attach: () => {},
                 detach: () => {},
                 isShown: () => true,
@@ -1849,6 +1850,45 @@ describe("PreviewManager", () => {
           guest.closeDevTools,
           "a second request should close the open DevTools",
         ).toHaveBeenCalledTimes(1);
+      }),
+    ),
+  );
+
+  effectIt.effect("closes DevTools when the close arrives before they finish opening", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const guest = makeAttachingGuest(50);
+        const events = new NodeEvents.EventEmitter();
+        const devTools: { state: "closed" | "opening" | "open" } = { state: "closed" };
+        // Electron reports DevTools closed until "devtools-opened", but a close cancels the opening.
+        Object.assign(guest.wc, {
+          on: events.on.bind(events),
+          once: events.once.bind(events),
+          off: events.off.bind(events),
+          isDevToolsOpened: () => devTools.state === "open",
+          devToolsWebContents: { executeJavaScript: async () => undefined },
+          openDevTools: () => {
+            devTools.state = "opening";
+          },
+          closeDevTools: () => {
+            if (devTools.state === "closed") return;
+            devTools.state = "closed";
+            events.emit("devtools-closed");
+          },
+        });
+        fromId.mockReturnValue(guest.wc);
+        yield* manager.createTab("tab_devtools_opening");
+        yield* manager.registerWebview("tab_devtools_opening", 50);
+
+        yield* manager.openDevTools("tab_devtools_opening");
+        yield* manager.closeDevTools("tab_devtools_opening");
+        if (devTools.state === "opening") {
+          devTools.state = "open";
+          events.emit("devtools-opened");
+        }
+        yield* Effect.yieldNow;
+
+        expect(devTools.state, "DevTools should not stay open after a close").toBe("closed");
       }),
     ),
   );

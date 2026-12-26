@@ -35,7 +35,9 @@ Each server checks npm/Homebrew/pnpm using its own local registry and proxy sett
 
 ## Update providers
 
-Open **Settings → Providers** and click **Update now** on individual providers or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
+Open **Settings → Providers** and click **Update** on a provider or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
+
+Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile) in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
 
 ## Mobile updates
 
@@ -46,8 +48,18 @@ Open **Settings → Providers** and click **Update now** on individual providers
 
 - **Version mismatch**: Update whichever side (app or server) the connection notice names.
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the CoCode home directory.
-- **Update refused: run the command from the refusal on the server machine**: A background service last started by an older version may roll an update back when its database upgrade takes long. After an earlier timeout, or with a large database, the server refuses the update from the app and keeps running. Update on the host once instead, in a terminal outside CoCode, since stopping the service closes CoCode's terminals. It has no time limit but makes no backup, and the server is down until the upgrade ends. On Linux:
-  1. Stop the service: `systemctl --user stop cocode`.
-  2. Copy the database file that the message names, with any `-wal` and `-shm` files beside it. For the default CoCode home: `mkdir -m 700 ~/cocode-backup && cp ~/.cocode/userdata/statev2.sqlite* ~/cocode-backup/`.
-  3. Run the command from the message (`cocode update --yes --base-dir <CoCode home>`). It returns right away and the service finishes the upgrade; follow "Upgrading database (N of M)" in `userdata/logs/boot-service.log` in that CoCode home. If the upgrade is interrupted, finished steps are kept and only the interrupted one starts over. Later updates can run from the app again, however long the database upgrade takes.
 - **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.
+
+### Update refused (old service launcher)
+
+An old or unidentified launcher can make a database rollback unsafe. CoCode blocks the remote update and leaves the current server running.
+
+If the error includes a `cocode service restart` command, run it on the server with any `--base-dir` shown. Wait for the server to reconnect, then retry the update in the app. The service already points to a newer launcher.
+
+If the error asks for a manual update, use a terminal outside CoCode. **The manual update makes no automatic backup.** Allow time for the database upgrade while the server is offline.
+
+1. Find the service's CoCode home with `cocode service status`. Use that home in place of `~/.cocode` below. Disconnect its SSH environments on all desktops to prevent another server starting during the upgrade.
+2. Stop the service and wait for both the launcher and server to exit. On Linux run `systemctl --user stop cocode.service`. On macOS run `launchctl bootout gui/$(id -u)/uk.co.comonad.cocode.service`. On Windows disable the CoCode task in Task Scheduler, then end it. Keep the service definition.
+3. Copy `userdata/statev2.sqlite` and any adjacent `-wal` and `-shm` files to a new private backup directory. Use the database named in the error if it differs. Verify the copies before continuing.
+4. Run the update command from the message, or `cocode update --yes --base-dir ~/.cocode` for the current stable version. Use the same CoCode home for all commands.
+5. Run `cocode service status --base-dir ~/.cocode`. If the service is stopped, disabled or missing, run `cocode service install --base-dir ~/.cocode`. Reconnect your SSH environments once the service is running.

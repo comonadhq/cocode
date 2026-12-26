@@ -98,7 +98,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
   }
 
   /// Downloads the file before presenting so Quick Look can refuse a format the caller should share instead.
-  func present(url: URL, title: String, from presenter: UIViewController) {
+  func present(url: URL, title: String, webLink: Bool, from presenter: UIViewController) {
     spinnerDelay = Task { @MainActor [self] in
       try? await Task.sleep(nanoseconds: spinnerDelayNanoseconds)
       guard !Task.isCancelled else { return }
@@ -107,7 +107,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     download = Task { @MainActor [self] in
       let result: Result<URL, Error>
       do {
-        result = .success(try await Self.prepareFile(url: url, title: title))
+        result = .success(try await Self.prepareFile(url: url, title: title, webLink: webLink))
       } catch {
         result = .failure(error)
       }
@@ -248,8 +248,36 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
   }
 
+  /// A link named like a file can serve a page about it (a forge's file view), or an error when it
+  /// needs the browser's login. JS matches this message and opens the link in the browser.
+  nonisolated private static var webLinkMismatch: Error {
+    NSError(
+      domain: "CoCodeNativePresentation",
+      code: 4,
+      userInfo: [NSLocalizedDescriptionKey: "The link did not serve the file."]
+    )
+  }
+
+  /// Servers also label real documents text/html, so the bytes have to look like markup too.
+  nonisolated private static func startsLikeMarkup(_ file: URL) throws -> Bool {
+    let handle = try FileHandle(forReadingFrom: file)
+    defer { try? handle.close() }
+    var bytes = (try handle.read(upToCount: 1024) ?? Data()).makeIterator()
+    // Decode up to the first visible character only: the read can split a later one, and the page may not be UTF-8.
+    var decoder = UTF8()
+    while true {
+      switch decoder.decode(&bytes) {
+      case .scalarValue(let scalar):
+        if scalar.properties.isWhitespace || scalar == "\u{FEFF}" { continue }
+        return scalar == "<"
+      case .emptyInput: return true
+      case .error: return false
+      }
+    }
+  }
+
   /// Writes the bytes behind a file, data or http(s) URL to `destination`, returning the MIME type it declares.
-  nonisolated private static func copyOriginal(_ url: URL, to destination: URL) async throws -> String? {
+  nonisolated private static func copyOriginal(_ url: URL, to destination: URL, webLink: Bool) async throws -> String? {
     if url.isFileURL {
       try FileManager.default.copyItem(at: url, to: destination)
       return nil
@@ -263,13 +291,13 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
   }
 
   /// Copy original bytes so preview and sharing do not mutate a draft or workspace file.
-  nonisolated static func prepareFile(url: URL, title: String) async throws -> URL {
+  nonisolated static func prepareFile(url: URL, title: String, webLink: Bool = false) async throws -> URL {
     try Task.checkCancellation()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cocode-preview-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     do {
       let download = directory.appendingPathComponent("original")
-      let mimeType = try await copyOriginal(url, to: download)
+      let mimeType = try await copyOriginal(url, to: download, webLink: webLink)
       try Task.checkCancellation()
       // Detect images and PDFs by content; preserve other extensions so Quick Look can decide support.
       let filename = URL(fileURLWithPath: title).lastPathComponent as NSString
@@ -284,6 +312,9 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
       } else if originalExtension.lowercased() == "svg" || mimeType == "image/svg+xml" {
         // ImageIO cannot read SVG, and served images such as QR codes often have no extension.
         type = .svg
+      } else if webLink, ["text/html", "application/xhtml+xml"].contains(mimeType?.lowercased() ?? ""),
+        try startsLikeMarkup(download) {
+        throw webLinkMismatch
       }
       let fileExtension: String
       if let type {

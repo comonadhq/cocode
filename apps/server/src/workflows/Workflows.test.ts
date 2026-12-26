@@ -50,6 +50,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/122_WorkflowR
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/126_WorkflowRunTagIndex.ts";
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/135_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/137_WorkflowRunResultPreviews.ts";
+import WorkflowStepMessageMigration from "../persistence/Migrations/188_WorkflowStepMessage.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import {
   Issue,
@@ -1052,6 +1053,7 @@ const fakeForge = () => {
               entries: entries.toSorted(
                 (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
               ),
+              localSearchHosts: new Set(["github.com"]),
               cursors: Object.keys(cursors).length > 0 ? cursors : undefined,
               incomplete,
             };
@@ -1123,6 +1125,7 @@ const harness = Effect.fnUntraced(function* (
       Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowStepMessageMigration),
     ),
     database,
   );
@@ -2797,7 +2800,7 @@ it.effect(
           version: 1,
           payload: PullRequest,
           returns: Schema.Number,
-          triggers: [pullRequests.opened({ project: PROJECT })],
+          triggers: [pullRequests.opened({ project: PROJECT, query: "billing" })],
         },
         (pullRequest) => Effect.succeed(pullRequest.number),
       );
@@ -2808,8 +2811,15 @@ it.effect(
           yield* TestClock.adjust("2 minutes");
           // A newer one is read first; it must not move the mark past the one behind the old ones.
           forge.openPullRequests.push(
-            pullRequestAt(1000, "1970-01-01T00:01:00.000Z", "1970-01-01T00:01:00.000Z"),
-            pullRequestAt(2000, "1970-01-01T00:01:45.000Z", "1970-01-01T00:01:45.000Z"),
+            pullRequestAt(4000, "1970-01-01T00:01:50.000Z", "1970-01-01T00:01:50.000Z"),
+            {
+              ...pullRequestAt(1000, "1970-01-01T00:01:00.000Z", "1970-01-01T00:01:00.000Z"),
+              title: "Billing retries",
+            },
+            {
+              ...pullRequestAt(2000, "1970-01-01T00:01:45.000Z", "1970-01-01T00:01:45.000Z"),
+              title: "Billing retries",
+            },
             decodePullRequest({
               ...pullRequestAt(3000, "1969-12-01T00:00:00.000Z", "1969-12-01T00:00:00.000Z"),
               provider: "gitlab",

@@ -11,8 +11,8 @@ The iOS app lists each server once for all your environments. Tap one to sign in
 it to more environments. A server's saved secrets stay on the environment that has them, so adding it
 to another one asks for them again.
 
-**Found in your agents** lists the servers Claude, Codex, Cursor, Kiro,
-Antigravity and fx load from their own config files on that environment. **Add** copies one
+**Found in your agents** lists the servers Claude, Codex, Grok Build, Kiro,
+GitHub Copilot, Antigravity and fx load from their own config files on that environment. **Add** copies one
 into CoCode's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. CoCode never changes those
 files. A server that signs in with OAuth needs signing in again in CoCode.
@@ -80,8 +80,8 @@ servers reaches them through CoCode, which keeps the sign-in out of the agent's 
 was already signed in to a server you added here, sign in once more in CoCode. To leave sign-in to
 an agent, keep the server in that agent's own config instead.
 
-The gateway also starts your CoCode command servers on demand in Claude sessions. The first session
-starts the server and saves the tool list Claude receives. Later sessions in the same project,
+The gateway also starts your CoCode command servers on demand, for every agent that gets them. The
+first session starts the server and saves the tool list the agent receives. Later sessions in the same project,
 including other worktrees, see those tools immediately and start the server on first use.
 Changing the server or its environment can require a new list. Servers that return a list
 in multiple pages start with every session because the next page can depend on that process.
@@ -93,14 +93,20 @@ to get a new list. Each session has its own process, so the server can ask for c
 when it starts. If a connected server exits, the next call starts a new process. If startup
 fails, open the command palette and select **Restart agent session**, or start a new thread.
 
-Servers Claude loads from its own config start as Claude starts them; add one to CoCode to start it
-on demand. Claude also handles startup for CoCode's servers if an administrator manages MCP servers,
+A server stops soon after the agent that used it disconnects, or after about ten minutes if CoCode
+can't tell, and starts again on the next call. Changing or switching off a server stops it in open sessions too;
+restart the agent session to use a changed one.
+An OpenCode 2 server set by URL starts command servers itself, with every session, and Codex starts
+them itself when an administrator manages its settings.
+
+Servers an agent loads from its own config start as that agent starts them; add one to CoCode to
+start it on demand. Claude also handles startup for CoCode's servers if an administrator manages MCP servers,
 your settings allow or deny specific servers, your project sets `env` in Claude settings, or launch
 flags change which servers or settings Claude loads.
 
 If a server must start right away, such as to watch files or open a port, edit it in Settings → Tools
-and turn on **Start with every Claude session**. This applies to every server with the same name
-across all projects in the environment.
+and turn on **Start with every session**. A server only one project uses has its
+own choice; select the project first.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `cocode` and
 `cocode-direct` are taken by CoCode's own servers.
@@ -115,7 +121,7 @@ supported yet.
 ## Skills
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
-exact name. Only Claude, Codex and OpenCode apply it; other agents have no way to hide one skill, so they
+exact name. Only Claude, Codex, OpenCode and GitHub Copilot apply it; other agents have no way to hide one skill, so they
 can still use it.
 
 ## Per project

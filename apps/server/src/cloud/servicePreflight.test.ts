@@ -2,6 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { updatingTroubleshootingUrl } from "@cocode/contracts/server";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,7 +22,6 @@ import {
 } from "../persistence/Migrations.ts";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { BOOT_SERVICE_LAUNCHD_LABEL } from "./bootService.ts";
 import { runServicePreflight, runStagedServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
@@ -120,14 +120,56 @@ it.each([
   const result = runServicePreflight({
     databasePath: "/missing/state.sqlite",
     launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
-    trial: { ...noMemory, platform: "darwin", runningLauncherVersion },
+    trial: { ...noMemory, runningLauncherVersion },
     version: "9.8.7",
   });
 
   expect(result.status).toBe(status);
   if (result.status === "blocked") {
-    expect(result.reason).toContain(`launchctl bootout gui/$(id -u)/${BOOT_SERVICE_LAUNCHD_LABEL}`);
+    expect(result.reason).toContain(
+      updatingTroubleshootingUrl("update-refused-old-service-launcher"),
+    );
   }
+});
+
+it.each([
+  [
+    "an old launcher whose installed service already starts a safe one",
+    {
+      runningLauncherVersion: "0.1.17-nightly.20261217.6347",
+      nextLauncherVersion: "0.1.30",
+      restartCommand: "cocode service restart --base-dir /home/me/.cocode",
+    },
+    "Run `cocode service restart --base-dir /home/me/.cocode`",
+  ],
+  [
+    "an old launcher whose service would start an old launcher again",
+    {
+      runningLauncherVersion: "0.1.17-nightly.20261217.6347",
+      nextLauncherVersion: "0.1.17-nightly.20261217.6347",
+      restartCommand: "cocode service restart --base-dir /home/me/.cocode",
+    },
+    "The running cocode@0.1.17-nightly.20261217.6347 service launcher cannot update safely.",
+  ],
+  [
+    "an unverified running launcher",
+    { runningLauncherVersion: null },
+    "Could not verify that the running service launcher can update safely.",
+  ],
+] as const)("blocks %s with short copy and a More info link", (_, trial, prefix) => {
+  const result = runServicePreflight({
+    databasePath: "/missing/statev2.sqlite",
+    launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+    trial: { ...noMemory, ...trial },
+    version: "9.8.7",
+  });
+
+  expect(result.status).toBe("blocked");
+  if (result.status !== "blocked") return;
+  const moreInfo = `More info: ${updatingTroubleshootingUrl("update-refused-old-service-launcher")}`;
+  expect(result.reason.startsWith(prefix)).toBe(true);
+  expect(result.reason).toContain("nothing was changed");
+  expect(result.reason.endsWith(moreInfo)).toBe(true);
 });
 
 const makeDatabase = Effect.fn("makeDatabase")(function* () {

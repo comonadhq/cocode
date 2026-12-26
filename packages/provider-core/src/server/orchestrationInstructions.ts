@@ -113,6 +113,25 @@ export interface CoCodeAcpInstructionState {
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
+export function cocodeAcpInstructions(state: CoCodeAcpInstructionState): string {
+  return [
+    state.interactionMode === "plan"
+      ? COCODE_ACP_PLAN_MODE_INSTRUCTIONS
+      : COCODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+    ...(state.hasCoCodeMcp
+      ? [
+          ...(state.hasBrowserTools ? [COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
+          ...(state.hasDeviceTools ? [COCODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          COCODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          ...(state.toolExposure === "deferred-proxy"
+            ? [COCODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
+            : []),
+          COCODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
+        ]
+      : []),
+  ].join("\n\n");
+}
+
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
 export function cocodeAcpPromptWithInstructions(input: {
   readonly prompt: string;
@@ -128,23 +147,7 @@ export function cocodeAcpPromptWithInstructions(input: {
   ) {
     return input.prompt;
   }
-  const instructions = [
-    input.state.interactionMode === "plan"
-      ? COCODE_ACP_PLAN_MODE_INSTRUCTIONS
-      : COCODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
-    ...(input.state.hasCoCodeMcp
-      ? [
-          ...(input.state.hasBrowserTools ? [COCODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
-          ...(input.state.hasDeviceTools ? [COCODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          COCODE_ORCHESTRATION_INSTRUCTIONS.trim(),
-          ...(input.state.toolExposure === "deferred-proxy"
-            ? [COCODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
-            : []),
-          COCODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
-        ]
-      : []),
-  ];
-  return `<cocode_instructions>\n${instructions.join("\n\n")}\n</cocode_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
+  return `<cocode_instructions>\n${cocodeAcpInstructions(input.state)}\n</cocode_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
 const COCODE_PROMPT_START = /^<cocode(?:_orchestration)?_instructions>/;

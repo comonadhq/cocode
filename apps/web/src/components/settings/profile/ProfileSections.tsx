@@ -52,7 +52,7 @@ import {
   deregisterManagedRelayEnvironmentCommand,
   removeManagedRelayPhoneCommand,
 } from "../../../cloud/managedRelayState";
-import { relayFailureReason } from "../../../cloud/relayFailureReason";
+import { relayFailureReason } from "@cocode/client-runtime/relay";
 import { isElectron } from "../../../env";
 import { useNowMinute } from "../../../hooks/useNowMinute";
 import { useClientSettings } from "../../../hooks/useSettings";
