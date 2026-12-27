@@ -4232,6 +4232,55 @@ it.effect(
         expect(midSetupAdopted.length).toBe(1);
         expect(midSetupOnboardingPage.isClosed()).toBe(false);
 
+        // S6: If first-tab setup fails while a startup onboarding page is still verifying,
+        // rechecking pending hosts closes the orphan instead of queueing it for another thread.
+        const failProfile = "work-setup-fail";
+        const stagedFail = yield* browser.stageExtension({
+          profileId: failProfile,
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installedFail = yield* browser.installExtension({
+          profileId: failProfile,
+          stagingToken: stagedFail.stagingToken,
+        });
+        const orphanOnboardingPage = makeContext(undefined, "about:blank").page;
+        const orphanVerifyStarted = Promise.withResolvers<void>();
+        const orphanVerifyGate = Promise.withResolvers<void>();
+        orphanOnboardingPage.waitForLoadState.mockImplementationOnce(async () => {
+          orphanVerifyStarted.resolve();
+          await orphanVerifyGate.promise;
+          orphanOnboardingPage.commit(
+            `chrome-extension://${installedFail.extensionId}/orphan.html`,
+          );
+        });
+        nextStartupPages.push(orphanOnboardingPage);
+        pageSetupFailure = new Error("cdp attach failed");
+        const failThread = ThreadId.make("thread-ext-fail");
+        const openedFail = yield* browser.openPreview({
+          threadId: failThread,
+          runtime: "server",
+          profileId: failProfile,
+          url: "https://fail-profile.test/",
+        });
+        const failExit = yield* Effect.exit(
+          browser.attachViewer({
+            ...viewerInput(openedFail.tabId, true),
+            threadId: failThread,
+          }),
+        );
+        pageSetupFailure = null;
+        expect(Exit.isFailure(failExit)).toBe(true);
+        yield* Effect.promise(() => orphanVerifyStarted.promise);
+        orphanVerifyGate.resolve();
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              if (orphanOnboardingPage.isClosed()) return resolve();
+              orphanOnboardingPage.once("close", () => resolve());
+            }),
+        );
+        expect(orphanOnboardingPage.isClosed()).toBe(true);
+
         const tabOneContext = contexts[0]!;
         const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;
         concurrentExtPage.context = () => tabOneContext as never;

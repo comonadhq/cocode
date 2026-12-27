@@ -405,23 +405,26 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           page: fixture.page,
           onExecute: () => order.push("first"),
         });
-        const second = popups.triggerAction({
+        const secondOptions = popups.runForProfile("work", async () => {
+          order.push("options");
+        });
+        const third = popups.triggerAction({
           threadId: "thread-2",
           tabId: "tab-2",
           profileId: "work",
           extensionId: VALID_EXT_ID,
           page: fixture.page,
-          onExecute: () => order.push("second"),
+          onExecute: () => order.push("third"),
         });
         yield* Effect.promise(() => Promise.resolve());
         expect(order).toEqual(["first"]);
         firstGate.resolve();
-        const [firstResult, secondResult] = yield* Effect.promise(() =>
-          Promise.all([first, second]),
+        const [firstResult, , thirdResult] = yield* Effect.promise(() =>
+          Promise.all([first, secondOptions, third]),
         );
         expect(firstResult).toEqual({ outcome: "clicked" });
-        expect(secondResult).toEqual({ outcome: "clicked" });
-        expect(order).toEqual(["first", "second"]);
+        expect(thirdResult).toEqual({ outcome: "clicked" });
+        expect(order).toEqual(["first", "options", "third"]);
         expect(fixture.closedTargets).toEqual([]);
       }),
   );

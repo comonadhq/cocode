@@ -279,6 +279,10 @@ export class ServerExtensionPopups {
     this.onInteraction = options?.onInteraction;
   }
 
+  runForProfile<A>(profileId: string, work: () => Promise<A>): Promise<A> {
+    return this.runSerialized(profileId, work);
+  }
+
   private runSerialized<A>(profileId: string, work: () => Promise<A>): Promise<A> {
     const previous =
       this.triggerLocks.get(profileId)?.catch(Function.constVoid) ?? Promise.resolve();

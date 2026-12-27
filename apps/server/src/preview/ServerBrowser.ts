@@ -2335,7 +2335,12 @@ const make = Effect.gen(function* () {
               )
               .toSorted((left, right) => right.usedAt - left.usedAt)[0];
       if (hostTab === undefined) {
-        if (options?.queueIfNoHost === true && verified !== null && !page.isClosed()) {
+        if (
+          options?.queueIfNoHost === true &&
+          hasPendingProfileHostTab(profileId) &&
+          verified !== null &&
+          !page.isClosed()
+        ) {
           knownPages.delete(page);
           queued = true;
           queueStartupExtensionPage(profileId, page);
@@ -2474,7 +2479,15 @@ const make = Effect.gen(function* () {
     options: { readonly reclaimIdleSlot?: boolean } = {},
   ) {
     let key: string = NodeCrypto.randomUUID();
-    const reservation = { agentId: input.automationOwner ?? null };
+    const reservationProfileId = input.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+    const reservation = {
+      agentId: input.automationOwner ?? null,
+      profileId: reservationProfileId,
+      eligibleForStartup:
+        input.beforePublish === undefined &&
+        input.profileId !== INCOGNITO_BROWSER_PROFILE_ID &&
+        !(input.automationOwner !== undefined && input.profileId === undefined),
+    };
     return yield* Effect.acquireUseRelease(
       Effect.tryPromise({
         try: async () => {
@@ -5087,7 +5100,6 @@ const make = Effect.gen(function* () {
     input: BrowserExtensionOpenOptionsInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
     const { tab, profileId, extension } = yield* assertExtensionTabActionable(input);
-    recordExtensionTrigger(tab, profileId);
     if (extension.optionsPagePath === undefined) {
       return yield* new BrowserExtensionError({
         reason: "not-found",
@@ -5111,31 +5123,33 @@ const make = Effect.gen(function* () {
     }
     const optionsUrl = `chrome-extension://${input.extensionId}/${safePath}`;
     yield* Effect.tryPromise({
-      try: async () => {
-        const page = await newManagedPage(tab.page.context());
-        try {
-          await page.goto(optionsUrl, { waitUntil: "domcontentloaded", timeout: 10_000 });
-          await runPromise(
-            openTab({
-              threadId: tab.threadId,
-              runtime: "server",
-              profileId,
-              colorScheme: tab.colorScheme,
-              openerTabId: tab.tabId,
-              beforePublish: (snapshot) =>
-                adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
-                  page,
-                  openerTabId: tab.tabId,
-                  desktopMissed: tab.desktopMissed,
-                  isExtensionPage: true,
-                }),
-            }),
-          );
-        } catch (cause) {
-          await page.close().catch(Function.constVoid);
-          throw cause;
-        }
-      },
+      try: () =>
+        extensionPopups.runForProfile(profileId, async () => {
+          recordExtensionTrigger(tab, profileId);
+          const page = await newManagedPage(tab.page.context());
+          try {
+            await page.goto(optionsUrl, { waitUntil: "domcontentloaded", timeout: 10_000 });
+            await runPromise(
+              openTab({
+                threadId: tab.threadId,
+                runtime: "server",
+                profileId,
+                colorScheme: tab.colorScheme,
+                openerTabId: tab.tabId,
+                beforePublish: (snapshot) =>
+                  adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
+                    page,
+                    openerTabId: tab.tabId,
+                    desktopMissed: tab.desktopMissed,
+                    isExtensionPage: true,
+                  }),
+              }),
+            );
+          } catch (cause) {
+            await page.close().catch(Function.constVoid);
+            throw cause;
+          }
+        }),
       catch: (cause) =>
         new BrowserExtensionError({
           reason: "runtime-error",
