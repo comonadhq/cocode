@@ -456,6 +456,7 @@ type FindResultListener = (event: DesktopPreviewFindResultEvent) => Effect.Effec
 
 const PAGE_FIRST_FORWARDED_COMMANDS: ReadonlySet<PreviewForwardedShortcut["command"]> = new Set([
   "preview.find",
+  "preview.toggleExtensionsHardStop",
   "preview.zoomIn",
   "preview.zoomOut",
   "preview.resetZoom",

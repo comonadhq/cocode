@@ -28,10 +28,14 @@ import "~/index.css";
 
 const state = {
   extensions: [] as InstalledBrowserExtension[],
+  suspended: false,
+  nativeMessagingEnabled: false,
   listExtensions: vi.fn(),
   stageExtension: vi.fn(),
   installExtension: vi.fn(),
   setExtensionEnabled: vi.fn(),
+  setExtensionsSuspended: vi.fn(),
+  setNativeMessagingEnabled: vi.fn(),
   uninstallExtension: vi.fn(),
   updateExtension: vi.fn(),
   pickExtensionSource: vi.fn(),
@@ -58,6 +62,9 @@ Object.defineProperty(window, "desktopBridge", {
       stageExtension: (...args: unknown[]) => state.stageExtension(...args),
       installExtension: (...args: unknown[]) => state.installExtension(...args),
       setExtensionEnabled: (...args: unknown[]) => state.setExtensionEnabled(...args),
+      setExtensionsSuspended: (...args: unknown[]) => state.setExtensionsSuspended(...args),
+      setExtensionsNativeMessaging: (...args: unknown[]) =>
+        state.setNativeMessagingEnabled(...args),
       uninstallExtension: (...args: unknown[]) => state.uninstallExtension(...args),
       updateExtension: (...args: unknown[]) => state.updateExtension(...args),
       pickExtensionSource: (...args: unknown[]) => state.pickExtensionSource(...args),
@@ -168,9 +175,35 @@ const INSTALLED_V1: InstalledBrowserExtension = {
 function setup(config: ServerConfig = baseConfig) {
   const stack = new DisposableStack();
   state.extensions = [];
+  state.suspended = false;
+  state.nativeMessagingEnabled = false;
   state.listExtensions.mockReset().mockImplementation(async () => ({
     extensions: [...state.extensions],
+    suspended: state.suspended,
+    nativeMessagingEnabled: state.nativeMessagingEnabled,
   }));
+  state.setExtensionsSuspended
+    .mockReset()
+    .mockImplementation(async (input: { readonly suspended: boolean }) => {
+      state.suspended = input.suspended;
+      return {
+        profileId: "default",
+        suspended: state.suspended,
+        nativeMessagingEnabled: state.nativeMessagingEnabled,
+        extensions: [...state.extensions],
+      };
+    });
+  state.setNativeMessagingEnabled
+    .mockReset()
+    .mockImplementation(async (input: { readonly enabled: boolean }) => {
+      state.nativeMessagingEnabled = input.enabled;
+      return {
+        profileId: "default",
+        suspended: state.suspended,
+        nativeMessagingEnabled: state.nativeMessagingEnabled,
+        extensions: [...state.extensions],
+      };
+    });
   state.stageExtension.mockReset().mockResolvedValue(STAGED_V1);
   state.installExtension
     .mockReset()
@@ -399,4 +432,70 @@ it("disables extension installation and shows the managed policy reason when den
     .toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Add CRX / ZIP" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Load unpacked" })).toBeDisabled();
+});
+
+it("supports per-profile Hard Stop / Resume and opt-in Desktop Native Messaging with policy locking", async () => {
+  using fixture = setup();
+  state.extensions = [INSTALLED_V1];
+  await ensureClientSettingsHydrated();
+  await using screen = await render(
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
+        <BrowserExtensionsSetting />
+      </SettingsScopeProvider>
+    </RegistryContext.Provider>,
+    { router: "/settings/browser" },
+  );
+
+  await expect.element(screen.getByText("React DevTools")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Hard Stop all extensions" }));
+  expect(state.setExtensionsSuspended).toHaveBeenCalledWith({
+    environmentId,
+    profileId: "default",
+    suspended: true,
+  });
+  await expect
+    .element(screen.getByText("All extensions are Hard Stopped in Default."))
+    .toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Resume extensions" }));
+  expect(state.setExtensionsSuspended).toHaveBeenLastCalledWith({
+    environmentId,
+    profileId: "default",
+    suspended: false,
+  });
+
+  const nativeSwitch = screen.getByRole("switch", {
+    name: "Enable native messaging for Default",
+  });
+  await userEvent.click(nativeSwitch);
+  expect(state.setNativeMessagingEnabled).toHaveBeenCalledWith({
+    environmentId,
+    profileId: "default",
+    enabled: true,
+  });
+});
+
+it("locks Desktop Native Messaging when managed policy denies browserExtensionNativeMessaging", async () => {
+  using fixture = setup({
+    ...baseConfig,
+    managedPolicy: {
+      organization: "Example Corp",
+      lockedSettings: [],
+      limits: { browserExtensionNativeMessaging: false },
+    },
+  });
+  await ensureClientSettingsHydrated();
+  await using screen = await render(
+    <RegistryContext.Provider value={fixture.registry}>
+      <SettingsScopeProvider search={{ machine: environmentId }} onChange={() => {}}>
+        <BrowserExtensionsSetting />
+      </SettingsScopeProvider>
+    </RegistryContext.Provider>,
+    { router: "/settings/browser" },
+  );
+
+  await expect
+    .element(screen.getByRole("switch", { name: "Enable native messaging for Default" }))
+    .toBeDisabled();
 });

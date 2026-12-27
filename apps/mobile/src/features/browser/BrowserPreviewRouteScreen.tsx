@@ -3,6 +3,8 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { isExtensionEligibleProfileId } from "@cocode/contracts/browserExtension";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@cocode/shared/preview";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
@@ -15,6 +17,7 @@ import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useAppForeground } from "../../lib/appState";
 
+import { useEnvironmentServerConfig } from "../../state/entities";
 import {
   refreshThreadPreviewTabs,
   useThreadPreviewRefreshCount,
@@ -23,6 +26,7 @@ import {
 import { usePreparedConnection } from "../../state/session";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
+import { BrowserExtensionsSheet } from "./BrowserExtensionsSheet";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import { browserTabTitle, browserTabUrl } from "./browserTabs";
 import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
@@ -97,7 +101,9 @@ function BrowserPreviewScreen({
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
   const [canControl, setCanControl] = useState(false);
+  const [extensionsOpen, setExtensionsOpen] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
+  const serverConfig = useEnvironmentServerConfig(environmentId);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const refreshCount = useThreadPreviewRefreshCount({ environmentId, threadId });
   const { tab, tabId, selectTab } = useBrowserPreviewTabReconciliation({
@@ -108,7 +114,10 @@ function BrowserPreviewScreen({
     focused,
     onRefresh: () => refreshThreadPreviewTabs(environmentId, threadId),
     onClose,
-    onTabChanged: () => setPictureInPicture(NO_PICTURE_IN_PICTURE),
+    onTabChanged: () => {
+      setPictureInPicture(NO_PICTURE_IN_PICTURE);
+      setExtensionsOpen(false);
+    },
   });
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
@@ -120,6 +129,10 @@ function BrowserPreviewScreen({
 
   const ready = streaming && canControl;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
+  const supportsExtensions =
+    serverConfig?.environment.capabilities.serverBrowserExtensions === true &&
+    tab != null &&
+    isExtensionEligibleProfileId(tab.profileId ?? DEFAULT_BROWSER_PROFILE_ID);
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.
     Platform.OS === "ios" &&
@@ -184,11 +197,19 @@ function BrowserPreviewScreen({
                   />
                 </Menu>
               ) : null}
+              {supportsExtensions ? (
+                <ControlPill
+                  icon={{ ios: "puzzlepiece.extension", android: "build" }}
+                  accessibilityLabel={gt`Extensions`}
+                  onPress={() => setExtensionsOpen(true)}
+                />
+              ) : null}
               {tab ? (
                 <BrowserTabMenu
                   environmentId={environmentId}
                   tab={tab}
                   streaming={streaming}
+                  onOpenExtensions={supportsExtensions ? () => setExtensionsOpen(true) : undefined}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
                   onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
                 />
@@ -226,6 +247,16 @@ function BrowserPreviewScreen({
           )
         }
       </BrowserChrome>
+      {extensionsOpen && tab && supportsExtensions ? (
+        <BrowserExtensionsSheet
+          environmentId={environmentId}
+          threadId={threadId}
+          tab={tab}
+          canControlTab={ready}
+          background={themeVariables["--color-sheet-solid"]}
+          onClose={() => setExtensionsOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

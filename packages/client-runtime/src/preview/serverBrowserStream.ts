@@ -259,6 +259,136 @@ export interface PreviewStreamClient {
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
 const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
 const RESUME_MESSAGE = JSON.stringify({ type: "resume" });
+
+export type ExtensionPopupStreamInput =
+  | {
+      readonly type: "mouse";
+      readonly action: "move" | "down" | "up";
+      readonly x: number;
+      readonly y: number;
+      readonly button: PreviewStreamMouseButton;
+      readonly buttons: number;
+      readonly clickCount: number;
+      readonly modifiers: number;
+    }
+  | {
+      readonly type: "wheel";
+      readonly x: number;
+      readonly y: number;
+      readonly deltaX: number;
+      readonly deltaY: number;
+      readonly modifiers: number;
+    }
+  | {
+      readonly type: "key";
+      readonly action: "down" | "up";
+      readonly key: string;
+      readonly code: string;
+      readonly keyCode?: number;
+      readonly text?: string;
+      readonly modifiers: number;
+    }
+  | { readonly type: "paste"; readonly text: string }
+  | { readonly type: "close" };
+
+export interface ExtensionPopupStreamTarget {
+  readonly access: DeviceHubAccess;
+  readonly threadId: string;
+  readonly tabId: string;
+  readonly popupId: string;
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+}
+
+export interface ExtensionPopupStreamEvents {
+  readonly onFrame: (jpeg: ArrayBuffer) => void;
+  readonly onViewport: (viewport: PreviewStreamViewport) => void;
+  readonly onConnectedChange: (connected: boolean) => void;
+  readonly onUnauthorized: () => void;
+  readonly onGone: () => void;
+}
+
+export interface ExtensionPopupStreamClient {
+  readonly send: (input: ExtensionPopupStreamInput) => boolean;
+  readonly stop: () => void;
+}
+
+export const extensionPopupStreamUrl = (target: ExtensionPopupStreamTarget): string => {
+  const query = new URLSearchParams({
+    threadId: target.threadId,
+    tabId: target.tabId,
+    popupId: target.popupId,
+    maxWidth: String(Math.max(1, Math.round(target.maxWidth))),
+    maxHeight: String(Math.max(1, Math.round(target.maxHeight))),
+  });
+  return withDeviceHubQuery(
+    `${target.access.wsBase}/extension-popup/ws?${query.toString()}`,
+    target.access,
+  );
+};
+
+export function createExtensionPopupStreamClient(
+  target: ExtensionPopupStreamTarget,
+  events: ExtensionPopupStreamEvents,
+): ExtensionPopupStreamClient {
+  let stopped = false;
+  let opened = false;
+  const ws = new WebSocket(extensionPopupStreamUrl(target));
+  ws.binaryType = "arraybuffer";
+
+  ws.addEventListener("open", () => {
+    if (stopped) return;
+    opened = true;
+    events.onConnectedChange(true);
+  });
+
+  ws.addEventListener("message", (event) => {
+    if (stopped) return;
+    if (event.data instanceof ArrayBuffer) {
+      ws.send(ACK_MESSAGE);
+      if (event.data.byteLength > 0) events.onFrame(event.data);
+      return;
+    }
+    if (typeof event.data !== "string") return;
+    let message: unknown;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (typeof message !== "object" || message === null) return;
+    const { type, width, height } = message as Record<string, unknown>;
+    if (type === "viewport" && typeof width === "number" && typeof height === "number") {
+      events.onViewport({ width, height });
+    }
+  });
+
+  ws.addEventListener("close", (event) => {
+    if (opened) events.onConnectedChange(false);
+    if (stopped) return;
+    stopped = true;
+    if (event.code === 1008 || event.code === 4401 || (!opened && event.code === 1006)) {
+      events.onUnauthorized();
+      return;
+    }
+    events.onGone();
+  });
+
+  ws.addEventListener("error", () => ws.close());
+
+  return {
+    send: (input) => {
+      if (stopped || ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify(input));
+      return true;
+    },
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      ws.close();
+    },
+  };
+}
 export function createPreviewStreamClient(
   target: PreviewStreamTarget,
   events: PreviewStreamEvents,

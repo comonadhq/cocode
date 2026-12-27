@@ -85,6 +85,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  PuzzleIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -1747,6 +1748,28 @@ function OpenCommandPaletteDialog(props: {
       shortcutContext: { previewFocus: true },
       run: async () => {
         dispatchPreviewAction("find");
+      },
+    });
+  }
+
+  if (activeThreadPreviewOpen) {
+    actionItems.push({
+      kind: "action",
+      value: "toggle-browser-extensions-hard-stop",
+      title: gt`Hard Stop or Resume browser extensions`,
+      searchTerms: [
+        "extensions",
+        "hard stop",
+        "pause",
+        "resume",
+        "1password",
+        "browser",
+        "preview",
+      ],
+      icon: <PuzzleIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "preview.toggleExtensionsHardStop",
+      run: async () => {
+        dispatchPreviewAction("toggle-extensions-hard-stop");
       },
     });
   }

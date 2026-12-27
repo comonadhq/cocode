@@ -138,6 +138,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 - `webhookTasks: false`: Disables scheduled-task and workflow webhooks.
 - `browserCookieImport: false`: Disables importing cookies from other browsers.
 - `browserExtensions: false`: Disables installing, toggling, updating, or loading browser extensions on desktop and server browsers.
+- `browserExtensionNativeMessaging: false`: Disables opt-in desktop browser extension native messaging (such as 1Password biometric unlock) while still allowing regular extensions if `browserExtensions` is not disabled.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
 - `worktreeLayoutCommands: false`: Disables `cocode.json` `worktreeLayout` `create`/`remove` commands.
 - `mcpGateway: false`: Leaves [MCP](./tools.md) sign-in to the agents, and starts CoCode's command servers with every Claude session. Policies that lock the older `mcpGatewayEnabled` setting to `false` keep working and mean the same.
