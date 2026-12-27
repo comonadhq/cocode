@@ -304,6 +304,7 @@ function ServerExtensionPopupBody(props: {
         <canvas
           ref={canvasRef}
           className="block size-full cursor-default select-none"
+          onMouseDown={(event) => event.preventDefault()}
           onPointerDown={handlePointer}
           onPointerMove={handlePointer}
           onPointerUp={handlePointer}
