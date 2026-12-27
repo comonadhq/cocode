@@ -58,6 +58,7 @@ export interface MarkedUpImage {
 }
 
 export interface ImagePreviewActions {
+  readonly openThreadLabel?: string | undefined;
   readonly onAddToChat?: (item: FilePreviewItem) => void;
   readonly onDelete?: (item: FilePreviewItem) => Promise<"deleted" | "kept">;
   readonly onOpenThread?: (item: FilePreviewItem) => void;

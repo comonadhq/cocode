@@ -23,6 +23,7 @@ import {
   DownloadIcon,
   FolderOpenIcon,
   MessageSquarePlusIcon,
+  MessageSquareIcon,
   Trash2Icon,
   WrapTextIcon,
   XIcon,
@@ -144,6 +145,8 @@ export function AttachmentFilePreview(props: {
   threadRef?: ScopedThreadRef;
   origin?: string;
   onAttachFile?: AttachPreviewFile | undefined;
+  onShowInChat?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
   onRemove?: () => void;
   onClose?: () => void;
   /**
@@ -697,6 +700,16 @@ export function AttachmentFilePreview(props: {
           }}
         >
           <MessageSquarePlusIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {props.onShowInChat ? (
+        <FileSurfaceAction label={gt`Show in chat`} onPress={props.onShowInChat}>
+          <MessageSquareIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {props.onDelete ? (
+        <FileSurfaceAction label={gt`Delete`} onPress={props.onDelete}>
+          <Trash2Icon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
       {props.onRemove ? (

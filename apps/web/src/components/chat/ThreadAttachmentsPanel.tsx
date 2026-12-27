@@ -2,12 +2,14 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
 import {
+  canDeleteThreadAttachment,
   deletedAttachmentsAtom,
   loadedThreadAttachments,
   type ThreadAttachmentPages,
   type ThreadAttachmentsTarget,
 } from "@cocode/client-runtime/state/threadAttachments";
 import {
+  type AttachmentViewMode,
   attachmentGridRows,
   distinctTileTexts,
 } from "@cocode/client-runtime/state/threadAttachmentTiles";
@@ -22,8 +24,27 @@ import type {
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { LaptopIcon, MessageSquarePlusIcon, PaperclipIcon, Trash2Icon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useContext, useId, useRef, useState } from "react";
+import {
+  SearchIcon,
+  XIcon,
+  DownloadIcon,
+  ListIcon,
+  LayoutGridIcon,
+  LaptopIcon,
+  MessageSquarePlusIcon,
+  PaperclipIcon,
+  Trash2Icon,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useDeferredValue,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -47,6 +68,7 @@ import {
   formatTimestampWithSeconds,
 } from "~/timestampFormat";
 
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -67,6 +89,7 @@ import {
   attachmentDeleteRequest,
   DeleteAttachmentsDialog,
   useDeleteAttachments,
+  useDownloadAttachments,
 } from "./threadAttachmentActions";
 import { attachmentGridRowIndex, movedTileIndex, neighborKey } from "./threadAttachmentsGrid.logic";
 import { ThreadAttachmentTile } from "./ThreadAttachmentTile";
@@ -114,18 +137,17 @@ function PanelMessage(props: {
   );
 }
 
-export function ThreadAttachmentsPanel(props: {
+interface ThreadAttachmentsPanelProps {
   readonly threadRef: ScopedThreadRef;
   readonly supported: boolean;
+  readonly onShowInChat: (entry: ThreadAttachmentEntry) => void;
+  readonly onOpenThread: (id: ThreadId) => void;
   readonly onAddToChat: AddAttachmentsToChat | undefined;
-}) {
+}
+export function ThreadAttachmentsPanel(props: ThreadAttachmentsPanelProps) {
   const gt = useGT();
   return props.supported ? (
-    <AttachmentList
-      key={scopedThreadKey(props.threadRef)}
-      threadRef={props.threadRef}
-      onAddToChat={props.onAddToChat}
-    />
+    <AttachmentList key={scopedThreadKey(props.threadRef)} {...props} />
   ) : (
     <PanelMessage title={gt`Update this environment's CoCode server`} />
   );
@@ -209,10 +231,7 @@ function AttachmentsSummary(props: { readonly list: ThreadAttachmentsListResult 
   );
 }
 
-function AttachmentList(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly onAddToChat: AddAttachmentsToChat | undefined;
-}) {
+function AttachmentList(props: ThreadAttachmentsPanelProps) {
   const { threadRef, onAddToChat } = props;
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
@@ -224,6 +243,14 @@ function AttachmentList(props: {
   const nowMinute = useNowMinute();
   const isPhone = useMediaQuery("max-sm");
   const deleteAttachments = useDeleteAttachments();
+  const download = useDownloadAttachments();
+  const [search, setSearch] = useState("");
+  const term = useDeferredValue(search.trim());
+  const [maker, setMaker] = useState<"user" | "agent" | null>(null);
+  const [viewMode, setViewMode] = useState<AttachmentViewMode>("grid");
+  const picker = useRightPanelStore(
+    (state) => state.attachmentsPickerKey === scopedThreadKey(threadRef),
+  );
 
   const [scope, setScope] = useState<"thread" | "tree">("tree");
   const [kind, setKind] = useState<ThreadAttachmentKind | null>(null);
@@ -231,11 +258,17 @@ function AttachmentList(props: {
   const [panelColumns, setPanelColumns] = useState(PHONE_COLUMNS);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string> | null>(null);
-  const [pending, setPending] = useState<"add" | "delete" | null>(null);
+  const [pending, setPending] = useState<"download" | "add" | "delete" | null>(null);
   const [deleting, setDeleting] = useState<{
     readonly request: AttachmentDeleteRequest;
     readonly open: boolean;
   } | null>(null);
+  if (picker && selectedKeys === null) setSelectedKeys(new Set());
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Consume the store request only after this panel mounts in selection mode.
+  useLayoutEffect(() => {
+    if (!picker) return;
+    useRightPanelStore.getState().consumeAttachmentsPicker(threadRef);
+  }, [picker, threadRef]);
   const grid = useRef<HTMLDivElement>(null);
   const scopeToggles = useRef<HTMLDivElement>(null);
   const listRef = useRef<LegendListRef>(null);
@@ -246,6 +279,8 @@ function AttachmentList(props: {
     input: {
       threadId,
       scope,
+      ...(term ? { query: term } : {}),
+      ...(maker ? { maker } : {}),
       ...(kind === null ? {} : { kind }),
       ...(makerThreadId === null || scope === "thread" ? {} : { makerThreadId }),
     },
@@ -325,7 +360,7 @@ function AttachmentList(props: {
     return `${makerOf(entry)}, ${when}`;
   };
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
-  const columns = isPhone ? PHONE_COLUMNS : panelColumns;
+  const columns = viewMode === "list" ? 1 : isPhone ? PHONE_COLUMNS : panelColumns;
   const rows = attachmentGridRows(
     entries.map((entry) => formatDayHeading(DateTime.formatIso(entry.createdAt), nowMs, m)),
     columns,
@@ -339,9 +374,11 @@ function AttachmentList(props: {
   const selecting = selectedKeys !== null;
   const selected = entries.filter((entry) => selectedKeys?.has(entry.key));
   const canDelete = connected && canOperate;
+  const canSelect = connected;
   const canAdd = connected && onAddToChat !== undefined;
   const isReady = isCurrent && pending === null;
-  const isFiltered = kind !== null || (makerThreadId !== null && scope === "tree");
+  const isFiltered =
+    !!term || maker !== null || kind !== null || (makerThreadId !== null && scope === "tree");
   const tileId = (index: number) => `${gridId}-${index}`;
 
   const activate = (index: number) => {
@@ -385,14 +422,18 @@ function AttachmentList(props: {
       return;
     }
     if (entry.asset._tag !== "attachment") return;
-    useRightPanelStore.getState().openAttachment(threadRef, {
-      type: "file",
-      id: entry.asset.attachmentId,
-      name: entry.name,
-      mimeType: entry.mimeType ?? "application/octet-stream",
-      sizeBytes: entry.sizeBytes ?? 0,
-      ...(entry.kind === "page" ? { htmlRender: true } : {}),
-    });
+    useRightPanelStore.getState().openAttachment(
+      threadRef,
+      {
+        type: "file",
+        id: entry.asset.attachmentId,
+        name: entry.name,
+        mimeType: entry.mimeType ?? "application/octet-stream",
+        sizeBytes: entry.sizeBytes ?? 0,
+        ...(entry.kind === "page" ? { htmlRender: true } : {}),
+      },
+      { ...entry, sourceDeleted: deletedThreads.has(entry.threadId) },
+    );
     requestWorkspaceFocus({ area: "panel" });
   };
   const focusPanel = () => lastingControl()?.focus({ preventScroll: true });
@@ -419,11 +460,11 @@ function AttachmentList(props: {
     setPending(null);
     deselect(finished);
   };
-  const addToChat = async () => {
-    if (!canAdd || !isReady || selected.length === 0) return;
+  const addToChat = async (chosen = selected) => {
+    if (!canAdd || !isReady || chosen.length === 0) return;
     setPending("add");
     focusPanel();
-    const result = await onAddToChat(selected);
+    const result = await onAddToChat(chosen);
     setPending(null);
     if (result !== null) deselect(result.added);
   };
@@ -448,7 +489,7 @@ function AttachmentList(props: {
       const index = attachmentGridRowIndex(rows, next);
       void listRef.current?.scrollIndexIntoView({ index, animated: false });
     } else if (event.key === " ") {
-      if (!canDelete && !canAdd) return;
+      if (!canSelect) return;
       activate(activeIndex);
       toggle(activeEntry);
     } else if (event.key === "Enter") {
@@ -477,6 +518,21 @@ function AttachmentList(props: {
         environmentId={environmentId}
         entry={entry}
         text={text}
+        viewMode={viewMode}
+        onAdd={canAdd && isReady ? () => void addToChat([entry]) : undefined}
+        onShow={!deletedThreads.has(entry.threadId) ? () => props.onShowInChat(entry) : undefined}
+        onOpenThread={
+          entry.threadId !== threadId && !deletedThreads.has(entry.threadId)
+            ? () => props.onOpenThread(entry.threadId)
+            : undefined
+        }
+        onDownload={() => void download(environmentId, [entry])}
+        onDelete={
+          canDelete && isReady && canDeleteThreadAttachment(entry)
+            ? () => askToDelete([entry])
+            : undefined
+        }
+        onSelect={canSelect ? () => toggle(entry) : undefined}
         position={index + 1}
         total={list?.total ?? entries.length}
         active={index === activeIndex}
@@ -525,6 +581,8 @@ function AttachmentList(props: {
             variant="outline"
             onClick={() => {
               setKind(null);
+              setSearch("");
+              setMaker(null);
               setMakerThreadId(null);
               focusPanel();
             }}
@@ -559,12 +617,12 @@ function AttachmentList(props: {
       onKeyDown={handleGridKey}
     >
       <LegendList
-        key={JSON.stringify(target.input)}
+        key={JSON.stringify([scope, kind, makerThreadId, maker, viewMode])}
         ref={listRef}
         data={rows}
         keyExtractor={(row) => row.key}
         extraData={renderTile}
-        estimatedItemSize={136}
+        estimatedItemSize={viewMode === "list" ? 52 : 136}
         recycleItems={false}
         {...(activeRow < 0 ? {} : { alwaysRender: { indices: [activeRow] } })}
         onEndReached={isCurrent ? () => threadAttachments.loadMore(registry, target) : null}
@@ -591,6 +649,63 @@ function AttachmentList(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background" onKeyDown={handleEscape}>
       <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pt-2 pb-1">
+        <div className="flex items-center gap-1.5">
+          <SearchIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <Input
+              type="search"
+              size="compact"
+              aria-label={gt`Search attachments`}
+              placeholder={gt`Search attachments`}
+              value={search}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+            />
+          </div>
+          {search ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Clear search`}
+              onClick={() => setSearch("")}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
+          <ToggleGroup
+            aria-label={gt`View`}
+            value={[viewMode]}
+            onValueChange={([value]) => {
+              if (value === "list" || value === "grid") setViewMode(value);
+            }}
+          >
+            <Toggle value="grid" aria-label={gt`Grid`}>
+              <LayoutGridIcon className="size-3.5" />
+            </Toggle>
+            <Toggle value="list" aria-label={gt`List`}>
+              <ListIcon className="size-3.5" />
+            </Toggle>
+          </ToggleGroup>
+        </div>
+        <ToggleGroup
+          aria-label={gt`Attachment creator`}
+          value={[maker ?? "all"]}
+          onValueChange={([value]) => {
+            if (value === "user" || value === "agent" || value === "all") {
+              setMaker(value === "all" ? null : value);
+              setActiveKey(null);
+            }
+          }}
+        >
+          <Toggle value="all">
+            <T>All</T>
+          </Toggle>
+          <Toggle value="user">
+            <T>You</T>
+          </Toggle>
+          <Toggle value="agent">
+            <T>Agents</T>
+          </Toggle>
+        </ToggleGroup>
         <div className="flex flex-wrap items-center gap-1.5">
           <ToggleGroup
             ref={scopeToggles}
@@ -645,7 +760,7 @@ function AttachmentList(props: {
                 </SelectPopup>
               </Select>
             ) : null}
-            {canDelete || canAdd ? (
+            {canSelect ? (
               <Button
                 size="xs"
                 variant="outline"
@@ -714,6 +829,18 @@ function AttachmentList(props: {
             <>
               <Button size="sm" variant="ghost" onClick={leaveSelectMode}>
                 <T>Cancel</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!connected || !isReady || !selected.length}
+                onClick={() => {
+                  setPending("download");
+                  void download(environmentId, selected).finally(() => setPending(null));
+                }}
+              >
+                <DownloadIcon aria-hidden />
+                <T>Download</T>
               </Button>
               {canOperate ? (
                 <Button

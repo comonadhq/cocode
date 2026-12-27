@@ -88,7 +88,9 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       ...(onAddToChat ? { addToChat: gt`Add to chat` } : {}),
       ...(onDelete ? { delete: gt`Delete` } : {}),
       ...(onMarkedUp ? { markUp: gt`Draw` } : {}),
-      ...(onOpenThread ? { openThread: gt`Open thread` } : {}),
+      ...(onOpenThread
+        ? { openThread: props.imageActions?.openThreadLabel ?? gt`Open thread` }
+        : {}),
     };
     if (!supportsImagePreviewActions || Object.keys(labels).length === 0) return [];
     const subtitles = images.flatMap((image) => image.viewerSubtitle ?? []);

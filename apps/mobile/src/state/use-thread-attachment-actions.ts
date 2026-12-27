@@ -7,7 +7,7 @@ import {
   canDeleteThreadAttachment,
   type DeletedThreadAttachments,
   deleteThreadAttachments,
-  forksMadeAfter,
+  forksOf,
 } from "@cocode/client-runtime/state/threadAttachments";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import type {
@@ -93,14 +93,14 @@ export function useThreadAttachmentAccess(ref: ScopedThreadRef | null): ThreadAt
 
 type OpenFile<Item> = (item: Item, signal: AbortSignal) => Promise<OpenedAttachmentFile>;
 
-function useAddFilesToDraft(ref: ScopedThreadRef) {
+function useAddFilesToDraft(ref: ScopedThreadRef | null) {
   const gt = useGT();
   const { canAddToChat } = useThreadAttachmentAccess(ref);
-  const maxFileBytes = useEnvironmentServerConfig(ref.environmentId)?.environment.capabilities
-    .fileAttachments?.maxUploadBytes;
+  const maxFileBytes = useEnvironmentServerConfig(ref?.environmentId ?? null)?.environment
+    .capabilities.fileAttachments?.maxUploadBytes;
   return async <Item>(items: ReadonlyArray<Item>, openFile: OpenFile<Item>) => {
-    const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
-    if (!canAddToChat || isQueuedRunEditSaving(threadKey)) {
+    const threadKey = ref && scopedThreadKey(ref.environmentId, ref.threadId);
+    if (!threadKey || !canAddToChat || isQueuedRunEditSaving(threadKey)) {
       const result: AddedToDraft<Item> = { added: [], didNotFit: [], failed: items };
       return {
         result,
@@ -141,7 +141,7 @@ function useAddFilesToDraft(ref: ScopedThreadRef) {
   };
 }
 
-export function useAddFilesToThreadChat(ref: ScopedThreadRef) {
+export function useAddFilesToThreadChat(ref: ScopedThreadRef | null) {
   const addToDraft = useAddFilesToDraft(ref);
   return async <Item>(
     items: ReadonlyArray<Item>,
@@ -202,23 +202,24 @@ export function useAddDrawingToThreadChat(ref: ScopedThreadRef) {
   };
 }
 
-const NOTHING_DELETED: ReadonlyArray<ThreadAttachmentEntry> = [];
+type DeletionEntry = Pick<ThreadAttachmentEntry, "key" | "threadId" | "name" | "userFilePath"> &
+  Partial<Pick<ThreadAttachmentEntry, "createdAt">>;
 
-export function useDeleteThreadAttachments(ref: ScopedThreadRef) {
-  const { environmentId, threadId } = ref;
+export function useDeleteThreadAttachments(ref: ScopedThreadRef | null) {
   const registry = use(RegistryContext);
   const gt = useGT();
   const messages = useMessages();
 
-  const deletionWarning = (
-    entries: ReadonlyArray<ThreadAttachmentEntry>,
-    keptOnDisk: number,
-  ): string => {
+  const deletionWarning = (entries: ReadonlyArray<DeletionEntry>, keptOnDisk: number): string => {
+    if (!ref) return "";
+    const { environmentId, threadId } = ref;
     const count = entries.length;
     const isSingle = count === 1;
     const originals = entries.filter((entry) => entry.userFilePath !== undefined).length;
     const shells = registry.get(environmentThreadShells.environmentThreadsAtom(environmentId));
-    const mayShowInForks = forksMadeAfter(shells, entries).some((fork) => fork !== threadId);
+    const mayShowInForks = entries.some((entry) =>
+      forksOf(shells, entry.threadId, entry.createdAt).some((fork) => fork !== threadId),
+    );
     return [
       isSingle
         ? gt`It leaves this chat and CoCode's storage on this machine. You cannot undo this. The agent has already seen it.`
@@ -259,7 +260,7 @@ export function useDeleteThreadAttachments(ref: ScopedThreadRef) {
     ].join(" ");
   };
 
-  const reportKept = (result: DeletedThreadAttachments<ThreadAttachmentEntry>) => {
+  const reportKept = (result: DeletedThreadAttachments<DeletionEntry>) => {
     const deleted = result.deleted.length;
     const inUse = result.inUse.length;
     const notSent = result.notSent.length;
@@ -295,15 +296,16 @@ export function useDeleteThreadAttachments(ref: ScopedThreadRef) {
     Dialog.alert(title, thrownErrorMessage(Option.getOrNull(result.error), messages) ?? undefined);
   };
 
-  return async (
-    selected: ReadonlyArray<ThreadAttachmentEntry>,
+  return async <Entry extends DeletionEntry>(
+    selected: ReadonlyArray<Entry>,
     onConfirmed: () => void = () => {},
-  ): Promise<ReadonlyArray<ThreadAttachmentEntry>> => {
+  ): Promise<ReadonlyArray<Entry>> => {
+    if (!ref) return [];
     const entries = selected.filter(canDeleteThreadAttachment);
     const [first] = entries;
     if (first === undefined) {
       Dialog.alert(gt`This file is on your disk. CoCode does not delete it.`);
-      return NOTHING_DELETED;
+      return [];
     }
     const count = entries.length;
     const isConfirmed = await new Promise<boolean>((resolve) => {
@@ -319,13 +321,16 @@ export function useDeleteThreadAttachments(ref: ScopedThreadRef) {
         onCancel: () => resolve(false),
       });
     });
-    if (!isConfirmed) return NOTHING_DELETED;
+    if (!isConfirmed) return [];
     onConfirmed();
     const result = await Effect.runPromise(
       deleteThreadAttachments({
         entries,
         remove: (input) =>
-          threadEnvironment.removeAttachments.run(registry, { environmentId, input }),
+          threadEnvironment.removeAttachments.run(registry, {
+            environmentId: ref.environmentId,
+            input,
+          }),
       }),
     );
     if (result.deleted.length > 0) {

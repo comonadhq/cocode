@@ -297,7 +297,7 @@ const make = Effect.gen(function* () {
       {
         recordKind: "turn-item",
         usesAttachmentIndex: true,
-        condition: sql`type = 'user_input_request' AND ${namesFile}`,
+        condition: sql`type IN ('user_input_request', 'dynamic_tool') AND ${namesFile}`,
       },
     ];
   };

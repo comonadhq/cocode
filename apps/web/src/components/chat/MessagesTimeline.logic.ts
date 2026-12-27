@@ -101,6 +101,18 @@ import {
 } from "@cocode/shared/toolActivityCopy";
 import { isHostPath } from "@cocode/shared/path";
 
+function workEntryMatchesJump(entry: WorkLogEntry, jumpId: string) {
+  return entry.id === jumpId || entry.projectedItem?.item.id.toString() === jumpId;
+}
+
+export function timelineEntryMatchesJump(entry: TimelineEntry, jumpId: string) {
+  return (
+    entry.id === jumpId ||
+    (entry.kind === "message" && entry.message.id === jumpId) ||
+    (entry.kind === "work" && workEntryMatchesJump(entry.entry, jumpId))
+  );
+}
+
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
     return entry.message.role === "assistant" ? (entry.message.runId ?? null) : null;
@@ -109,6 +121,7 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     return entry.proposedPlan.runId;
   }
   if (
+    entry.kind === "published-attachments" ||
     entry.kind === "html-render" ||
     entry.kind === "home-widget" ||
     entry.kind === "mcp-app" ||
@@ -638,6 +651,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "thinking";
+      groupedEntries?: ReadonlyArray<WorkLogEntry>;
       id: string;
       createdAt: string | null;
       /** Replaces "Thinking" while the run has done nothing since launching children that still run. */
@@ -647,6 +661,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "work-toggle";
+      groupedEntries?: ReadonlyArray<WorkLogEntry>;
       id: string;
       createdAt: string;
       runId?: RunId | null;
@@ -750,6 +765,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       proposedPlan: ProposedPlan;
     }
+  | Extract<TimelineEntry, { kind: "published-attachments" }>
   | {
       kind: "html-render";
       id: string;
@@ -849,6 +865,7 @@ function rowMayTrailFinalAnswer(row: MessagesTimelineRow, runId: RunId): boolean
       );
     case "viewed-images":
     case "proposed-plan":
+    case "published-attachments":
     case "html-render":
     case "home-widget":
     case "sent-message":
@@ -1008,6 +1025,7 @@ function deriveSupersededAttemptFolds(
       unfoldedRunIds.has(entry.attempt.runId) ||
       (entry.kind === "message" && entry.message.role === "user") ||
       (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
+      entry.kind === "published-attachments" ||
       entry.kind === "html-render" ||
       entry.kind === "home-widget" ||
       entry.kind === "mcp-app" ||
@@ -1944,13 +1962,17 @@ function timelineRowEntries(
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
     shown = entries.filter((entry, index) => {
+      if (
+        input.revealedMessageId != null &&
+        timelineEntryMatchesJump(entry, input.revealedMessageId)
+      )
+        return true;
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
       const { message } = entry;
       return (
         message.role !== "assistant" ||
-        message.id === input.revealedMessageId ||
         steerAnswerIds.has(message.id) ||
         retainedReplyIds.has(entry.id) ||
         ((terminalIds.has(message.id) || foldRetainedIds.has(entry.id)) &&
@@ -1962,6 +1984,8 @@ function timelineRowEntries(
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
+        (input.revealedMessageId != null &&
+          timelineEntryMatchesJump(entry, input.revealedMessageId)) ||
         !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
         // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
@@ -2055,7 +2079,12 @@ export function deriveMessagesTimelineRows(
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
-    if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
+    if (
+      (entry.kind === "published-attachments" ||
+        entry.kind === "html-render" ||
+        entry.kind === "mcp-app") &&
+      entry.runId !== null
+    ) {
       embeddedResultRunIds.add(entry.runId);
     }
   }
@@ -2236,10 +2265,13 @@ export function deriveMessagesTimelineRows(
     }
   }
 
+  const isRevealedWork = (entry: WorkLogEntry) =>
+    input.revealedMessageId != null && workEntryMatchesJump(entry, input.revealedMessageId);
   const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
     input.toolCallVisibility !== undefined &&
     input.toolCallVisibility !== "showAll" &&
     input.toolCallVisibility !== "zen" &&
+    !isRevealedWork(entry) &&
     workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
 
   const isStandaloneNotification = (entry: WorkLogEntry) =>
@@ -2671,15 +2703,17 @@ export function deriveMessagesTimelineRows(
           cursor += 1;
         }
       }
-      const visibleGroupedEntries = groupedEntries.filter((entry) =>
-        workEntryIsVisibleInGroup(
-          entry,
-          workEntryIsInActiveRun(entry) ||
-            (entry.toolLifecycleStatus === "inProgress" &&
-              entry.runId != null &&
-              entry.runId !== unsettledRunId &&
-              failedRunIds.has(entry.runId)),
-        ),
+      const visibleGroupedEntries = groupedEntries.filter(
+        (entry) =>
+          isRevealedWork(entry) ||
+          workEntryIsVisibleInGroup(
+            entry,
+            workEntryIsInActiveRun(entry) ||
+              (entry.toolLifecycleStatus === "inProgress" &&
+                entry.runId != null &&
+                entry.runId !== unsettledRunId &&
+                failedRunIds.has(entry.runId)),
+          ),
       );
       if (visibleGroupedEntries.length > 0) {
         const latestActiveToolEntry = latestRunningWork(visibleGroupedEntries, (entry) =>
@@ -2747,6 +2781,7 @@ export function deriveMessagesTimelineRows(
             visibleGroupedEntries.length === 1 ? (visibleGroupedEntries[0] ?? null) : null;
           nextRows.push({
             kind: "work-toggle",
+            groupedEntries: visibleGroupedEntries,
             id: `work-toggle:${timelineEntry.id}`,
             historyEndOrdinal: visibleGroupedEntries.at(-1)?.projectedItem?.item.ordinal,
             createdAt: timelineEntry.createdAt,
@@ -2795,6 +2830,10 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "published-attachments") {
+      nextRows.push({ ...timelineEntry, historyEndOrdinal: timelineEntry.historyOrdinal });
+      continue;
+    }
     if (timelineEntry.kind === "html-render") {
       nextRows.push({
         kind: "html-render",
@@ -3024,6 +3063,7 @@ export function deriveMessagesTimelineRows(
       const groupedEntries = visibleActiveToolEntries.map((entry) => entry.entry);
       nextRows.push({
         kind: "thinking",
+        groupedEntries,
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: input.activeTurnStartedAt ?? null,
         groupId,
@@ -3500,6 +3540,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
+    case "published-attachments": {
+      const other = b as typeof a;
+      return (
+        a.createdAt === other.createdAt &&
+        a.caption === other.caption &&
+        a.attachments === other.attachments &&
+        a.removedAttachments === other.removedAttachments
+      );
+    }
     case "html-render": {
       // Tool updates rebuild entries; preserve frames for unchanged pages.
       const bh = b as typeof a;

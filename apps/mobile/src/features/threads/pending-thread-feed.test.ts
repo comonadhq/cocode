@@ -1,3 +1,9 @@
+import {
+  jumpDisplay,
+  settledJumpIndex,
+  collapsedActivityParent,
+  matchesJumpSource,
+} from "./threadFeedJump";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CommandId,
@@ -11,7 +17,11 @@ import {
 } from "@cocode/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-import { buildThreadFeed } from "@cocode/client-runtime/work-log/thread-feed";
+import {
+  createThreadFeedCache,
+  deriveThreadFeedPresentation,
+  buildThreadFeed,
+} from "@cocode/client-runtime/work-log/thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendAcceptedThreadMessages,
@@ -191,6 +201,16 @@ describe("question round gate", () => {
     render: { attachmentId: "render", title: "Chart", height: 200 },
     createdAt: "2026-09-06T11:00:00.000Z",
   });
+  const published: PendingThreadFeedEntry = {
+    type: "published-attachments",
+    id: "published:call",
+    itemId: TurnItemId.make("publish"),
+    runId: firstRun,
+    historyEndOrdinal: 2,
+    createdAt: "2026-09-06T11:00:00.000Z",
+    attachments: [],
+    removedAttachments: [{ key: "attachment:plot", kind: "image" }],
+  };
   const thinking: PendingThreadFeedEntry = {
     type: "thinking",
     runId: null,
@@ -251,6 +271,32 @@ describe("question round gate", () => {
       ? { ...row, activities: row.activities.map((activity) => ({ ...activity, live: true })) }
       : row,
   );
+
+  it("locates a tool attachment in its folded run and work group", () => {
+    const fold = { ...foldOf(firstRun), historyEndOrdinal: 1 };
+    const toggle = { ...toggleOf(firstRun, false), historyEndOrdinal: 1 };
+    const hidden = itemFeed({ ...itemBase("call"), type: "command_execution", input: "vp check" });
+    const display = jumpDisplay(MessageId.make("call"));
+    const rows = deriveThreadFeedPresentation(
+      hidden,
+      null,
+      new Set([firstRun]),
+      new Set(),
+      null,
+      false,
+      createThreadFeedCache(),
+      { toolCallVisibility: "hideAll", ...display },
+    );
+    expect.soft(rows.some((row) => matchesJumpSource(row, "call"))).toBe(true);
+    expect.soft(settledJumpIndex(-1, true)).toBeNull();
+    expect(settledJumpIndex(-1, false)).toBe(-1);
+    expect(settledJumpIndex(0, false)).toBe(0);
+    expect(matchesJumpSource(published, "publish")).toBe(true);
+    expect(collapsedActivityParent(liveCall, [fold], "call")).toBe(fold);
+    expect(collapsedActivityParent(liveCall, [toggle], "call")).toBe(toggle);
+    expect(liveCall.some((row) => matchesJumpSource(row, "call"))).toBe(true);
+    expect(liveCall.some((row) => matchesJumpSource(row, "other"))).toBe(false);
+  });
 
   it.each([
     ["the answer past the fold of its own run", [...asked, foldOf(firstRun)], true, "ask"],
@@ -321,6 +367,7 @@ describe("question round gate", () => {
       true,
       null,
     ],
+    ["nothing after a published attachment was deleted", [...asked, published], true, null],
     ["nothing while the thread does not wait on the user", asked, false, null],
     [
       "nothing once a queued message follows it",

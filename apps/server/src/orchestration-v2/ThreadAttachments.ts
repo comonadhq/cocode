@@ -5,6 +5,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import {
   OrchestrationV2ConversationMessageJson,
   OrchestrationV2TurnItemJson,
@@ -14,6 +15,7 @@ import {
   type ThreadAttachment,
   type ThreadAttachmentEntry,
   type ThreadAttachmentKind,
+  type ThreadAttachmentMaker,
   type ThreadAttachmentsListInput,
   type ThreadAttachmentsListResult,
   ThreadAttachmentsReadError,
@@ -51,9 +53,30 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "./remoteDelegatedTask.ts";
 import { shownThreads } from "./StepRetention.ts";
 
+interface FindInput {
+  readonly threadId: ThreadId;
+  readonly scope: ThreadAttachmentsListInput["scope"];
+  readonly key: ThreadAttachmentKey;
+}
+
+type BatchInput = Omit<FindInput, "key"> & { readonly keys: readonly ThreadAttachmentKey[] };
+interface FoundAttachment {
+  readonly entry: ThreadAttachmentEntry;
+  readonly workspaceRoot: string | null;
+}
+
 export class ThreadAttachments extends Context.Service<
   ThreadAttachments,
   {
+    readonly findThreadAttachments: (
+      input: BatchInput,
+    ) => Effect.Effect<
+      ReadonlyMap<ThreadAttachmentKey, FoundAttachment>,
+      ThreadAttachmentsReadError
+    >;
+    readonly findThreadAttachment: (
+      input: FindInput,
+    ) => Effect.Effect<FoundAttachment | null, ThreadAttachmentsReadError>;
     readonly listThreadAttachments: (
       input: ThreadAttachmentsListInput,
     ) => Effect.Effect<ThreadAttachmentsListResult, ThreadAttachmentsReadError>;
@@ -96,6 +119,7 @@ interface AttachmentHolder {
 }
 
 interface ListedAttachment extends AttachmentHolder {
+  readonly maker: ThreadAttachmentMaker;
   readonly position: number;
   readonly kind: ThreadAttachmentKind | null;
   readonly reverted: boolean;
@@ -116,6 +140,13 @@ const Cursor = Schema.StringFromBase64Url.pipe(
 );
 const decodeCursor = Schema.decodeUnknownEffect(Cursor);
 const encodeCursor = Schema.encodeEffect(Cursor);
+export const cursorAfter = (threadId: ThreadId, entry: ThreadAttachmentEntry) =>
+  encodeCursor({
+    threadId,
+    time: DateTime.formatIso(entry.createdAt),
+    recordId: entry.record._tag === "message" ? entry.record.messageId : entry.record.itemId,
+    key: entry.key,
+  });
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeMessage = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
@@ -268,11 +299,20 @@ const make = Effect.gen(function* () {
 
   const readItems = Effect.fn("ThreadAttachments.readItems")(function* (
     itemIds: ReadonlyArray<TurnItemId>,
+    requiredSubstrings?: ReadonlyArray<string>,
   ) {
     if (itemIds.length === 0) return new Map<string, ReadonlyArray<ThreadAttachment>>();
     const rows = yield* sql<{ readonly payload: string }>`
       SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
       WHERE turn_item_id ${isOneOf(itemIds)}
+      ${
+        requiredSubstrings?.length
+          ? sql`AND EXISTS (
+        SELECT 1 FROM json_each(${encodeIds(requiredSubstrings)}) AS wanted
+        WHERE instr(payload_json, wanted.value) > 0
+      )`
+          : sql``
+      }
     `;
     const items = yield* Effect.forEach(rows, ({ payload }) => decodeItem(payload));
     return new Map(items.map((item) => [String(item.id), byKey(attachmentsOf(item))]));
@@ -357,6 +397,7 @@ const make = Effect.gen(function* () {
       attachments.map((attachment, position) => ({
         ...holder,
         position,
+        maker: attachment.maker,
         kind: attachment.kind,
         reverted: isReverted(holder),
         attachment,
@@ -392,6 +433,7 @@ const make = Effect.gen(function* () {
           ? Array.from({ length: row.count }, (_, position) => ({
               ...holder,
               position,
+              maker: "agent" as const,
               kind: attachmentKindFromToolName(row.toolName),
               reverted: isReverted(holder),
               attachment: null,
@@ -467,6 +509,7 @@ const make = Effect.gen(function* () {
           runId,
           time,
           position: 0,
+          maker: "agent",
           kind: "image",
           reverted: false,
           attachment: null,
@@ -490,91 +533,163 @@ const make = Effect.gen(function* () {
     ORDER BY MIN(started_at), 1, 3
   `;
 
+  const resolveItems = Effect.fn("ThreadAttachments.resolveItems")(function* (
+    rows: ReadonlyArray<ListedAttachment>,
+    requiredSubstrings?: ReadonlyArray<string>,
+  ) {
+    const items = yield* readItems(
+      [
+        ...new Set(
+          rows.flatMap(({ attachment, record }) =>
+            attachment === null && record._tag === "turn-item" ? [record.itemId] : [],
+          ),
+        ),
+      ],
+      requiredSubstrings,
+    );
+    return rows.flatMap((row) => {
+      const attachment = row.attachment ?? items.get(row.recordId)?.[row.position];
+      return attachment === undefined ? [] : [{ ...row, attachment, kind: attachment.kind }];
+    });
+  });
+
+  const toEntry = ({
+    attachment,
+    threadId,
+    runId,
+    record,
+    time,
+    reverted,
+  }: ListedAttachment & { readonly attachment: ThreadAttachment }): ThreadAttachmentEntry => ({
+    ...attachment,
+    threadId,
+    runId,
+    record,
+    createdAt: DateTime.makeUnsafe(time),
+    reverted,
+  });
+
+  const readVisible = Effect.fn("ThreadAttachments.readVisible")(function* (
+    input: ThreadAttachmentsListInput,
+    cursor: typeof Cursor.Type | null,
+    resolveAll: boolean,
+  ) {
+    const [asked] = yield* readThreads(sql`thread.thread_id = ${input.threadId}`);
+    if (asked === undefined || asked.deletedAt !== null) {
+      return yield* new ProjectionStore.ProjectionStoreThreadNotFoundError({
+        threadId: input.threadId,
+      });
+    }
+    const live =
+      input.scope === "thread"
+        ? [asked]
+        : (yield* readTreeWithDeleted(asked)).filter((thread) => thread.deletedAt === null);
+    const reachable = yield* readShownThreads(live);
+    const read = yield* readListed(reachable, input, cursor);
+    const { shown, listed: owned } = yield* withScreenshotOwners(reachable, read);
+    const listed = oncePerKey(resolveAll ? yield* resolveItems(owned) : owned);
+    return { asked, live, shown, listed };
+  });
+
+  const readOnly = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    input: { readonly threadId: ThreadId },
+  ) =>
+    effect.pipe(
+      sql.withTransaction,
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        (cause) => new ThreadAttachmentsReadError({ threadId: input.threadId, cause }),
+      ),
+    );
+
+  const findThreadAttachments = Effect.fn("ThreadAttachments.findThreadAttachments")(function* (
+    input: BatchInput,
+  ) {
+    const { shown, listed } = yield* readVisible(input, null, false);
+    const remaining = new Set(input.keys);
+    const found = new Map<ThreadAttachmentKey, FoundAttachment>();
+    const collect = (row: ListedAttachment) => {
+      const { attachment } = row;
+      if (!attachment || !remaining.delete(attachment.key)) return;
+      const entry = toEntry({ ...row, attachment });
+      found.set(entry.key, {
+        entry,
+        workspaceRoot: shown.get(entry.threadId)?.thread.workspaceRoot ?? null,
+      });
+    };
+    listed.forEach(collect);
+    if (remaining.size === 0) return found;
+    const itemIds = new Set<string>();
+    const storedAttachmentIds: string[] = [];
+    for (const key of remaining) {
+      if (key.startsWith("attachment:")) storedAttachmentIds.push(key.slice("attachment:".length));
+      else if (key.startsWith("tool-image:"))
+        itemIds.add(key.slice(key.indexOf(":", "tool-image:".length) + 1));
+      else if (key.startsWith("saved-screenshot:"))
+        itemIds.add(key.slice("saved-screenshot:".length));
+    }
+    const directCandidates: ListedAttachment[] = [];
+    const storedCandidates: ListedAttachment[] = [];
+    for (const row of listed) {
+      if (row.attachment !== null) continue;
+      if (itemIds.has(row.recordId)) directCandidates.push(row);
+      else if (storedAttachmentIds.length && row.kind !== "image") storedCandidates.push(row);
+    }
+    oncePerKey(yield* resolveItems(directCandidates)).forEach(collect);
+    oncePerKey(yield* resolveItems(storedCandidates, storedAttachmentIds)).forEach(collect);
+    return found;
+  }, readOnly);
+
+  const findThreadAttachment = Effect.fn("ThreadAttachments.findThreadAttachment")(function* ({
+    threadId,
+    scope,
+    key,
+  }: FindInput) {
+    return (yield* findThreadAttachments({ threadId, scope, keys: [key] })).get(key) ?? null;
+  });
+
   const listThreadAttachments: ThreadAttachments["Service"]["listThreadAttachments"] = Effect.fn(
     "ThreadAttachments.listThreadAttachments",
-  )(
-    function* (input: ThreadAttachmentsListInput) {
-      const cursor = input.cursor === undefined ? null : yield* decodeCursor(input.cursor);
-      if (cursor !== null && cursor.threadId !== input.threadId) {
-        return yield* Effect.fail("The cursor belongs to another thread.");
-      }
-      const [asked] = yield* readThreads(sql`thread.thread_id = ${input.threadId}`);
-      if (asked === undefined || asked.deletedAt !== null) {
-        return yield* new ProjectionStore.ProjectionStoreThreadNotFoundError({
-          threadId: input.threadId,
-        });
-      }
-      const live =
+  )(function* (input: ThreadAttachmentsListInput) {
+    const cursor = input.cursor === undefined ? null : yield* decodeCursor(input.cursor);
+    if (cursor !== null && cursor.threadId !== input.threadId) {
+      return yield* Effect.fail("The cursor belongs to another thread.");
+    }
+    const query = input.query?.toLowerCase();
+    const { asked, live, shown, listed } = yield* readVisible(input, cursor, query !== undefined);
+    const matching = listed.filter(
+      (entry) =>
+        (input.maker === undefined || entry.maker === input.maker) &&
+        (query === undefined || entry.attachment?.name.toLowerCase().includes(query)) &&
+        (input.kind === undefined || entry.kind === input.kind) &&
+        (input.makerThreadId === undefined || entry.threadId === input.makerThreadId),
+    );
+    const left = matching.filter(cursor === null ? () => true : isAfter(cursor)).sort(newestFirst);
+    const page = left.slice(0, input.limit ?? THREAD_ATTACHMENTS_PAGE_SIZE);
+
+    const entries = (yield* resolveItems(page)).map(toEntry);
+    const last = entries.at(-1);
+    return {
+      entries,
+      nextCursor:
+        last === undefined || left.length === page.length
+          ? null
+          : yield* cursorAfter(input.threadId, last),
+      total: matching.length,
+      threads: threadsToName(asked, shown, listed),
+      remoteTasks:
         input.scope === "thread"
-          ? [asked]
-          : (yield* readTreeWithDeleted(asked)).filter((thread) => thread.deletedAt === null);
-      const reachable = yield* readShownThreads(live);
-      const read = yield* readListed(reachable, input, cursor);
-      const { shown, listed: owned } = yield* withScreenshotOwners(reachable, read);
-      const listed = oncePerKey(owned);
-      const matching = listed.filter(
-        (entry) =>
-          (input.kind === undefined || entry.kind === input.kind) &&
-          (input.makerThreadId === undefined || entry.threadId === input.makerThreadId),
-      );
-      const left = matching
-        .filter(cursor === null ? () => true : isAfter(cursor))
-        .sort(newestFirst);
-      const page = left.slice(0, input.limit ?? THREAD_ATTACHMENTS_PAGE_SIZE);
+          ? []
+          : yield* readRemoteTasks(live.map((thread) => thread.threadId)),
+    };
+  }, readOnly);
 
-      const attachmentsOfItem = yield* readItems(
-        page.flatMap(({ attachment, record }) =>
-          attachment === null && record._tag === "turn-item" ? [record.itemId] : [],
-        ),
-      );
-      const entries = page.flatMap((entry): ReadonlyArray<ThreadAttachmentEntry> => {
-        const attachment =
-          entry.attachment ?? attachmentsOfItem.get(entry.recordId)?.[entry.position];
-        if (attachment === undefined) return [];
-        const { threadId, runId, record, time, reverted } = entry;
-        return [
-          {
-            ...attachment,
-            threadId,
-            runId,
-            record,
-            createdAt: DateTime.makeUnsafe(time),
-            reverted,
-          },
-        ];
-      });
-      const last = page.at(-1);
-      const lastKey = entries.at(-1)?.key;
-      return {
-        entries,
-        nextCursor:
-          last === undefined || lastKey === undefined || left.length === page.length
-            ? null
-            : yield* encodeCursor({
-                threadId: input.threadId,
-                time: last.time,
-                recordId: last.recordId,
-                key: lastKey,
-              }),
-        total: matching.length,
-        threads: threadsToName(asked, shown, listed),
-        remoteTasks:
-          input.scope === "thread"
-            ? []
-            : yield* readRemoteTasks(live.map((thread) => thread.threadId)),
-      };
-    },
-    (effect, input) =>
-      effect.pipe(
-        sql.withTransaction,
-        NodeSqliteClient.readOnly,
-        Effect.mapError(
-          (cause) => new ThreadAttachmentsReadError({ threadId: input.threadId, cause }),
-        ),
-      ),
-  );
-
-  return ThreadAttachments.of({ listThreadAttachments });
+  return ThreadAttachments.of({
+    listThreadAttachments,
+    findThreadAttachment,
+    findThreadAttachments,
+  });
 });
 
 export const layer = Layer.effect(ThreadAttachments, make);

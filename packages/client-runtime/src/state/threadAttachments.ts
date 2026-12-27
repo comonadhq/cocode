@@ -168,6 +168,8 @@ export function createThreadAttachmentAtoms<R, E>(
       input.threadId,
       input.scope,
       input.kind ?? null,
+      input.maker ?? null,
+      input.query ?? null,
       input.makerThreadId ?? null,
       input.limit ?? null,
     ]);

@@ -197,6 +197,8 @@ interface FilePreviewPanelProps {
   projectId?: ProjectId | undefined;
   relativePath: string | null;
   attachment?: ChatFileAttachment;
+  onShowInChat?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
   /**
    * Workspace documents whose previews stay mounted while the panel shows another file, in a
    * stable order. The right panel keeps the Office documents of its recent tabs this way.
@@ -1594,6 +1596,8 @@ function FilePreviewPanelContent({
   projectId,
   relativePath: requestedPath,
   attachment,
+  onShowInChat,
+  onDelete,
   keptDocumentPaths,
   onAttachFile,
   threadRef,
@@ -2281,6 +2285,8 @@ function FilePreviewPanelContent({
               sizeBytes={attachment.sizeBytes}
               asset={{ environmentId, attachmentId: attachment.id }}
               htmlRender={attachment.htmlRender === true}
+              onShowInChat={onShowInChat}
+              onDelete={onDelete}
               onAttachFile={onAttachFile}
               threadRef={threadRef}
             />

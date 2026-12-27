@@ -559,6 +559,11 @@ const migrationEntries = [
     () => import("./Migrations/190_LatestAuthoredMessageIndex.ts"),
   ],
   [191, "FewerEventIndexWrites", () => import("./Migrations/191_FewerEventIndexWrites.ts")],
+  [
+    192,
+    "PublishedAttachmentsInlineWorkOutput",
+    () => import("./Migrations/192_PublishedAttachmentsInlineWorkOutput.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -566,9 +571,9 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 85, 86, 89, 90, 92, 96, 97, 98, 101, 132, 134, 138, 143, 153, 157,
-  165, 167, 169, 172, 186, 187, 190, 191,
+  165, 167, 169, 172, 186, 187, 190, 191, 192,
 ]);
-const READ_AHEAD_MIGRATION_IDS: ReadonlySet<number> = new Set([143, 153, 157, 187, 191]);
+const READ_AHEAD_MIGRATION_IDS: ReadonlySet<number> = new Set([143, 153, 157, 187, 191, 192]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
 // a large database. Under one, a remote update refuses a large database with it pending. Move this

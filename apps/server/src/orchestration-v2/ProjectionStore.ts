@@ -138,6 +138,7 @@ import { type AttachmentRecord, storedFilesOf } from "@cocode/shared/threadAttac
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
+  publishedAttachmentsFromToolItem,
   savedScreenshotName,
   sentMessageFromToolItem,
 } from "@cocode/shared/toolOutput";
@@ -2909,7 +2910,11 @@ function isQuietRunForShell(
 
 /** A tool call that showed the user a message or page, which counts as the run's reply. */
 function isToolReply(item: { readonly toolName: string | null; readonly output?: unknown }) {
-  return sentMessageFromToolItem(item) !== undefined || htmlRenderFromToolItem(item) !== undefined;
+  return (
+    sentMessageFromToolItem(item) !== undefined ||
+    htmlRenderFromToolItem(item) !== undefined ||
+    publishedAttachmentsFromToolItem(item) !== undefined
+  );
 }
 
 const decodeQuietRunTools = Schema.decodeEffect(
@@ -3104,11 +3109,11 @@ function shellFromState(input: {
 // in migration 095, where a tool name counts anywhere after the first toolName. Searching from
 // that first one once avoids rescanning the payload for every nested toolName.
 const INLINE_WORK_OUTPUT = new RegExp(
-  `htmlRender|${MCP_APP_OUTPUT_KEY}|"viewedImagePath"|sentMessage`,
+  `htmlRender|${MCP_APP_OUTPUT_KEY}|"viewedImagePath"|sentMessage|homeWidgetId|publishedAttachments`,
   "i",
 );
 const TOOL_NAME_PREFIX = /"toolName":"/i;
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|cocode.widget.set)"/is;
+const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|cocode.widget.set|cocode.thread.attach)"/is;
 
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
@@ -4353,7 +4358,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   event.payload.type === "dynamic_tool" &&
                   // Code Mode widgets are `execute` items, which only the output names.
                   (isInlineWorkOutput(payloadJson) ||
-                    homeWidgetIdFromToolItem(event.payload) !== undefined)
+                    homeWidgetIdFromToolItem(event.payload) !== undefined ||
+                    publishedAttachmentsFromToolItem(event.payload) !== undefined)
                     ? 1
                     : 0
                 },
@@ -10503,6 +10509,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHEN item.inline_work_output = 1 THEN item.payload_json LIKE '%htmlRender%'
           OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
           OR item.payload_json LIKE '%preview_recording_stop%'
+          OR item.payload_json LIKE '%publishedAttachments%'
         WHEN octet_length(item.payload_json) <= 65536
           THEN item.payload_json LIKE '%preview_recording_stop%'
         ELSE 0 END`;
@@ -13378,7 +13385,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND shown.inline_work_output = 1
             AND shown.type = 'dynamic_tool'
             AND shown.status = 'completed'
-            AND (shown.payload_json LIKE '%sentMessage%' OR shown.payload_json LIKE '%htmlRender%')
+            AND (shown.payload_json LIKE '%sentMessage%' OR shown.payload_json LIKE '%htmlRender%' OR shown.payload_json LIKE '%publishedAttachments%')
         )
       END`;
     };

@@ -1,3 +1,4 @@
+import { threadActivityItems } from "./threadHeaderMenus";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@cocode/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
@@ -9,7 +10,7 @@ import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTu
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@cocode/client-runtime/worktree-setup";
-import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
+import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import {
   backgroundWorkRefusedRunId,
   isBackgroundWorkRefusal,
@@ -1017,18 +1018,18 @@ function ThreadRouteContent(
     showInspector();
   };
   const handleOpenAgentsInspector = () => openInspectorPane("agents");
-  const handleOpenAttachments = () => {
+  const handleOpenAttachments = (initialMode: "browse" | "pick" = "browse") => {
     if (selectedThread === null) return;
     Keyboard.dismiss();
-    if (layout.usesSplitView) return openInspectorPane("attachments");
+    if (initialMode !== "pick" && layout.usesSplitView && !props.inspectorPresentation)
+      return openInspectorPane("attachments");
     navigation.navigate("ThreadAttachments", {
+      initialMode,
       environmentId: selectedThread.environmentId,
       threadId: selectedThread.id,
     });
   };
-  const attachmentAccess = useThreadAttachmentAccess(
-    props.inspectorPresentation ? null : selectedThreadDetailRef,
-  );
+  const attachmentAccess = useThreadAttachmentAccess(selectedThreadDetailRef);
   useHardwareKeyboardCommand(
     props.inspectorPresentation ? EMPTY_THREAD_KEYBOARD_COMMANDS : PANE_THREAD_KEYBOARD_COMMANDS,
     (command) => {
@@ -1623,15 +1624,15 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
-  const activityItems: AppBarMenuItem[] = [];
-  if (hasSubagents && !props.inspectorPresentation) {
-    activityItems.push({
-      id: "thread-agents",
-      title: gt`Agents`,
-      icon: "person.2",
-      onPress: handleOpenAgentsInspector,
-    });
-  }
+  const activityItems = threadActivityItems({
+    agents:
+      hasSubagents && !props.inspectorPresentation
+        ? { title: gt`Agents`, onPress: handleOpenAgentsInspector }
+        : null,
+    attachments: attachmentAccess.isSupported
+      ? { title: gt`Attachments`, onPress: handleOpenAttachments }
+      : null,
+  });
   if (canShowSideChats) {
     activityItems.push({
       id: "thread-side-chats",
@@ -1712,7 +1713,6 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
-              onOpenAttachments={attachmentAccess.isSupported ? handleOpenAttachments : undefined}
               onReturnToThread={props.onReturnToThread}
             />
           )
@@ -1799,7 +1799,9 @@ function ThreadRouteContent(
         onChangeDraftMessage={composer.onChangeDraftMessage}
         onPickDraftMedia={composer.onPickDraftMedia}
         onPickDraftFiles={composer.onPickDraftFiles}
-        onPickFromThread={attachmentAccess.canAddToChat ? handleOpenAttachments : undefined}
+        onPickFromThread={
+          attachmentAccess.canAddToChat ? () => handleOpenAttachments("pick") : undefined
+        }
         onNativePasteImages={composer.onNativePasteImages}
         onAttachPreviewFile={composer.onAttachPreviewFile}
         onNativePasteText={composer.onNativePasteText}

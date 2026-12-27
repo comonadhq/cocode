@@ -1,3 +1,4 @@
+import { matchesJumpSource } from "./threadFeedJump";
 import { leadingBoundary } from "@cocode/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -65,7 +66,6 @@ import {
   deriveContentSideInsets,
   type NativeLayoutMetrics,
 } from "../../lib/reserved-regions";
-import { htmlRenderFromToolItem } from "@cocode/shared/toolOutput";
 import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
 import type {
@@ -212,7 +212,6 @@ import type { RunStopPresentation } from "@cocode/client-runtime/state/thread-ex
 import {
   buildThreadFeed,
   createThreadFeedCache,
-  threadFeedEntryMatchesSource,
   type PendingApproval,
   type PendingUserInput,
   type ThreadFeedEntry,
@@ -1150,18 +1149,12 @@ function ThreadDetailBody(
   );
   const selectJumpMessageInRows = useMemo(
     () => (rows: ReadonlyArray<ThreadStructureVisibleTurnItem>) =>
-      rows.some(({ item }) => {
-        if (item.type === "user_message" || item.type === "assistant_message") {
-          return item.messageId === jumpMessageId;
-        }
-        return (
-          String(item.id) === String(jumpMessageId) &&
-          (item.type === "proposed_plan" ||
-            (item.type === "dynamic_tool" &&
-              item.status === "completed" &&
-              htmlRenderFromToolItem(item) !== undefined))
-        );
-      }),
+      rows.some(
+        ({ item }) =>
+          String(item.id) === String(jumpMessageId) ||
+          ((item.type === "user_message" || item.type === "assistant_message") &&
+            item.messageId === jumpMessageId),
+      ),
     [jumpMessageId],
   );
   const jumpMessageInRows = useQuietVisibleTurnItemsValue(
@@ -1171,7 +1164,7 @@ function ThreadDetailBody(
   const jumpMessageLoaded =
     jumpMessageId !== null &&
     (selectedThreadFeed !== undefined
-      ? selectedThreadFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpMessageId))
+      ? selectedThreadFeed.some((entry) => matchesJumpSource(entry, jumpMessageId))
       : props.pendingCreationMessage?.messageId === jumpMessageId || jumpMessageInRows);
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not

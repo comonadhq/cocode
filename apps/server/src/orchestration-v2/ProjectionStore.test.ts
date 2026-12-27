@@ -5984,6 +5984,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         { toolName: "mcp__cocode__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
         { toolName: "execute", output: JSON.stringify({ sentMessage: "Draft" }) },
+        { toolName: "mcp__cocode__cocode_thread_attach" },
+        { toolName: "execute", output: JSON.stringify({ publishedAttachments: [] }) },
       ]) {
         const inlineToolItem: OrchestrationV2TurnItem = {
           ...secondItem,

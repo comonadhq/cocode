@@ -22,6 +22,8 @@ import * as Schema from "effect/Schema";
 
 import {
   attachmentsOf,
+  storedFilesOf,
+  attachmentKindFromToolName,
   savedScreenshotOf,
   shownImagesOf,
   shownScreenshotKeys,
@@ -536,5 +538,37 @@ it.each([
       shownScreenshotKeys(item, new Set([SCREENSHOT])),
       keys.map((prefix) => `${prefix}${item.id}`),
     );
+  },
+);
+
+it.each(["cocode_thread_attach", "mcp__cocode__cocode_thread_attach", "execute"])(
+  "[control:attachments-published-count-law] %s retains exactly the unremoved files",
+  (toolName) => {
+    const pair = [
+      { id: "a", type: "image", name: "a.png", mimeType: "image/png", sizeBytes: 4 },
+      { id: "b", type: "file", name: "b.mp4", mimeType: "video/mp4", sizeBytes: 7 },
+    ];
+    const item = toolItem(toolName, { publishedAttachments: pair });
+    assert.isNull(attachmentKindFromToolName(toolName));
+    assert.deepEqual(
+      attachmentsOf(item).map((a) => a.kind),
+      ["image", "video"],
+    );
+    for (const keys of [
+      [],
+      ["attachment:a"],
+      ["attachment:b"],
+      ["attachment:a", "attachment:b"],
+    ] as const) {
+      const rest = withoutAttachments(item, new Set<StoredThreadAttachmentKey>(keys));
+      const ids = pair
+        .filter((a) => !keys.some((k) => k === "attachment:" + a.id))
+        .map((a) => a.id);
+      assert.deepEqual(storedFilesOf(rest), ids);
+      assert.deepEqual(
+        attachmentsOf(rest).map((a) => a.key),
+        ids.map((id) => "attachment:" + id),
+      );
+    }
   },
 );

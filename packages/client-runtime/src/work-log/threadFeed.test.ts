@@ -1,3 +1,4 @@
+import { withoutAttachments } from "@cocode/shared/threadAttachments";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -4172,4 +4173,96 @@ it("holds back a run-less reply's footer only while run-less work is active", ()
     false,
   );
   expect(feedReplyIsInProgress(imported, { ...idle, runlessWorkActive: true })).toBe(true);
+});
+
+it.each(["hideAll", "hideSuccessful", "zen"] as const)(
+  "reveals only the selected hidden command under %s",
+  (toolCallVisibility) => {
+    const target = command();
+    const feed = buildThreadFeed([
+      projected(target, 0),
+      projected({ ...target, id: TurnItemId.make("other") }, 1),
+    ]);
+    const cache = createThreadFeedCache();
+    const expanded = new Set([runId]);
+    const groups = new Set<string>();
+    const shown = (revealSourceId: string | null) =>
+      deriveThreadFeedPresentation(feed, null, expanded, groups, null, false, cache, {
+        toolCallVisibility,
+        revealedMessageId: null,
+        revealSourceId,
+      }).flatMap((row) =>
+        row.type === "activity-group"
+          ? row.activities.map((activity) => activity.projectedItem.item.id)
+          : [],
+      );
+    expect(shown(null)).toEqual([]);
+    expect(shown(target.id)).toEqual([target.id]);
+    expect(shown(null)).toEqual([]);
+  },
+);
+
+it.each(["mcp__cocode__cocode_thread_attach", "execute"])(
+  "keeps published files and deletion markers at the original %s jump target",
+  (toolName) => {
+    const image = {
+      id: "a",
+      type: "image",
+      name: "plot.png",
+      mimeType: "image/png",
+      sizeBytes: 42,
+    };
+    const file = { id: "b", type: "file", name: "data.csv", mimeType: "text/csv", sizeBytes: 15 };
+    const item: OrchestrationV2TurnItem = {
+      ...base("published", "2026-08-29T00:00:00.000Z", 1),
+      type: "dynamic_tool",
+      toolName,
+      input: {},
+      output: { publishedAttachments: [image, file], caption: "Results" },
+    };
+    const feed = buildThreadFeed([projected(item, 0)]);
+    expect(feed).toMatchObject([
+      {
+        type: "published-attachments",
+        itemId: item.id,
+        attachments: [image, file],
+        caption: "Results",
+      },
+    ]);
+    expect(threadFeedEntryMatchesSource(feed[0]!, item.id)).toBe(true);
+    expect(messageFoldRunId(feed, item.id, feed)).toBe(runId);
+    const partial = withoutAttachments(item, new Set(["attachment:a"]));
+    if (!("type" in partial) || partial.type !== "dynamic_tool") throw new Error("Expected a tool");
+    expect(buildThreadFeed([projected(partial, 0)])).toMatchObject([
+      {
+        type: "published-attachments",
+        attachments: [file],
+        removedAttachments: [{ kind: "image" }],
+      },
+    ]);
+    const deleted = withoutAttachments(partial, new Set(["attachment:b"]));
+    if (!("type" in deleted) || deleted.type !== "dynamic_tool") throw new Error("Expected a tool");
+    expect(buildThreadFeed([projected(deleted, 0)])).toMatchObject([
+      {
+        type: "published-attachments",
+        attachments: [],
+        caption: "Results",
+        removedAttachments: [{ kind: "image" }, { kind: "file" }],
+      },
+    ]);
+  },
+);
+
+it("does not show a published files card for a deleted execute page", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("page", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "execute",
+    input: {},
+    output: {},
+    removedAttachments: [{ key: "attachment:page-1", kind: "page" }],
+  };
+  expect(
+    buildThreadFeed([projected(item, 0)]).some((row) => row.type === "published-attachments"),
+  ).toBe(false);
 });

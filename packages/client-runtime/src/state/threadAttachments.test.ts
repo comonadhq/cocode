@@ -1,12 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, MessageId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@cocode/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2DispatchCommandError,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts/orchestrationV2";
 import type {
   ThreadAttachmentEntry,
   ThreadAttachmentInUseReason,
+  ThreadAttachmentsListInput,
   ThreadAttachmentsListResult,
 } from "@cocode/contracts/threadAttachments";
 import * as DateTime from "effect/DateTime";
@@ -15,9 +23,24 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+
+import { EnvironmentRegistry } from "../connection/registry.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   addThreadAttachmentsToDraft,
+  createThreadAttachmentAtoms,
   deleteThreadAttachments,
   forksMadeAfter,
   loadedThreadAttachments,
@@ -388,3 +411,69 @@ describe("addThreadAttachmentsToDraft", () => {
     }),
   );
 });
+
+it.effect("maker and name searches each start with their own first page", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("remote");
+    const asked: ThreadAttachmentsListInput[] = [];
+    const session = yield* SubscriptionRef.make(
+      Option.some({
+        client: {
+          [ORCHESTRATION_V2_WS_METHODS.listThreadAttachments]: (
+            input: ThreadAttachmentsListInput,
+          ) =>
+            Effect.promise(async () => {
+              asked.push(input);
+              return {
+                entries: [],
+                nextCursor: input.cursor === undefined ? "next" : null,
+                total: 0,
+                threads: [],
+                remoteTasks: [],
+              };
+            }),
+        },
+      } as unknown as RpcSession),
+    );
+    const state = yield* SubscriptionRef.make<SupervisorConnectionState>({
+      ...AVAILABLE_CONNECTION_STATE,
+      desired: true,
+      phase: "connected",
+    });
+    const supervisor = EnvironmentSupervisor.of({
+      target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
+      state,
+      session,
+    } as EnvironmentSupervisor["Service"]);
+    const runtime = Atom.runtime(
+      Layer.succeed(EnvironmentRegistry, {
+        run: (_, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+        followStream: (_, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor, supervisor),
+      } as EnvironmentRegistry["Service"]),
+    );
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const lists = createThreadAttachmentAtoms(runtime, () => Atom.make([]));
+    const input = { threadId: root, scope: "tree" } as const;
+    const target = { environmentId, input };
+    const pages = lists.pages(target);
+    registry.mount(pages);
+    const read = AtomRegistry.getResult(registry, pages, { suspendOnWaiting: true });
+    yield* read;
+    lists.loadMore(registry, target);
+    yield* read;
+    for (const filter of [{ maker: "agent" }, { query: "Report" }] as const) {
+      const filtered = lists.pages({ environmentId, input: { ...input, ...filter } });
+      registry.mount(filtered);
+      yield* AtomRegistry.getResult(registry, filtered, { suspendOnWaiting: true });
+    }
+    assert.deepEqual(asked, [
+      input,
+      input,
+      { ...input, cursor: "next" },
+      { ...input, maker: "agent" },
+      { ...input, query: "Report" },
+    ]);
+  }),
+);

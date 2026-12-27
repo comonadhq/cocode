@@ -1,7 +1,20 @@
+import { VideoPreviewModal } from "../../components/ui/VideoPreviewModal";
+import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
+import { requestThreadMessageJump } from "@cocode/client-runtime/thread-message-jump";
+import { canDeleteThreadAttachment } from "@cocode/client-runtime/state/threadAttachments";
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import {
+  useAddFilesToThreadChat,
+  useDeleteThreadAttachments,
+  useThreadAttachmentAccess,
+} from "../../state/use-thread-attachment-actions";
+import { openAttachmentFile } from "../../lib/attachmentFile";
 import { htmlRenderCitation } from "@cocode/client-runtime/html-render-citation";
 import * as Dialog from "../../components/ui/Dialog";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { EnvironmentId, ThreadId, MessageId } from "@cocode/contracts/baseSchemas";
 import {
   clampFileAttachmentUploadBytes,
   formatAttachmentSize,
@@ -41,6 +54,13 @@ export type AttachmentFileRouteParams = {
   readonly environmentId?: string;
   readonly threadId?: string;
   readonly attachmentId: string;
+  readonly sourceThreadId?: string;
+  readonly attachmentKey?: ThreadAttachmentEntry["key"];
+  readonly recordKind?: ThreadAttachmentEntry["record"]["_tag"];
+  readonly recordId?: string;
+  readonly attachmentKind?: ThreadAttachmentEntry["kind"];
+  readonly createdAt?: string;
+  readonly userFilePath?: string;
   readonly name: string;
   readonly mimeType: string;
   readonly sizeBytes: string;
@@ -85,10 +105,20 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     attachment: localAttachment,
   });
   const [nativeOpen, setNativeOpen] = useState(false);
-  const nativeKind = nativeViewerKind(document.kind);
-  const [nativeViewer, setNativeViewer] = useState<"pending" | "open" | "unavailable" | null>(
-    nativeKind ? "pending" : null,
-  );
+  const video =
+    params.attachmentKind === "video" && environmentId
+      ? attachmentVideoPreviewSource(environmentId, {
+          type: "file",
+          id: params.attachmentId,
+          name: params.name,
+          mimeType: params.mimeType,
+          sizeBytes,
+        })
+      : null;
+  const nativeKind = nativeViewerKind(video ? "video" : document.kind);
+  const [nativeViewer, setNativeViewer] = useState<
+    "pending" | "open" | "closed" | "unavailable" | null
+  >(nativeKind ? "pending" : null);
   const [nativeError, setNativeError] = useState<string | null>(null);
   const pendingNativeError = useRef<string | null>(null);
   const handleBack = () => {
@@ -124,7 +154,8 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       setNativeViewer("unavailable");
       return;
     }
-    handleBack();
+    if (params.attachmentKey && attachmentActions.length > 0) setNativeViewer("closed");
+    else handleBack();
   };
   const removeFromDraft = () => {
     if (!draftKey) return;
@@ -133,7 +164,86 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   };
 
   const { content, renderedMode, activeMode, setRendered, share, sharing } = document;
+  const target = !draftKey && environmentId && threadId ? { environmentId, threadId } : null;
+  const access = useThreadAttachmentAccess(target);
+  const add = useAddFilesToThreadChat(target);
+  const remove = useDeleteThreadAttachments(target);
+  const sourceThreadId = params.sourceThreadId ? ThreadId.make(params.sourceThreadId) : threadId;
+  const createdAt = params.createdAt ? Option.getOrNull(DateTime.make(params.createdAt)) : null;
+  const deletable =
+    params.attachmentKey &&
+    sourceThreadId &&
+    canDeleteThreadAttachment({ key: params.attachmentKey })
+      ? {
+          key: params.attachmentKey,
+          threadId: sourceThreadId,
+          name: params.name,
+          ...(createdAt ? { createdAt } : {}),
+          ...(params.userFilePath ? { userFilePath: params.userFilePath } : {}),
+        }
+      : null;
+  const attachmentActions = [
+    target && access.canAddToChat
+      ? ({
+          id: "add",
+          title: gt`Add to chat`,
+          icon: "plus.bubble",
+          inline: false,
+          onPress: async () => {
+            const result = await add([params], (file, signal) =>
+              openAttachmentFile(
+                {
+                  kind: "document",
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  environmentId: target.environmentId,
+                  resource,
+                },
+                signal,
+              ),
+            );
+            if (result.added.length) handleBack();
+          },
+        } as const)
+      : null,
+    target && sourceThreadId && params.recordId
+      ? ({
+          id: "show",
+          title: gt`Show in chat`,
+          icon: "arrow.turn.down.left",
+          inline: false,
+          onPress: () => {
+            if (!params.recordId) return;
+            requestThreadMessageJump(
+              scopedThreadKey(target.environmentId, sourceThreadId),
+              MessageId.make(params.recordId),
+            );
+            if (sourceThreadId === target.threadId) handleBack();
+            else
+              navigation.dispatch(
+                StackActions.replace("Thread", {
+                  environmentId: target.environmentId,
+                  threadId: sourceThreadId,
+                }),
+              );
+          },
+        } as const)
+      : null,
+    target && access.canDelete && deletable
+      ? ({
+          id: "delete",
+          title: gt`Delete`,
+          icon: "trash",
+          inline: false,
+          destructive: true,
+          onPress: async () => {
+            if ((await remove([deletable])).length) handleBack();
+          },
+        } as const)
+      : null,
+  ].filter((action) => action !== null);
   const menuActions = [
+    ...attachmentActions,
     renderedMode
       ? ({
           id: "preview",
@@ -185,7 +295,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     uri
       ? ({
           id: "open-viewer",
-          title: gt`Open in file viewer`,
+          title: video ? gt`Play video` : gt`Open in file viewer`,
           icon: "arrow.up.left.and.arrow.down.right",
           inline: false,
           onPress: () => {
@@ -252,6 +362,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   if (document.kind === "archive" && isZipFile(params) && !document.error) {
     return (
       <ZipArchiveView
+        attachmentMenu={attachmentActions.length ? { ...fileMenu, items: attachmentActions } : null}
         name={params.name}
         subtitle={subtitle}
         sizeBytes={sizeBytes}
@@ -305,6 +416,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
               }
             : undefined
         }
+        isVideo={video !== null}
         nativeViewer={nativeViewer}
         nativeError={nativeError}
         onOpenNative={() => {
@@ -312,7 +424,9 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           setNativeOpen(true);
         }}
       />
-      {nativeOpen && nativeSource ? (
+      {nativeOpen && video ? (
+        <VideoPreviewModal source={video} onRequestClose={handleNativeClose} />
+      ) : nativeOpen && nativeSource ? (
         <FilePreviewModal
           source={nativeSource}
           onRequestClose={handleNativeClose}

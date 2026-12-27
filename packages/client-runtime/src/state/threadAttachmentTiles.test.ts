@@ -1,8 +1,12 @@
+import { MessageId, TurnItemId } from "@cocode/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   attachmentGridRows,
+  attachmentRecordJumpId,
+  attachmentTypeBadge,
   distinctTileTexts,
+  formatImageDimensions,
   showsWholePicture,
 } from "./threadAttachmentTiles.ts";
 
@@ -51,5 +55,40 @@ describe("showsWholePicture", () => {
     ["a picture of unknown size", undefined, false],
   ])("%s", (_, size, whole) => {
     expect(showsWholePicture(size)).toBe(whole);
+  });
+});
+
+describe("attachmentTypeBadge", () => {
+  it.each([
+    [{ kind: "page" as const, name: "Mini disk maintenance", mimeType: "text/html" }, "HTML"],
+    [{ kind: "file" as const, name: "report.pdf", mimeType: "application/pdf" }, "PDF"],
+    [{ kind: "file" as const, name: "prices.csv", mimeType: "text/csv" }, "CSV"],
+    [{ kind: "file" as const, name: "Archive", mimeType: "application/zip" }, "ZIP"],
+    [{ kind: "file" as const, name: "untitled", mimeType: null }, "FILE"],
+    [{ kind: "video" as const, name: "demo.webm", mimeType: "video/webm" }, "WEBM"],
+    [{ kind: "video" as const, name: "Browser recording", mimeType: null }, "VIDEO"],
+    [{ kind: "image" as const, name: "photo.jpeg", mimeType: "image/jpeg" }, "JPG"],
+    [{ kind: "image" as const, name: "Image", mimeType: "image/png" }, "PNG"],
+  ])("formats badge for %o as %s", (entry, expected) => {
+    expect(attachmentTypeBadge(entry)).toBe(expected);
+  });
+});
+
+describe("formatImageDimensions", () => {
+  it("formats positive dimensions and omits invalid values", () => {
+    expect(formatImageDimensions({ width: 1280, height: 800 })).toBe("1280×800");
+    expect(formatImageDimensions({ width: 0, height: 800 })).toBeNull();
+    expect(formatImageDimensions(undefined)).toBeNull();
+  });
+});
+
+describe("attachmentRecordJumpId", () => {
+  it("maps message and turn-item records to jump ids", () => {
+    expect(attachmentRecordJumpId({ _tag: "message", messageId: MessageId.make("msg-1") })).toBe(
+      "msg-1",
+    );
+    expect(attachmentRecordJumpId({ _tag: "turn-item", itemId: TurnItemId.make("item-1") })).toBe(
+      "item-1",
+    );
   });
 });

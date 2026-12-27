@@ -1,3 +1,7 @@
+import { requestThreadMessageJump } from "@cocode/client-runtime/thread-message-jump";
+import { attachmentRecordJumpId } from "@cocode/client-runtime/state/threadAttachmentTiles";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import { subagentThreadTarget } from "@cocode/client-runtime/state/thread-subagents";
 import {
@@ -7,7 +11,7 @@ import {
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { use, useState } from "react";
+import { use, useDeferredValue, useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -28,11 +32,11 @@ import { EVERYTHING, ThreadAttachmentsPane } from "./ThreadAttachmentsPane";
 import { useOpenThreadFromPane } from "./useOpenThreadFromPane";
 
 export function ThreadAttachmentsSheet(
-  props: StaticScreenProps<ScopedThreadRef> & {
+  props: StaticScreenProps<ScopedThreadRef & { readonly initialMode?: "browse" | "pick" }> & {
     readonly presentation?: "sheet" | "inspector";
   },
 ) {
-  const target = props.route.params;
+  const { initialMode, ...target } = props.route.params;
   const { environmentId, threadId } = target;
   const isInspector = props.presentation === "inspector";
   const navigation = useNavigation();
@@ -50,11 +54,14 @@ export function ThreadAttachmentsSheet(
     isAnswered: false,
   }));
   const { filter } = asked;
+  const search = useDeferredValue(filter.query).trim();
   const request = {
     environmentId,
     input: {
       threadId,
       scope: filter.scope,
+      ...(filter.maker ? { maker: filter.maker } : {}),
+      ...(search ? { query: search } : {}),
       ...(filter.kind === null ? {} : { kind: filter.kind }),
       ...(filter.makerThreadId === null ? {} : { makerThreadId: filter.makerThreadId }),
     },
@@ -77,9 +84,15 @@ export function ThreadAttachmentsSheet(
   }));
   const reach = useLinkedThreadReach(environmentId, tasks);
 
+  const showThread = (owner: ScopedThreadRef["threadId"]) => {
+    if (owner !== threadId) openThread({ environmentId, threadId: owner });
+    else if (closeInspectorSheet !== null) closeInspectorSheet();
+    else if (!isInspector) navigation.goBack();
+  };
   const pane = (
     <ThreadAttachmentsPane
       target={target}
+      initialMode={initialMode}
       access={access}
       list={list}
       hasFailed={query.error !== null}
@@ -91,14 +104,17 @@ export function ThreadAttachmentsSheet(
       addToChat={addToChat}
       addDrawing={addDrawing}
       deleteEntries={deleteEntries}
-      onSent={() => {
-        if (closeInspectorSheet !== null) closeInspectorSheet();
-        else if (!isInspector) navigation.goBack();
-      }}
-      onOpenThread={(owner) => {
-        if (owner !== threadId) openThread({ environmentId, threadId: owner });
-        else if (closeInspectorSheet !== null) closeInspectorSheet();
-        else if (!isInspector) navigation.goBack();
+      onSent={() => showThread(threadId)}
+      onOpenThread={showThread}
+      onShowInChat={(entry) => {
+        if (list?.threads.some((thread) => thread.threadId === entry.threadId && thread.deleted)) {
+          return Dialog.alert(gt`This thread is no longer available`);
+        }
+        requestThreadMessageJump(
+          scopedThreadKey(environmentId, entry.threadId),
+          attachmentRecordJumpId(entry.record),
+        );
+        showThread(entry.threadId);
       }}
       onOpenRemoteTask={(task) => {
         const child = tasks.find(({ remoteChild }) => remoteChild.threadId === task.threadId);

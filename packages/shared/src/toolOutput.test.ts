@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   commandIndicatesFailure,
+  publishedAttachmentsFromToolItem,
+  publishedAttachmentsTimelineFromToolItem,
+  omitToolOutputFile,
   compactDynamicToolOutput,
   compactCoCodeMcpToolOutput,
   homeWidgetIdFromToolItem,
@@ -199,4 +202,76 @@ describe("toolOutputImages", () => {
       ]),
     ).toEqual([]);
   });
+});
+
+it("[control:attachments-published-count-law] preserves whole publications across compaction and removal", () => {
+  const file = { id: "a", type: "file", name: "notes", mimeType: "text/plain", sizeBytes: 1 };
+  const pair = [file, { ...file, id: "b" }];
+  const toolName = "cocode_thread_attach";
+  const payload = { publishedAttachments: pair, caption: "Notes" };
+  const output = compactCoCodeMcpToolOutput(toolName, { structuredContent: payload });
+  expect(output).toEqual(payload);
+  expect(compactCoCodeMcpToolOutput("execute", output)).toEqual(payload);
+  expect(publishedAttachmentsFromToolItem({ toolName, output })).toEqual({
+    attachments: pair,
+    caption: "Notes",
+  });
+  const one = omitToolOutputFile(output, "a");
+  expect(one).toEqual({ ...payload, publishedAttachments: pair.slice(1) });
+  const deleted = omitToolOutputFile(one, "b");
+  expect(deleted).toEqual({ publishedAttachments: [], caption: "Notes" });
+  expect(compactDynamicToolOutput(deleted)).toEqual(deleted);
+  const removedAttachments = [{ key: "attachment:b", kind: "file" }];
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName,
+      output: { caption: "Notes" },
+      removedAttachments,
+    }),
+  ).toEqual({ attachments: [], caption: "Notes", removedAttachments });
+  for (const name of [toolName, "execute"]) {
+    expect(compactCoCodeMcpToolOutput(name, deleted)).toEqual(deleted);
+    const item = { toolName: name, output: deleted, removedAttachments };
+    expect(publishedAttachmentsFromToolItem(item)).toBeUndefined();
+    expect(publishedAttachmentsTimelineFromToolItem(item)).toEqual({
+      attachments: [],
+      caption: "Notes",
+      removedAttachments,
+    });
+    expect(
+      publishedAttachmentsTimelineFromToolItem({ ...item, output: { isError: true } }),
+    ).toBeUndefined();
+  }
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName: "execute",
+      removedAttachments: [{ key: "tool-image:0:other", kind: "image" }],
+    }),
+  ).toBeUndefined();
+  for (const bad of [
+    [],
+    [file, {}],
+    Array.from({ length: 9 }, () => ({ ...file })),
+    Array.from({ length: 8 }, () => ({ ...file, caption: "界".repeat(500) })),
+  ]) {
+    expect(
+      publishedAttachmentsFromToolItem({ toolName, output: { publishedAttachments: bad } }),
+    ).toBeUndefined();
+  }
+  expect(
+    publishedAttachmentsFromToolItem({ toolName, output: { ...payload, isError: true } }),
+  ).toBeUndefined();
+  expect(compactDynamicToolOutput({ ...payload, caption: "a".repeat(501) })).toEqual({
+    publishedAttachments: pair,
+  });
+});
+
+it("does not treat a deleted execute page as a publication", () => {
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName: "execute",
+      output: {},
+      removedAttachments: [{ key: "attachment:page-1", kind: "page" }],
+    }),
+  ).toBeUndefined();
 });

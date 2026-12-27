@@ -53,7 +53,7 @@ export interface ExpandedImagePreview {
   returnFocus?: () => HTMLElement | null;
 }
 
-function storedAttachmentFileName({
+export function storedAttachmentFileName({
   name,
   mimeType,
 }: Pick<ThreadAttachmentEntry, "name" | "mimeType">): string {

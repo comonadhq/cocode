@@ -4,13 +4,25 @@ import {
 } from "@cocode/client-runtime/state/assets";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import {
+  type AttachmentViewMode,
+  attachmentTypeBadge,
+  formatImageDimensions,
   showsWholePicture,
   type TileText,
 } from "@cocode/client-runtime/state/threadAttachmentTiles";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 import { T, useGT, useMessages } from "gt-react";
-import { AppWindowIcon, CheckIcon, FilmIcon, ImageOffIcon } from "lucide-react";
+import {
+  DownloadIcon,
+  MessageSquarePlusIcon,
+  MessageSquareIcon,
+  Trash2Icon,
+  AppWindowIcon,
+  CheckIcon,
+  FilmIcon,
+  ImageOffIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -23,6 +35,11 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { readLocalApi } from "~/localApi";
+import { useMediaActions } from "../media/MediaActions";
+import { toastManager } from "../ui/toast";
+import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 
@@ -96,6 +113,7 @@ function PicturePreview(props: {
   readonly environmentId: EnvironmentId;
   readonly entry: ThreadAttachmentEntry;
   readonly connected: boolean;
+  readonly onDimensions: (value: string | null) => void;
 }) {
   const gt = useGT();
   const preview = useAttachmentPreview(props.environmentId, props.entry, props.connected);
@@ -131,9 +149,11 @@ function PicturePreview(props: {
           showsWhole ? "object-contain py-1" : "object-cover object-top-left",
         )}
         onError={preview.onError}
-        onLoad={({ currentTarget }) =>
-          setLoadedSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
-        }
+        onLoad={({ currentTarget }) => {
+          const size = { width: currentTarget.naturalWidth, height: currentTarget.naturalHeight };
+          setLoadedSize(size);
+          props.onDimensions(formatImageDimensions(preview.size ?? size));
+        }}
       />
       {preview.originalGone ? (
         <span className="absolute inset-x-0 bottom-0 bg-background/90 px-1.5 py-1 text-2xs text-muted-foreground">
@@ -144,7 +164,7 @@ function PicturePreview(props: {
   );
 }
 
-function FileTile({ entry }: { readonly entry: ThreadAttachmentEntry }) {
+function FileTile({ entry, compact }: { readonly entry: ThreadAttachmentEntry; compact: boolean }) {
   const m = useMessages();
   const locale = useFormattingLocale();
   const { resolvedTheme } = useTheme();
@@ -161,8 +181,12 @@ function FileTile({ entry }: { readonly entry: ThreadAttachmentEntry }) {
         className="size-6"
       />
     );
+  if (compact) return <span className="grid size-full place-items-center">{icon}</span>;
   return (
     <TileNotice icon={icon}>
+      <Badge size="sm" variant="secondary">
+        {attachmentTypeBadge(entry)}
+      </Badge>
       {entry.sizeBytes === null ? null : formatAttachmentSize(entry.sizeBytes, m, locale)}
     </TileNotice>
   );
@@ -179,35 +203,91 @@ export function ThreadAttachmentTile(props: {
   readonly selected: boolean;
   readonly selecting: boolean;
   readonly connected: boolean;
+  readonly viewMode: AttachmentViewMode;
+  readonly onAdd: (() => void) | undefined;
+  readonly onShow: (() => void) | undefined;
+  readonly onDownload: () => void;
+  readonly onSelect: (() => void) | undefined;
+  readonly onOpenThread: (() => void) | undefined;
+  readonly onDelete: (() => void) | undefined;
   readonly onPick: () => void;
 }) {
   const { entry, text, selected, selecting } = props;
+  const compact = props.viewMode === "list";
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const [dimensions, setDimensions] = useState<string | null>(null);
+  const { copyImage } = useMediaActions({
+    kind: "image",
+    name: entry.name,
+    src: null,
+    asset: { environmentId: props.environmentId, resource: entry.asset },
+  });
   const gt = useGT();
+  const actions = [
+    { id: "add", label: gt`Add to chat`, run: props.onAdd, icon: MessageSquarePlusIcon },
+    {
+      id: "copy",
+      label: gt`Copy image`,
+      run: props.connected && entry.kind === "image" ? copyImage : undefined,
+    },
+    {
+      id: "download",
+      label: gt`Download`,
+      run: props.connected ? props.onDownload : undefined,
+      icon: DownloadIcon,
+    },
+    { id: "show", label: gt`Show in chat`, run: props.onShow, icon: MessageSquareIcon },
+    { id: "open", label: gt`Open thread`, run: props.onOpenThread },
+    { id: "select", label: selected ? gt`Deselect` : gt`Select`, run: props.onSelect },
+    { id: "delete", label: gt`Delete`, run: props.onDelete, icon: Trash2Icon },
+  ].filter((action) => action.run);
   return (
     <div
       id={props.id}
+      onContextMenu={async (event) => {
+        const api = readLocalApi();
+        if (!api) return;
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          const id = await api.contextMenu.show(
+            actions.map(({ id, label }) => ({ id, label, destructive: id === "delete" })),
+            { x: event.clientX, y: event.clientY },
+            contextMenuSourceOf(event),
+          );
+          await actions.find((action) => action.id === id)?.run?.();
+        } catch {
+          toastManager.add({ type: "error", title: gt`Attachment action failed` });
+        }
+      }}
       role="option"
       aria-selected={selected}
       aria-posinset={props.position}
       aria-setsize={props.total}
-      className="flex min-w-0 cursor-pointer flex-col gap-0.5 select-none"
+      className={cn(
+        "group/tile relative flex min-w-0 cursor-pointer select-none",
+        compact ? "items-center gap-2" : "flex-col gap-0.5",
+      )}
       onClick={props.onPick}
     >
       <span
         className={cn(
-          "relative mb-1 block aspect-4/3 overflow-hidden rounded-lg border bg-muted/50 -outline-offset-2 outline-ring",
+          "relative block overflow-hidden rounded-lg border bg-muted/50 -outline-offset-2 outline-ring",
+          compact ? "h-9 w-11 shrink-0" : "mb-1 aspect-4/3",
           selected && "border-primary ring-1 ring-primary",
           props.active && "group-focus-visible/attachments:outline-2",
         )}
       >
         {entry.kind === "image" ? (
           <PicturePreview
+            onDimensions={setDimensions}
             environmentId={props.environmentId}
             entry={entry}
             connected={props.connected}
           />
         ) : (
-          <FileTile entry={entry} />
+          <FileTile compact={compact} entry={entry} />
         )}
         {entry.reverted ? (
           <span className="absolute start-1.5 top-1.5 flex rounded-sm bg-background">
@@ -228,12 +308,54 @@ export function ThreadAttachmentTile(props: {
           </span>
         ) : null}
       </span>
-      <span className="truncate text-xs font-medium text-foreground" dir="auto">
-        {text.name}
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-xs font-medium text-foreground" dir="auto">
+          {text.name}
+        </span>
+        <span className="flex text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
+          <span className="truncate">
+            {compact ? (
+              [
+                attachmentTypeBadge(entry),
+                dimensions ??
+                  (entry.sizeBytes === null
+                    ? null
+                    : formatAttachmentSize(entry.sizeBytes, m, locale)),
+                text.maker,
+                text.time,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            ) : (
+              <>
+                <bdi>{text.maker}</bdi>, {text.time}
+                {dimensions ? ` · ${dimensions}` : null}
+              </>
+            )}
+          </span>
+        </span>
       </span>
-      <span className="flex text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
-        <bdi className="truncate">{text.maker}</bdi>, {text.time}
-      </span>
+      {!selecting ? (
+        <span className="absolute end-0 top-0 flex max-w-full flex-wrap justify-end rounded-md bg-background/95 opacity-0 shadow-sm transition-opacity group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 pointer-events-none group-hover/tile:pointer-events-auto group-focus-within/tile:pointer-events-auto">
+          {actions.map(({ id, label, icon: Icon, run }) =>
+            Icon ? (
+              <Button
+                key={id}
+                variant="ghost"
+                size="icon-xs"
+                aria-label={label}
+                title={label}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void run?.();
+                }}
+              >
+                <Icon aria-hidden />
+              </Button>
+            ) : null,
+          )}
+        </span>
+      ) : null}
     </div>
   );
 }

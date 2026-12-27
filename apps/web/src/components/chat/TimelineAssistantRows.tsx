@@ -1,3 +1,8 @@
+import { LoneMessageImage, UserFileCard } from "./TimelineUserMessageRow";
+import { DeletedAttachments } from "./DeletedAttachments";
+import { useAssetUrls } from "../../assets/assetUrls";
+import { selectMessageImageResources } from "../../session-logic";
+import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { htmlRenderCitation } from "@cocode/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
@@ -524,6 +529,60 @@ export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "
         awaitingUser={awaitingUser}
         onFullscreenChange={(fullscreen) => ctx.onAppFullscreenChange(row.id, fullscreen)}
       />
+    </div>
+  );
+}
+
+export function PublishedAttachmentsTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "published-attachments" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const resources = selectMessageImageResources(row.attachments);
+  const urls = useAssetUrls(ctx.activeThreadEnvironmentId, resources);
+  const images = row.attachments.flatMap((file) => {
+    if (file.type !== "image") return [];
+    const previewUrl = urls[resources.findIndex((resource) => resource.attachmentId === file.id)];
+    return previewUrl ? [{ ...file, type: file.type, previewUrl }] : [];
+  });
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-1 py-0.5">
+      <MessageAuthorHeading>CoCode</MessageAuthorHeading>
+      {row.caption ? <p className="whitespace-pre-wrap break-words">{row.caption}</p> : null}
+      {row.attachments.length ? (
+        <div className="flex flex-wrap items-start gap-2">
+          {row.attachments.map((file) => {
+            if (file.type === "file")
+              return (
+                <UserFileCard
+                  key={file.id}
+                  file={{ ...file, type: file.type }}
+                  copyMarkdown={undefined}
+                />
+              );
+            const src = images.find((image) => image.id === file.id)?.previewUrl;
+            return src ? (
+              <button
+                type="button"
+                key={file.id}
+                aria-label={gt`Preview ${{ label: file.name }}`}
+                className="max-w-full cursor-zoom-in overflow-hidden rounded-2xl"
+                onClick={() => {
+                  const preview = buildExpandedImagePreview(images, file.id);
+                  if (preview) ctx.onImageExpand(preview);
+                }}
+              >
+                <LoneMessageImage name={file.name} mimeType={file.mimeType} src={src} />
+              </button>
+            ) : (
+              <span key={file.id}>{file.name}</span>
+            );
+          })}
+        </div>
+      ) : null}
+      <DeletedAttachments removed={row.removedAttachments} />
     </div>
   );
 }

@@ -676,6 +676,7 @@ export interface ChatComposerProps {
   scheduleComposerFocus: () => void;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
+  onPickFromThread?: (() => void) | undefined;
   onFileOpen: (attachment: ChatFileAttachment) => void;
 }
 
@@ -840,6 +841,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     scheduleComposerFocus,
     setThreadError,
     onExpandImage,
+    onPickFromThread,
     onFileOpen,
     editingQueuedAttachments,
     removedEditingQueuedAttachments,
@@ -5064,6 +5066,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerAttachButton =
     showComposerAttachAction && !speechInput.freezesEditor ? (
       <ComposerAttachButton
+        onPickFromThread={onPickFromThread}
         onOpenPicker={() => composerAttachInputRef.current?.click()}
         onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
         onAddSecret={

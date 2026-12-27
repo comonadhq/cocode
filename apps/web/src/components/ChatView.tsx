@@ -89,6 +89,9 @@ import {
   AuthTerminalOperateScope,
 } from "@cocode/contracts/auth";
 import type { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
+import { requestThreadMessageJump } from "@cocode/client-runtime/thread-message-jump";
+import { attachmentRecordJumpId } from "@cocode/client-runtime/state/threadAttachmentTiles";
 import type { ChatFileAttachment } from "@cocode/contracts/chatAttachment";
 import type { ResponseContextRecord, ThreadContextRecord } from "@cocode/contracts/composerContext";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
@@ -3860,6 +3863,13 @@ export default function ChatView(props: ChatViewProps) {
     supportsAttachmentUploads &&
     !isProviderSubagent &&
     activeThreadRef !== null;
+  const showAttachmentInChat = useStableCallback((entry: ThreadAttachmentEntry) => {
+    requestThreadMessageJump(
+      scopedThreadKey(scopeThreadRef(environmentId, entry.threadId)),
+      attachmentRecordJumpId(entry.record),
+    );
+    if (entry.threadId !== threadId) void onOpenRelatedThreadStable(entry.threadId);
+  });
   const addAttachmentsToChat = useAddAttachmentsToChat({
     environmentId,
     routeThreadKey,
@@ -4226,6 +4236,8 @@ export default function ChatView(props: ChatViewProps) {
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
       attachments={{
         supported: serverConfig === null || attachmentsSupported,
+        onShowInChat: showAttachmentInChat,
+        onOpenThread: onOpenRelatedThreadStable,
         onAddToChat: canAttachPreviewFile ? addAttachmentsToChat : undefined,
       }}
       files={{
@@ -4663,6 +4675,14 @@ export default function ChatView(props: ChatViewProps) {
                                 composerRef={composerRef}
                                 composerDraftTarget={composerDraftTarget}
                                 environmentId={environmentId}
+                                onPickFromThread={
+                                  attachmentsSupported && isServerThread && canAttachPreviewFile
+                                    ? () =>
+                                        useRightPanelStore
+                                          .getState()
+                                          .openAttachmentsPicker(routeThreadRef)
+                                    : undefined
+                                }
                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                                 supportsAttachmentUploads={supportsAttachmentUploads}
                                 supportsQuestionAttachments={supportsQuestionAttachments}
@@ -5167,6 +5187,7 @@ export default function ChatView(props: ChatViewProps) {
           addToChat: canAttachPreviewFile ? onAttachPreviewFile : undefined,
           canDrawOnCopy: serverConfig?.environment.capabilities.threadAttachments === true,
           openThread: onOpenRelatedThreadStable,
+          onShowInChat: showAttachmentInChat,
         }}
       />
     </div>

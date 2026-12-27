@@ -2,20 +2,18 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import type { ServerConfig } from "@cocode/contracts/server";
+import * as Video from "../../components/ui/VideoPreviewModal";
+import * as Actions from "../../state/use-thread-attachment-actions";
+import * as Entities from "../../state/entities";
 
 import type { ZipTreeRow } from "@cocode/client-runtime/zip/tree";
 
 const files = vi.hoisted(() => new Map<string, Uint8Array>());
-const navigation = vi.hoisted(() => ({ remove: null as (() => void) | null }));
+const navigation = vi.hoisted(() => ({ goBack: vi.fn(), remove: null as (() => void) | null }));
 const server = vi.hoisted(() => ({
-  capabilities: { repositoryIdentity: false } as ServerConfig["environment"]["capabilities"],
   refresh: vi.fn(async () => "file:///first.zip"),
 }));
 
-vi.mock("../../state/entities", () => ({
-  useEnvironmentServerConfig: () => ({ environment: { capabilities: server.capabilities } }),
-}));
 vi.mock("../../state/assets", () => ({
   useNewSession: () => undefined,
   useRefreshAssetUrl: () => server.refresh,
@@ -96,9 +94,8 @@ vi.mock("expo-file-system", () => ({
   },
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
-vi.mock("expo-crypto", () => ({ randomUUID: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ canGoBack: () => false }),
+  useNavigation: () => ({ canGoBack: () => true, goBack: navigation.goBack }),
   usePreventRemove: (enabled: boolean, remove: () => void) => {
     navigation.remove = enabled ? remove : null;
   },
@@ -135,7 +132,11 @@ vi.mock("../../components/ui/useBarInset", () => ({
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
 vi.mock("../../components/PierreEntryIcon", () => ({ PierreEntryIcon: () => null }));
-vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
+vi.mock("../../components/ui/FilePreviewModal", () => ({
+  FilePreviewModal: ({ onRequestClose }: { onRequestClose: () => void }) => (
+    <button onClick={onRequestClose}>Dismiss document</button>
+  ),
+}));
 vi.mock("../../lib/copyTextWithHaptic", () => ({}));
 vi.mock("./SourceFileSurface", () => ({
   SourceFileSurface: (props: { readonly contents: string }) => <pre>{props.contents}</pre>,
@@ -167,7 +168,7 @@ function setup() {
   vi.useFakeTimers({ toFake: ["setImmediate", "clearImmediate", "setTimeout", "clearTimeout"] });
   files.clear();
   navigation.remove = null;
-  server.capabilities = { repositoryIdentity: false };
+  navigation.goBack.mockClear();
   server.refresh.mockClear();
   appAtomRegistry.set(composerDraftsAtom, {});
   files.set(
@@ -217,11 +218,16 @@ function setup() {
 
 it("opens an oversized ZIP chat attachment after the user confirms", async () => {
   const screen = setup();
-  server.capabilities = {
-    repositoryIdentity: false,
-    attachmentUploads: true,
-    fileAttachments: { maxUploadBytes: 1024 },
-  };
+  using config = vi.spyOn(Entities, "useEnvironmentServerConfig");
+  vi.mocked(config, { partial: true, deep: true }).mockReturnValue({
+    environment: {
+      capabilities: {
+        repositoryIdentity: false,
+        attachmentUploads: true,
+        fileAttachments: { maxUploadBytes: 1024 },
+      },
+    },
+  });
   const { fetch } = await import("expo/fetch");
   const archive = Uint8Array.from(files.get("file:///first.zip")!);
   vi.mocked(fetch, { partial: true }).mockImplementation(async () => ({
@@ -268,4 +274,87 @@ it("opens an oversized ZIP chat attachment after the user confirms", async () =>
     (button) => button.textContent === "Add to chat",
   );
   expect(add?.disabled).toBe(false);
+});
+
+it.each([
+  ["report.pdf", "application/pdf", "file", "Dismiss document", "Open in file viewer"],
+  ["clip.mp4", "video/mp4", "video", "Dismiss video", "Play video"],
+] as const)(
+  "returns to file actions and reopens %s after dismissal",
+  async (name, mimeType, attachmentKind, dismiss, reopen) => {
+    const screen = setup();
+    using player = vi.spyOn(Video, "VideoPreviewModal");
+    player.mockImplementation(({ onRequestClose }) => (
+      <button onClick={onRequestClose}>Dismiss video</button>
+    ));
+    await act(async () =>
+      screen.root.render(
+        <AttachmentFileScreen
+          route={{
+            params: {
+              environmentId: "environment-1",
+              threadId: "thread-1",
+              attachmentId: "attachment-1",
+              attachmentKey: "attachment:attachment-1",
+              recordId: "message-1",
+              name,
+              mimeType,
+              attachmentKind,
+              sizeBytes: "400",
+            },
+          }}
+        />,
+      ),
+    );
+    const close = () =>
+      screen.container
+        .querySelectorAll("button")
+        .values()
+        .find((button) => button.textContent === dismiss);
+    expect(close()).toBeDefined();
+    await act(async () => close()?.click());
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(screen.container.textContent).toContain("Show in chat");
+    const button = screen.container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${reopen}"]`,
+    );
+    expect(button).not.toBeNull();
+    await act(async () => button?.click());
+    expect(close()).toBeDefined();
+  },
+);
+
+it("returns to chat when dismissing a PDF opened from a message", async () => {
+  const screen = setup();
+  using access = vi.spyOn(Actions, "useThreadAttachmentAccess");
+  access.mockReturnValue({
+    isSupported: true,
+    needsServerUpdate: false,
+    isConnected: true,
+    canAddToChat: true,
+    canDelete: false,
+  });
+  await act(async () =>
+    screen.root.render(
+      <AttachmentFileScreen
+        route={{
+          params: {
+            environmentId: "environment-1",
+            threadId: "thread-1",
+            attachmentId: "attachment-1",
+            name: "report.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: "400",
+          },
+        }}
+      />,
+    ),
+  );
+  expect(screen.container.textContent).toContain("Add to chat");
+  const close = Array.from(screen.container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Dismiss document",
+  );
+  expect(close).toBeDefined();
+  await act(async () => close?.click());
+  expect(navigation.goBack).toHaveBeenCalledOnce();
 });

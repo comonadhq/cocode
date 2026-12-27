@@ -1,3 +1,8 @@
+import { MessageId } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
+
+export type AttachmentViewMode = "grid" | "list";
+
 export interface TileText {
   readonly name: string;
   readonly maker: string;
@@ -59,3 +64,60 @@ export const showsWholePicture = (
   size !== undefined &&
   size.height > size.width &&
   size.height < size.width * TALLEST_WHOLE_PICTURE;
+
+const MIME_BADGE_OVERRIDES: Readonly<Record<string, string>> = {
+  "application/pdf": "PDF",
+  "application/json": "JSON",
+  "application/zip": "ZIP",
+  "application/x-zip-compressed": "ZIP",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PPTX",
+  "text/csv": "CSV",
+  "text/markdown": "MD",
+  "text/html": "HTML",
+  "text/plain": "TXT",
+  "image/jpeg": "JPG",
+  "image/svg+xml": "SVG",
+  "video/quicktime": "MOV",
+};
+
+const EXTENSION_PATTERN = /\.([a-z0-9]{1,5})$/i;
+
+export function attachmentTypeBadge(
+  entry: Pick<ThreadAttachmentEntry, "kind" | "name" | "mimeType">,
+): string {
+  if (entry.kind === "page") return "HTML";
+  const extMatch = EXTENSION_PATTERN.exec(entry.name.trim());
+  if (extMatch?.[1]) {
+    const ext = extMatch[1].toUpperCase();
+    return ext === "JPEG" ? "JPG" : ext;
+  }
+  const normalizedMime = entry.mimeType?.split(";", 1)[0]?.trim().toLowerCase();
+  if (normalizedMime) {
+    const override = MIME_BADGE_OVERRIDES[normalizedMime];
+    if (override) return override;
+    const subtype = normalizedMime.split("/")[1];
+    if (subtype && /^[a-z0-9]{1,5}$/i.test(subtype)) {
+      return subtype.toUpperCase();
+    }
+  }
+  switch (entry.kind) {
+    case "video":
+      return "VIDEO";
+    case "image":
+      return "IMG";
+    case "file":
+      return "FILE";
+  }
+}
+
+export function formatImageDimensions(
+  size: { readonly width: number; readonly height: number } | null | undefined,
+): string | null {
+  return size && size.width > 0 && size.height > 0 ? `${size.width}×${size.height}` : null;
+}
+
+export function attachmentRecordJumpId(record: ThreadAttachmentEntry["record"]): MessageId {
+  return record._tag === "message" ? record.messageId : MessageId.make(String(record.itemId));
+}

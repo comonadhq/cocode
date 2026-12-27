@@ -11,6 +11,7 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   previewRecordingIdFromToolItem,
+  publishedAttachmentsFromToolItem,
 } from "@cocode/shared/toolOutput";
 
 import {
@@ -161,9 +162,11 @@ export function threadHtmlRenderAttachmentIds(
       htmlRenderFromToolItem(item)?.attachmentId ??
       mcpAppFromToolItem(item)?.attachmentId ??
       previewRecordingIdFromToolItem(item);
-    return attachmentId !== undefined && isThreadAttachmentId(threadId, attachmentId)
-      ? [attachmentId]
-      : [];
+    const publishedIds =
+      publishedAttachmentsFromToolItem(item)?.attachments.map((attachment) => attachment.id) ?? [];
+    return [...(attachmentId !== undefined ? [attachmentId] : []), ...publishedIds].filter((id) =>
+      isThreadAttachmentId(threadId, id),
+    );
   });
 }
 

@@ -1,3 +1,6 @@
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
+import { canDeleteThreadAttachment } from "@cocode/client-runtime/state/threadAttachments";
+import { useStoredAttachmentDelete } from "./StoredAttachmentDelete";
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import type { EditorId } from "@cocode/contracts/editor";
@@ -81,6 +84,8 @@ interface RightPanelFileProps {
 }
 
 interface RightPanelAttachmentsProps {
+  readonly onShowInChat: (entry: ThreadAttachmentEntry) => void;
+  readonly onOpenThread: (id: ThreadAttachmentEntry["threadId"]) => void;
   readonly supported: boolean;
   readonly onAddToChat: AddAttachmentsToChat | undefined;
 }
@@ -220,6 +225,12 @@ function FilePanel(
   },
 ) {
   const { surface, files, threadRef, shown } = props;
+  const entry = surface.kind === "file" ? surface.threadAttachment : undefined;
+  const deletion = useStoredAttachmentDelete(
+    entry ? { entry, environmentId: props.environmentId, detail: "" } : undefined,
+    threadRef.threadId,
+    () => props.onCloseSurface(surface),
+  );
   const attachment = surface.kind === "file" ? surface.attachment : undefined;
   // A panel nobody sees does not refetch on every workspace change; it catches up when shown.
   const [workspaceMutationId, setWorkspaceMutationId] = useState(props.workspaceMutationId);
@@ -227,33 +238,44 @@ function FilePanel(
     setWorkspaceMutationId(props.workspaceMutationId);
   }
   return (
-    <FilePreviewPanel
-      environmentId={props.environmentId}
-      cwd={files.workspaceRoot ?? ""}
-      projectName={files.projectName ?? ""}
-      projectId={files.projectId}
-      threadRef={threadRef}
-      composerDraftTarget={props.composerDraftTarget}
-      keybindings={props.keybindings}
-      availableEditors={files.availableEditors}
-      openInShortcutEnabled={props.visible && shown}
-      relativePath={surface.kind === "file" ? surface.relativePath : null}
-      {...(attachment ? { attachment } : {})}
-      keptDocumentPaths={props.keptDocumentPaths}
-      revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
-      revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
-      onOpenFile={files.onOpenFile}
-      onAttachFile={files.onAttachFile}
-      onNavigateFolder={(relativePath, folderTrail, keepSource) =>
-        useRightPanelStore
-          .getState()
-          .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
-      }
-      folderTrail={surface.folderTrail}
-      onPendingChange={files.onPendingChange}
-      selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
-      workspaceMutationId={shown ? props.workspaceMutationId : workspaceMutationId}
-    />
+    <>
+      {deletion.dialog}
+      <FilePreviewPanel
+        onShowInChat={
+          entry && !entry.sourceDeleted ? () => props.attachments.onShowInChat(entry) : undefined
+        }
+        onDelete={
+          entry && canDeleteThreadAttachment(entry) && deletion.canDelete && !deletion.disabled
+            ? deletion.ask
+            : undefined
+        }
+        environmentId={props.environmentId}
+        cwd={files.workspaceRoot ?? ""}
+        projectName={files.projectName ?? ""}
+        projectId={files.projectId}
+        threadRef={threadRef}
+        composerDraftTarget={props.composerDraftTarget}
+        keybindings={props.keybindings}
+        availableEditors={files.availableEditors}
+        openInShortcutEnabled={props.visible && shown}
+        relativePath={surface.kind === "file" ? surface.relativePath : null}
+        {...(attachment ? { attachment } : {})}
+        keptDocumentPaths={props.keptDocumentPaths}
+        revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
+        revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
+        onOpenFile={files.onOpenFile}
+        onAttachFile={files.onAttachFile}
+        onNavigateFolder={(relativePath, folderTrail, keepSource) =>
+          useRightPanelStore
+            .getState()
+            .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
+        }
+        folderTrail={surface.folderTrail}
+        onPendingChange={files.onPendingChange}
+        selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
+        workspaceMutationId={shown ? props.workspaceMutationId : workspaceMutationId}
+      />
+    </>
   );
 }
 

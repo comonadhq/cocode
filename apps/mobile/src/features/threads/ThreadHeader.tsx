@@ -40,6 +40,7 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+import { threadHeaderMenus } from "./threadHeaderMenus";
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -54,7 +55,6 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
-  readonly onOpenAttachments?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -75,19 +75,10 @@ export function ThreadHeader(props: {
   const menu = thread && threadTitleActions(thread, now);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
-  const titleMenu: AppBarMenuItem[] = props.onOpenAttachments
-    ? [
-        {
-          id: "attachments",
-          title: gt`Attachments`,
-          icon: "paperclip",
-          onPress: props.onOpenAttachments,
-        },
-      ]
-    : [];
+  const titleItems: AppBarMenuItem[] = [];
   if (thread && menu && serverConfig) {
     const pin = menu.pin;
-    titleMenu.push({
+    titleItems.push({
       id: pin,
       ...(pin === "pinThread"
         ? { title: gt({ context: "verb, thread action" })`Pin`, icon: "pin" }
@@ -97,7 +88,7 @@ export function ThreadHeader(props: {
     if (snoozeKey) {
       const date = new Date(now);
       const choices = threadTitleSnoozes(date, serverConfig.settings.snoozePresets, m);
-      titleMenu.push({
+      titleItems.push({
         id: `${snoozeKey}:${date.toDateString()}`,
         title: gt`Snooze until`,
         icon: "clock",
@@ -132,7 +123,7 @@ export function ThreadHeader(props: {
               icon: "arrow.uturn.backward",
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
-    titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    titleItems.push({ id, ...action, onPress: () => void triage[id](thread) });
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -168,11 +159,12 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
-      : (gitMenu ?? props.activityMenu);
-  const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+  const { titleMenu, menus } = threadHeaderMenus(
+    titleItems,
+    gitMenu,
+    props.activityMenu,
+    terminalMenu,
+  );
 
   const bar = (
     <AppBar

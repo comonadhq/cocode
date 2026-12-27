@@ -1,3 +1,7 @@
+import {
+  publishedAttachmentsForTimeline,
+  type PublishedAttachments,
+} from "@cocode/client-runtime/work-log/thread-feed";
 import type { ThreadStructure, ThreadStructureRuntime } from "@cocode/client-runtime/state/shell";
 import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@cocode/client-runtime/state/models";
@@ -122,6 +126,12 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly proposedPlan: ProposedPlan;
     }
+  | (PublishedAttachments & {
+      readonly id: string;
+      readonly kind: "published-attachments";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+    })
   | {
       readonly id: string;
       readonly kind: "html-render";
@@ -697,6 +707,20 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         proposedPlan,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const published = publishedAttachmentsForTimeline(item);
+    if (published) {
+      entries.push({
+        id: item.id,
+        kind: "published-attachments",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        ...published,
         ...attemptMetadata,
       });
       continue;

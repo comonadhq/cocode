@@ -1,27 +1,36 @@
 # Attachments of a thread
 
-Attachments shows the files and pictures of a thread in one place. It lists what you attached, what your agents made and which pictures they opened from outside the project. Files of the project itself are in **Files**. Attachments covers the thread and the threads under it: subagents, delegated tasks, side chats, forks and threads that an agent started from here.
+Attachments shows the files and pictures of a thread in one place. It lists what you attached, what your agents published or captured, and which pictures they opened from outside the project. Files of the project itself are in **Files**. Attachments covers the thread and the threads under it: subagents, delegated tasks, side chats, forks, and threads that an agent started from here.
 
 ## Open it
 
-- **Web and desktop**: Choose **Attachments** in the right panel or in the thread details. You can also run **Show attachments** in the command palette.
-- **iPhone and iPad**: Choose **Attachments** in the menu of the thread title. In a new message, the plus menu has **From This Thread**.
+- **Web and desktop**: Choose **Attachments** in the right panel or in the thread details. You can also run **Show attachments** in the command palette, or choose **From this thread…** in the composer attach menu to open straight in picker mode.
+- **iPhone and iPad**: Open the top-right thread actions menu (**More actions**) and choose **Attachments** beside **Agents**. In the composer, tap **+** and choose **From This Thread** to open directly in picker mode.
 
-**This thread** shows only the open thread. **All linked** adds the threads under it. You can filter by kind and by the thread that made the item.
+## Browse, search, and jump to chat
+
+- **Scope**: **This thread** shows only the open thread. **All linked** adds the threads under it.
+- **Search and filters**: Search by file name, filter by kind (**All**, **Images**, **Documents**, **Pages**, **Videos**), filter by who made it (**You**, **Agents**, or a specific subagent thread), and switch between **Grid** and **List** views.
+- **Quick actions**: On web and desktop, hover a tile for quick actions or right-click for the full menu (**Add to chat**, **Copy image**, **Download**, **Show in chat**, **Open thread**, **Select**, **Delete**). On mobile, touch and hold any tile for the same menu.
+- **Show in chat**: Choose **Show in chat** from a tile, image viewer, or document viewer to jump straight to the exact message or tool step in the conversation (loading earlier turns automatically if needed).
 
 Files of a task on a [linked environment](./remote-access.md) stay on that machine. The list shows a row that opens the task there.
 
 ## Send an item back to the agent
 
-Select one or more items and choose **Add to chat**. CoCode uploads a copy to your draft, so the original does not change.
+Choose **From this thread** from the composer (or tap **Select** in Attachments), pick one or more items, and choose **Add to chat**. CoCode uploads a copy to your draft, so the original does not change. On web and desktop, you can also batch-download selected items from the selection footer.
 
 To point at something in a picture, open it and draw on it. The marked copy goes into your draft as a new picture. On iPhone and iPad, the drawing tools are the ones of the system. Animated pictures and SVG files have no drawing tools.
 
 One message takes up to 100 files and 80 MiB of images. Items that do not fit stay selected for the next message.
 
+## Files published by agents
+
+Agents can inspect thread attachments, export a thread attachment into the workspace, forward attachments to another thread, or attach files directly to the current thread mid-turn. Files an agent attaches mid-turn appear inline in the conversation and in **Attachments** without starting an extra turn.
+
 ## Delete an item
 
-Select the item and choose **Delete**. You cannot undo a delete.
+Choose **Delete** from a tile's menu, from an image or document viewer, or in selection mode. You cannot undo a delete.
 
 - The item leaves the chat and the storage of CoCode on the machine that runs the thread. The message then shows **Image deleted** or **File deleted**. Forks of the thread lose it too.
 - A picture that an agent opened from your disk leaves CoCode only. The original file stays.

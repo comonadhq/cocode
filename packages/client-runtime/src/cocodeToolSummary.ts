@@ -2095,6 +2095,44 @@ export function summarizeCoCodeToolCalls(
       }
       break;
     }
+    case "attachment-publish":
+      label = done
+        ? resolve(msg`Attached files to this thread`)
+        : resolve(msg`Tried to attach files to this thread`);
+      break;
+    case "attachment-export":
+      label = done
+        ? resolve(msg`Exported a thread attachment`)
+        : resolve(msg`Tried to export a thread attachment`);
+      break;
+    case "attachment-remove":
+      label = done
+        ? resolve(msg`Requested attachment removal`)
+        : resolve(msg`Tried to remove thread attachments`);
+      break;
+    case "attachment-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read attachments ${{ count }} time`,
+                other: part`Read attachments ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read attachments ${{ count }} time`,
+                other: part`Tried to read attachments ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "attachment-list": {
       const count = selected.length;
       label = done

@@ -2,6 +2,9 @@ import { isPreviewWithoutOriginal } from "@cocode/client-runtime/state/assets";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import {
   showsWholePicture,
+  attachmentTypeBadge,
+  formatImageDimensions,
+  type AttachmentViewMode,
   type TileText,
 } from "@cocode/client-runtime/state/threadAttachmentTiles";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
@@ -11,6 +14,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 
+import { Menu } from "../../components/ui/Menu";
+import type { MenuAction } from "@react-native-menu/menu";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -22,6 +27,8 @@ import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 
 const LARGE_TEXT_SCALE = 1.3;
 
+export type TileAction = MenuAction & { readonly onPress: () => void };
+
 interface ThreadAttachmentTileProps {
   readonly environmentId: EnvironmentId;
   readonly entry: ThreadAttachmentEntry;
@@ -31,13 +38,25 @@ interface ThreadAttachmentTileProps {
   readonly isSelecting: boolean;
   readonly isSelected: boolean;
   readonly onPress: () => void;
-  readonly onLongPress: (() => void) | undefined;
+  readonly layout: AttachmentViewMode;
+  readonly actions: readonly TileAction[];
 }
 
-function TileNotice(props: { readonly icon: ReactNode; readonly text?: string | null }) {
+function TileNotice(props: {
+  readonly icon: ReactNode;
+  readonly badge?: string | undefined;
+  readonly text?: string | null;
+}) {
   return (
     <View className="flex-1 items-center justify-center gap-2 px-3">
       {props.icon}
+      {props.badge ? (
+        <View className="rounded-lg bg-subtle-strong px-2 py-1">
+          <Text textRole="footnote" className="font-cocode-medium text-foreground">
+            {props.badge}
+          </Text>
+        </View>
+      ) : null}
       {props.text ? (
         <Text textRole="label" className="text-center text-foreground-muted">
           {props.text}
@@ -113,9 +132,12 @@ function PictureTile(props: ThreadAttachmentTileProps) {
         ? gt`Image unavailable`
         : null;
   return (
-    <TileFrame {...props} state={notice}>
+    <TileFrame {...props} state={notice} dimensions={formatImageDimensions(preview.size)}>
       {preview.hasNoAccess || preview.isUnavailable ? (
-        <TileNotice icon={<TileIcon name="photo" />} text={notice} />
+        <TileNotice
+          icon={<TileIcon name="photo" />}
+          text={props.layout === "grid" ? notice : null}
+        />
       ) : preview.source === null ? (
         isConnected ? null : (
           <TileNotice icon={<TileIcon name="photo" />} />
@@ -132,7 +154,7 @@ function PictureTile(props: ThreadAttachmentTileProps) {
             onError={preview.onError}
             style={{ flex: 1, marginVertical: isWhole ? 6 : 0 }}
           />
-          {notice === null ? null : (
+          {notice === null || props.layout === "list" ? null : (
             <View className="absolute inset-x-0 bottom-0 bg-card-translucent px-2 py-1.5">
               <Text textRole="caption" className="text-foreground-muted">
                 {notice}
@@ -148,8 +170,7 @@ function PictureTile(props: ThreadAttachmentTileProps) {
 function FileTile(props: ThreadAttachmentTileProps) {
   const { entry } = props;
   const gt = useGT();
-  const messages = useMessages();
-  const locale = useFormattingLocale();
+
   const kind =
     entry.kind === "page"
       ? gt({ context: "kind of an attachment" })`Page`
@@ -163,14 +184,12 @@ function FileTile(props: ThreadAttachmentTileProps) {
           entry.kind === "page" ? (
             <TileIcon name="globe" />
           ) : entry.kind === "video" ? (
-            <TileIcon name="play" />
+            <TileIcon name="play.circle.fill" />
           ) : (
             <PierreEntryIcon path={entry.name} kind="file" size={28} />
           )
         }
-        text={
-          entry.sizeBytes === null ? null : formatAttachmentSize(entry.sizeBytes, messages, locale)
-        }
+        badge={props.layout === "grid" ? attachmentTypeBadge(entry) : undefined}
       />
     </TileFrame>
   );
@@ -178,6 +197,7 @@ function FileTile(props: ThreadAttachmentTileProps) {
 
 function TileFrame(
   props: ThreadAttachmentTileProps & {
+    readonly dimensions?: string | null;
     readonly state: string | null;
     readonly children: ReactNode;
   },
@@ -186,7 +206,38 @@ function TileFrame(
   const gt = useGT();
   const isLargeText = useWindowDimensions().fontScale > LARGE_TEXT_SCALE;
   const reverted = gt({ context: "attachment of a run that was rolled back" })`Reverted`;
-  return (
+  const messages = useMessages();
+  const locale = useFormattingLocale();
+  const size =
+    entry.sizeBytes === null ? null : formatAttachmentSize(entry.sizeBytes, messages, locale);
+  const list = props.layout === "list";
+  const selection = isSelecting ? (
+    <View
+      className={
+        list
+          ? "rounded-full border border-border"
+          : "absolute end-2 top-2 rounded-full border border-black/25"
+      }
+    >
+      <View
+        className={cn(
+          "size-6 items-center justify-center rounded-full border-2 border-white",
+          isSelected ? "bg-primary" : "bg-black/30",
+        )}
+      >
+        {isSelected ? (
+          <SymbolView
+            name="checkmark"
+            size={11}
+            weight="bold"
+            tintColorClassName="accent-primary-foreground"
+            type="monochrome"
+          />
+        ) : null}
+      </View>
+    </View>
+  ) : null;
+  const trigger = (
     <Pressable
       accessibilityRole={entry.kind === "image" ? "imagebutton" : "button"}
       accessibilityLabel={[
@@ -198,69 +249,108 @@ function TileFrame(
       ].join(", ")}
       accessibilityState={isSelecting ? { selected: isSelected } : {}}
       onPress={props.onPress}
-      onLongPress={props.onLongPress}
-      className="min-w-0 flex-1 active:opacity-70"
+      className={cn(
+        "min-w-0 active:opacity-70",
+        isSelecting && "flex-1",
+        list && "flex-row items-center gap-3",
+      )}
     >
       <PresentationSource identifier={props.sourceIdentifier}>
         <View
           className={cn(
-            "aspect-square overflow-hidden rounded-[14px] border border-border bg-grouped-card",
+            "overflow-hidden border border-border bg-grouped-card",
+            list ? "size-12 rounded-xl" : "aspect-square rounded-[14px]",
             isSelected && "border-2 border-primary",
           )}
         >
           {props.children}
-          {entry.reverted ? (
+          {!list && entry.kind !== "image" && size ? (
+            <Text textRole="label" className="pb-3 text-center tabular-nums text-foreground-muted">
+              {size}
+            </Text>
+          ) : null}
+          {entry.reverted && !list ? (
             <View className="absolute start-2 top-2 rounded-full bg-card px-2 py-0.5">
               <Text textRole="caption" className="font-cocode-medium text-foreground-secondary">
                 {reverted}
               </Text>
             </View>
           ) : null}
-          {isSelecting ? (
-            <View className="absolute end-2 top-2 rounded-full border border-black/25">
-              <View
-                className={cn(
-                  "size-6 items-center justify-center rounded-full border-2 border-white",
-                  isSelected ? "bg-primary" : "bg-black/30",
-                )}
-              >
-                {isSelected ? (
-                  <SymbolView
-                    name="checkmark"
-                    size={11}
-                    weight="bold"
-                    tintColorClassName="accent-primary-foreground"
-                    type="monochrome"
-                  />
-                ) : null}
-              </View>
-            </View>
-          ) : null}
+          {!list && selection}
         </View>
       </PresentationSource>
-      <Text
-        textRole="footnote"
-        numberOfLines={isLargeText ? 3 : 1}
-        ellipsizeMode="middle"
-        className="mt-1.5 text-foreground"
-      >
-        {text.name}
-      </Text>
-      {isLargeText ? (
-        <Text textRole="label" numberOfLines={3} className="tabular-nums text-foreground-muted">
-          {text.maker}, {text.time}
-        </Text>
+      {list ? (
+        <>
+          <View className="min-w-0 flex-1 gap-1">
+            <Text
+              textRole="body"
+              className="text-foreground"
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
+              {text.name}
+            </Text>
+            <Text textRole="label" className="text-foreground-muted" numberOfLines={1}>
+              {[
+                attachmentTypeBadge(entry),
+                props.dimensions ?? size,
+                entry.reverted ? reverted : null,
+                text.maker,
+                text.time,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
+          {selection ?? (
+            <SymbolView
+              name="chevron.right"
+              size={14}
+              tintColorClassName="accent-foreground-muted"
+            />
+          )}
+        </>
       ) : (
-        <View className="flex-row">
-          <Text textRole="label" numberOfLines={1} className="shrink text-foreground-muted">
-            {text.maker}
+        <>
+          <Text
+            textRole="footnote"
+            numberOfLines={isLargeText ? 3 : 1}
+            ellipsizeMode="middle"
+            className="mt-1.5 text-foreground"
+          >
+            {text.name}
           </Text>
-          <Text textRole="label" className="tabular-nums text-foreground-muted">
-            , {text.time}
-          </Text>
-        </View>
+          {isLargeText ? (
+            <Text textRole="label" numberOfLines={3} className="tabular-nums text-foreground-muted">
+              {text.maker}, {text.time}
+            </Text>
+          ) : (
+            <View className="flex-row">
+              <Text textRole="label" numberOfLines={1} className="shrink text-foreground-muted">
+                {text.maker}
+              </Text>
+              <Text textRole="label" className="tabular-nums text-foreground-muted">
+                , {text.time}
+              </Text>
+            </View>
+          )}
+        </>
       )}
     </Pressable>
+  );
+  return isSelecting ? (
+    trigger
+  ) : (
+    <Menu
+      style={{ flex: 1, minWidth: 0 }}
+      shouldOpenOnLongPress
+      actions={props.actions.map(({ onPress: _onPress, ...action }) => action)}
+      onPressAction={({ nativeEvent }) =>
+        props.actions.find((action) => action.id === nativeEvent.event)?.onPress()
+      }
+    >
+      {trigger}
+    </Menu>
   );
 }
 

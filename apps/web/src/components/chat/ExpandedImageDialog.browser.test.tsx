@@ -1017,6 +1017,22 @@ describe("ExpandedImageDialog", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("closes the viewer and reveals the stored image source", async () => {
+    using _environment = connectEnvironment({ canOperate: true });
+    const stored = storedPicture("chart.png");
+    const onClose = vi.fn();
+    const onShowInChat = vi.fn();
+    await using _screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [storedAttachmentItem(stored)], index: 0 }}
+        onClose={onClose}
+        actions={{ currentThreadId: OPEN_THREAD, onShowInChat }}
+      />,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Show in chat" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onShowInChat).toHaveBeenCalledExactlyOnceWith(stored.entry);
+  });
   it("shows the preview until the original loads, and alone when the original is gone", async () => {
     const small = picture("#22c55e", 40, 30);
     const large = picture("#22c55e", 200, 150);

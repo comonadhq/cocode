@@ -1,3 +1,9 @@
+import {
+  jumpDisplay,
+  settledJumpIndex,
+  matchesJumpSource,
+  collapsedActivityParent,
+} from "./threadFeedJump";
 import { htmlRenderCitation } from "@cocode/client-runtime/html-render-citation";
 import { projectPanelPath } from "@cocode/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -325,7 +331,6 @@ import {
   type WorkRowCopyCoordinator,
   type WorkRowCopyRequest,
   messageFoldRunId,
-  threadFeedEntryMatchesSource,
 } from "@cocode/client-runtime/work-log/thread-feed";
 import {
   expandRunFold,
@@ -2625,6 +2630,24 @@ function renderFeedEntry(
     return <HomeWidgetCard environmentId={props.environmentId} widgetId={entry.widgetId} />;
   }
 
+  if (entry.type === "published-attachments") {
+    return (
+      <View className="mb-1 gap-2 px-1">
+        {entry.caption ? (
+          <Text selectable className="text-base text-foreground">
+            {entry.caption}
+          </Text>
+        ) : null}
+        <MessageAttachmentList
+          attachments={entry.attachments}
+          environmentId={props.environmentId}
+          onPressPreview={props.onPressPreview}
+          onPlaybackStart={props.onPlaybackStart}
+        />
+        <DeletedAttachments removed={entry.removedAttachments} />
+      </View>
+    );
+  }
   if (entry.type === "sent-message") {
     return (
       <View className="mb-1 px-1">
@@ -3678,7 +3701,7 @@ function useThreadFeedPresentation(
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
         toolCallVisibility: props.toolCallVisibility ?? "showAll",
-        revealedMessageId,
+        ...jumpDisplay(revealedMessageId),
         windowsHost: props.windowsHost ?? false,
       },
       messages,
@@ -3867,18 +3890,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   >(null);
   const reflowFrameRef = useRef<number | null>(null);
   const reduceMotion = useReduceMotionEnabled();
+  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [interactionState, setInteractionState] = useState<{
     readonly copiedRowId: string | null;
     readonly expandedWorkGroups: Record<string, boolean>;
     readonly expandedWorkRows: Record<string, boolean>;
     readonly runFolds: RunFolds;
     readonly revealedMessageId: MessageId | null;
+    readonly revealedThreadKey: string;
   }>({
     copiedRowId: null,
     expandedWorkGroups: {},
     expandedWorkRows: {},
     runFolds: INITIAL_RUN_FOLDS,
     revealedMessageId: null,
+    revealedThreadKey: feedThreadKey,
   });
   const { copiedRowId, expandedWorkGroups, expandedWorkRows, runFolds, revealedMessageId } =
     interactionState;
@@ -4516,7 +4542,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const removedAttachments = useMemo(
     () =>
       props.feed.flatMap((entry) =>
-        entry.type === "message" ? (entry.message.removedAttachments ?? []) : [],
+        entry.type === "message"
+          ? (entry.message.removedAttachments ?? [])
+          : entry.type === "published-attachments"
+            ? (entry.removedAttachments ?? [])
+            : [],
       ),
     [props.feed],
   );
@@ -4718,7 +4748,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     headerMaterialVisibleRef.current = visible;
     onHeaderMaterialVisibilityChange?.(visible);
   };
-  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
   // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
@@ -4790,8 +4819,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const jumpToMessageId = props.jumpToMessageId ?? openAnchorMessageId ?? null;
   const jumpsToOpenAnchor = !props.jumpToMessageId && jumpToMessageId !== null;
   const jumpReady = !!jumpToMessageId && loadedListKey === feedThreadKey;
-  if (jumpReady && revealedMessageId !== jumpToMessageId) {
-    setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
+  const revealing = jumpReady && revealedMessageId !== jumpToMessageId;
+  if (revealing || interactionState.revealedThreadKey !== feedThreadKey) {
+    setInteractionState((current) => ({
+      ...current,
+      revealedThreadKey: feedThreadKey,
+      revealedMessageId: jumpReady ? jumpToMessageId : null,
+    }));
   }
   const [appendPendingTurn] = useState(createPendingTurnAppender);
   const { presentation: basePresentedFeed, failedRunIds } = useThreadFeedPresentation(
@@ -4813,12 +4847,28 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
+  const jumpIndex = jumpReady
+    ? presentedFeed.findIndex((entry) => matchesJumpSource(entry, jumpToMessageId))
+    : null;
+  const jumpParent =
+    jumpReady && jumpIndex === -1
+      ? collapsedActivityParent(props.feed, basePresentedFeed, jumpToMessageId)
+      : undefined;
+  const expandingGroup =
+    jumpParent?.type === "work-toggle" && !expandedWorkGroups[jumpParent.groupId];
+  if (expandingGroup) {
+    setInteractionState((current) => ({
+      ...current,
+      expandedWorkGroups: { ...current.expandedWorkGroups, [jumpParent.groupId]: true },
+    }));
+  }
   const jumpRunId =
-    jumpReady &&
-    !presentedFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
-      ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun)
+    jumpReady && jumpIndex === -1
+      ? (messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun) ??
+        (jumpParent?.type === "run-fold" ? jumpParent.runId : null))
       : null;
-  if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
+  const expandingRun = jumpRunId !== null && !expandedTurnIds.has(jumpRunId);
+  if (expandingRun) {
     setInteractionState((current) => ({
       ...current,
       runFolds: expandRunFold(current.runFolds, jumpRunId),
@@ -4907,9 +4957,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const bottom = contentInsetEndAdjustment.get();
     if (list && bottom > 0) list.reportContentInset({ bottom });
   };
-  const jumpIndex = jumpReady
-    ? presentedFeed.findIndex((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
-    : null;
+  const landingIndex = settledJumpIndex(jumpIndex, revealing || expandingGroup || expandingRun);
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;
     if (!list) return;
@@ -4943,9 +4991,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // A jump can unfold a run; keep end maintenance off until its position settles.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- scrolls the native list to the jump target after the commit that rendered its row
   useEffect(() => {
-    if (jumpIndex !== null) return landJump(jumpIndex);
+    if (landingIndex !== null) return landJump(landingIndex);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Jumping to a different message whose row index is unchanged must still land the jump.
-  }, [jumpToMessageId, jumpIndex]);
+  }, [jumpToMessageId, landingIndex]);
 
   const viewportRef = useRef<ViewInstance>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers this feed so read aloud can scroll the word it reads into view
@@ -5962,6 +6010,11 @@ function MessageImageGalleryScope(props: {
           ...messageImageGallery(entry.message, { environmentId, threadId, workspaceRoot }),
           ...composerImageGallery(entry.pendingMessage?.attachments ?? [], environmentId),
         ]
-      : [];
+      : entry.type === "published-attachments"
+        ? messageImageGallery(
+            { text: "", attachments: entry.attachments },
+            { environmentId, threadId, workspaceRoot },
+          )
+        : [];
   return <FilePreviewGallery value={images}>{props.children}</FilePreviewGallery>;
 }

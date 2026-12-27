@@ -855,10 +855,12 @@ export function ComposerAttachInput({
 
 export function ComposerAttachButton({
   onOpenPicker,
+  onPickFromThread,
   onPickFolder,
   onAddSecret,
 }: {
   readonly onOpenPicker: () => void;
+  readonly onPickFromThread?: (() => void) | undefined;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
@@ -867,7 +869,7 @@ export function ComposerAttachButton({
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && onAddSecret === undefined) {
+  if (!onPickFromThread && onPickFolder === undefined && onAddSecret === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -890,8 +892,9 @@ export function ComposerAttachButton({
       </SharedTooltipTrigger>
     );
   }
-  const label =
-    onAddSecret === undefined
+  const label = onPickFromThread
+    ? gt`Attach`
+    : onAddSecret === undefined
       ? gt`Attach files or a folder`
       : onPickFolder === undefined
         ? gt`Attach files or a secret`
@@ -913,6 +916,12 @@ export function ComposerAttachButton({
           <FileIcon />
           <T context="attach menu item, opens a file picker">Files…</T>
         </MenuItem>
+        {onPickFromThread ? (
+          <MenuItem onClick={onPickFromThread}>
+            <PaperclipIcon />
+            <T>From this thread…</T>
+          </MenuItem>
+        ) : null}
         {onPickFolder ? (
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />

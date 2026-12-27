@@ -344,6 +344,14 @@ it("offers each CoCode tool once, from this checkout, over the shipped Claude te
   });
   const bare = (name: string) => name.replace(/^mcp__.+?__/, "");
   const cocodeNames = base.cocode.map((tool) => bare(tool.name)).toSorted();
+  assert.includeMembers(cocodeNames, [
+    "cocode_thread_attachments",
+    "cocode_thread_attachment_read",
+    "cocode_thread_send_attachments",
+    "cocode_thread_attach",
+    "cocode_thread_attachment_export",
+    "cocode_thread_attachments_remove",
+  ]);
   const offered = [...base.nativeTools, ...base.deferred].map((tool) => bare(tool.name));
   assert.deepEqual(offered.filter((name) => cocodeNames.includes(name)).toSorted(), cocodeNames);
 });
@@ -1375,4 +1383,33 @@ it("grades B02/S2 draft_issue_memories eval fixtures deterministically", () => {
       }),
     ).filter((check) => !check.pass),
   );
+});
+
+it("requires the report continuation even if the agent guesses the total", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/attachments.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeMcpToolUseCase(JSON.parse(line)));
+  const report = cases.find((entry) => entry.id === "read-report-at-next-offset");
+  assert.isDefined(report);
+  const calls = [
+    { step: 0, tool: "cocode_thread_attachments", input: {}, failed: false },
+    {
+      step: 1,
+      tool: "cocode_thread_attachment_read",
+      input: { key: "attachment:quarterly-csv" },
+      failed: false,
+    },
+  ];
+  const run = { calls, text: "754", finalText: "754", stopReason: "end_turn" };
+  assert.isNotEmpty(failed(report.expect, run));
+  const continuation = {
+    step: 2,
+    tool: "cocode_thread_attachment_read",
+    input: { key: "attachment:quarterly-csv", offset: 55 },
+    failed: false,
+  };
+  const restart = { ...continuation, input: { ...continuation.input, offset: 0 } };
+  assert.isNotEmpty(failed(report.expect, { ...run, calls: [...calls, restart] }));
+  assert.deepEqual(failed(report.expect, { ...run, calls: [...calls, continuation] }), []);
 });
