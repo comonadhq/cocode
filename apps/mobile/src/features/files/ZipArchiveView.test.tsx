@@ -3,12 +3,13 @@ import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import * as Video from "../../components/ui/VideoPreviewModal";
+import * as Actions from "../../state/use-thread-attachment-actions";
 import * as Entities from "../../state/entities";
 
 import type { ZipTreeRow } from "@cocode/client-runtime/zip/tree";
 
 const files = vi.hoisted(() => new Map<string, Uint8Array>());
-const navigation = vi.hoisted(() => ({ remove: null as (() => void) | null }));
+const navigation = vi.hoisted(() => ({ goBack: vi.fn(), remove: null as (() => void) | null }));
 const server = vi.hoisted(() => ({
   refresh: vi.fn(async () => "file:///first.zip"),
 }));
@@ -94,7 +95,7 @@ vi.mock("expo-file-system", () => ({
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ canGoBack: () => false }),
+  useNavigation: () => ({ canGoBack: () => true, goBack: navigation.goBack }),
   usePreventRemove: (enabled: boolean, remove: () => void) => {
     navigation.remove = enabled ? remove : null;
   },
@@ -167,6 +168,7 @@ function setup() {
   vi.useFakeTimers({ toFake: ["setImmediate", "clearImmediate", "setTimeout", "clearTimeout"] });
   files.clear();
   navigation.remove = null;
+  navigation.goBack.mockClear();
   server.refresh.mockClear();
   appAtomRegistry.set(composerDraftsAtom, {});
   files.set(
@@ -311,6 +313,7 @@ it.each([
         .find((button) => button.textContent === dismiss);
     expect(close()).toBeDefined();
     await act(async () => close()?.click());
+    expect(navigation.goBack).not.toHaveBeenCalled();
     expect(screen.container.textContent).toContain("Show in chat");
     const button = screen.container.querySelector<HTMLButtonElement>(
       `button[aria-label="${reopen}"]`,
@@ -320,3 +323,38 @@ it.each([
     expect(close()).toBeDefined();
   },
 );
+
+it("returns to chat when dismissing a PDF opened from a message", async () => {
+  const screen = setup();
+  using access = vi.spyOn(Actions, "useThreadAttachmentAccess");
+  access.mockReturnValue({
+    isSupported: true,
+    needsServerUpdate: false,
+    isConnected: true,
+    canAddToChat: true,
+    canDelete: false,
+  });
+  await act(async () =>
+    screen.root.render(
+      <AttachmentFileScreen
+        route={{
+          params: {
+            environmentId: "environment-1",
+            threadId: "thread-1",
+            attachmentId: "attachment-1",
+            name: "report.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: "400",
+          },
+        }}
+      />,
+    ),
+  );
+  expect(screen.container.textContent).toContain("Add to chat");
+  const close = Array.from(screen.container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Dismiss document",
+  );
+  expect(close).toBeDefined();
+  await act(async () => close?.click());
+  expect(navigation.goBack).toHaveBeenCalledOnce();
+});

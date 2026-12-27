@@ -154,7 +154,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       setNativeViewer("unavailable");
       return;
     }
-    if (attachmentActions.length > 0) setNativeViewer("closed");
+    if (params.attachmentKey && attachmentActions.length > 0) setNativeViewer("closed");
     else handleBack();
   };
   const removeFromDraft = () => {
