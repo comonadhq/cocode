@@ -566,6 +566,8 @@ let refusal: ConnectionAttemptError | null = null;
 export async function dropConnection(): Promise<Disposable> {
   // The driver mock waits for this module, so a static import of its package never ends.
   const { ConnectionTransientError } = await import("@cocode/client-runtime/connection");
+  const { environmentCatalog } = await import("../src/connection/catalog");
+  const { appAtomRegistry } = await import("../src/rpc/atomRegistry");
   refusal = new ConnectionTransientError({ reason: "transport", detail: "The host went away." });
   const lost = connectionLost;
   connectionLost = Deferred.makeUnsafe();
@@ -573,6 +575,17 @@ export async function dropConnection(): Promise<Disposable> {
   return {
     [Symbol.dispose]: () => {
       refusal = null;
+      const environmentIds = new Set<EnvironmentId>([
+        ENVIRONMENT_ID,
+        ...appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.keys(),
+      ]);
+      Effect.runFork(
+        Effect.forEach(
+          environmentIds,
+          (environmentId) => environmentCatalog.retryNow.run(appAtomRegistry, environmentId),
+          { discard: true },
+        ).pipe(Effect.ignore),
+      );
     },
   };
 }
