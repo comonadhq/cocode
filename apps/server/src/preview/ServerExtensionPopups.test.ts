@@ -317,7 +317,12 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
     () =>
       Effect.gen(function* () {
         const fixture = makeFakePopupFixture();
-        const popups = new ServerExtensionPopups();
+        const interactions: Array<{ threadId: string; tabId: string; profileId: string }> = [];
+        const popups = new ServerExtensionPopups({
+          onInteraction: (ctx) => {
+            interactions.push(ctx);
+          },
+        });
         const triggered = yield* Effect.promise(() =>
           popups.triggerAction({
             threadId: "thread-1",
@@ -366,6 +371,11 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
             call.method === "Input.dispatchMouseEvent" && call.params?.["type"] === "mousePressed",
         );
         expect(mouseDown?.params?.["modifiers"]).toBe(4);
+        expect(interactions).toEqual([
+          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
+          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
+          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
+        ]);
       }).pipe(Effect.scoped),
   );
 

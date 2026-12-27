@@ -756,19 +756,81 @@ const make = Effect.gen(function* () {
     },
   });
 
-  const extensionPopups = new ServerExtensionPopups();
+  const lastExtensionTriggerByProfile = new Map<
+    string,
+    { readonly threadId: string; readonly tabId: string }
+  >();
+  const recordExtensionTrigger = (tab: ServerTab, profileId: string) => {
+    tab.usedAt = Date.now();
+    lastExtensionTriggerByProfile.set(profileId, { threadId: tab.threadId, tabId: tab.tabId });
+  };
+  const extensionPopups = new ServerExtensionPopups({
+    onInteraction: ({ threadId, tabId, profileId }) => {
+      const tab = tabs.get(tabKey(threadId, tabId));
+      if (tab !== undefined && !tab.closing) {
+        recordExtensionTrigger(tab, profileId);
+      }
+    },
+  });
   const knownPages = new WeakSet<Page>();
-  const pendingOwnNewPages = new WeakMap<BrowserContext, number>();
+  const persistentContextProfiles = new WeakMap<BrowserContext, string>();
+  const inFlightNewPages = new WeakMap<
+    BrowserContext,
+    { count: number; readonly arrived: Set<Page> }
+  >();
+  const pendingStartupExtensionPages = new Map<string, Set<Page>>();
+  const queueStartupExtensionPage = (profileId: string, page: Page) => {
+    let queued = pendingStartupExtensionPages.get(profileId);
+    if (queued === undefined) {
+      queued = new Set();
+      pendingStartupExtensionPages.set(profileId, queued);
+    }
+    if (queued.has(page)) return;
+    queued.add(page);
+    page.once("close", () => {
+      const current = pendingStartupExtensionPages.get(profileId);
+      if (current === undefined) return;
+      current.delete(page);
+      if (current.size === 0) pendingStartupExtensionPages.delete(profileId);
+    });
+  };
+  const drainStartupExtensionPages = (profileId: string) => {
+    const queued = pendingStartupExtensionPages.get(profileId);
+    if (queued === undefined || queued.size === 0) return;
+    pendingStartupExtensionPages.delete(profileId);
+    for (const page of queued) {
+      if (!knownPages.has(page) && !page.isClosed()) {
+        void adoptExtensionCreatedPage(profileId, page);
+      }
+    }
+  };
   const newManagedPage = async (context: BrowserContext): Promise<Page> => {
-    pendingOwnNewPages.set(context, (pendingOwnNewPages.get(context) ?? 0) + 1);
+    let state = inFlightNewPages.get(context);
+    if (state === undefined) {
+      state = { count: 0, arrived: new Set() };
+      inFlightNewPages.set(context, state);
+    }
+    state.count += 1;
     try {
       const page = await context.newPage();
       knownPages.add(page);
+      state.arrived.delete(page);
       return page;
     } finally {
-      const remaining = (pendingOwnNewPages.get(context) ?? 1) - 1;
-      if (remaining <= 0) pendingOwnNewPages.delete(context);
-      else pendingOwnNewPages.set(context, remaining);
+      state.count -= 1;
+      if (state.count <= 0) {
+        inFlightNewPages.delete(context);
+        const profileId = persistentContextProfiles.get(context);
+        const extras = [...state.arrived];
+        state.arrived.clear();
+        if (profileId !== undefined) {
+          for (const extraPage of extras) {
+            if (!knownPages.has(extraPage) && !extraPage.isClosed()) {
+              void adoptExtensionCreatedPage(profileId, extraPage, { queueIfNoHost: true });
+            }
+          }
+        }
+      }
     }
   };
   const isExtensionTab = (tab: ServerTab): boolean =>
@@ -806,14 +868,28 @@ const make = Effect.gen(function* () {
           .enabledExtensionDirs(profileId, profileId)
           .pipe(Effect.map((dirs) => dirs.map((entry) => entry.directory))),
       ),
+    preserveStartupPage: async (profileId, page) => {
+      const enabledDirs = await runPromise(
+        extensionStore.enabledExtensionDirs(profileId, profileId),
+      );
+      const allowedIds = new Set(enabledDirs.map((entry) => entry.extensionId));
+      return parseVerifiedExtensionPageUrl(page.url(), allowedIds) !== null;
+    },
     onPersistentContextCreated: (profileId, context) => {
+      persistentContextProfiles.set(context, profileId);
       context.on("page", (page) => {
-        if ((pendingOwnNewPages.get(context) ?? 0) > 0) {
-          knownPages.add(page);
+        const inFlight = inFlightNewPages.get(context);
+        if (inFlight !== undefined && inFlight.count > 0) {
+          inFlight.arrived.add(page);
           return;
         }
         void adoptExtensionCreatedPage(profileId, page);
       });
+      for (const startupPage of context.pages()) {
+        if (!knownPages.has(startupPage) && !startupPage.isClosed()) {
+          void adoptExtensionCreatedPage(profileId, startupPage, { queueIfNoHost: true });
+        }
+      }
     },
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
@@ -843,6 +919,19 @@ const make = Effect.gen(function* () {
       );
     },
     onContextClose: (context) => {
+      const closedProfileId = persistentContextProfiles.get(context);
+      if (closedProfileId !== undefined) {
+        const queued = pendingStartupExtensionPages.get(closedProfileId);
+        if (queued !== undefined) {
+          for (const page of queued) {
+            if (page.context() === context) {
+              queued.delete(page);
+              void page.close().catch(Function.constVoid);
+            }
+          }
+          if (queued.size === 0) pendingStartupExtensionPages.delete(closedProfileId);
+        }
+      }
       for (const tab of tabs.values()) {
         if (tab.page.context() === context) dropTab(tab, true);
       }
@@ -1332,6 +1421,11 @@ const make = Effect.gen(function* () {
     if (tabs.get(key) !== tab) return;
     tabs.delete(key);
     tab.closing = true;
+    const droppedProfileId = tab.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+    const lastTriggered = lastExtensionTriggerByProfile.get(droppedProfileId);
+    if (lastTriggered?.threadId === tab.threadId && lastTriggered.tabId === tab.tabId) {
+      lastExtensionTriggerByProfile.delete(droppedProfileId);
+    }
     void extensionPopups.closeForTab(tab.threadId, tab.tabId);
     tab.onViewerActive?.();
     clearAbortedNavigation(tab);
@@ -1766,6 +1860,9 @@ const make = Effect.gen(function* () {
     page.on("crash", () => reopenCrashedTab(tab));
     tabs.set(key, tab);
     reportLiveTabs();
+    if (!tab.desktop && !tab.isolatedContext && !isExtensionTab(tab)) {
+      drainStartupExtensionPages(tab.profileId ?? DEFAULT_BROWSER_PROFILE_ID);
+    }
     if (desktop || adopted)
       void page.waitForLoadState("load").then(() => reportLoaded(tab), Function.constVoid);
     // Existing desktop and popup PDFs can start loading before interception attaches.
@@ -2137,10 +2234,15 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const adoptExtensionCreatedPage = async (profileId: string, page: Page) => {
+  const adoptExtensionCreatedPage = async (
+    profileId: string,
+    page: Page,
+    options?: { readonly queueIfNoHost?: boolean },
+  ) => {
     // Pages opened by createTab, adoptPopup, or openExtensionOptions are already tracked.
     if (knownPages.has(page)) return;
     knownPages.add(page);
+    let queued = false;
     try {
       // Regular web window.open() popups belong to page.on("popup"), not extension tab adoption.
       const opener = await page.opener().catch(() => null);
@@ -2167,16 +2269,33 @@ const make = Effect.gen(function* () {
         await page.close().catch(Function.constVoid);
         return;
       }
-      const hostTab = [...tabs.values()]
-        .filter(
-          (candidate) =>
-            !candidate.closing &&
-            !candidate.desktop &&
-            !candidate.isolatedContext &&
-            (candidate.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId,
-        )
-        .toSorted((left, right) => right.usedAt - left.usedAt)[0];
+      const triggered = lastExtensionTriggerByProfile.get(profileId);
+      const triggeredTab = triggered
+        ? tabs.get(tabKey(triggered.threadId, triggered.tabId))
+        : undefined;
+      const hostTab =
+        triggeredTab !== undefined &&
+        !triggeredTab.closing &&
+        !triggeredTab.desktop &&
+        !triggeredTab.isolatedContext &&
+        (triggeredTab.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId
+          ? triggeredTab
+          : [...tabs.values()]
+              .filter(
+                (candidate) =>
+                  !candidate.closing &&
+                  !candidate.desktop &&
+                  !candidate.isolatedContext &&
+                  (candidate.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId,
+              )
+              .toSorted((left, right) => right.usedAt - left.usedAt)[0];
       if (hostTab === undefined) {
+        if (options?.queueIfNoHost === true && verified !== null && !page.isClosed()) {
+          knownPages.delete(page);
+          queued = true;
+          queueStartupExtensionPage(profileId, page);
+          return;
+        }
         await page.close().catch(Function.constVoid);
         return;
       }
@@ -2198,7 +2317,7 @@ const make = Effect.gen(function* () {
         }),
       );
     } catch {
-      await page.close().catch(Function.constVoid);
+      if (!queued) await page.close().catch(Function.constVoid);
     }
   };
 
@@ -3228,7 +3347,10 @@ const make = Effect.gen(function* () {
         message: "The agent session is missing. Reconnect the provider.",
       });
     const owned = [...tabs.values()].filter(
-      (tab) => tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
+      (tab) =>
+        tab.threadId === request.threadId &&
+        tab.control.agentId === request.agentSessionId &&
+        !isExtensionTab(tab),
     );
     if (!request.tabIdExplicit && owned.length > 1)
       throw new BrowserControlInterrupted({
@@ -3299,7 +3421,9 @@ const make = Effect.gen(function* () {
           !request.tabIdExplicit &&
           [...tabs.values()].filter(
             (tab) =>
-              tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
+              tab.threadId === request.threadId &&
+              tab.control.agentId === request.agentSessionId &&
+              !isExtensionTab(tab),
           ).length > 1
         )
           throw new BrowserControlInterrupted({
@@ -3307,7 +3431,7 @@ const make = Effect.gen(function* () {
             reason: "tabRequired",
           });
 
-        const found =
+        const rawFound =
           reuse && request.tabId !== undefined
             ? await runPromise(
                 findTab(request.threadId, request.tabId).pipe(
@@ -3317,6 +3441,7 @@ const make = Effect.gen(function* () {
                 ),
               )
             : undefined;
+        const found = rawFound && !isExtensionTab(rawFound) ? rawFound : undefined;
         if (reuse && request.tabIdExplicit && !found) {
           const { sessions } = await runPromise(
             manager.list({ threadId: ThreadId.make(request.threadId) }),
@@ -4869,6 +4994,7 @@ const make = Effect.gen(function* () {
     input: BrowserExtensionTriggerActionInput,
   ): Effect.fn.Return<BrowserExtensionTriggerActionResult, BrowserExtensionError> {
     const { tab, profileId } = yield* assertExtensionTabActionable(input);
+    recordExtensionTrigger(tab, profileId);
     return yield* Effect.tryPromise({
       try: () =>
         extensionPopups.triggerAction({
@@ -4899,6 +5025,7 @@ const make = Effect.gen(function* () {
     input: BrowserExtensionOpenOptionsInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
     const { tab, profileId, extension } = yield* assertExtensionTabActionable(input);
+    recordExtensionTrigger(tab, profileId);
     if (extension.optionsPagePath === undefined) {
       return yield* new BrowserExtensionError({
         reason: "not-found",

@@ -303,6 +303,44 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("preserves verified extension startup pages while closing blank startup pages before firing onPersistentContextCreated", async () => {
+    const blankPage = {
+      url: () => "about:blank",
+      close: vi.fn(async () => {}),
+    };
+    const onboardingPage = {
+      url: () => "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/welcome.html",
+      close: vi.fn(async () => {}),
+    };
+    const ctx = makeContext();
+    const openPages = [blankPage, onboardingPage];
+    blankPage.close.mockImplementation(async () => {
+      const idx = openPages.indexOf(blankPage);
+      if (idx >= 0) openPages.splice(idx, 1);
+    });
+    ctx.pages.mockImplementation(() => [...openPages] as never);
+    launches.persistent.mockResolvedValueOnce(ctx as unknown as BrowserContext);
+
+    const seenAtCreate: Array<string> = [];
+    const pool = new ServerBrowserContexts({
+      ...options(),
+      fullExecutable: vi.fn(async () => "/test/full-chrome"),
+      extensionsForProfile: async () => ["/test/ext/vault"],
+      preserveStartupPage: (_profileId, page) => page.url().startsWith("chrome-extension://"),
+      onPersistentContextCreated: (_profileId, context) => {
+        for (const page of context.pages()) seenAtCreate.push(page.url());
+      },
+    });
+
+    await pool.contextFor("work");
+    expect(blankPage.close).toHaveBeenCalledTimes(1);
+    expect(onboardingPage.close).not.toHaveBeenCalled();
+    expect(seenAtCreate).toEqual([
+      "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/welcome.html",
+    ]);
+    await pool.close();
+  });
+
   it("serializes clearProfile cleanup hooks before queued opens and awaits in-flight transitions on close", async () => {
     const first = makeContext();
     const second = makeContext();

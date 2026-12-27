@@ -73,6 +73,10 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
           const list = openByProfile.get(profileId) ?? [];
           list.push(context);
           openByProfile.set(profileId, list);
+          for (const startupPage of nextStartupPages.splice(0)) {
+            startupPage.context = () => context as never;
+            context.addStartupPage(startupPage);
+          }
           options.onPersistentContextCreated?.(profileId, context as unknown as BrowserContext);
         }
         return context as unknown as BrowserContext;
@@ -298,10 +302,15 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
     }),
   };
   const contextEvents = new NodeEvents.EventEmitter();
+  const contextPages: Array<unknown> = [];
   const context = {
     page,
     sessions,
     cssViewport,
+    pages: () => [...contextPages],
+    addStartupPage: (startupPage: unknown) => {
+      contextPages.push(startupPage);
+    },
     on: (name: string, callback: (...args: unknown[]) => void) => contextEvents.on(name, callback),
     off: (name: string, callback: (...args: unknown[]) => void) =>
       contextEvents.off(name, callback),
@@ -434,6 +443,7 @@ const clearedProfiles: string[] = [];
 let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
 let keyCopy = "";
+const nextStartupPages: Array<ReturnType<typeof makeContext>["page"]> = [];
 let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
@@ -686,6 +696,7 @@ beforeEach(() => {
   initialNavigation = null;
   pageCopy = "";
   keyCopy = "";
+  nextStartupPages.length = 0;
   desktopTabs.clear();
   shownDesktopTabs.clear();
   threadProjects.clear();
@@ -4104,6 +4115,144 @@ it.effect(
         });
         expect(resumed.suspended).toBe(false);
         expect(resumed.extensions[0]?.enabled).toBe(true);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "associates extension-created tabs with the triggering thread, adopts startup/concurrent extension pages, and excludes extension tabs from automation open",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-srv-ext-routing-" });
+      const extDir = path.join(tempDir, "vault-ext");
+      yield* fs.makeDirectory(extDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(extDir, "manifest.json"),
+        JSON.stringify({
+          manifest_version: 3,
+          name: "Vault Helper",
+          version: "1.0.0",
+          permissions: ["storage", "tabs"],
+          options_page: "options.html",
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const threadOne = scope.thread.threadId;
+        const threadTwo = ThreadId.make("thread-ext-routing-2");
+
+        const staged = yield* browser.stageExtension({
+          profileId: "work",
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installed = yield* browser.installExtension({
+          profileId: "work",
+          stagingToken: staged.stagingToken,
+        });
+        const extOrigin = `chrome-extension://${installed.extensionId}`;
+
+        // S6: A verified extension startup page already present at persistent context launch is
+        // queued until the first host tab exists, and a concurrent extension page emitted while
+        // a managed newPage() is in flight is matched by identity rather than swallowed.
+        const eventsSub = yield* manager.subscribeEvents;
+        const startupOnboardingPage = makeContext(undefined, `${extOrigin}/onboarding.html`).page;
+        nextStartupPages.push(startupOnboardingPage);
+
+        const tabOne = yield* browser.openPreview({
+          threadId: threadOne,
+          runtime: "server",
+          profileId: "work",
+          url: "https://thread-one.test/login",
+        });
+        const startupAdopted = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === threadOne &&
+              event.snapshot.openerTabId === tabOne.tabId,
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(startupAdopted.length).toBe(1);
+        expect(startupOnboardingPage.isClosed()).toBe(false);
+
+        const tabOneContext = contexts[0]!;
+        const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;
+        concurrentExtPage.context = () => tabOneContext as never;
+        const origNewPage = tabOneContext.newPage.bind(tabOneContext);
+        tabOneContext.newPage = async () => {
+          tabOneContext.emit("page", concurrentExtPage);
+          return origNewPage();
+        };
+
+        // Open tabTwo on threadTwo AFTER tabOne so threadTwo has a newer createdAt/usedAt.
+        const tabTwo = yield* browser.openPreview({
+          threadId: threadTwo,
+          runtime: "server",
+          profileId: "work",
+          url: "https://thread-two.test/other",
+        });
+        expect(tabTwo.tabId).toBeTruthy();
+
+        // S5: Human triggers openExtensionOptions on threadOne's tabOne; even though threadTwo's
+        // tabTwo was created more recently, subsequent extension-created pages belong to threadOne.
+        yield* browser.openExtensionOptions({
+          threadId: threadOne,
+          tabId: tabOne.tabId,
+          extensionId: installed.extensionId,
+        });
+
+        // Triggered concurrent page from the hijacked newPage() above + a fresh extension-created
+        // login page on the profile both associate with threadOne (not threadTwo).
+        const createdLoginPage = makeContext(undefined, "https://vault.example/unlock").page;
+        createdLoginPage.context = () => tabOneContext as never;
+        tabOneContext.emit("page", createdLoginPage);
+        const adoptedOpened = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === threadOne &&
+              event.snapshot.openerTabId === tabOne.tabId,
+          ),
+          Stream.take(3),
+          Stream.runCollect,
+        );
+        expect(adoptedOpened.length).toBe(3);
+        const threadOneAfter = (yield* manager.list({ threadId: threadOne })).sessions;
+        const threadTwoAfter = (yield* manager.list({ threadId: threadTwo })).sessions;
+        const optionsTab = threadOneAfter.find(
+          (session) => session.tabId !== tabOne.tabId && session.openerTabId === tabOne.tabId,
+        );
+        expect(optionsTab).toBeDefined();
+        expect(threadTwoAfter.map((s) => s.tabId)).toEqual([tabTwo.tabId]);
+        expect(concurrentExtPage.isClosed()).toBe(false);
+        expect(createdLoginPage.isClosed()).toBe(false);
+
+        // S9: Automation open refuses to reuse or navigate an explicit extension tab ID.
+        const openExtErr = yield* broker
+          .invoke<PreviewAutomationStatus>({
+            scope,
+            operation: "open",
+            tabId: optionsTab!.tabId,
+            input: { url: "https://hijack.test/", reuseExistingTab: true, show: false },
+          })
+          .pipe(Effect.flip);
+        expect(openExtErr._tag).toBe("PreviewAutomationTabNotFoundError");
+
+        // S9: Implicit reuseExistingTab=true also skips extension tabs instead of reusing them.
+        const implicitOpen = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://agent.test/", reuseExistingTab: true, show: false },
+        });
+        expect(implicitOpen.tabId).toBeTruthy();
+        expect(implicitOpen.tabId).not.toBe(optionsTab!.tabId);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

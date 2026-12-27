@@ -262,9 +262,22 @@ const resolveTabTargetId = async (
   };
 };
 
+export interface ServerExtensionPopupsOptions {
+  readonly onInteraction?: (context: {
+    readonly threadId: string;
+    readonly tabId: string;
+    readonly profileId: string;
+  }) => void;
+}
+
 export class ServerExtensionPopups {
   private readonly popups = new Map<string, ActivePopupSession>();
   private readonly triggerLocks = new Map<string, Promise<void>>();
+  private readonly onInteraction: ServerExtensionPopupsOptions["onInteraction"];
+
+  constructor(options?: ServerExtensionPopupsOptions) {
+    this.onInteraction = options?.onInteraction;
+  }
 
   private runSerialized<A>(profileId: string, work: () => Promise<A>): Promise<A> {
     const previous =
@@ -601,6 +614,7 @@ export class ServerExtensionPopups {
       this.popups,
       (popup) => this.destroyPopup(popup),
       (popup, ttlMs) => this.scheduleUnattachedExpiry(popup, ttlMs),
+      this.onInteraction,
       input,
     );
   }
@@ -638,6 +652,7 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
   popups: ReadonlyMap<string, ActivePopupSession>,
   destroyPopup: (popup: ActivePopupSession) => Promise<void>,
   scheduleUnattachedExpiry: (popup: ActivePopupSession, ttlMs: number) => void,
+  onInteraction: ServerExtensionPopupsOptions["onInteraction"],
   input: {
     readonly threadId: string;
     readonly tabId: string;
@@ -666,6 +681,11 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
     popup.unattachedTimer = undefined;
   }
   popup.attached = true;
+  onInteraction?.({
+    threadId: popup.threadId,
+    tabId: popup.tabId,
+    profileId: popup.profileId,
+  });
 
   const output = yield* Queue.make<ServerExtensionPopupOutput>({
     capacity: POPUP_OUTPUT_CAPACITY,
@@ -759,6 +779,13 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
     switch (message["type"]) {
       case "mouse": {
         const action = message["action"];
+        if (action === "down" || action === "up") {
+          onInteraction?.({
+            threadId: popup.threadId,
+            tabId: popup.tabId,
+            profileId: popup.profileId,
+          });
+        }
         const type =
           action === "down" ? "mousePressed" : action === "up" ? "mouseReleased" : "mouseMoved";
         const rawBtn = String(message["button"] ?? "none");
@@ -791,6 +818,11 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
           .catch(Function.constVoid);
         return;
       case "key": {
+        onInteraction?.({
+          threadId: popup.threadId,
+          tabId: popup.tabId,
+          profileId: popup.profileId,
+        });
         const key = typeof message["key"] === "string" ? message["key"] : "";
         const code = typeof message["code"] === "string" ? message["code"] : "";
         const text = typeof message["text"] === "string" ? message["text"] : undefined;
@@ -818,6 +850,11 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
       }
       case "paste":
         if (typeof message["text"] === "string" && message["text"].length > 0) {
+          onInteraction?.({
+            threadId: popup.threadId,
+            tabId: popup.tabId,
+            profileId: popup.profileId,
+          });
           await popup.childCdp
             .send("Input.insertText", { text: message["text"] })
             .catch(Function.constVoid);
