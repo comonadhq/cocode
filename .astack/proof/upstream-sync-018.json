@@ -1864,6 +1864,10 @@
       "obligation": "V18-SELECTION"
     },
     {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "V18-MIGRATIONS"
+    },
+    {
       "path": "apps/server/src/policy/fixtures/current.json",
       "obligation": "V18-SELECTION"
     },
