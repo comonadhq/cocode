@@ -656,6 +656,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const listenersRef = yield* Ref.make<ReadonlySet<Listener>>(new Set());
   const pointerEventListenersRef = yield* Ref.make<ReadonlySet<PointerEventListener>>(new Set());
   const openLinkListenersRef = yield* Ref.make<ReadonlySet<OpenLinkListener>>(new Set());
+  const closeTabListenersRef = yield* Ref.make<ReadonlySet<(tabId: string) => Effect.Effect<void>>>(
+    new Set(),
+  );
   const findResultListenersRef = yield* Ref.make<ReadonlySet<FindResultListener>>(new Set());
   const recordingInputListenersRef = yield* Ref.make<ReadonlySet<RecordingInputListener>>(
     new Set(),
@@ -664,6 +667,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     ReadonlySet<(event: PreviewNavigationEvent) => void>
   >(new Set());
   const shownTabBySession = new WeakMap<Session, string>();
+  const shownTabs = new Set<string>();
   const allowedExtensionUrls = new Map<string, number>();
   const pendingExtensionTabWaiters = new Set<{
     readonly session: Session;
@@ -969,7 +973,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const deliverEvent = (
-    eventKind: "state-change" | "recording-input" | "pointer-event" | "open-link" | "find-result",
+    eventKind:
+      | "state-change"
+      | "recording-input"
+      | "pointer-event"
+      | "open-link"
+      | "close-tab"
+      | "find-result",
     tabId: string,
     delivery: () => Effect.Effect<void>,
   ) =>
@@ -2115,6 +2125,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     if (Option.isNone(tab)) return;
     const closedTab = tab.value;
+    shownTabs.delete(tabId);
     if (closedTab.serverTab) {
       browserHost.setShown(closedTab.serverTab, undefined);
       browserHost.setCaptureDrawn(closedTab.serverTab, undefined);
@@ -2316,7 +2327,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       wc.send(ANNOTATION_SEND_ENABLED_CHANNEL, annotationSendEnabled.get(tabId) === true);
     });
     if (!wc.isDestroyed() && wc.session != null) {
-      shownTabBySession.set(wc.session, tabId);
+      const currentShown = shownTabBySession.get(wc.session);
+      const currentTabs = yield* SynchronizedRef.get(tabsRef);
+      if (shownTabs.has(tabId) || currentShown === undefined || !currentTabs.has(currentShown)) {
+        shownTabBySession.set(wc.session, tabId);
+      }
       emitNavigationEvent({
         kind: "tab-created",
         session: wc.session,
@@ -2999,6 +3014,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const setShown = Effect.fn("PreviewManager.setShown")(function* (tabId: string, shown: boolean) {
+    if (shown) shownTabs.add(tabId);
+    else shownTabs.delete(tabId);
     const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
     if (shown && tab?.webContentsId != null) {
       const wc = webContents.fromId(tab.webContentsId);
@@ -4129,6 +4146,14 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       { discard: true },
     );
   });
+  const emitCloseTab = Effect.fn("PreviewManager.emitCloseTab")(function* (tabId: string) {
+    const listeners = yield* Ref.get(closeTabListenersRef);
+    yield* Effect.forEach(
+      listeners,
+      (listener) => deliverEvent("close-tab", tabId, () => listener(tabId)),
+      { discard: true },
+    );
+  });
   const emitFindResult = Effect.fn("PreviewManager.emitFindResult")(function* (
     event: DesktopPreviewFindResultEvent,
   ) {
@@ -4161,6 +4186,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         Ref.set(listenersRef, new Set()),
         Ref.set(pointerEventListenersRef, new Set()),
         Ref.set(openLinkListenersRef, new Set()),
+        Ref.set(closeTabListenersRef, new Set()),
         Ref.set(findResultListenersRef, new Set()),
         Ref.set(navigationEventListenersRef, new Set()),
         Ref.set(recordingInputListenersRef, new Set()),
@@ -4278,6 +4304,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     return yield* navigate(tabId, url);
   });
 
+  const requestCloseTab = Effect.fn("PreviewManager.requestCloseTab")(function* (tabId: string) {
+    const hasListeners = (yield* Ref.get(closeTabListenersRef)).size > 0;
+    if (hasListeners) {
+      yield* emitCloseTab(tabId);
+      return;
+    }
+    yield* closeTab(tabId).pipe(Effect.ignore);
+  });
+
   const closeExtensionSessionTabs = Effect.fn("PreviewManager.closeExtensionSessionTabs")(
     function* (targetSession: Session, extensionId?: string) {
       const prefix =
@@ -4285,7 +4320,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       const tabs = yield* listSessionTabs(targetSession);
       for (const tab of tabs) {
         if (tab.url.startsWith(prefix)) {
-          yield* closeTab(tab.tabId).pipe(Effect.ignore);
+          yield* requestCloseTab(tab.tabId);
         }
       }
     },
@@ -4295,6 +4330,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     cancelPickElement,
     captureScreenshot,
     closeTab,
+    requestCloseTab,
     closeExtensionSessionTabs,
     copyArtifactToClipboard,
     createTab,
@@ -4352,6 +4388,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     subscribePointerEvents: (listener: PointerEventListener) =>
       subscribe(pointerEventListenersRef, listener),
     subscribeOpenLinks: (listener: OpenLinkListener) => subscribe(openLinkListenersRef, listener),
+    subscribeCloseTabs: (listener: (tabId: string) => Effect.Effect<void>) =>
+      subscribe(closeTabListenersRef, listener),
     subscribeFindResults: (listener: FindResultListener) =>
       subscribe(findResultListenersRef, listener),
     subscribeNavigationEvents: (listener: (event: PreviewNavigationEvent) => void) =>
@@ -4556,6 +4594,7 @@ export class PreviewManager extends Context.Service<
       targetSession: Session,
       extensionId?: string,
     ) => Effect.Effect<void>;
+    readonly requestCloseTab: (tabId: string) => Effect.Effect<void>;
     readonly subscribeNavigationEvents: (
       listener: (event: PreviewNavigationEvent) => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -4657,6 +4696,9 @@ export class PreviewManager extends Context.Service<
     readonly subscribeOpenLinks: (
       listener: OpenLinkListener,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    readonly subscribeCloseTabs: (
+      listener: (tabId: string) => Effect.Effect<void>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly subscribeFindResults: (
       listener: FindResultListener,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -4751,6 +4793,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     getMainWindow: operations.getMainWindow,
     openExtensionPage: operations.openExtensionPage,
     navigateExtensionPage: operations.navigateExtensionPage,
+    requestCloseTab: operations.requestCloseTab,
     closeExtensionSessionTabs: operations.closeExtensionSessionTabs,
     subscribeNavigationEvents: operations.subscribeNavigationEvents,
     isBrowserPartition: browserSession.isPartition,
@@ -4821,6 +4864,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     subscribeStateChanges: operations.subscribeStateChanges,
     subscribePointerEvents: operations.subscribePointerEvents,
     subscribeOpenLinks: operations.subscribeOpenLinks,
+    subscribeCloseTabs: operations.subscribeCloseTabs,
     subscribeFindResults: operations.subscribeFindResults,
     subscribeRecordingInputs: operations.subscribeRecordingInputs,
   });

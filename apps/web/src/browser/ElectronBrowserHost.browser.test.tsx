@@ -21,7 +21,19 @@ const mocks = vi.hoisted(() => ({
   closeTab: vi.fn<DesktopPreviewBridge["closeTab"]>(),
   registerWebview: vi.fn<DesktopPreviewBridge["registerWebview"]>(),
   getPreviewConfig: vi.fn<DesktopPreviewBridge["getPreviewConfig"]>(),
+  runAtomCommand: vi.fn(),
 }));
+
+vi.mock(import("@cocode/client-runtime/state/runtime"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    runAtomCommand: (...args: ReadonlyArray<unknown>) =>
+      mocks.runAtomCommand.getMockImplementation()
+        ? mocks.runAtomCommand(...args)
+        : (actual.runAtomCommand as (...a: ReadonlyArray<unknown>) => unknown)(...args),
+  };
+});
 
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 
@@ -59,12 +71,18 @@ import {
   __resetClientSettingsPersistenceForTests,
   ensureClientSettingsHydrated,
 } from "~/hooks/useSettings";
-import { reconcilePreviewServerSessions, resetPreviewStateForTests } from "~/previewStateStore";
+import {
+  readThreadPreviewState,
+  reconcilePreviewServerSessions,
+  resetPreviewStateForTests,
+} from "~/previewStateStore";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "~/state/presentation";
+import { previewEnvironment } from "~/state/preview";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { makeThreadProjectionFixture } from "~/test-fixtures";
-import { ElectronBrowserHost } from "./ElectronBrowserHost";
+import { ElectronBrowserHost, startElectronBrowserHost } from "./ElectronBrowserHost";
+import { previewRuntimeTabId } from "./previewRuntimeTabId";
 
 const decodeServerConfig = Schema.decodeSync(ServerConfig);
 
@@ -94,6 +112,7 @@ function setup(): Disposable {
     webPreferences: "contextIsolation=yes",
     preloadUrl: null,
   });
+  mocks.runAtomCommand.mockReset();
   return {
     [Symbol.dispose]() {
       resetPreviewStateForTests();
@@ -267,6 +286,84 @@ describe("ElectronBrowserHost", () => {
         Object.defineProperty(environmentPresentations, "serverConfigsAtom", serverConfigsDesc);
       }
       vi.restoreAllMocks();
+    }
+  });
+
+  it("closes the owning preview session and unmounts the webview when desktop requests closing a tab", async () => {
+    using _state = setup();
+    const closeListeners: Array<(tabId: string) => void> = [];
+    const previousDesktopBridge = window.desktopBridge;
+    mocks.runAtomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      writable: true,
+      value: {
+        getWindowZoomFactor: () => 1,
+        preview: {
+          setAnnotationTheme: vi.fn(async () => undefined),
+          onPointerEvent: () => () => {},
+          onOpenLink: () => () => {},
+          onCloseTab: (listener: (tabId: string) => void) => {
+            closeListeners.push(listener);
+            return () => {
+              const idx = closeListeners.indexOf(listener);
+              if (idx >= 0) closeListeners.splice(idx, 1);
+            };
+          },
+          onTunnelAccessRequest: () => () => {},
+          resolveTunnelAccess: vi.fn(async () => undefined),
+        },
+      },
+    });
+    const stopHost = startElectronBrowserHost();
+    try {
+      reconcilePreviewServerSessions(threadRef, {
+        sessions: [
+          snapshot("tab_keep", "2026-01-01T00:00:01.000Z"),
+          snapshot("tab_ext", "2026-01-01T00:00:02.000Z"),
+        ],
+        serverEpoch: "server-close",
+        revision: 1,
+      });
+      await using screen = await renderHost();
+
+      const host = screen.container.querySelector("[data-electron-browser-host]")!;
+      expect(host.querySelectorAll("webview")).toHaveLength(2);
+      expect(Object.keys(readThreadPreviewState(threadRef).sessions).toSorted()).toEqual([
+        "tab_ext",
+        "tab_keep",
+      ]);
+
+      const extRuntimeId = previewRuntimeTabId(threadRef, "server-close", "tab_ext");
+      await act(async () => {
+        for (const listener of closeListeners) listener(extRuntimeId);
+      });
+
+      await vi.waitFor(() => {
+        expect(mocks.runAtomCommand).toHaveBeenCalledWith(
+          appAtomRegistry,
+          previewEnvironment.close,
+          {
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId, tabId: "tab_ext" },
+          },
+        );
+      });
+      await vi.waitFor(() => {
+        expect(Object.keys(readThreadPreviewState(threadRef).sessions)).toEqual(["tab_keep"]);
+        expect(host.querySelectorAll("webview")).toHaveLength(1);
+      });
+    } finally {
+      stopHost();
+      if (previousDesktopBridge === undefined) {
+        Reflect.deleteProperty(window, "desktopBridge");
+      } else {
+        Object.defineProperty(window, "desktopBridge", {
+          configurable: true,
+          writable: true,
+          value: previousDesktopBridge,
+        });
+      }
     }
   });
 });

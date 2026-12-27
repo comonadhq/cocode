@@ -307,12 +307,6 @@ export function isExtensionEligibleProfileId(profileId: string): boolean {
   return profileId !== INCOGNITO_BROWSER_PROFILE_ID;
 }
 
-export function isProfileExtensionsSuspended(
-  state: Pick<BrowserExtensionListResult, "suspended"> | null | undefined,
-): boolean {
-  return state?.suspended === true;
-}
-
 /**
  * Validates and normalizes a manifest-relative HTML or asset path (such as `default_popup` or
  * `options_page`) so it cannot escape the extension root or reference another scheme/origin.

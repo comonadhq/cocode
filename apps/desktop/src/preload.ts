@@ -657,6 +657,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
     },
+    onCloseTab: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, tabId: unknown) => {
+        if (typeof tabId !== "string") return;
+        listener(tabId);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
+    },
     onFindResult: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, findEvent: unknown) => {
         if (typeof findEvent !== "object" || findEvent === null) return;

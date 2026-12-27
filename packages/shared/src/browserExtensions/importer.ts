@@ -1711,17 +1711,6 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     },
   );
 
-  const isProfileSuspended = Effect.fn("BrowserExtensionStore.isProfileSuspended")(function* (
-    bindingKey: string,
-  ): Effect.fn.Return<boolean> {
-    return yield* lock.withPermit(
-      Effect.gen(function* () {
-        const registry = yield* loadRegistry().pipe(Effect.orElseSucceed(() => EMPTY_REGISTRY));
-        return controlFor(registry, bindingKey).suspended;
-      }),
-    );
-  });
-
   const isNativeMessagingEnabled = Effect.fn("BrowserExtensionStore.isNativeMessagingEnabled")(
     function* (bindingKey: string, profileId: string): Effect.fn.Return<boolean> {
       if (!isExtensionEligibleProfileId(profileId)) return false;
@@ -1955,7 +1944,6 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     getProfileState,
     setProfileSuspended,
     setProfileNativeMessaging,
-    isProfileSuspended,
     isNativeMessagingEnabled,
     stage: (bindingKey: string, profileId: string, source: BrowserExtensionSourceInput) =>
       stageUnpackedSource(bindingKey, profileId, source),

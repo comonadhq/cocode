@@ -94,6 +94,9 @@ export const installPreviewEventForwarding = Effect.fn(
   yield* manager.subscribeOpenLinks((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, event),
   );
+  yield* manager.subscribeCloseTabs((tabId) =>
+    electronWindow.sendAll(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, tabId),
+  );
   yield* manager.subscribeFindResults((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, event),
   );

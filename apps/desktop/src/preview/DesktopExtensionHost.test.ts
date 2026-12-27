@@ -13,6 +13,8 @@ import * as DesktopNativeMessaging from "./DesktopNativeMessaging.ts";
 import {
   EXTENSION_CALL_CHANNEL,
   EXTENSION_EVENT_CHANNEL,
+  EXTENSION_NATIVE_CONNECT_CHANNEL,
+  EXTENSION_NATIVE_DISCONNECT_CHANNEL,
   type ExtensionCallRequest,
   type ExtensionCallResponse,
   type ExtensionEventMessage,
@@ -143,9 +145,24 @@ describe("ExtensionWorld & DesktopExtensionHost pure rules", () => {
     expect(disconnectError).toBe("Host closed");
 
     const privacy = chrome["privacy"] as unknown as {
-      services: { autofillEnabled: { get: () => Promise<{ value: boolean }> } };
+      services: {
+        autofillEnabled: {
+          get: () => Promise<{ value: boolean; levelOfControl: string }>;
+          set: (details: { value: boolean }) => Promise<void>;
+        };
+        safeBrowsingEnabled?: unknown;
+      };
+      network?: unknown;
     };
-    expect((await privacy.services.autofillEnabled.get()).value).toBe(false);
+    expect(await privacy.services.autofillEnabled.get()).toEqual({
+      value: false,
+      levelOfControl: "not_controllable",
+    });
+    await expect(privacy.services.autofillEnabled.set({ value: true })).rejects.toThrow(
+      "cannot be controlled",
+    );
+    expect(privacy.services.safeBrowsingEnabled).toBeUndefined();
+    expect(privacy.network).toBeUndefined();
   });
 
   it("clamps anchored popup bounds inside display workArea and scales by zoom", () => {
@@ -210,7 +227,14 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           string,
           (event: unknown, payload: ExtensionCallRequest) => Promise<ExtensionCallResponse>
         >();
+        const swGenericHandlers = new Map<string, (event: unknown, payload: unknown) => unknown>();
+        const swListeners = new Map<string, (event: unknown, payload: unknown) => void>();
         const swSent: Array<{ channel: string; payload: unknown }> = [];
+        const swStatusListeners: Array<
+          (details: { versionId: number; runningStatus: string }) => void
+        > = [];
+        let activeSwTasks = 0;
+        let endedSwTasks = 0;
         const fakeSw = {
           versionId: 7,
           scope: `chrome-extension://${EXT_ID}/`,
@@ -218,20 +242,44 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           send: (channel: string, payload: unknown) => {
             swSent.push({ channel, payload });
           },
-          startTask: () => ({ end: () => {} }),
+          startTask: () => {
+            activeSwTasks += 1;
+            let ended = false;
+            return {
+              end: () => {
+                if (ended) return;
+                ended = true;
+                activeSwTasks -= 1;
+                endedSwTasks += 1;
+              },
+            };
+          },
           ipc: {
-            handle: (
-              channel: string,
-              fn: (event: unknown, payload: ExtensionCallRequest) => Promise<ExtensionCallResponse>,
-            ) => {
-              swHandlers.set(channel, fn);
+            handle: (channel: string, fn: (event: unknown, payload: unknown) => unknown) => {
+              swGenericHandlers.set(channel, fn);
+              if (channel === EXTENSION_CALL_CHANNEL) {
+                swHandlers.set(
+                  channel,
+                  fn as (
+                    event: unknown,
+                    payload: ExtensionCallRequest,
+                  ) => Promise<ExtensionCallResponse>,
+                );
+              }
             },
-            on: () => {},
+            on: (channel: string, fn: (event: unknown, payload: unknown) => void) => {
+              swListeners.set(channel, fn);
+            },
           },
         };
         const workSession = {
           serviceWorkers: {
-            on: () => {},
+            on: (
+              event: string,
+              fn: (details: { versionId: number; runningStatus: string }) => void,
+            ) => {
+              if (event === "running-status-changed") swStatusListeners.push(fn);
+            },
             getAllRunning: () => ({ 7: { scope: fakeSw.scope } }),
             getWorkerFromVersionID: (id: number) => (id === 7 ? fakeSw : undefined),
             startWorkerForScope: async () => fakeSw,
@@ -242,7 +290,10 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         let tabController: "human" | "agent" | "none" = "none";
         const openedPages: Array<{ tabId?: string; url: string; awaitCreatedTab?: boolean }> = [];
         const navigatedExtensionPages: Array<{ tabId: string; url: string }> = [];
+        const requestedCloseTabs: Array<string> = [];
         const closedExtensionSessions: Array<{ session: Session; extensionId?: string }> = [];
+        const disconnectedNativePorts: Array<string> = [];
+        let nextNativePortSeq = 0;
         const killedBindings: Array<string> = [];
         const stateEvents: Array<DesktopPreviewExtensionStateChangeEvent> = [];
 
@@ -328,6 +379,10 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
                 navigatedExtensionPages.push({ tabId, url });
                 return undefined as never;
               }),
+            requestCloseTab: (tabId: string) =>
+              Effect.sync(() => {
+                requestedCloseTabs.push(tabId);
+              }),
             closeExtensionSessionTabs: (session: Session, extensionId?: string) =>
               Effect.sync(() => {
                 closedExtensionSessions.push({
@@ -338,6 +393,14 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
             subscribeNavigationEvents: () => Effect.void,
           } as unknown as PreviewManager.PreviewManager["Service"]),
           Layer.succeed(DesktopNativeMessaging.DesktopNativeMessaging, {
+            connectPort: () =>
+              Effect.sync(() => ({
+                portId: `native-port-${++nextNativePortSeq}`,
+              })),
+            disconnectPort: (portId: string) =>
+              Effect.sync(() => {
+                disconnectedNativePorts.push(portId);
+              }),
             killForBinding: (bindingKey: string) =>
               Effect.sync(() => {
                 killedBindings.push(bindingKey);
@@ -471,6 +534,53 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           { tabId: "tab-work", url: `chrome-extension://${EXT_ID}/options.html` },
         ]);
 
+        // S3: chrome.tabs.remove routes through requestCloseTab so the renderer closes the preview session.
+        const removedTab = yield* Effect.promise(() =>
+          callHandler!({}, { api: "tabs", method: "remove", args: [101] }),
+        );
+        expect(removedTab.ok).toBe(true);
+        expect(requestedCloseTabs).toEqual(["tab-work"]);
+
+        // S7: Persistent connectNative holds an MV3 worker task and releases/disconnects on port
+        // disconnect, worker stop, and Hard Stop.
+        yield* host.syncLoadedExtensions({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          session: workSession,
+          suspended: false,
+          nativeMessagingEnabled: true,
+          installed: [actionOnlyExt],
+          loaded: [{ extensionId: EXT_ID, electronId: EXT_ID, directory: "/ext/vault" }],
+        });
+        const nativeConnect = swGenericHandlers.get(EXTENSION_NATIVE_CONNECT_CHANNEL)!;
+        const nativeDisconnect = swListeners.get(EXTENSION_NATIVE_DISCONNECT_CHANNEL)!;
+        const port1 = (yield* Effect.promise(() =>
+          Promise.resolve(nativeConnect({}, "com.onepassword.host")),
+        )) as { ok: true; portId: string };
+        expect(port1).toEqual({ ok: true, portId: "native-port-1" });
+        expect(activeSwTasks).toBe(1);
+        nativeDisconnect({}, "native-port-1");
+        expect(activeSwTasks).toBe(0);
+        expect(disconnectedNativePorts).toEqual(["native-port-1"]);
+
+        const port2 = (yield* Effect.promise(() =>
+          Promise.resolve(nativeConnect({}, "com.onepassword.host")),
+        )) as { ok: true; portId: string };
+        expect(port2).toEqual({ ok: true, portId: "native-port-2" });
+        expect(activeSwTasks).toBe(1);
+        for (const listener of swStatusListeners) {
+          listener({ versionId: 7, runningStatus: "stopped" });
+        }
+        expect(activeSwTasks).toBe(0);
+        expect(disconnectedNativePorts).toEqual(["native-port-1", "native-port-2"]);
+
+        const port3 = (yield* Effect.promise(() =>
+          Promise.resolve(nativeConnect({}, "com.onepassword.host")),
+        )) as { ok: true; portId: string };
+        expect(port3).toEqual({ ok: true, portId: "native-port-3" });
+        expect(activeSwTasks).toBe(1);
+
         yield* host.openOptions({
           environmentId: "env-1",
           profileId: "work",
@@ -489,10 +599,13 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           bindingKey: "env-1:work",
           session: workSession,
           suspended: true,
-          nativeMessagingEnabled: false,
+          nativeMessagingEnabled: true,
           installed: [actionOnlyExt],
           loaded: [],
         });
+        expect(activeSwTasks).toBe(0);
+        expect(endedSwTasks).toBe(3);
+        expect(disconnectedNativePorts).toEqual(["native-port-1", "native-port-2"]);
         expect(killedBindings).toEqual(["env-1:work"]);
         expect(closedExtensionSessions).toEqual([{ session: workSession }]);
         expect(

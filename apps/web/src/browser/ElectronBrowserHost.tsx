@@ -12,6 +12,7 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { isElectron } from "~/env";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
+import { closePreviewSession } from "~/components/preview/closePreviewSession";
 import { useDesktopHostedPreviewSessions } from "~/components/preview/usePreviewSession";
 import {
   applyPreviewServerSnapshot,
@@ -218,6 +219,23 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
   });
 }
 
+function closeTabInPreview(tabId: string): void {
+  const source = hostedBrowserSessions(
+    readActivePreviewSessions(),
+    appAtomRegistry.get(primaryEnvironmentIdAtom),
+  ).find((session) => session.runtimeTabId === tabId);
+  if (!source) return;
+  useRightPanelStore
+    .getState()
+    .closeSurfaces(source.threadRef, [`browser:${source.snapshot.tabId}`]);
+  void closePreviewSession({
+    closePreview: (input) => runAtomCommand(appAtomRegistry, previewEnvironment.close, input),
+    snapshot: source.snapshot,
+    tabId: source.snapshot.tabId,
+    threadRef: source.threadRef,
+  });
+}
+
 /** App-lifetime listeners for the desktop preview bridge: annotation theme, agent pointer, links. */
 export function startElectronBrowserHost(): () => void {
   const preview = window.desktopBridge?.preview;
@@ -228,6 +246,7 @@ export function startElectronBrowserHost(): () => void {
       useBrowserPointerStore.getState().apply(event);
     }),
     preview.onOpenLink(openLinkInPreview),
+    ...(preview.onCloseTab ? [preview.onCloseTab(closeTabInPreview)] : []),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),

@@ -4263,4 +4263,94 @@ describe("PreviewManager", () => {
         }),
       ),
   );
+
+  effectIt.effect(
+    "preserves active extension tab across background creation, switches on setShown, and routes extension closures through subscribeCloseTabs",
+    () =>
+      withManager((manager) =>
+        Effect.gen(function* () {
+          const fakeSession = {} as Electron.Session;
+          const makeWc = (id: number, url: string) =>
+            ({
+              id,
+              session: fakeSession,
+              getType: () => "webview",
+              isDestroyed: () => false,
+              getURL: () => url,
+              getTitle: () => `Page ${id}`,
+              isLoadingMainFrame: () => false,
+              setZoomFactor: vi.fn(),
+              getZoomFactor: () => 1,
+              setAudioMuted: vi.fn(),
+              isAudioMuted: () => false,
+              setBackgroundThrottling: vi.fn(),
+              isCurrentlyAudible: () => false,
+              on: vi.fn(),
+              off: vi.fn(),
+              ipc: { on: vi.fn(), off: vi.fn() },
+              send: vi.fn(),
+              navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+              setIgnoreMenuShortcuts: vi.fn(),
+              setWindowOpenHandler: vi.fn(),
+              debugger: {
+                isAttached: () => false,
+                attach: vi.fn(),
+                sendCommand: vi.fn(),
+                on: vi.fn(),
+                off: vi.fn(),
+              },
+            }) as never;
+
+          const byId = new Map([
+            [71, makeWc(71, "https://app.example/one")],
+            [72, makeWc(72, "https://app.example/two")],
+            [73, makeWc(73, "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html")],
+          ]);
+          fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
+
+          yield* manager.createTab("tab_one");
+          yield* manager.registerWebview("tab_one", 71);
+          yield* manager.setShown("tab_one", true);
+
+          // Creating and registering a background tab must not steal active focus from tab_one.
+          yield* manager.createTab("tab_two");
+          yield* manager.registerWebview("tab_two", 72);
+          const afterBg = yield* manager.listSessionTabs(fakeSession);
+          expect(afterBg.map((tab) => ({ tabId: tab.tabId, active: tab.active }))).toEqual([
+            { tabId: "tab_one", active: true },
+            { tabId: "tab_two", active: false },
+          ]);
+
+          // Switching visibility updates active tab for desktop-only guests too.
+          yield* manager.setShown("tab_one", false);
+          yield* manager.setShown("tab_two", true);
+          const afterSwitch = yield* manager.listSessionTabs(fakeSession);
+          expect(afterSwitch.map((tab) => ({ tabId: tab.tabId, active: tab.active }))).toEqual([
+            { tabId: "tab_one", active: false },
+            { tabId: "tab_two", active: true },
+          ]);
+
+          // Pre-register setShown(true) still activates once the webview attaches.
+          yield* manager.createTab("tab_ext");
+          yield* manager.setShown("tab_ext", true);
+          yield* manager.registerWebview("tab_ext", 73);
+          const afterExt = yield* manager.listSessionTabs(fakeSession);
+          expect(afterExt.find((tab) => tab.tabId === "tab_ext")?.active).toBe(true);
+
+          // Extension-requested closures route through subscribeCloseTabs so the renderer closes
+          // the owning preview session and unmounts the webview.
+          const closeRequests: Array<string> = [];
+          yield* manager.subscribeCloseTabs((tabId) =>
+            Effect.gen(function* () {
+              closeRequests.push(tabId);
+              yield* manager.closeTab(tabId).pipe(Effect.ignore);
+            }),
+          );
+          yield* manager.closeExtensionSessionTabs(fakeSession);
+          expect(closeRequests).toEqual(["tab_ext"]);
+          const remaining = yield* manager.listSessionTabs(fakeSession);
+          expect(remaining.map((tab) => tab.tabId)).toEqual(["tab_one", "tab_two"]);
+        }),
+      ),
+  );
 });

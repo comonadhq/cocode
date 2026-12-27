@@ -343,68 +343,37 @@ export function installExtensionWorld(
     onCommand: makeEvent("commands.onCommand"),
   };
 
-  // chrome.privacy (ChromeSetting shims so password managers can read/toggle browser autofill settings cleanly)
-  const makeChromeSetting = (defaultValue: unknown) => {
-    let currentValue = defaultValue;
+  // chrome.privacy (read-only autofill settings so password managers detect native autofill is off)
+  const makeReadOnlyChromeSetting = (value: unknown) => {
     const onChange = makeEvent();
+    const unsupportedMessage = "This privacy setting cannot be controlled by extensions in CoCode.";
+    const rejectUnsupported = (cb?: () => void) => {
+      if (typeof cb === "function") {
+        withLastError(unsupportedMessage, cb);
+        return undefined;
+      }
+      return Promise.reject(new Error(unsupportedMessage));
+    };
     return {
       get: (_details?: unknown, cb?: (result: unknown) => void) => {
-        const result = { value: currentValue, levelOfControl: "controllable_by_this_extension" };
+        const result = { value, levelOfControl: "not_controllable" };
         if (typeof cb === "function") {
           cb(result);
           return undefined;
         }
         return Promise.resolve(result);
       },
-      set: (details: unknown, cb?: () => void) => {
-        if (isRecord(details) && "value" in details) {
-          currentValue = details["value"];
-          onChange.dispatch({
-            value: currentValue,
-            levelOfControl: "controlled_by_this_extension",
-          });
-        }
-        if (typeof cb === "function") {
-          cb();
-          return undefined;
-        }
-        return Promise.resolve();
-      },
-      clear: (_details?: unknown, cb?: () => void) => {
-        currentValue = defaultValue;
-        onChange.dispatch({
-          value: currentValue,
-          levelOfControl: "controllable_by_this_extension",
-        });
-        if (typeof cb === "function") {
-          cb();
-          return undefined;
-        }
-        return Promise.resolve();
-      },
+      set: (_details: unknown, cb?: () => void) => rejectUnsupported(cb),
+      clear: (_details?: unknown, cb?: () => void) => rejectUnsupported(cb),
       onChange,
     };
   };
   chromeObj["privacy"] = {
     services: {
-      autofillEnabled: makeChromeSetting(false),
-      autofillAddressEnabled: makeChromeSetting(false),
-      autofillCreditCardEnabled: makeChromeSetting(false),
-      passwordSavingEnabled: makeChromeSetting(false),
-      safeBrowsingEnabled: makeChromeSetting(true),
-      searchSuggestEnabled: makeChromeSetting(false),
-      spellingServiceEnabled: makeChromeSetting(false),
-      translationServiceEnabled: makeChromeSetting(false),
-    },
-    network: {
-      networkPredictionEnabled: makeChromeSetting(false),
-      webRTCIPHandlingPolicy: makeChromeSetting("default"),
-    },
-    websites: {
-      thirdPartyCookiesAllowed: makeChromeSetting(true),
-      hyperlinkAuditingEnabled: makeChromeSetting(false),
-      referrersEnabled: makeChromeSetting(true),
-      doNotTrackEnabled: makeChromeSetting(false),
+      autofillEnabled: makeReadOnlyChromeSetting(false),
+      autofillAddressEnabled: makeReadOnlyChromeSetting(false),
+      autofillCreditCardEnabled: makeReadOnlyChromeSetting(false),
+      passwordSavingEnabled: makeReadOnlyChromeSetting(false),
     },
   };
 

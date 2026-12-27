@@ -445,11 +445,6 @@ export class DesktopExtensionHost extends Context.Service<
       readonly tabId: string;
       readonly extensionId: BrowserExtensionId;
     }) => Effect.Effect<void, BrowserExtensionError>;
-    readonly dispatchCommand: (input: {
-      readonly bindingKey: string;
-      readonly extensionId: BrowserExtensionId;
-      readonly command: string;
-    }) => Effect.Effect<void>;
     readonly getContextMenuItemsForContents: (
       contents: WebContents,
       params: ContextMenuParams,
@@ -487,8 +482,44 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
   >();
   const portOwners = new Map<
     string,
-    { readonly bindingKey: string; readonly sender: ServiceWorkerMain | WebContents }
+    {
+      readonly bindingKey: string;
+      readonly electronId: string;
+      readonly sender: ServiceWorkerMain | WebContents;
+      readonly serviceWorkerVersionId?: number;
+      readonly endTask?: () => void;
+    }
   >();
+
+  const releasePortOwner = (portId: string, disconnectNative: boolean): void => {
+    const owner = portOwners.get(portId);
+    if (owner === undefined) return;
+    portOwners.delete(portId);
+    try {
+      owner.endTask?.();
+    } catch {
+      // Ignore already-ended worker task.
+    }
+    if (disconnectNative) {
+      void runPromise(nativeMessaging.disconnectPort(portId).pipe(Effect.ignore));
+    }
+  };
+
+  const releasePortsMatching = (
+    predicate: (owner: {
+      readonly bindingKey: string;
+      readonly electronId: string;
+      readonly sender: ServiceWorkerMain | WebContents;
+      readonly serviceWorkerVersionId?: number;
+    }) => boolean,
+    disconnectNative: boolean,
+  ): void => {
+    for (const [portId, owner] of Array.from(portOwners.entries())) {
+      if (predicate(owner)) {
+        releasePortOwner(portId, disconnectNative);
+      }
+    }
+  };
   let activePopup: ActivePopupState | null = null;
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -936,7 +967,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
             for (const wcId of ids) {
               const target = tabs.find((tab) => tab.webContentsId === wcId);
               if (target !== undefined) {
-                await runPromise(previewManager.closeTab(target.tabId).pipe(Effect.ignore));
+                await runPromise(previewManager.requestCloseTab(target.tabId).pipe(Effect.ignore));
               }
             }
             return { ok: true, value: undefined };
@@ -1327,6 +1358,20 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
     if (sender === undefined) {
       return { ok: false, error: "Caller context is unavailable." };
     }
+    let endTask: (() => void) | undefined;
+    const swVersionId = caller.serviceWorker?.versionId;
+    if (
+      caller.kind === "service-worker" &&
+      caller.serviceWorker !== undefined &&
+      typeof caller.serviceWorker.startTask === "function"
+    ) {
+      try {
+        const task = caller.serviceWorker.startTask();
+        endTask = () => task.end();
+      } catch {
+        // Worker may already be terminating; continue without task handle.
+      }
+    }
     const connected = await runPromise(
       Effect.result(
         nativeMessaging.connectPort({
@@ -1341,7 +1386,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
             });
           },
           onDisconnect: (error, portId) => {
-            portOwners.delete(portId);
+            releasePortOwner(portId, false);
             sendNativeEventToSender(sender, {
               portId,
               kind: "disconnect",
@@ -1352,12 +1397,20 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       ),
     );
     if (connected._tag === "Failure") {
+      try {
+        endTask?.();
+      } catch {
+        // Ignore already-ended worker task.
+      }
       return { ok: false, error: connected.failure.detail };
     }
     const createdPortId = connected.success.portId;
     portOwners.set(createdPortId, {
       bindingKey: caller.sessionState.bindingKey,
+      electronId: caller.extension.electronId,
       sender,
+      ...(swVersionId === undefined ? {} : { serviceWorkerVersionId: swVersionId }),
+      ...(endTask === undefined ? {} : { endTask }),
     });
     return { ok: true, portId: createdPortId };
   };
@@ -1389,8 +1442,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
     const owner = portOwners.get(portId);
     const sender = caller.serviceWorker ?? caller.webContents;
     if (owner === undefined || owner.sender !== sender) return;
-    portOwners.delete(portId);
-    void runPromise(nativeMessaging.disconnectPort(portId).pipe(Effect.ignore));
+    releasePortOwner(portId, true);
   };
 
   const resolveServiceWorkerCaller = (
@@ -1461,12 +1513,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       sessionState.extensionFrames.add(sender);
       sender.once("destroyed", () => {
         sessionState.extensionFrames.delete(sender);
-        for (const [portId, owner] of Array.from(portOwners.entries())) {
-          if (owner.sender === sender) {
-            portOwners.delete(portId);
-            void runPromise(nativeMessaging.disconnectPort(portId).pipe(Effect.ignore));
-          }
-        }
+        releasePortsMatching((owner) => owner.sender === sender, true);
       });
     }
     return {
@@ -1759,6 +1806,12 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
               );
             } else if (details.runningStatus === "stopped") {
               capturedState.boundServiceWorkerIds.delete(details.versionId);
+              releasePortsMatching(
+                (owner) =>
+                  owner.bindingKey === capturedState.bindingKey &&
+                  owner.serviceWorkerVersionId === details.versionId,
+                true,
+              );
             }
           });
           const running = input.session.serviceWorkers.getAllRunning();
@@ -1807,6 +1860,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       if (activePopup?.bindingKey === input.bindingKey) {
         closeActivePopup(activePopup.popupId);
       }
+      releasePortsMatching((owner) => owner.bindingKey === input.bindingKey, false);
       yield* nativeMessaging.killForBinding(input.bindingKey);
       yield* previewManager.closeExtensionSessionTabs(input.session);
     } else {
@@ -1816,6 +1870,11 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
         if (activePopup?.bindingKey === input.bindingKey && activePopup.extensionId === extId) {
           closeActivePopup(activePopup.popupId);
         }
+        releasePortsMatching(
+          (owner) =>
+            owner.bindingKey === input.bindingKey && owner.electronId === existing.electronId,
+          false,
+        );
         yield* nativeMessaging.killForExtension(input.bindingKey, existing.electronId);
         yield* previewManager.closeExtensionSessionTabs(input.session, existing.electronId);
       }
@@ -2285,26 +2344,6 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
     triggerAction,
     closePopup,
     openOptions,
-    dispatchCommand: Effect.fn("DesktopExtensionHost.dispatchCommand")(function* (input) {
-      const state = sessionsByBinding.get(input.bindingKey);
-      if (state === undefined || state.suspended) return;
-      const ext = state.extensionsById.get(input.extensionId);
-      if (ext === undefined) return;
-      const tabs = yield* previewManager.listSessionTabs(state.session);
-      const activeTab = tabs.find((tab) => tab.active) ?? tabs[0];
-      yield* Effect.promise(() =>
-        sendEventToExtension(
-          state,
-          ext,
-          {
-            api: "commands",
-            event: "onCommand",
-            args: [input.command, activeTab === undefined ? undefined : formatChromeTab(activeTab)],
-          },
-          true,
-        ),
-      );
-    }),
     getContextMenuItemsForContents,
     subscribeStateChanges,
     shutdown,
