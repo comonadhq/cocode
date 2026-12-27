@@ -4191,4 +4191,76 @@ describe("PreviewManager", () => {
       }),
     ),
   );
+
+  effectIt.effect(
+    "resolves openExtensionPage with the created tab snapshot and authorizes navigateExtensionPage",
+    () =>
+      withManager((manager) =>
+        Effect.gen(function* () {
+          const fakeSession = {} as Electron.Session;
+          const loadURL = vi.fn(async () => undefined);
+          const makeWc = (id: number, url: string) =>
+            ({
+              id,
+              session: fakeSession,
+              getType: () => "webview",
+              isDestroyed: () => false,
+              getURL: () => url,
+              getTitle: () => "Extension Page",
+              isLoadingMainFrame: () => false,
+              loadURL,
+              setZoomFactor: vi.fn(),
+              getZoomFactor: () => 1,
+              setAudioMuted: vi.fn(),
+              isAudioMuted: () => false,
+              setBackgroundThrottling: vi.fn(),
+              isCurrentlyAudible: () => false,
+              on: vi.fn(),
+              off: vi.fn(),
+              ipc: { on: vi.fn(), off: vi.fn() },
+              send: vi.fn(),
+              navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+              setIgnoreMenuShortcuts: vi.fn(),
+              setWindowOpenHandler: vi.fn(),
+              debugger: {
+                isAttached: () => false,
+                attach: vi.fn(),
+                sendCommand: vi.fn(),
+                on: vi.fn(),
+                off: vi.fn(),
+              },
+            }) as never;
+
+          const byId = new Map([
+            [61, makeWc(61, "https://example.com/")],
+            [62, makeWc(62, "about:blank")],
+          ]);
+          fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
+
+          yield* manager.createTab("tab_existing");
+          yield* manager.registerWebview("tab_existing", 61);
+
+          const extUrl = "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html";
+          const openFiber = yield* Effect.forkChild(
+            manager.openExtensionPage({
+              tabId: "tab_existing",
+              url: extUrl,
+              session: fakeSession,
+              awaitCreatedTab: true,
+            }),
+          );
+          yield* Effect.yieldNow;
+
+          yield* manager.createTab("tab_created");
+          yield* manager.registerWebview("tab_created", 62);
+
+          const snapshot = yield* Fiber.join(openFiber);
+          expect(snapshot?.tabId).toBe("tab_created");
+          expect(snapshot?.webContentsId).toBe(62);
+
+          yield* manager.navigateExtensionPage("tab_created", extUrl);
+          expect(loadURL).toHaveBeenCalledWith(extUrl);
+        }),
+      ),
+  );
 });

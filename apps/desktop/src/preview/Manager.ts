@@ -665,7 +665,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   >(new Set());
   const shownTabBySession = new WeakMap<Session, string>();
   const allowedExtensionUrls = new Map<string, number>();
+  const pendingExtensionTabWaiters = new Set<{
+    readonly session: Session;
+    readonly existingTabIds: ReadonlySet<string>;
+    readonly deferred: Deferred.Deferred<PreviewSessionTabSnapshot | undefined>;
+  }>();
   const EXTENSION_URL_ALLOW_TTL_MS = 15_000;
+  const EXTENSION_TAB_CREATE_TIMEOUT_MS = 5_000;
 
   const emitNavigationEvent = (event: PreviewNavigationEvent): void => {
     const listeners = Effect.runSyncWith(context)(Ref.get(navigationEventListenersRef));
@@ -2320,6 +2326,14 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         title: wc.getTitle(),
         isMainFrame: true,
       });
+      for (const waiter of pendingExtensionTabWaiters) {
+        if (waiter.session === wc.session && !waiter.existingTabIds.has(tabId)) {
+          pendingExtensionTabWaiters.delete(waiter);
+          const snapshot = yield* getTabSnapshot(tabId);
+          yield* Deferred.succeed(waiter.deferred, snapshot);
+          break;
+        }
+      }
     }
     const latestNavStatus = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.navStatus;
     if (
@@ -4211,16 +4225,57 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     readonly tabId?: string;
     readonly url: string;
     readonly background?: boolean;
-  }) {
-    yield* authorizeExtensionUrl(input.url);
+    readonly session?: Session;
+    readonly awaitCreatedTab?: boolean;
+  }): Effect.fn.Return<PreviewSessionTabSnapshot | undefined> {
+    if (input.url.startsWith("chrome-extension://")) {
+      yield* authorizeExtensionUrl(input.url);
+    }
     const tabs = yield* SynchronizedRef.get(tabsRef);
     const fallbackTabId =
       input.tabId && tabs.has(input.tabId) ? input.tabId : ([...tabs.keys()][0] ?? "extension");
-    yield* emitOpenLink({
-      tabId: fallbackTabId,
-      url: input.url,
-      background: input.background === true,
-    });
+    if (input.awaitCreatedTab !== true || input.session === undefined) {
+      yield* emitOpenLink({
+        tabId: fallbackTabId,
+        url: input.url,
+        background: input.background === true,
+      });
+      return undefined;
+    }
+    const deferred = yield* Deferred.make<PreviewSessionTabSnapshot | undefined>();
+    const waiter = {
+      session: input.session,
+      existingTabIds: new Set(tabs.keys()),
+      deferred,
+    };
+    pendingExtensionTabWaiters.add(waiter);
+    return yield* Effect.gen(function* () {
+      yield* emitOpenLink({
+        tabId: fallbackTabId,
+        url: input.url,
+        background: input.background === true,
+      });
+      const awaited = yield* Deferred.await(deferred).pipe(
+        Effect.timeoutOption(EXTENSION_TAB_CREATE_TIMEOUT_MS),
+      );
+      return Option.isSome(awaited) ? awaited.value : undefined;
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          pendingExtensionTabWaiters.delete(waiter);
+        }),
+      ),
+    );
+  });
+
+  const navigateExtensionPage = Effect.fn("PreviewManager.navigateExtensionPage")(function* (
+    tabId: string,
+    url: string,
+  ) {
+    if (url.startsWith("chrome-extension://")) {
+      yield* authorizeExtensionUrl(url);
+    }
+    return yield* navigate(tabId, url);
   });
 
   const closeExtensionSessionTabs = Effect.fn("PreviewManager.closeExtensionSessionTabs")(
@@ -4251,6 +4306,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     hardReload,
     listSessionTabs,
     navigate,
+    navigateExtensionPage,
     openExtensionPage,
     openPictureInPicture,
     openDevTools,
@@ -4489,7 +4545,13 @@ export class PreviewManager extends Context.Service<
       readonly tabId?: string;
       readonly url: string;
       readonly background?: boolean;
-    }) => Effect.Effect<void>;
+      readonly session?: Session;
+      readonly awaitCreatedTab?: boolean;
+    }) => Effect.Effect<PreviewSessionTabSnapshot | undefined>;
+    readonly navigateExtensionPage: (
+      tabId: string,
+      url: string,
+    ) => Effect.Effect<void, PreviewManagerError>;
     readonly closeExtensionSessionTabs: (
       targetSession: Session,
       extensionId?: string,
@@ -4688,6 +4750,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     getTabSnapshot: operations.getTabSnapshot,
     getMainWindow: operations.getMainWindow,
     openExtensionPage: operations.openExtensionPage,
+    navigateExtensionPage: operations.navigateExtensionPage,
     closeExtensionSessionTabs: operations.closeExtensionSessionTabs,
     subscribeNavigationEvents: operations.subscribeNavigationEvents,
     isBrowserPartition: browserSession.isPartition,

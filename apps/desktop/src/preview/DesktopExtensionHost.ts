@@ -871,28 +871,27 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
             const validated = validateExtensionTargetUrl(rawUrl, extension.electronId);
             if (!validated.ok) return { ok: false, error: validated.error };
             const activeTab = tabs.find((tab) => tab.active) ?? tabs[0];
-            await runPromise(
+            const created = await runPromise(
               previewManager.openExtensionPage({
                 ...(activeTab === undefined ? {} : { tabId: activeTab.tabId }),
                 url: validated.url,
                 background: props["active"] === false,
+                session: sessionState.session,
+                awaitCreatedTab: true,
               }),
             );
+            if (created === undefined) {
+              return { ok: false, error: "Could not create preview tab." };
+            }
+            const resolvedUrl =
+              created.url && created.url !== "about:blank" ? created.url : validated.url;
             return {
               ok: true,
-              value: {
-                id: -1,
-                index: tabs.length,
-                windowId: EXTENSION_WINDOW_ID,
+              value: formatChromeTab({
+                ...created,
+                url: resolvedUrl,
                 active: props["active"] !== false,
-                highlighted: props["active"] !== false,
-                selected: props["active"] !== false,
-                pinned: false,
-                url: validated.url,
-                title: "",
-                status: "loading",
-                incognito: false,
-              },
+              }),
             };
           }
           case "update": {
@@ -910,7 +909,9 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
               if (!validated.ok) return { ok: false, error: validated.error };
               if (validated.url.startsWith("chrome-extension://")) {
                 await runPromise(
-                  previewManager.openExtensionPage({ tabId: target.tabId, url: validated.url }),
+                  previewManager
+                    .navigateExtensionPage(target.tabId, validated.url)
+                    .pipe(Effect.ignore),
                 );
               } else {
                 await runPromise(

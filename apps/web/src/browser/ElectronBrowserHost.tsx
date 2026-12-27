@@ -6,7 +6,7 @@ import type { DesktopPreviewBridge, DesktopPreviewOpenLinkEvent } from "@cocode/
 import { FILL_PREVIEW_VIEWPORT } from "@cocode/contracts/preview";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useState, useSyncExternalStore } from "react";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
@@ -14,22 +14,68 @@ import { isElectron } from "~/env";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
 import { useDesktopHostedPreviewSessions } from "~/components/preview/usePreviewSession";
 import {
+  applyPreviewServerSnapshot,
   readActivePreviewSessions,
+  readThreadPreviewState,
+  setActivePreviewTab,
   type ThreadPreviewState,
+  updatePreviewServerSnapshot,
   useActivePreviewSessions,
 } from "~/previewStateStore";
+import {
+  rightPanelHostRef,
+  selectSelectedRightPanelSurface,
+  startPanelOpen,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
 import { readPreviewTunnelUrl } from "~/state/previewTunnel";
 import { useEnvironmentScope } from "~/state/session";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
+import { resolveBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
-import { rendersServerTabNatively } from "./previewRuntime";
+import { previewRuntimeFor, rendersServerTabNatively } from "./previewRuntime";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
-import { useThreadEffectiveBrowserProfileId } from "./projectBrowserProfile";
+import {
+  resolvePreviewOpenProfileId,
+  useThreadEffectiveBrowserProfileId,
+} from "./projectBrowserProfile";
+
+const pendingExtensionUrls = new Map<string, string>();
+const pendingExtensionUrlListeners = new Set<() => void>();
+let pendingExtensionUrlsVersion = 0;
+
+function notifyPendingExtensionUrls(): void {
+  pendingExtensionUrlsVersion += 1;
+  for (const listener of pendingExtensionUrlListeners) listener();
+}
+
+function setPendingExtensionUrl(runtimeTabId: string, url: string): void {
+  pendingExtensionUrls.set(runtimeTabId, url);
+  notifyPendingExtensionUrls();
+}
+
+function consumePendingExtensionUrl(runtimeTabId: string): void {
+  if (!pendingExtensionUrls.delete(runtimeTabId)) return;
+  notifyPendingExtensionUrls();
+}
+
+function usePendingExtensionUrlsVersion(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      pendingExtensionUrlListeners.add(listener);
+      return () => {
+        pendingExtensionUrlListeners.delete(listener);
+      };
+    },
+    () => pendingExtensionUrlsVersion,
+    () => 0,
+  );
+}
 
 /** Every session this window renders as a hosted webview, in a fixed (non-display) order. */
 function hostedBrowserSessions(
@@ -93,12 +139,76 @@ function startAnnotationThemeSync(preview: DesktopPreviewBridge): () => void {
   };
 }
 
+async function openDesktopExtensionUrlInPreview(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly url: string;
+  readonly profileId?: string;
+  readonly background?: boolean;
+}): Promise<void> {
+  const threadRef = rightPanelHostRef(input.threadRef);
+  const openPanel = startPanelOpen();
+  const defaults = await resolveBrowserDefaults().catch(() => null);
+  if (defaults === null) return;
+  const runtime = previewRuntimeFor(threadRef.environmentId);
+  const profileId = await resolvePreviewOpenProfileId({
+    threadRef,
+    defaults,
+    runtime,
+    explicitProfileId: input.profileId,
+  });
+  const previousActiveTabId = readThreadPreviewState(threadRef).activeTabId;
+  const selectedSurface = () =>
+    selectSelectedRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id ??
+    null;
+  const surfaceBeforeOpen = selectedSurface();
+  // Open an idle tab on the server so preview.open keeps HTTP(S)-only URL validation;
+  // HostedBrowserWebview navigates the newly leased desktop tab to the authorized extension URL.
+  const result = await runAtomCommand(appAtomRegistry, previewEnvironment.open, {
+    environmentId: threadRef.environmentId,
+    input: {
+      threadId: threadRef.threadId,
+      viewport: defaults.viewport,
+      ...(profileId === undefined ? {} : { profileId }),
+      ...(runtime === undefined
+        ? {}
+        : { runtime, zoomFactor: defaults.zoomFactor, colorScheme: defaults.appearance }),
+    },
+  });
+  if (result._tag !== "Success") return;
+  const snapshot = result.value;
+  const serverEpoch = readThreadPreviewState(threadRef).serverEpoch;
+  const runtimeTabId = previewRuntimeTabId(threadRef, serverEpoch, snapshot.tabId);
+  setPendingExtensionUrl(runtimeTabId, input.url);
+  if (input.background) {
+    updatePreviewServerSnapshot(threadRef, snapshot);
+    if (
+      previousActiveTabId &&
+      readThreadPreviewState(threadRef).activeTabId === snapshot.tabId &&
+      selectedSurface() === surfaceBeforeOpen
+    ) {
+      setActivePreviewTab(threadRef, previousActiveTabId);
+    }
+    return;
+  }
+  applyPreviewServerSnapshot(threadRef, snapshot);
+  openPanel(() => useRightPanelStore.getState().openBrowser(threadRef, snapshot.tabId));
+}
+
 function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEvent): void {
   const source = hostedBrowserSessions(
     readActivePreviewSessions(),
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
   if (!source) return;
+  if (url.startsWith("chrome-extension://")) {
+    void openDesktopExtensionUrlInPreview({
+      threadRef: source.threadRef,
+      url,
+      ...(source.snapshot.profileId === undefined ? {} : { profileId: source.snapshot.profileId }),
+      ...(background === undefined ? {} : { background }),
+    });
+    return;
+  }
   void openUrlInPreview({
     threadRef: source.threadRef,
     url,
@@ -132,6 +242,7 @@ export function startElectronBrowserHost(): () => void {
 export function ElectronBrowserHost() {
   const previewByThreadKey = useActivePreviewSessions();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  usePendingExtensionUrlsVersion();
   useDesktopHostedPreviewSessions(primaryEnvironmentId);
   const sessions = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId);
 
@@ -140,6 +251,7 @@ export function ElectronBrowserHost() {
     <div className="contents" data-electron-browser-host>
       {sessions.map(({ threadRef, snapshot, runtimeTabId, pictureInPicture, zoomFactor }) => {
         const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
+        const pendingExtensionUrl = pendingExtensionUrls.get(runtimeTabId);
         return (
           <AuthorizedBrowserWebview
             key={runtimeTabId}
@@ -147,6 +259,8 @@ export function ElectronBrowserHost() {
             tabId={snapshot.tabId}
             runtimeTabId={runtimeTabId}
             initialUrl={url}
+            pendingExtensionUrl={pendingExtensionUrl}
+            onConsumePendingExtensionUrl={consumePendingExtensionUrl}
             viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
             pictureInPicture={pictureInPicture}
             profileId={snapshot.profileId}

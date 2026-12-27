@@ -64,6 +64,8 @@ export function HostedBrowserWebview(props: {
   readonly tabId: string;
   readonly runtimeTabId: string;
   readonly initialUrl: string | null;
+  readonly pendingExtensionUrl?: string | undefined;
+  readonly onConsumePendingExtensionUrl?: ((runtimeTabId: string) => void) | undefined;
   readonly viewport: PreviewViewportSetting;
   readonly pictureInPicture: boolean;
   /** Fixed for the tab lifetime; Electron reads partition before guest attachment. */
@@ -80,6 +82,8 @@ export function HostedBrowserWebview(props: {
     tabId,
     runtimeTabId,
     initialUrl,
+    pendingExtensionUrl,
+    onConsumePendingExtensionUrl,
     viewport,
     pictureInPicture,
     zoomFactor,
@@ -150,6 +154,15 @@ export function HostedBrowserWebview(props: {
     if (!bridge || serverZoomFactor === undefined) return;
     withDesktopTab(runtimeTabId, () => bridge.setZoomFactor(runtimeTabId, serverZoomFactor));
   }, [runtimeTabId, serverZoomFactor]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- routes authorized desktop chrome-extension:// URLs through desktop navigate after tab creation
+  useEffect(() => {
+    if (!clientSettingsHydrated || !pendingExtensionUrl) return;
+    const bridge = previewBridge;
+    if (!bridge) return;
+    onConsumePendingExtensionUrl?.(runtimeTabId);
+    withDesktopTab(runtimeTabId, () => bridge.navigate(runtimeTabId, pendingExtensionUrl));
+  }, [clientSettingsHydrated, onConsumePendingExtensionUrl, pendingExtensionUrl, runtimeTabId]);
 
   const [webviewGeneration, setWebviewGeneration] = useState(0);
   const [recoverySrc, setRecoverySrc] = useState(initialSrc);

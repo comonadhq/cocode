@@ -240,7 +240,8 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         const incognitoSession = {} as unknown as Session;
 
         let tabController: "human" | "agent" | "none" = "none";
-        const openedPages: Array<{ tabId?: string; url: string }> = [];
+        const openedPages: Array<{ tabId?: string; url: string; awaitCreatedTab?: boolean }> = [];
+        const navigatedExtensionPages: Array<{ tabId: string; url: string }> = [];
         const closedExtensionSessions: Array<{ session: Session; extensionId?: string }> = [];
         const killedBindings: Array<string> = [];
         const stateEvents: Array<DesktopPreviewExtensionStateChangeEvent> = [];
@@ -250,6 +251,13 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           session: workSession,
           getURL: () => "https://app.example/login",
           getTitle: () => "Sign In",
+          isDestroyed: () => false,
+        } as unknown as WebContents;
+        const createdTabWc = {
+          id: 303,
+          session: workSession,
+          getURL: () => "https://1password.com/login",
+          getTitle: () => "1Password Login",
           isDestroyed: () => false,
         } as unknown as WebContents;
         const incogTabWc = {
@@ -298,12 +306,27 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
                 tabId === "tab-work" ? makeSnapshot("tab-work", workTabWc, workSession) : undefined,
               ),
             getMainWindow: Effect.succeedNone,
-            openExtensionPage: (input: { readonly tabId?: string; readonly url: string }) =>
+            openExtensionPage: (input: {
+              readonly tabId?: string;
+              readonly url: string;
+              readonly awaitCreatedTab?: boolean;
+            }) =>
               Effect.sync(() => {
                 openedPages.push({
                   ...(input.tabId ? { tabId: input.tabId } : {}),
                   url: input.url,
+                  ...(input.awaitCreatedTab === undefined
+                    ? {}
+                    : { awaitCreatedTab: input.awaitCreatedTab }),
                 });
+                return input.awaitCreatedTab
+                  ? makeSnapshot("tab-created", createdTabWc, workSession)
+                  : undefined;
+              }),
+            navigateExtensionPage: (tabId: string, url: string) =>
+              Effect.sync(() => {
+                navigatedExtensionPages.push({ tabId, url });
+                return undefined as never;
               }),
             closeExtensionSessionTabs: (session: Session, extensionId?: string) =>
               Effect.sync(() => {
@@ -429,6 +452,25 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         expect(agentErr.reason).toBe("agent-controlled");
 
         tabController = "none";
+        const createdTab = yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            { api: "tabs", method: "create", args: [{ url: "https://1password.com/login" }] },
+          ),
+        );
+        expect(createdTab).toEqual({
+          ok: true,
+          value: expect.objectContaining({ id: 303, url: "https://1password.com/login" }),
+        });
+
+        const updatedTab = yield* Effect.promise(() =>
+          callHandler!({}, { api: "tabs", method: "update", args: [101, { url: "options.html" }] }),
+        );
+        expect(updatedTab.ok).toBe(true);
+        expect(navigatedExtensionPages).toEqual([
+          { tabId: "tab-work", url: `chrome-extension://${EXT_ID}/options.html` },
+        ]);
+
         yield* host.openOptions({
           environmentId: "env-1",
           profileId: "work",
@@ -437,6 +479,7 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           extensionId: EXT_ID,
         });
         expect(openedPages).toEqual([
+          { tabId: "tab-work", url: "https://1password.com/login", awaitCreatedTab: true },
           { tabId: "tab-work", url: `chrome-extension://${EXT_ID}/options.html#/prefs` },
         ]);
 
