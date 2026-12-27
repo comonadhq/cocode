@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@cocode/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@cocode/contracts/baseSchemas";
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 import type { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { create } from "zustand";
@@ -77,6 +78,7 @@ export type RightPanelSurface =
       revealRequestId: number;
       tabMode?: "preview";
       attachment?: ChatFileAttachment;
+      threadAttachment?: ThreadAttachmentEntry;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
     }
@@ -254,7 +256,14 @@ interface RightPanelStoreState {
     folderTrail: string,
     keepSource?: boolean,
   ) => void;
-  openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  attachmentsPickerKey: string | null;
+  openAttachmentsPicker: (ref: ScopedThreadRef) => void;
+  consumeAttachmentsPicker: (ref: ScopedThreadRef) => void;
+  openAttachment: (
+    ref: ScopedThreadRef,
+    attachment: ChatFileAttachment,
+    meta?: ThreadAttachmentEntry,
+  ) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -412,13 +421,17 @@ const fileSurface = (
   ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
 });
 
-const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface => ({
+const attachmentSurface = (
+  attachment: ChatFileAttachment,
+  threadAttachment?: ThreadAttachmentEntry,
+): RightPanelSurface => ({
   id: `attachment:${attachment.id}`,
   kind: "file",
   relativePath: attachment.name,
   revealLine: null,
   revealRequestId: 0,
   attachment,
+  ...(threadAttachment ? { threadAttachment } : {}),
 });
 
 const terminalSurface = (terminalId: string): RightPanelSurface => ({
@@ -515,6 +528,10 @@ export function pullRequestSurface(target: {
 
 /** A pending link belongs to the click that made it, not to a reload or a reopen. */
 const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
+  if (surface.kind === "file" && surface.threadAttachment) {
+    const { threadAttachment: _entry, ...rest } = surface;
+    return rest;
+  }
   if (surface.kind !== "pull-request" || surface.revealUrl === undefined) return surface;
   const { revealUrl: _pending, ...rest } = surface;
   return rest;
@@ -1496,15 +1513,30 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return { ...current, isOpen: true, activeSurfaceId: target.id, surfaces };
           }),
         ),
-      openAttachment: (ref, attachment) =>
+      attachmentsPickerKey: null,
+      openAttachmentsPicker: (ref) => {
+        set({ attachmentsPickerKey: scopedThreadKey(ref) });
+        get().open(ref, "attachments");
+      },
+      consumeAttachmentsPicker: (ref) => {
+        if (get().attachmentsPickerKey === scopedThreadKey(ref))
+          set({ attachmentsPickerKey: null });
+      },
+      openAttachment: (ref, attachment, meta) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
+            const target = attachmentSurface(attachment, meta);
             return upsertSurface(
-              { ...current, surfaces: withoutStandaloneExplorer },
-              attachmentSurface(attachment),
+              {
+                ...current,
+                surfaces: withoutStandaloneExplorer.map((surface) =>
+                  meta && surface.id === target.id ? target : surface,
+                ),
+              },
+              target,
             );
           }),
         ),

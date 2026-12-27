@@ -6,6 +6,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
+  MessageSquareIcon,
   ImageIcon,
   type LucideIcon,
   MessageSquarePlusIcon,
@@ -60,7 +61,9 @@ import { mediaMimeType, mediaMimeTypeFromExtension } from "@cocode/shared/mediaP
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 
+import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
 export interface ImageViewerActions {
+  readonly onShowInChat?: (entry: ThreadAttachmentEntry) => void;
   readonly currentThreadId: ThreadId;
   readonly addToChat?: AttachPreviewFile | undefined;
   readonly canDrawOnCopy?: boolean;
@@ -616,6 +619,19 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 <SnapShotContentsButton source={item.source} expanded />
               ) : null}
               {item.onCopySnapshot && <SnapShotCopyButton onCopy={item.onCopySnapshot} expanded />}
+              {stored && !stored.isThreadDeleted && actions?.onShowInChat ? (
+                <Button
+                  type="button"
+                  variant="media-action"
+                  aria-label={gt`Show in chat`}
+                  onClick={() => {
+                    close();
+                    actions.onShowInChat?.(stored.entry);
+                  }}
+                >
+                  <MessageSquareIcon aria-hidden />
+                </Button>
+              ) : null}
               {stored &&
               openThread &&
               stored.isThreadDeleted !== true &&

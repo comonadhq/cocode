@@ -1,3 +1,4 @@
+import { matchesJumpSource, collapsedActivityParent } from "./threadFeedJump";
 import { htmlRenderCitation } from "@cocode/client-runtime/html-render-citation";
 import { projectPanelPath } from "@cocode/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -325,7 +326,6 @@ import {
   type WorkRowCopyCoordinator,
   type WorkRowCopyRequest,
   messageFoldRunId,
-  threadFeedEntryMatchesSource,
 } from "@cocode/client-runtime/work-log/thread-feed";
 import {
   expandRunFold,
@@ -4813,10 +4813,23 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
+  const jumpIndex = jumpReady
+    ? presentedFeed.findIndex((entry) => matchesJumpSource(entry, jumpToMessageId))
+    : null;
+  const jumpParent =
+    jumpReady && jumpIndex === -1
+      ? collapsedActivityParent(props.feed, basePresentedFeed, jumpToMessageId)
+      : undefined;
+  if (jumpParent?.type === "work-toggle" && !expandedWorkGroups[jumpParent.groupId]) {
+    setInteractionState((current) => ({
+      ...current,
+      expandedWorkGroups: { ...current.expandedWorkGroups, [jumpParent.groupId]: true },
+    }));
+  }
   const jumpRunId =
-    jumpReady &&
-    !presentedFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
-      ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun)
+    jumpReady && jumpIndex === -1
+      ? (messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun) ??
+        (jumpParent?.type === "run-fold" ? jumpParent.runId : null))
       : null;
   if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
     setInteractionState((current) => ({
@@ -4907,9 +4920,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const bottom = contentInsetEndAdjustment.get();
     if (list && bottom > 0) list.reportContentInset({ bottom });
   };
-  const jumpIndex = jumpReady
-    ? presentedFeed.findIndex((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
-    : null;
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;
     if (!list) return;

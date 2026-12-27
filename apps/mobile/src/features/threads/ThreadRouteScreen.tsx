@@ -1017,12 +1017,13 @@ function ThreadRouteContent(
     showInspector();
   };
   const handleOpenAgentsInspector = () => openInspectorPane("agents");
-  const handleOpenAttachments = () => {
+  const handleOpenAttachments = (initialMode: "browse" | "pick" = "browse") => {
     if (selectedThread === null) return;
     Keyboard.dismiss();
-    if (layout.usesSplitView && !props.inspectorPresentation)
+    if (initialMode !== "pick" && layout.usesSplitView && !props.inspectorPresentation)
       return openInspectorPane("attachments");
     navigation.navigate("ThreadAttachments", {
+      initialMode,
       environmentId: selectedThread.environmentId,
       threadId: selectedThread.id,
     });
@@ -1805,7 +1806,9 @@ function ThreadRouteContent(
         onChangeDraftMessage={composer.onChangeDraftMessage}
         onPickDraftMedia={composer.onPickDraftMedia}
         onPickDraftFiles={composer.onPickDraftFiles}
-        onPickFromThread={attachmentAccess.canAddToChat ? handleOpenAttachments : undefined}
+        onPickFromThread={
+          attachmentAccess.canAddToChat ? () => handleOpenAttachments("pick") : undefined
+        }
         onNativePasteImages={composer.onNativePasteImages}
         onAttachPreviewFile={composer.onAttachPreviewFile}
         onNativePasteText={composer.onNativePasteText}

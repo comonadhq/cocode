@@ -40,7 +40,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { storedAttachmentItem } from "./ExpandedImagePreview";
+import { storedAttachmentFileName, storedAttachmentItem } from "./ExpandedImagePreview";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { invalidatePendingSubmit } from "./preparingComposerImages";
 import { prepareDraftFile } from "./useComposerAttachmentIntake";
@@ -54,6 +54,55 @@ export type AddAttachmentsToChat = (
   entries: ReadonlyArray<ThreadAttachmentEntry>,
 ) => Promise<AddedToDraft<ThreadAttachmentEntry> | null>;
 
+function useAttachmentBlob() {
+  const gt = useGT();
+  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
+    reportFailure: false,
+    refresh: true,
+  });
+  return async (environmentId: EnvironmentId, entry: ThreadAttachmentEntry, download = false) => {
+    const asset = entry.asset;
+    const resource =
+      download &&
+      (asset._tag === "attachment" ||
+        asset._tag === "media-file" ||
+        asset._tag === "draft-workspace-file")
+        ? { ...asset, disposition: "attachment" as const }
+        : asset;
+    const minted = await createAssetUrl({ environmentId, input: { resource } });
+    if (minted._tag === "Failure") throw squashAtomCommandFailure(minted);
+    const connection = readPreparedConnection(environmentId);
+    const url = connection && resolveAssetUrl(connection.httpBaseUrl, minted.value.relativeUrl);
+    const response = url ? await fetch(url) : null;
+    if (!response?.ok) throw new Error(gt`The attachment is unavailable.`);
+    return response.blob();
+  };
+}
+
+export function useDownloadAttachments() {
+  const gt = useGT();
+  const readBlob = useAttachmentBlob();
+  return useStableCallback(
+    async (environmentId: EnvironmentId, entries: ReadonlyArray<ThreadAttachmentEntry>) => {
+      for (const entry of entries) {
+        try {
+          const url = URL.createObjectURL(await readBlob(environmentId, entry, true));
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = storedAttachmentFileName(entry);
+          anchor.click();
+        } catch {
+          toastManager.add({
+            type: "error",
+            title: gt`Could not download ${{ name: entry.name }}`,
+          });
+        }
+      }
+    },
+  );
+}
+
 export function useAddAttachmentsToChat(input: {
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
@@ -63,18 +112,9 @@ export function useAddAttachmentsToChat(input: {
 }): AddAttachmentsToChat {
   const { environmentId, routeThreadKey, currentRouteThreadKeyRef, composerRef, enabled } = input;
   const gt = useGT();
-  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
-    reportFailure: false,
-    refresh: true,
-  });
+  const readBlob = useAttachmentBlob();
   const load = async (entry: ThreadAttachmentEntry) => {
-    const minted = await createAssetUrl({ environmentId, input: { resource: entry.asset } });
-    if (minted._tag === "Failure") throw squashAtomCommandFailure(minted);
-    const connection = readPreparedConnection(environmentId);
-    const url = connection && resolveAssetUrl(connection.httpBaseUrl, minted.value.relativeUrl);
-    const response = url ? await fetch(url) : null;
-    if (!response?.ok) throw new Error("The attachment is unavailable.");
-    const blob = await response.blob();
+    const blob = await readBlob(environmentId, entry);
     const type =
       entry.kind === "image" || entry.kind === "video"
         ? previewFileMimeType({

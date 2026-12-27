@@ -1880,6 +1880,8 @@ function serveAttachments(
       }
       const matching = server.entries.filter(
         (entry) =>
+          (!input.query || entry.name.includes(input.query)) &&
+          (!input.maker || entry.maker === input.maker) &&
           (input.kind === undefined || entry.kind === input.kind) &&
           (input.makerThreadId === undefined || entry.threadId === input.makerThreadId) &&
           (input.scope === "tree" || entry.threadId === thread.id),
@@ -1975,6 +1977,97 @@ async function openPanel(
 }
 
 describe("Attachments panel", () => {
+  it("searches by maker without losing focus and downloads a picker selection", async () => {
+    const thread = threadWithHistory("attachments-picker", 1);
+    using server = serveAttachments(thread, [
+      attachment("notes.txt", thread.id),
+      attachment("plan.md", thread.id, { maker: "agent" }),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    await expect.element(tile("notes.txt")).toBeVisible();
+    const search = page.getByRole("searchbox", { name: "Search attachments" });
+    await userEvent.fill(search, "  plan ");
+    await expect.element(tile("notes.txt")).not.toBeInTheDocument();
+    await expect.element(search).toHaveFocus();
+    expect(server.asked.at(-1)?.query).toBe("plan");
+    await userEvent.click(page.getByRole("button", { name: "You", exact: true }));
+    await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Agents", exact: true }));
+    await expect.element(tile("plan.md")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "List", exact: true }));
+    await expect.element(tile("plan.md")).toMatchTextContent(/MD · 2 KB/);
+    await userEvent.click(page.getByRole("button", { name: "Grid", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Clear search" }));
+    await userEvent.click(
+      page.getByRole("group", { name: "Attachment creator" }).getByRole("button", { name: "All" }),
+    );
+    await expect.element(tile("notes.txt")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Attach", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "From this thread…" }));
+    await userEvent.click(tile("notes.txt"));
+    await userEvent.click(tile("plan.md"));
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    const names: string[] = [];
+    using _save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    await userEvent.click(page.getByRole("button", { name: "Download", exact: true }));
+    await vi.waitFor(() => expect(names).toEqual(["notes.txt", "plan.md"]));
+  });
+  it("expands a tool group to reveal an attachment made by its second command", async () => {
+    const history = threadWithHistory("attachments-tool", 1);
+    const [first, answer] = history.items;
+    if (first?.type !== "user_message" || !answer) throw new Error("Missing history");
+    const commands = ["first", "second"].map((id, index) => ({
+      ...first,
+      id: TurnItemId.make(id),
+      ordinal: index + 1,
+      type: "command_execution" as const,
+      input: `ls ${id}`,
+      output: "",
+      exitCode: 0,
+    }));
+    const thread = { ...history, items: [first, ...commands, { ...answer, ordinal: 3 }] };
+    using _server = serveAttachments(thread, [
+      screenshot("result.png", thread.id, {
+        record: { _tag: "turn-item", itemId: TurnItemId.make("second") },
+      }),
+    ]);
+    using _pictures = servePictures();
+    await using _app = await openPanel(thread);
+    await userEvent.hover(tile("result.png"));
+    await userEvent.click(tile("result.png").getByRole("button", { name: "Show in chat" }));
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-attachment-jump] [data-timeline-row-kind="work"]')
+          ?.textContent,
+      ).toContain("second"),
+    );
+  });
+  it("reveals the source message from an attachment quick action", async () => {
+    const thread = threadWithHistory("attachments-jump", 1);
+    const messageId = MessageId.make(`${thread.id}-assistant-0`);
+    using _server = serveAttachments(thread, [
+      attachment("source.txt", thread.id, { record: { _tag: "message", messageId } }),
+    ]);
+    await using _app = await openPanel(thread);
+    await tile("source.txt").click({ button: "right" });
+    await expect.element(page.getByRole("menuitem", { name: "Download" })).toBeVisible();
+    await userEvent.click(page.getByRole("menuitem", { name: "Select", exact: true }));
+    await expect.element(page.getByText("1 selected")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+    await userEvent.hover(tile("source.txt"));
+    await userEvent.click(tile("source.txt").getByRole("button", { name: "Show in chat" }));
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(`[data-attachment-jump] [data-message-id="${messageId}"]`),
+      ).toBeTruthy(),
+    );
+  });
+
   it("lists the files of a thread and its agents, and filters them by thread, maker and kind", async () => {
     const thread = threadWithHistory("attachments-filters", 1);
     using server = serveAttachments(thread, [
@@ -2291,7 +2384,11 @@ describe("Attachments panel", () => {
     await expect.element(page.getByText("Nothing matches these filters")).toBeVisible();
 
     server.answered = Promise.withResolvers<void>().promise;
-    await userEvent.click(page.getByRole("button", { name: "All", exact: true }));
+    await userEvent.click(
+      page
+        .getByRole("group", { name: "Kinds to list" })
+        .getByRole("button", { name: "All", exact: true }),
+    );
     await expect.element(tile("notes.txt")).toBeVisible();
     await expect.element(tile("cart.png")).not.toBeInTheDocument();
     await expect.element(page.getByText("1 attachment")).toBeVisible();

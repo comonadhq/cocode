@@ -26,6 +26,11 @@ import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import {
+  subscribeThreadMessageJump,
+  pendingThreadMessageJump,
+  finishThreadMessageJump,
+} from "@cocode/client-runtime/thread-message-jump";
 import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
 import {
   type EnvironmentId,
@@ -64,6 +69,7 @@ import {
   use,
   useContext,
   useLayoutEffect,
+  useSyncExternalStore,
   useEffect,
   useEffectEvent,
   useId,
@@ -661,7 +667,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId = citationRequest?.citation.messageId ?? null;
+  const jumpId = useSyncExternalStore(subscribeThreadMessageJump, () =>
+    pendingThreadMessageJump(routeThreadKey),
+  );
+  const jumpEntry = jumpId
+    ? timelineEntries.find(
+        (entry) =>
+          entry.id === jumpId ||
+          (entry.kind === "message" && entry.message.id === jumpId) ||
+          (entry.kind === "work" &&
+            (entry.entry.id === jumpId ||
+              entry.entry.projectedItem?.item.id.toString() === jumpId)),
+      )
+    : undefined;
+  const [jumpHighlight, setJumpHighlight] = useState<string | null>(null);
+  const [expandedJump, setExpandedJump] = useState<MessageId | null>(null);
+  if (!jumpId && !jumpHighlight && expandedJump) setExpandedJump(null);
+  const revealedMessageId = jumpId ?? expandedJump ?? citationRequest?.citation.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
@@ -709,7 +731,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
               entry.id === citationRequest.citation.messageId),
         )
       : undefined;
-  if (citationRequest && citedEntry) {
+  const revealEntry = jumpId ? (expandedJump === jumpId ? undefined : jumpEntry) : citedEntry;
+  if (revealEntry) {
     const citedRunId = (
       findFoldRunIds ??
       timelineTurnFoldRunIdsByEntryId(
@@ -724,12 +747,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
         },
         m,
       )
-    ).get(citedEntry.id);
-    setCitationExpandedFor(citationRequest.key);
+    ).get(revealEntry.id);
+    if (jumpId) setExpandedJump(jumpId);
+    else if (citationRequest) setCitationExpandedFor(citationRequest.key);
     if (citedRunId) {
       setRunFolds((folds) => expandRunFold(folds, citedRunId));
     }
-    const citedAttempt = citedEntry.attempt;
+    const citedAttempt = revealEntry.attempt;
     if (citedAttempt?.status === "superseded") {
       setExpandedAttemptIds((previous) =>
         previous.has(citedAttempt.id) ? previous : new Set(previous).add(citedAttempt.id),
@@ -983,6 +1007,85 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  const jumpIndex = jumpEntry
+    ? rawRows.findIndex(
+        (row) =>
+          row.id === jumpEntry.id ||
+          ("groupedEntries" in row &&
+            row.groupedEntries?.some(
+              (item) => jumpEntry.kind === "work" && item.id === jumpEntry.entry.id,
+            )),
+      )
+    : -1;
+  const jumpRow = rawRows[jumpIndex];
+  const group = jumpRow && "groupId" in jumpRow ? jumpRow.groupId : undefined;
+  if (group && !paintedExpandedWorkGroupIds.has(group))
+    setExpandedWorkGroupIds(new Set(paintedExpandedWorkGroupIds).add(group));
+  const jumpTarget = jumpRow
+    ? group && rawRows[jumpIndex + 1]?.kind === "work"
+      ? jumpIndex + 1
+      : jumpIndex
+    : undefined;
+  const targetId = jumpTarget === undefined ? undefined : rawRows[jumpTarget]?.id;
+  if (targetId && targetId !== jumpHighlight) setJumpHighlight(targetId);
+  const requestedHistory = useRef<string | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Clear the temporary row highlight when its timer expires.
+  useEffect(() => {
+    if (!jumpHighlight || jumpId) return;
+    const timer = setTimeout(() => setJumpHighlight(null), 1800);
+    return () => clearTimeout(timer);
+  }, [jumpHighlight, jumpId]);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Deliver the external request to the virtual list once its history is ready.
+  useEffect(() => {
+    if (!jumpId) {
+      requestedHistory.current = null;
+      return;
+    }
+    if (!jumpEntry) {
+      if (syncing || historyControls?.loading) return;
+      if (
+        historyControls &&
+        !historyControls.error &&
+        (historyControls.hasMoreHistory ||
+          historyControls.gaps?.length ||
+          timelineEntries.some(
+            (entry) =>
+              entry.kind === "work" && entry.entry.projectedItem?.item.deferredWork?.deferredTurn,
+          ))
+      ) {
+        const request = JSON.stringify([
+          routeThreadKey,
+          jumpId,
+          timelineEntries[0]?.id,
+          historyControls.gaps?.[0]?.seamItemId,
+        ]);
+        if (requestedHistory.current !== request) {
+          requestedHistory.current = request;
+          historyControls.onLoadEarlier(jumpId);
+          return;
+        }
+      }
+      finishThreadMessageJump(routeThreadKey);
+      return;
+    }
+    if (!findListReady || !listRef.current) return;
+    if (jumpTarget !== undefined) {
+      navigateTimeline();
+      void listRef.current.scrollToIndex({ index: jumpTarget, animated: false, viewPosition: 0.5 });
+    }
+    finishThreadMessageJump(routeThreadKey);
+  }, [
+    jumpId,
+    jumpEntry,
+    jumpTarget,
+    routeThreadKey,
+    historyControls,
+    syncing,
+    findListReady,
+    listRef,
+    timelineEntries,
+    navigateTimeline,
+  ]);
   const handleListLoad = () => {
     onCitationListLoad();
     setFindListReady(true);
@@ -1811,7 +1914,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
-        className="messages-timeline-row-frame"
+        className={cn(
+          "messages-timeline-row-frame",
+          jumpHighlight === item.id && "rounded-lg bg-primary/10",
+        )}
+        data-attachment-jump={jumpHighlight === item.id ? "" : undefined}
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1830,6 +1937,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     </TimelineRowCtx>
   );
   const listExtraData = {
+    jumpHighlight,
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,

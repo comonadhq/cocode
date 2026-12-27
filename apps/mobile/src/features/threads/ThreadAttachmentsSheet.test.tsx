@@ -1,3 +1,12 @@
+import * as Sizing from "../../components/ui/useAndroidControlSizing";
+import { resolveAndroidControlSizing } from "../../lib/androidControlSizing";
+import {
+  pendingThreadMessageJump,
+  finishThreadMessageJump,
+} from "@cocode/client-runtime/thread-message-jump";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import * as Menu from "../../components/ui/Menu";
+import * as Search from "../../components/ui/SearchField";
 import {
   type AddedToDraft,
   deletedAttachmentsAtom,
@@ -94,7 +103,13 @@ const mayAll = {
 };
 const offline = { ...mayAll, isConnected: false, canDelete: false, canAddToChat: false };
 const readOnly = { ...mayAll, canDelete: false, canAddToChat: false };
-const EVERYTHING = { scope: "tree", kind: null, makerThreadId: null } as const;
+const EVERYTHING = {
+  scope: "tree",
+  kind: null,
+  maker: null,
+  query: "",
+  makerThreadId: null,
+} as const;
 
 const Header = (props: AttachmentsHeaderProps) => (
   <header>
@@ -128,6 +143,13 @@ async function mount(loadScreen: () => Promise<(update: object) => ReactNode>) {
     .use(vi.spyOn(Assets, "refreshAssetUrl"))
     .mockImplementation(async (_environmentId, resource) => `https://host/${resource._tag}`);
   setup.use(vi.spyOn(Assets, "useImageAssetUrlState")).mockReturnValue({ _tag: "Loading" });
+  const menu = setup
+    .use(vi.spyOn(Menu, "Menu"))
+    .mockImplementation(({ children }) => <>{children}</>);
+  setup
+    .use(vi.spyOn(Sizing, "useAndroidControlSizing"))
+    .mockReturnValue(resolveAndroidControlSizing(16));
+  const search = setup.use(vi.spyOn(Search, "SearchField"));
   const viewer: {
     opened: unknown[][];
     removed: unknown[][];
@@ -169,6 +191,17 @@ async function mount(loadScreen: () => Promise<(update: object) => ReactNode>) {
   const open = setup.move();
   return {
     viewer,
+    search: (query: string) =>
+      act(async () => {
+        search.mock.lastCall?.[0].onChangeText(query);
+      }),
+    chooseAction: (title: string) =>
+      act(async () => {
+        const props = menu.mock.lastCall?.[0];
+        const action = props?.actions.find((item) => item.title === title);
+        if (!action?.id) throw new Error(`Missing action ${title}`);
+        props?.onPressAction?.({ nativeEvent: { event: action.id } });
+      }),
     show,
     press,
     buttons,
@@ -204,6 +237,7 @@ async function openPane(options: Partial<ThreadAttachmentsPaneProps> = {}) {
     addDrawing: async (entry) => ({ added: [entry], didNotFit: [], failed: [] }),
     onSent: note("sent"),
     deleteEntries: async (entries) => entries,
+    onShowInChat: note("show in chat"),
     onOpenThread: note("open thread"),
     onOpenRemoteTask: note("open task"),
     onOpenFile: note("open file"),
@@ -239,13 +273,13 @@ async function openSheet(
 ) {
   const navigation = createNavigationContainerRef();
   const calls: unknown[][] = [];
-  let hasRead = false;
+  const reads: unknown[] = [];
   await using setup = new AsyncDisposableStack();
   const registry = setup.adopt(AtomRegistry.make(), (made) => made.dispose());
   const pages = Atom.make(AsyncResult.success([listOf(entries)] as const, cached));
   setup.use(vi.spyOn(threadAttachments, "pages")).mockImplementation((target) => {
-    if (!hasRead) calls.push(["read", target]);
-    hasRead = true;
+    if (!reads.length) calls.push(["read", target]);
+    reads.push(target);
     return pages;
   });
   for (const name of ["goBack", "navigate", "dispatch"] as const) {
@@ -296,6 +330,7 @@ async function openSheet(
     });
   return {
     ...sheet,
+    reads,
     calls,
     registry,
     pages,
@@ -303,6 +338,52 @@ async function openSheet(
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
 }
+
+const controls = ["All", "Images", "Documents", "Pages", "Videos", "You", "Agents", "List view"];
+
+it("sends the trimmed search and inline filters and clears search independently", async () => {
+  await using sheet = await openSheet("sheet", [file("notes.txt")]);
+  await sheet.press("Documents");
+  await sheet.press("Agents");
+  await sheet.search("  notes  ");
+  expect(sheet.reads.at(-1)).toEqual({
+    environmentId,
+    input: { threadId, scope: "tree", maker: "agent", kind: "file", query: "notes" },
+  });
+  await sheet.press("Clear search");
+  await sheet.press("You");
+  expect(sheet.reads.at(-1)).toEqual({
+    environmentId,
+    input: { threadId, scope: "tree", kind: "file", maker: "user" },
+  });
+});
+
+it("changes layout and shows the source turn from the file menu", async () => {
+  const itemId = TurnItemId.make("tool-1");
+  await using sheet = await openSheet("sheet", [
+    file("notes.txt", { record: { _tag: "turn-item", itemId } }),
+  ]);
+  await sheet.press("List view");
+  expect(sheet.text()).toContain("TXT · You · 2:02 PM");
+  await sheet.press("Grid view");
+  expect(sheet.text()).not.toContain("TXT · You · 2:02 PM");
+  const key = scopedThreadKey(environmentId, threadId);
+  try {
+    await sheet.chooseAction("Show in chat");
+    expect(pendingThreadMessageJump(key)).toBe(itemId);
+    expect(sheet.calls.at(-1)).toEqual(["goBack"]);
+  } finally {
+    finishThreadMessageJump(key);
+  }
+});
+
+it("picks in one tap when opened from the composer", async () => {
+  await using pane = await openPane({ initialMode: "pick", list: listOf([file("notes.txt")]) });
+  expect(pane.title()).toBe("0 selected");
+  await pane.press(tile("notes.txt"));
+  await pane.press("Add 1 to chat");
+  expect(pane.calls).toEqual([["sent"]]);
+});
 
 const tile = (name: string, maker = "You") => `${name}, ${maker}, 2:02 PM`;
 
@@ -328,16 +409,24 @@ it.each([
   await using pane = await openPane(props);
 
   expect(pane.text()).toContain(text);
-  expect(pane.buttons()).toEqual(buttons);
+  expect(pane.buttons()).toEqual(
+    "access" in props && props.access.needsServerUpdate ? buttons : [...controls, ...buttons],
+  );
 });
 
 it("keeps the threads of the list when a person clears the other filters", async () => {
   await using pane = await openPane({
-    filter: { scope: "thread", kind: "video", makerThreadId: null },
+    filter: {
+      scope: "thread",
+      kind: "video",
+      makerThreadId: webCheck,
+      maker: "agent",
+      query: "demo",
+    },
   });
   await pane.press("Clear filters");
 
-  expect(pane.calls).toEqual([["filter", { scope: "thread", kind: null, makerThreadId: null }]]);
+  expect(pane.calls).toEqual([["filter", { ...EVERYTHING, scope: "thread" }]]);
 });
 
 it.each([
@@ -350,17 +439,12 @@ it.each([
     await pane.press(tile("notes.txt"));
 
     expect(pane.text()).toContain(text);
-    expect(pane.buttons()).toEqual([tile("notes.txt")]);
+    expect(pane.buttons()).toEqual([...controls, tile("notes.txt")]);
     expect(pane.calls).toEqual([
       [
         "open file",
         {
-          environmentId,
-          threadId,
-          attachmentId: "notes.txt",
-          name: "notes.txt",
-          mimeType: "text/plain",
-          sizeBytes: "0",
+          ...openedFile,
         },
       ],
     ]);
@@ -388,7 +472,13 @@ it("offers Delete and no Add to chat in a thread that a provider started", async
   await pane.press(tile("notes.txt"));
 
   expect(pane.title()).toBe("1 selected");
-  expect(pane.buttons()).toEqual(["Cancel", "Deselect all", tile("notes.txt"), "Delete"]);
+  expect(pane.buttons()).toEqual([
+    "Cancel",
+    "Deselect all",
+    ...controls,
+    tile("notes.txt"),
+    "Delete",
+  ]);
 });
 
 it("reads the next page at the end of the list only while there is one", async () => {
@@ -461,7 +551,7 @@ it("opens the pictures of the list with only the actions that the session allows
   ]);
 
   await pane.act(0, "open-thread");
-  expect(pane.calls).toEqual([["open thread", webCheck]]);
+  expect(pane.calls).toEqual([["show in chat", list.entries[0]]]);
 });
 
 it("drops a picture from the viewer only when the server deleted it", async () => {
@@ -565,6 +655,7 @@ it("says the kind and the state of a tile to a person who does not see it", asyn
 
   expect(pane.buttons()).toEqual([
     "Select",
+    ...controls,
     "Summary.html, You, 2:02 PM, Page",
     "oven.mp4, You, 2:02 PM, Video",
     "/orders, web-check, 2:02 PM, The file is no longer on the disk",
@@ -592,10 +683,10 @@ it("keeps the picture open when its thread is deleted", async () => {
 it("hides a deleted file before the next answer", async () => {
   const deleted = deletedAttachmentsAtom(EnvironmentId.make("environment"));
   await using sheet = await openSheet("sheet", [file("notes.txt"), file("plan.md")]);
-  expect(sheet.buttons()).toEqual([tile("notes.txt"), tile("plan.md")]);
+  expect(sheet.buttons()).toEqual([...controls, tile("notes.txt"), tile("plan.md")]);
   await act(async () => sheet.registry.set(deleted, [`${threadId}/attachment:notes.txt`]));
 
-  expect(sheet.buttons()).toEqual([tile("plan.md")]);
+  expect(sheet.buttons()).toEqual([...controls, tile("plan.md")]);
 });
 
 it("shows the name, the maker and the time of each picture in the viewer", async () => {
@@ -612,6 +703,12 @@ it("shows the name, the maker and the time of each picture in the viewer", async
 });
 
 const openedFile = {
+  sourceThreadId: threadId,
+  attachmentKey: "attachment:notes.txt",
+  attachmentKind: "file",
+  recordKind: "message",
+  recordId: "message-notes.txt",
+  createdAt: DateTime.formatIso(createdAt),
   environmentId,
   threadId,
   attachmentId: "notes.txt",
@@ -660,8 +757,14 @@ it.each([
     expect(sheet.calls.splice(0)).toEqual(sent);
 
     await sheet.press(tile("/orders", "web-check"));
-    await sheet.act(0, "open-thread");
-    expect(sheet.calls).toEqual([owner]);
+    const key = scopedThreadKey(environmentId, webCheck);
+    try {
+      await sheet.act(0, "open-thread");
+      expect(pendingThreadMessageJump(key)).toBe("message-/orders");
+      expect(sheet.calls).toEqual([owner]);
+    } finally {
+      finishThreadMessageJump(key);
+    }
   },
 );
 
@@ -670,7 +773,7 @@ it("shows the loading tiles of a new filter in place of a message about no match
   await pane.show({ list: null, filter: { ...EVERYTHING, kind: "video" } });
 
   expect(pane.text()).not.toContain("Nothing matches these filters");
-  expect(pane.buttons()).toEqual([]);
+  expect(pane.buttons()).toEqual(controls);
 
   await pane.show({ list: listOf([]), filter: { ...EVERYTHING, kind: "video" } });
   expect(pane.text()).toContain("Nothing matches these filters");

@@ -1,3 +1,4 @@
+import { collapsedActivityParent, matchesJumpSource } from "./threadFeedJump";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CommandId,
@@ -251,6 +252,15 @@ describe("question round gate", () => {
       ? { ...row, activities: row.activities.map((activity) => ({ ...activity, live: true })) }
       : row,
   );
+
+  it("locates a tool attachment in its folded run and work group", () => {
+    const fold = { ...foldOf(firstRun), historyEndOrdinal: 1 };
+    const toggle = { ...toggleOf(firstRun, false), historyEndOrdinal: 1 };
+    expect(collapsedActivityParent(liveCall, [fold], "call")).toBe(fold);
+    expect(collapsedActivityParent(liveCall, [toggle], "call")).toBe(toggle);
+    expect(liveCall.some((row) => matchesJumpSource(row, "call"))).toBe(true);
+    expect(liveCall.some((row) => matchesJumpSource(row, "other"))).toBe(false);
+  });
 
   it.each([
     ["the answer past the fold of its own run", [...asked, foldOf(firstRun)], true, "ask"],

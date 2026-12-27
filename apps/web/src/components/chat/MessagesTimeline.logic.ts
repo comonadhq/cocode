@@ -638,6 +638,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "thinking";
+      groupedEntries?: ReadonlyArray<WorkLogEntry>;
       id: string;
       createdAt: string | null;
       /** Replaces "Thinking" while the run has done nothing since launching children that still run. */
@@ -647,6 +648,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "work-toggle";
+      groupedEntries?: ReadonlyArray<WorkLogEntry>;
       id: string;
       createdAt: string;
       runId?: RunId | null;
@@ -1944,6 +1946,7 @@ function timelineRowEntries(
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
     shown = entries.filter((entry, index) => {
+      if (entry.id === input.revealedMessageId) return true;
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
@@ -1962,6 +1965,7 @@ function timelineRowEntries(
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
+        entry.id === input.revealedMessageId ||
         !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
         // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
@@ -2747,6 +2751,7 @@ export function deriveMessagesTimelineRows(
             visibleGroupedEntries.length === 1 ? (visibleGroupedEntries[0] ?? null) : null;
           nextRows.push({
             kind: "work-toggle",
+            groupedEntries: visibleGroupedEntries,
             id: `work-toggle:${timelineEntry.id}`,
             historyEndOrdinal: visibleGroupedEntries.at(-1)?.projectedItem?.item.ordinal,
             createdAt: timelineEntry.createdAt,
@@ -3024,6 +3029,7 @@ export function deriveMessagesTimelineRows(
       const groupedEntries = visibleActiveToolEntries.map((entry) => entry.entry);
       nextRows.push({
         kind: "thinking",
+        groupedEntries,
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: input.activeTurnStartedAt ?? null,
         groupId,

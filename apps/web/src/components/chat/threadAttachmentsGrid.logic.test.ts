@@ -24,6 +24,12 @@ describe("movedTileIndex over the rows 0-2 and 3 of one day and 4-5 of another",
   });
 });
 
+it("moves one file at a time across day headings in list view", () => {
+  const rows = attachmentGridRows(["Today", "Today", "Yesterday"], 1);
+  expect(movedTileIndex(rows, 1, "ArrowDown")).toBe(2);
+  expect(movedTileIndex(rows, 2, "ArrowUp")).toBe(1);
+});
+
 describe("neighborKey after a list a-e changed", () => {
   it.each([
     ["stays on a file that is still there", "c", ["new", "a", "b", "c"], "c"],

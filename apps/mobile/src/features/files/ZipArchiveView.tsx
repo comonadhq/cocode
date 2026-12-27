@@ -60,7 +60,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -409,6 +409,7 @@ function ZipArchiveHeader(props: {
   readonly subtitle: string;
   readonly onSave: () => void;
   readonly onRemove: (() => void) | null;
+  readonly attachmentMenu?: AppBarMenu | null | undefined;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -416,6 +417,7 @@ function ZipArchiveHeader(props: {
     <AppBar
       title={props.name}
       subtitle={props.subtitle}
+      menus={props.attachmentMenu ? [props.attachmentMenu] : []}
       onBack={() => {
         if (navigation.canGoBack()) navigation.goBack();
       }}
@@ -629,6 +631,7 @@ export function ZipArchiveView(props: {
   readonly maxAttachmentBytes: number | undefined;
   readonly onSave: () => void;
   readonly onRemove: (() => void) | null;
+  readonly attachmentMenu?: AppBarMenu | null | undefined;
 }) {
   const { state, unlock, retry, loadAnyway, cancel } = useZipArchive(props);
   useNewSession(props.environmentId, () => {
@@ -673,6 +676,7 @@ export function ZipArchiveView(props: {
           }
           onSave={props.onSave}
           onRemove={props.onRemove}
+          attachmentMenu={props.attachmentMenu}
         />
       )}
       {state.status === "ready" ? (
