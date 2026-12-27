@@ -101,12 +101,15 @@ import {
 } from "@cocode/shared/toolActivityCopy";
 import { isHostPath } from "@cocode/shared/path";
 
+function workEntryMatchesJump(entry: WorkLogEntry, jumpId: string) {
+  return entry.id === jumpId || entry.projectedItem?.item.id.toString() === jumpId;
+}
+
 export function timelineEntryMatchesJump(entry: TimelineEntry, jumpId: string) {
   return (
     entry.id === jumpId ||
     (entry.kind === "message" && entry.message.id === jumpId) ||
-    (entry.kind === "work" &&
-      (entry.entry.id === jumpId || entry.entry.projectedItem?.item.id.toString() === jumpId))
+    (entry.kind === "work" && workEntryMatchesJump(entry.entry, jumpId))
   );
 }
 
@@ -1959,14 +1962,17 @@ function timelineRowEntries(
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
     shown = entries.filter((entry, index) => {
-      if (entry.id === input.revealedMessageId) return true;
+      if (
+        input.revealedMessageId != null &&
+        timelineEntryMatchesJump(entry, input.revealedMessageId)
+      )
+        return true;
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
       const { message } = entry;
       return (
         message.role !== "assistant" ||
-        message.id === input.revealedMessageId ||
         steerAnswerIds.has(message.id) ||
         retainedReplyIds.has(entry.id) ||
         ((terminalIds.has(message.id) || foldRetainedIds.has(entry.id)) &&
@@ -1978,7 +1984,8 @@ function timelineRowEntries(
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
-        entry.id === input.revealedMessageId ||
+        (input.revealedMessageId != null &&
+          timelineEntryMatchesJump(entry, input.revealedMessageId)) ||
         !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
         // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
@@ -2258,10 +2265,13 @@ export function deriveMessagesTimelineRows(
     }
   }
 
+  const isRevealedWork = (entry: WorkLogEntry) =>
+    input.revealedMessageId != null && workEntryMatchesJump(entry, input.revealedMessageId);
   const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
     input.toolCallVisibility !== undefined &&
     input.toolCallVisibility !== "showAll" &&
     input.toolCallVisibility !== "zen" &&
+    !isRevealedWork(entry) &&
     workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
 
   const isStandaloneNotification = (entry: WorkLogEntry) =>
@@ -2693,15 +2703,17 @@ export function deriveMessagesTimelineRows(
           cursor += 1;
         }
       }
-      const visibleGroupedEntries = groupedEntries.filter((entry) =>
-        workEntryIsVisibleInGroup(
-          entry,
-          workEntryIsInActiveRun(entry) ||
-            (entry.toolLifecycleStatus === "inProgress" &&
-              entry.runId != null &&
-              entry.runId !== unsettledRunId &&
-              failedRunIds.has(entry.runId)),
-        ),
+      const visibleGroupedEntries = groupedEntries.filter(
+        (entry) =>
+          isRevealedWork(entry) ||
+          workEntryIsVisibleInGroup(
+            entry,
+            workEntryIsInActiveRun(entry) ||
+              (entry.toolLifecycleStatus === "inProgress" &&
+                entry.runId != null &&
+                entry.runId !== unsettledRunId &&
+                failedRunIds.has(entry.runId)),
+          ),
       );
       if (visibleGroupedEntries.length > 0) {
         const latestActiveToolEntry = latestRunningWork(visibleGroupedEntries, (entry) =>

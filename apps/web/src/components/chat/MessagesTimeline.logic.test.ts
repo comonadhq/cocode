@@ -1,3 +1,4 @@
+import { withoutAttachments } from "@cocode/shared/threadAttachments";
 import {
   ThreadId,
   CheckpointRef,
@@ -4524,51 +4525,120 @@ describe("deriveQuestionRoundMessageId", () => {
   });
 });
 
-it("projects published attachments at the tool id used by Show in chat", () => {
-  const fixture = makeStreamingTimelineFixture();
-  const source = fixture.visibleTurnItems[0]!;
-  const file = {
-    id: "report",
-    type: "file",
-    name: "report.pdf",
-    mimeType: "application/pdf",
-    sizeBytes: 42,
-  };
-  const item: OrchestrationV2TurnItem = {
-    ...source.item,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    nodeId: null,
-    id: TurnItemId.make("publish"),
-    runId: fixture.runId,
-    type: "dynamic_tool",
-    status: "completed",
-    toolName: "cocode_thread_attach",
-    input: {},
-    output: { publishedAttachments: [file], caption: "Report" },
-  };
-  const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
-    visibleTurnItems: [{ ...source, item, sourceItemId: item.id }],
-    optimisticMessages: [],
-  });
-  const jumpId = MessageId.make(item.id);
-  const target = timelineEntries.find((entry) => timelineEntryMatchesJump(entry, jumpId));
-  expect(target?.id).toBe(item.id);
-  const rows = deriveMessagesTimelineRows({
-    timelineEntries,
-    isWorking: true,
-    runningRunId: fixture.runId,
-    activeTurnStartedAt: fixture.time(0),
-    turnDiffSummaries: [],
-    supportsConversationRollback: false,
-    revealedMessageId: jumpId,
-  });
-  expect(rows.find((row) => row.id === target?.id)).toMatchObject({
-    kind: "published-attachments",
-    attachments: [file],
-    caption: "Report",
-    historyEndOrdinal: item.ordinal,
-  });
-});
+it.each(["cocode_thread_attach", "execute"])(
+  "projects published attachments at the %s tool id used by Show in chat",
+  (toolName) => {
+    const fixture = makeStreamingTimelineFixture();
+    const source = fixture.visibleTurnItems[0]!;
+    const file = {
+      id: "report",
+      type: "file",
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 42,
+    };
+    const item: OrchestrationV2TurnItem = {
+      ...source.item,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      nodeId: null,
+      id: TurnItemId.make("publish"),
+      runId: fixture.runId,
+      type: "dynamic_tool",
+      status: "completed",
+      toolName,
+      input: {},
+      output: { publishedAttachments: [file], caption: "Report" },
+    };
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [{ ...source, item, sourceItemId: item.id }],
+      optimisticMessages: [],
+    });
+    const jumpId = MessageId.make(item.id);
+    const target = timelineEntries.find((entry) => timelineEntryMatchesJump(entry, jumpId));
+    expect(target?.id).toBe(item.id);
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: true,
+      runningRunId: fixture.runId,
+      activeTurnStartedAt: fixture.time(0),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      revealedMessageId: jumpId,
+    });
+    expect(rows.find((row) => row.id === target?.id)).toMatchObject({
+      kind: "published-attachments",
+      attachments: [file],
+      caption: "Report",
+      historyEndOrdinal: item.ordinal,
+    });
+
+    const deleted = withoutAttachments(item, new Set(["attachment:report"]));
+    if (!("type" in deleted) || deleted.type !== "dynamic_tool") throw new Error("Expected a tool");
+    expect(
+      deriveMessagesTimelineRows({
+        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [{ ...source, item: deleted, sourceItemId: item.id }],
+          optimisticMessages: [],
+        }),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }),
+    ).toContainEqual(
+      expect.objectContaining({
+        kind: "published-attachments",
+        attachments: [],
+        caption: "Report",
+        removedAttachments: [expect.objectContaining({ kind: "file" })],
+      }),
+    );
+  },
+);
+
+it.each(["hideSuccessful", "hideAll"] as const)(
+  "reveals only the requested successful screenshot tool under %s",
+  (toolCallVisibility) => {
+    const fixture = makeStreamingTimelineFixture();
+    const source = fixture.visibleTurnItems[0]!;
+    const visibleTurnItems = ["other", "screenshot"].map((name, ordinal) => {
+      const item: OrchestrationV2TurnItem = {
+        ...source.item,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        nodeId: null,
+        id: TurnItemId.make(name),
+        ordinal,
+        runId: fixture.runId,
+        type: "dynamic_tool",
+        status: "completed",
+        toolName: "preview_screenshot",
+        input: {},
+        output: "ok",
+      };
+      return { ...source, item, sourceItemId: item.id };
+    });
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems,
+      optimisticMessages: [],
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      toolCallVisibility,
+      expandedRunIds: new Set([fixture.runId]),
+      revealedMessageId: MessageId.make("screenshot"),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(
+      rows.flatMap((row) =>
+        row.kind === "work" ? row.groupedEntries.map((entry) => entry.id) : [],
+      ),
+    ).toEqual(["screenshot"]);
+  },
+);

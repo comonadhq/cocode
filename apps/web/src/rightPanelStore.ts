@@ -51,6 +51,8 @@ export interface DeviceTabTarget {
   name: string;
 }
 
+type PanelAttachment = ThreadAttachmentEntry & { readonly sourceDeleted?: boolean };
+
 export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
@@ -78,7 +80,7 @@ export type RightPanelSurface =
       revealRequestId: number;
       tabMode?: "preview";
       attachment?: ChatFileAttachment;
-      threadAttachment?: ThreadAttachmentEntry;
+      threadAttachment?: PanelAttachment;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
     }
@@ -262,7 +264,7 @@ interface RightPanelStoreState {
   openAttachment: (
     ref: ScopedThreadRef,
     attachment: ChatFileAttachment,
-    meta?: ThreadAttachmentEntry,
+    meta?: PanelAttachment,
   ) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
@@ -423,7 +425,7 @@ const fileSurface = (
 
 const attachmentSurface = (
   attachment: ChatFileAttachment,
-  threadAttachment?: ThreadAttachmentEntry,
+  threadAttachment?: PanelAttachment,
 ): RightPanelSurface => ({
   id: `attachment:${attachment.id}`,
   kind: "file",

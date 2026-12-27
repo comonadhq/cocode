@@ -19,7 +19,7 @@ import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { T, useGT, useMessages, plural, part } from "gt-react";
-import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
@@ -73,11 +73,15 @@ import { useMcpServerIcon } from "./McpServerIconsContext";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
+  jumpWorkEntryId,
+  onJumpScrolled,
   groupedEntries,
   isExpandedToolGroup,
   displayLabel,
 }: {
   anchorKey: string;
+  jumpWorkEntryId: string | null;
+  onJumpScrolled: (() => void) | undefined;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
@@ -95,6 +99,8 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   if (isExpandedToolGroup) {
     return (
       <ExpandedWorkGroupEntries
+        jumpWorkEntryId={jumpWorkEntryId}
+        onJumpScrolled={onJumpScrolled}
         key={`${routeThreadKey}:${anchorKey}`}
         anchorKey={anchorKey}
         entries={nonEmptyEntries}
@@ -202,21 +208,29 @@ function useWorkGroupViewedImages(
 
 function ExpandedWorkGroupEntries({
   anchorKey,
+  jumpWorkEntryId,
+  onJumpScrolled,
   entries,
   groupedEntries,
   workspaceRoot,
 }: {
   anchorKey: string;
+  jumpWorkEntryId: string | null;
+  onJumpScrolled: (() => void) | undefined;
   entries: TimelineWorkEntry[];
   groupedEntries: ReadonlyArray<TimelineWorkEntry>;
   workspaceRoot: string | undefined;
 }) {
   const { workGroupViewState: viewState, onToggleWorkEntry } = use(TimelineRowCtx);
   const gt = useGT();
+  const jumpIndex =
+    jumpWorkEntryId === null ? -1 : entries.findIndex((entry) => entry.id === jumpWorkEntryId);
+  const [loaded, setLoaded] = useState(false);
   const [initialScrollIndex] = useState(() =>
-    resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
+    jumpIndex >= 0
+      ? { index: jumpIndex, viewPosition: 0.5 }
+      : resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
   );
-  const [restoringPosition, setRestoringPosition] = useState(initialScrollIndex !== undefined);
   const listRef = useRef<LegendListRef>(null);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 });
@@ -280,7 +294,7 @@ function ExpandedWorkGroupEntries({
         void list.scrollToOffset({ offset, animated: false });
       }
     }
-    setRestoringPosition(false);
+    setLoaded(true);
   };
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- measures the list and its content to set the height limit and scroll fades
@@ -309,8 +323,14 @@ function ExpandedWorkGroupEntries({
     return observeResize(content ? [element, content] : element, updateLayout);
   }, [updateScrollFades]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Scroll the nested LegendList when a jump arrives or the list finishes loading.
+  useEffect(() => {
+    if (!loaded || !onJumpScrolled || jumpIndex < 0 || !listRef.current) return;
+    void listRef.current.scrollToIndex({ index: jumpIndex, animated: false, viewPosition: 0.5 });
+    onJumpScrolled();
+  }, [loaded, jumpIndex, onJumpScrolled]);
   const renderEntry = ({ item }: { item: TimelineWorkEntry }) => (
-    <div className="min-h-7">
+    <div className={cn("min-h-7", item.id === jumpWorkEntryId && "rounded-md bg-primary/10")}>
       <SimpleWorkEntryRow key={item.id} workEntry={item} workspaceRoot={workspaceRoot} />
     </div>
   );
@@ -337,7 +357,7 @@ function ExpandedWorkGroupEntries({
         <LegendList
           ref={listRef}
           data={entries}
-          extraData={workspaceRoot}
+          extraData={{ workspaceRoot, jumpWorkEntryId }}
           keyExtractor={workEntryKey}
           renderItem={renderEntry}
           estimatedItemSize={groupedWorkEntryHeight}
@@ -350,7 +370,7 @@ function ExpandedWorkGroupEntries({
           maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
           // Measure the restored row even when an intra-row offset puts its
           // estimated bounds outside the list's small bootstrap render window.
-          {...(restoringPosition && initialScrollIndex
+          {...(!loaded && initialScrollIndex
             ? { alwaysRender: { indices: [initialScrollIndex.index] } }
             : {})}
           maintainVisibleContentPosition

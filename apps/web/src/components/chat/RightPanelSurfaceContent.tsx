@@ -241,7 +241,9 @@ function FilePanel(
     <>
       {deletion.dialog}
       <FilePreviewPanel
-        onShowInChat={entry ? () => props.attachments.onShowInChat(entry) : undefined}
+        onShowInChat={
+          entry && !entry.sourceDeleted ? () => props.attachments.onShowInChat(entry) : undefined
+        }
         onDelete={
           entry && canDeleteThreadAttachment(entry) && deletion.canDelete && !deletion.disabled
             ? deletion.ask

@@ -1021,7 +1021,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? jumpIndex + 1
       : jumpIndex
     : undefined;
-  const targetId = jumpTarget === undefined ? undefined : rawRows[jumpTarget]?.id;
+  const targetRow = jumpTarget === undefined ? undefined : rawRows[jumpTarget];
+  const nestedJump =
+    targetRow?.kind === "work" &&
+    targetRow.isExpandedToolGroup &&
+    jumpEntry?.kind === "work" &&
+    targetRow.groupedEntries.some((entry) => entry.itemType !== "reasoning");
+  const targetId = targetRow?.id;
   if (targetId && targetId !== jumpHighlight) setJumpHighlight(targetId);
   const requestedHistory = useRef<string | null>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Clear the temporary row highlight when its timer expires.
@@ -1063,13 +1069,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
       finishThreadMessageJump(routeThreadKey);
       return;
     }
-    if (!findListReady || !listRef.current) return;
-    if (jumpTarget !== undefined) {
-      navigateTimeline();
-      void listRef.current.scrollToIndex({ index: jumpTarget, animated: false, viewPosition: 0.5 });
-    }
-    finishThreadMessageJump(routeThreadKey);
+    if (!findListReady || !listRef.current || jumpTarget === undefined) return;
+    navigateTimeline();
+    void listRef.current.scrollToIndex({ index: jumpTarget, animated: false, viewPosition: 0.5 });
+    if (!nestedJump) finishThreadMessageJump(routeThreadKey);
   }, [
+    nestedJump,
     jumpId,
     jumpEntry,
     jumpTarget,
@@ -1925,13 +1930,31 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineRowContent
+              row={item}
+              jumpWorkEntryId={
+                jumpHighlight === item.id
+                  ? jumpEntry?.kind === "work"
+                    ? jumpEntry.entry.id
+                    : expandedJump
+                  : null
+              }
+              onJumpScrolled={
+                nestedJump && findListReady && targetId === item.id
+                  ? () => finishThreadMessageJump(routeThreadKey)
+                  : undefined
+              }
+            />
           </AudioPreviewUnmountContext>
         </div>
       </div>
     </TimelineRowCtx>
   );
   const listExtraData = {
+    jumpId,
+    nestedJump,
+    expandedJump,
+    findListReady,
     jumpHighlight,
     identity: listIdentityKey,
     rowCount: rows.length,
@@ -2244,7 +2267,15 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  jumpWorkEntryId,
+  onJumpScrolled,
+}: {
+  row: TimelineRow;
+  jumpWorkEntryId: string | null;
+  onJumpScrolled: (() => void) | undefined;
+}) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2308,6 +2339,8 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         >
           {row.kind === "work" ? (
             <WorkGroupSection
+              jumpWorkEntryId={jumpWorkEntryId}
+              onJumpScrolled={onJumpScrolled}
               anchorKey={row.id}
               groupedEntries={row.groupedEntries}
               isExpandedToolGroup={row.isExpandedToolGroup}

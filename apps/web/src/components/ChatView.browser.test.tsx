@@ -2017,36 +2017,71 @@ describe("Attachments panel", () => {
     await userEvent.click(page.getByRole("button", { name: "Download", exact: true }));
     await vi.waitFor(() => expect(names).toEqual(["notes.txt", "plan.md"]));
   });
-  it("expands a tool group to reveal an attachment made by its second command", async () => {
-    const history = threadWithHistory("attachments-tool", 1);
-    const [first, answer] = history.items;
-    if (first?.type !== "user_message" || !answer) throw new Error("Missing history");
-    const commands = ["first", "second"].map((id, index) => ({
-      ...first,
-      id: TurnItemId.make(id),
-      ordinal: index + 1,
-      type: "command_execution" as const,
-      input: `ls ${id}`,
-      output: "",
-      exitCode: 0,
-    }));
-    const thread = { ...history, items: [first, ...commands, { ...answer, ordinal: 3 }] };
-    using _server = serveAttachments(thread, [
-      screenshot("result.png", thread.id, {
-        record: { _tag: "turn-item", itemId: TurnItemId.make("second") },
-      }),
-    ]);
-    using _pictures = servePictures();
-    await using _app = await openPanel(thread);
-    await userEvent.hover(tile("result.png"));
-    await userEvent.click(tile("result.png").getByRole("button", { name: "Show in chat" }));
-    await vi.waitFor(() =>
-      expect(
-        document.querySelector('[data-attachment-jump] [data-timeline-row-kind="work"]')
-          ?.textContent,
-      ).toContain("second"),
-    );
-  });
+  it.each(["showAll", "hideAll", "hideSuccessful"] as const)(
+    "reveals a screenshot command with %s",
+    async (toolCallVisibility) => {
+      const history = threadWithHistory("attachments-tool", 1);
+      const [first, answer] = history.items;
+      if (first?.type !== "user_message" || !answer) throw new Error("Missing history");
+      const commands = Array.from({ length: 100 }, (_, index) => {
+        const id = "command-" + index;
+        return {
+          ...first,
+          id: TurnItemId.make(id),
+          ordinal: index + 1,
+          type: "command_execution" as const,
+          input: `ls ${id}`,
+          output: "",
+          exitCode: 0,
+        };
+      });
+      const thread = { ...history, items: [first, ...commands, { ...answer, ordinal: 101 }] };
+      const targets =
+        toolCallVisibility === "showAll" ? ["command-65", "command-21"] : ["command-65"];
+      using _server = serveAttachments(
+        thread,
+        targets.map((id) =>
+          screenshot(id + ".png", thread.id, {
+            record: { _tag: "turn-item", itemId: TurnItemId.make(id) },
+          }),
+        ),
+      );
+      using _pictures = servePictures();
+      await using _app = await openPanel(thread);
+      await act(() =>
+        __setClientSettingsForTests({
+          ...DEFAULT_CLIENT_SETTINGS,
+          onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+          toolCallVisibility,
+        }),
+      );
+      for (const id of targets) {
+        const source = tile(id + ".png");
+        await userEvent.hover(source);
+        await userEvent.click(source.getByRole("button", { name: "Show in chat" }));
+        await vi.waitFor(() => {
+          const row = document.querySelector(
+            '[data-attachment-jump] [data-timeline-row-kind="work"]',
+          );
+          if (toolCallVisibility !== "showAll") {
+            expect(row?.textContent).toContain(id);
+            return;
+          }
+          const list = row?.querySelector("[data-tool-group-scroll]");
+          const target = Array.from(list?.querySelectorAll("*") ?? []).find(
+            (el) => el.childElementCount === 0 && el.textContent?.includes(id),
+          );
+          expect(target).toBeTruthy();
+          expect(target!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+            list!.getBoundingClientRect().top,
+          );
+          expect(target!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+            list!.getBoundingClientRect().bottom,
+          );
+        });
+      }
+    },
+  );
   it("reveals the source message from an attachment quick action", async () => {
     const thread = threadWithHistory("attachments-jump", 1);
     const messageId = MessageId.make(`${thread.id}-assistant-0`);
@@ -2366,6 +2401,24 @@ describe("Attachments panel", () => {
     expect(viewer.getByRole("button", { name: "Open thread" }).elements()).toHaveLength(opens);
   });
 
+  it.each([true, false])(
+    "checks the document source before offering Show in chat (deleted %s)",
+    async (deleted) => {
+      const thread = threadWithHistory("attachments-document", 1);
+      using server = serveAttachments(thread, [attachment("notes.txt", AGENT)]);
+      server.deletedThreads = new Set(deleted ? [AGENT] : []);
+      using _pictures = servePictures();
+      await using _app = await openPanel(thread);
+      await userEvent.click(tile("notes.txt"));
+      await vi.waitFor(() => expect(panelOf(thread).activeSurfaceId).toBe("attachment:notes.txt"));
+      await expect
+        .element(page.getByRole("button", { name: "Save file", exact: true }))
+        .toBeVisible();
+      expect(page.getByRole("button", { name: "Show in chat" }).elements()).toHaveLength(
+        deleted ? 0 : 1,
+      );
+    },
+  );
   it("shows a deleted file in no other filter, also before the next answer", async () => {
     const thread = threadWithHistory("attachments-cached", 1);
     using server = serveAttachments(thread, [
@@ -2606,14 +2659,29 @@ describe("Attachments panel", () => {
 
   it("says what a session cannot do, and hides the actions that it has no permission for", async () => {
     const thread = threadWithHistory("attachments-read-only", 1);
-    using _server = serveAttachments(thread, [attachment("notes.txt", thread.id)]);
+    using _server = serveAttachments(thread, [
+      attachment("notes.txt", thread.id),
+      attachment("plan.md", thread.id),
+    ]);
+    using _pictures = servePictures();
     await using _app = await openPanel(thread, {
       scopes: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
     });
     await expect.element(tile("notes.txt")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Select", exact: true }))
-      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Select", exact: true }));
+    await userEvent.click(tile("notes.txt"));
+    await userEvent.click(tile("plan.md"));
+    for (const name of ["Delete", "Add to chat"])
+      await expect.element(page.getByRole("button", { name, exact: true })).not.toBeInTheDocument();
+    const names: string[] = [];
+    using _save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    await userEvent.click(page.getByRole("button", { name: "Download", exact: true }));
+    await vi.waitFor(() => expect(names).toEqual(["notes.txt", "plan.md"]));
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
     await userEvent.click(tile("notes.txt"));
     await vi.waitFor(() => expect(panelOf(thread).activeSurfaceId).toBe("attachment:notes.txt"));
   });

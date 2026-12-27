@@ -374,6 +374,7 @@ function AttachmentList(props: ThreadAttachmentsPanelProps) {
   const selecting = selectedKeys !== null;
   const selected = entries.filter((entry) => selectedKeys?.has(entry.key));
   const canDelete = connected && canOperate;
+  const canSelect = connected;
   const canAdd = connected && onAddToChat !== undefined;
   const isReady = isCurrent && pending === null;
   const isFiltered =
@@ -431,7 +432,7 @@ function AttachmentList(props: ThreadAttachmentsPanelProps) {
         sizeBytes: entry.sizeBytes ?? 0,
         ...(entry.kind === "page" ? { htmlRender: true } : {}),
       },
-      entry,
+      { ...entry, sourceDeleted: deletedThreads.has(entry.threadId) },
     );
     requestWorkspaceFocus({ area: "panel" });
   };
@@ -488,7 +489,7 @@ function AttachmentList(props: ThreadAttachmentsPanelProps) {
       const index = attachmentGridRowIndex(rows, next);
       void listRef.current?.scrollIndexIntoView({ index, animated: false });
     } else if (event.key === " ") {
-      if (!canDelete && !canAdd) return;
+      if (!canSelect) return;
       activate(activeIndex);
       toggle(activeEntry);
     } else if (event.key === "Enter") {
@@ -531,7 +532,7 @@ function AttachmentList(props: ThreadAttachmentsPanelProps) {
             ? () => askToDelete([entry])
             : undefined
         }
-        onSelect={canDelete || canAdd ? () => toggle(entry) : undefined}
+        onSelect={canSelect ? () => toggle(entry) : undefined}
         position={index + 1}
         total={list?.total ?? entries.length}
         active={index === activeIndex}
@@ -759,7 +760,7 @@ function AttachmentList(props: ThreadAttachmentsPanelProps) {
                 </SelectPopup>
               </Select>
             ) : null}
-            {canDelete || canAdd ? (
+            {canSelect ? (
               <Button
                 size="xs"
                 variant="outline"
