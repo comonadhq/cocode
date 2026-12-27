@@ -219,9 +219,18 @@ it("[control:attachments-published-count-law] preserves whole publications acros
   const one = omitToolOutputFile(output, "a");
   expect(one).toEqual({ ...payload, publishedAttachments: pair.slice(1) });
   const deleted = omitToolOutputFile(one, "b");
-  expect(deleted).toEqual({ caption: "Notes" });
+  expect(deleted).toEqual({ publishedAttachments: [], caption: "Notes" });
+  expect(compactDynamicToolOutput(deleted)).toEqual(deleted);
   const removedAttachments = [{ key: "attachment:b", kind: "file" }];
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName,
+      output: { caption: "Notes" },
+      removedAttachments,
+    }),
+  ).toEqual({ attachments: [], caption: "Notes", removedAttachments });
   for (const name of [toolName, "execute"]) {
+    expect(compactCoCodeMcpToolOutput(name, deleted)).toEqual(deleted);
     const item = { toolName: name, output: deleted, removedAttachments };
     expect(publishedAttachmentsFromToolItem(item)).toBeUndefined();
     expect(publishedAttachmentsTimelineFromToolItem(item)).toEqual({
@@ -255,4 +264,14 @@ it("[control:attachments-published-count-law] preserves whole publications acros
   expect(compactDynamicToolOutput({ ...payload, caption: "a".repeat(501) })).toEqual({
     publishedAttachments: pair,
   });
+});
+
+it("does not treat a deleted execute page as a publication", () => {
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName: "execute",
+      output: {},
+      removedAttachments: [{ key: "attachment:page-1", kind: "page" }],
+    }),
+  ).toBeUndefined();
 });

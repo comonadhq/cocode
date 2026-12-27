@@ -65,7 +65,7 @@ export interface PublishedAttachmentsPayload {
   readonly caption?: string;
 }
 const readPublished = Schema.decodeUnknownOption(
-  Schema.Array(PublishedThreadAttachment).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  Schema.Array(PublishedThreadAttachment).check(Schema.isMaxLength(8)),
 );
 
 interface CompactToolOutput {
@@ -215,7 +215,7 @@ function compactOutput(
       }
     }
     if (
-      (output.publishedAttachments || deletedPublication) &&
+      (output.publishedAttachments !== undefined || deletedPublication) &&
       typeof data.caption === "string" &&
       data.caption.length <= 500
     )
@@ -410,17 +410,24 @@ function publicationPayload(
   item: PublicationItem,
   removed?: ReadonlyArray<RemovedThreadAttachment>,
 ) {
+  const isDirectAttach = resolveCoCodeMcpToolId(item.toolName) === THREAD_ATTACH_TOOL_NAME;
+  const isCodeMode = item.toolName === OPENCODE_CODE_MODE_TOOL_NAME;
+  if (!isDirectAttach && !isCodeMode) return undefined;
+  const removedAttachments = removed?.filter(({ key }) => key.startsWith("attachment:"));
+  const output = compactOutput(
+    item.output,
+    item.toolName,
+    isDirectAttach && !!removedAttachments?.length,
+  );
+  if (output?.isError) return undefined;
+  const attachments = output?.publishedAttachments;
   if (
-    item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
-    resolveCoCodeMcpToolId(item.toolName) !== THREAD_ATTACH_TOOL_NAME
+    !attachments?.length &&
+    !(removedAttachments?.length && (isDirectAttach || attachments !== undefined))
   )
     return undefined;
-  const removedAttachments = removed?.filter(({ key }) => key.startsWith("attachment:"));
-  const output = compactOutput(item.output, item.toolName, !!removedAttachments?.length);
-  if (output?.isError || (!output?.publishedAttachments && !removedAttachments?.length))
-    return undefined;
   return {
-    attachments: output?.publishedAttachments ?? [],
+    attachments: attachments ?? [],
     ...(removedAttachments?.length ? { removedAttachments } : {}),
     ...(output?.caption === undefined ? {} : { caption: output.caption }),
   };
@@ -621,7 +628,7 @@ export function omitToolOutputFile(value: unknown, attachmentId: string, depth =
     Object.entries(value).flatMap(([key, entry]) => {
       if (key === "publishedAttachments" && Array.isArray(entry)) {
         const kept = entry.filter((file) => !Predicate.isObject(file) || file.id !== attachmentId);
-        return kept.length ? [[key, kept]] : [];
+        return [[key, kept]];
       }
       return key === "htmlRender" &&
         Predicate.isObject(entry) &&

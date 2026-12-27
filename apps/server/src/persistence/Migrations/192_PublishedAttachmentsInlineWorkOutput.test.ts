@@ -1,3 +1,4 @@
+import { omitToolOutputFile } from "@cocode/shared/toolOutput";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -62,6 +63,15 @@ it.effect(
         fresh: 1,
       };
       assert.deepEqual(yield* flags, expected);
+      const publication = {
+        publishedAttachments: [
+          { id: "a", type: "file", name: "a.txt", mimeType: "text/plain", sizeBytes: 1 },
+        ],
+      };
+      for (const output of [publication, omitToolOutputFile(publication, "a")]) {
+        yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = ${JSON.stringify({ toolName: "execute", output })} WHERE turn_item_id = 'attach-execute'`;
+        assert.deepEqual(yield* flags, expected);
+      }
       for (const marker of [{ publishedAttachments: [] }, { homeWidgetId: "w1" }]) {
         yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = ${JSON.stringify({ toolName: "execute", output: marker })} WHERE turn_item_id = 'ordinary'`;
         assert.deepEqual(yield* flags, { ...expected, ordinary: 1 });

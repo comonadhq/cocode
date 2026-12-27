@@ -4252,3 +4252,17 @@ it.each(["mcp__cocode__cocode_thread_attach", "execute"])(
     ]);
   },
 );
+
+it("does not show a published files card for a deleted execute page", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("page", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "execute",
+    input: {},
+    output: {},
+    removedAttachments: [{ key: "attachment:page-1", kind: "page" }],
+  };
+  expect(
+    buildThreadFeed([projected(item, 0)]).some((row) => row.type === "published-attachments"),
+  ).toBe(false);
+});
