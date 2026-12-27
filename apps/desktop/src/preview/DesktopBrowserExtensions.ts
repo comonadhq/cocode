@@ -216,6 +216,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
     environmentId: string,
     profileId: string | undefined,
     session: Session,
+    reconcileOptions?: { readonly reloadOnLoad?: boolean },
   ) {
     const resolvedProfileId = profileId ?? DEFAULT_BROWSER_PROFILE_ID;
     if (resolvedProfileId === INCOGNITO_BROWSER_PROFILE_ID) return;
@@ -240,6 +241,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
         }
         const errors = new Map<string, string>();
         let unloadedOrReplaced = false;
+        let loadedAny = false;
 
         for (const [extensionId, current] of loaded.entries()) {
           const next = desiredById.get(extensionId);
@@ -283,6 +285,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
               electronId: loadedResult.success.id,
               directory: item.directory,
             });
+            loadedAny = true;
           } else {
             errors.set(item.extensionId, loadedResult.failure.detail);
             yield* Effect.logWarning("Failed to load desktop browser extension.", {
@@ -323,7 +326,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
           }
         }
 
-        if (unloadedOrReplaced) {
+        if (unloadedOrReplaced || (reconcileOptions?.reloadOnLoad === true && loadedAny)) {
           yield* previewManager.reloadSessionGuests(session);
         }
       }),
@@ -332,7 +335,11 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
 
   const reconcileOpenSessionIfPresent = Effect.fn(
     "DesktopBrowserExtensions.reconcileOpenSessionIfPresent",
-  )(function* (environmentId: string, profileId: string) {
+  )(function* (
+    environmentId: string,
+    profileId: string,
+    reconcileOptions?: { readonly reloadOnLoad?: boolean },
+  ) {
     const { scope, persistent, namespace } = BrowserSession.resolvePreviewPartitionScope(
       environmentId,
       profileId,
@@ -342,7 +349,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       .getExistingSession(scope, persistent, namespace)
       .pipe(Effect.orElseSucceed(() => undefined));
     if (existing !== undefined) {
-      yield* reconcileSession(environmentId, profileId, existing);
+      yield* reconcileSession(environmentId, profileId, existing, reconcileOptions);
     }
   });
 
@@ -399,7 +406,9 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
         if (suspended) {
           loadErrorsByBinding.delete(bindingKey);
         }
-        yield* reconcileOpenSessionIfPresent(environmentId, profileId);
+        yield* reconcileOpenSessionIfPresent(environmentId, profileId, {
+          reloadOnLoad: !suspended,
+        });
         return yield* store.getProfileState(
           bindingKey,
           profileId,

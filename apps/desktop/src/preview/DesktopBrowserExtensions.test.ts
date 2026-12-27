@@ -169,6 +169,7 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
         });
         expect(resumed.suspended).toBe(false);
         expect(loadExtension).toHaveBeenCalledTimes(4);
+        expect(reloadSessionGuests).toHaveBeenCalledTimes(3);
 
         const missingArchive = yield* service
           .readPickedArchiveFile(path.join(tempDir, "missing.zip"))
@@ -187,7 +188,7 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
 
         yield* service.reconcileSession("env-1", "work", fakeSession);
         expect(removeExtension).toHaveBeenCalledWith("electron-id-3");
-        expect(reloadSessionGuests).toHaveBeenCalledTimes(3);
+        expect(reloadSessionGuests).toHaveBeenCalledTimes(4);
 
         policyMode = "corrupt";
         const corruptErr = yield* service
