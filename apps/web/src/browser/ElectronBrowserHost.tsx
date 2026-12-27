@@ -238,6 +238,7 @@ async function closeTabInPreview({
   }
   const result = await closePreviewSession({
     closePreview: (input) => runAtomCommand(appAtomRegistry, previewEnvironment.close, input),
+    keepMounted: true,
     snapshot: source.snapshot,
     tabId: source.snapshot.tabId,
     threadRef: source.threadRef,

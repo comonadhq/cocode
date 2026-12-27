@@ -338,17 +338,26 @@ describe("ElectronBrowserHost", () => {
       ]);
 
       const extRuntimeId = previewRuntimeTabId(threadRef, "server-close", "tab_ext");
+      const originalExtWebview = host.querySelector('[data-preview-server-tab="tab_ext"]')!;
 
-      // Failed close RPC restores the session and acknowledges closed: false.
-      mocks.runAtomCommand.mockResolvedValueOnce({ _tag: "Failure", cause: new Error("denied") });
+      // Delayed failed close RPC keeps the original webview mounted until acknowledgement,
+      // then restores the session without remounting and acknowledges closed: false.
+      const delayedFail = Promise.withResolvers<{ _tag: "Failure"; cause: Error }>();
+      mocks.runAtomCommand.mockReturnValueOnce(delayedFail.promise);
       await act(async () => {
         for (const listener of closeListeners) {
           listener({ requestId: "req-fail", tabId: extRuntimeId });
         }
       });
+      expect(host.querySelectorAll("webview")).toHaveLength(2);
+      expect(host.querySelector('[data-preview-server-tab="tab_ext"]')).toBe(originalExtWebview);
+      await act(async () => {
+        delayedFail.resolve({ _tag: "Failure", cause: new Error("denied") });
+      });
       await vi.waitFor(() => {
         expect(resolveCloseTab).toHaveBeenCalledWith("req-fail", false);
       });
+      expect(host.querySelector('[data-preview-server-tab="tab_ext"]')).toBe(originalExtWebview);
       expect(Object.keys(readThreadPreviewState(threadRef).sessions).toSorted()).toEqual([
         "tab_ext",
         "tab_keep",

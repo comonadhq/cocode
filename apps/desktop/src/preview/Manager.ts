@@ -675,6 +675,26 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     string,
     { readonly session: Session; readonly webContentsId: number; url: string }
   >();
+  const resolveActiveSessionTabId = (
+    targetSession: Session,
+    tabs: ReadonlyMap<string, PreviewTabState>,
+  ): string | undefined => {
+    const preferredShownId = shownTabBySession.get(targetSession);
+    let fallbackTabId: string | undefined;
+    for (const tab of tabs.values()) {
+      if (tab.webContentsId == null) continue;
+      const wc = webContents.fromId(tab.webContentsId);
+      if (!wc || wc.isDestroyed() || wc.session !== targetSession) continue;
+      if (preferredShownId !== undefined && tab.tabId === preferredShownId) return tab.tabId;
+      fallbackTabId = tab.tabId;
+    }
+    return fallbackTabId;
+  };
+  const isActiveSessionTab = (targetSession: Session, targetTabId: string): boolean =>
+    resolveActiveSessionTabId(
+      targetSession,
+      Effect.runSyncWith(context)(SynchronizedRef.get(tabsRef)),
+    ) === targetTabId;
   const allowedExtensionUrls = new Map<string, number>();
   const pendingExtensionTabWaiters = new Set<{
     readonly session: Session;
@@ -1426,7 +1446,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           webContentsId: wc.id,
           url,
           title: wc.getTitle(),
-          active: shownTabBySession.get(wc.session) === tabId,
+          active: isActiveSessionTab(wc.session, tabId),
           isMainFrame: true,
         });
       }
@@ -1452,7 +1472,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           webContentsId: wc.id,
           url,
           title: wc.getTitle(),
-          active: shownTabBySession.get(wc.session) === tabId,
+          active: isActiveSessionTab(wc.session, tabId),
           isMainFrame: true,
         });
       }
@@ -1478,7 +1498,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           webContentsId: wc.id,
           url,
           title: wc.getTitle(),
-          active: shownTabBySession.get(wc.session) === tabId,
+          active: isActiveSessionTab(wc.session, tabId),
           isMainFrame: true,
         });
       }
@@ -2133,18 +2153,23 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         discard: true,
       },
     );
-    const tab = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
+    const removal = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
       const current = tabs.get(tabId);
-      if (!current) return [Option.none<PreviewTabState>(), tabs] as const;
-      return [
-        Option.some(current),
-        replaceMap(tabs, (copy) => {
-          copy.delete(tabId);
-        }),
-      ] as const;
+      if (!current)
+        return [
+          Option.none<{
+            readonly tab: PreviewTabState;
+            readonly remaining: ReadonlyMap<string, PreviewTabState>;
+          }>(),
+          tabs,
+        ] as const;
+      const remaining = replaceMap(tabs, (copy) => {
+        copy.delete(tabId);
+      });
+      return [Option.some({ tab: current, remaining }), remaining] as const;
     });
-    if (Option.isNone(tab)) return;
-    const closedTab = tab.value;
+    if (Option.isNone(removal)) return;
+    const { tab: closedTab, remaining: remainingTabs } = removal.value;
     shownTabs.delete(tabId);
     const knownMeta = tabLastKnownMeta.get(tabId);
     tabLastKnownMeta.delete(tabId);
@@ -2163,6 +2188,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (removedSession != null && removedWebContentsId != null) {
       if (shownTabBySession.get(removedSession) === tabId) {
         shownTabBySession.delete(removedSession);
+        const fallbackActive = resolveActiveSessionTabId(removedSession, remainingTabs);
+        if (fallbackActive !== undefined) {
+          shownTabBySession.set(removedSession, fallbackActive);
+        }
       }
       emitNavigationEvent({
         kind: "tab-removed",
@@ -2374,7 +2403,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         webContentsId,
         url: createdUrl,
         title: wc.getTitle(),
-        active: shownTabBySession.get(wc.session) === tabId,
+        active: resolveActiveSessionTabId(wc.session, currentTabs) === tabId,
         isMainFrame: true,
       });
       for (const waiter of pendingExtensionTabWaiters) {
@@ -4245,7 +4274,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     targetSession: Session,
   ) {
     const tabs = yield* SynchronizedRef.get(tabsRef);
-    const preferredShownId = shownTabBySession.get(targetSession);
+    const activeTabId = resolveActiveSessionTabId(targetSession, tabs);
     const entries: Array<PreviewSessionTabSnapshot> = [];
     for (const tab of tabs.values()) {
       if (tab.webContentsId == null) continue;
@@ -4259,7 +4288,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         webContentsId: wc.id,
         webContents: wc,
         session: targetSession,
-        active: false,
+        active: tab.tabId === activeTabId,
         index: entries.length,
         url,
         title,
@@ -4271,15 +4300,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         zoomFactor: tab.zoomFactor,
       });
     }
-    if (entries.length === 0) return entries;
-    const activeIndex =
-      preferredShownId !== undefined
-        ? entries.findIndex((entry) => entry.tabId === preferredShownId)
-        : -1;
-    const resolvedActiveIndex = activeIndex >= 0 ? activeIndex : entries.length - 1;
-    return entries.map((entry, idx) =>
-      idx === resolvedActiveIndex ? { ...entry, active: true } : entry,
-    );
+    return entries;
   });
 
   const getTabSnapshot = Effect.fn("PreviewManager.getTabSnapshot")(function* (tabId: string) {

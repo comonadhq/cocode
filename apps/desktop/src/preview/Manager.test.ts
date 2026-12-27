@@ -4271,8 +4271,11 @@ describe("PreviewManager", () => {
         Effect.gen(function* () {
           const fakeSession = {} as Electron.Session;
           const destroyedIds = new Set<number>();
-          const makeWc = (id: number, url: string) =>
-            ({
+          const wcEventsById = new Map<number, Map<string, (...args: unknown[]) => void>>();
+          const makeWc = (id: number, url: string) => {
+            const listeners = new Map<string, (...args: unknown[]) => void>();
+            wcEventsById.set(id, listeners);
+            return {
               id,
               session: fakeSession,
               getType: () => "webview",
@@ -4286,7 +4289,9 @@ describe("PreviewManager", () => {
               isAudioMuted: () => false,
               setBackgroundThrottling: vi.fn(),
               isCurrentlyAudible: () => false,
-              on: vi.fn(),
+              on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+                listeners.set(event, listener);
+              }),
               off: vi.fn(),
               ipc: { on: vi.fn(), off: vi.fn() },
               send: vi.fn(),
@@ -4300,7 +4305,8 @@ describe("PreviewManager", () => {
                 on: vi.fn(),
                 off: vi.fn(),
               },
-            }) as never;
+            } as never;
+          };
 
           const byId = new Map([
             [71, makeWc(71, "https://app.example/one")],
@@ -4381,6 +4387,19 @@ describe("PreviewManager", () => {
               webContentsId: 73,
               session: fakeSession,
             }),
+          ]);
+
+          // S2: After closing the active tab without another setShown call, navigation events on
+          // remaining tabs use the exact same fallback selection as listSessionTabs (last tab).
+          navEvents.length = 0;
+          wcEventsById.get(71)?.get("did-navigate")?.();
+          wcEventsById.get(72)?.get("did-navigate")?.();
+          const updatedEvents = navEvents.filter((event) => event.kind === "tab-updated");
+          expect(
+            updatedEvents.map((event) => ({ tabId: event.tabId, active: event.active })),
+          ).toEqual([
+            { tabId: "tab_one", active: false },
+            { tabId: "tab_two", active: true },
           ]);
         }),
       ),
