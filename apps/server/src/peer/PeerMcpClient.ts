@@ -57,7 +57,12 @@ const ToolCallResponse = Schema.Struct({
   result: Schema.optional(
     Schema.Struct({
       content: Schema.Array(
-        Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optional(Schema.String),
+          data: Schema.optional(Schema.String),
+          mimeType: Schema.optional(Schema.String),
+        }),
       ),
       structuredContent: Schema.optional(Schema.Unknown),
       isError: Schema.optional(Schema.Boolean),
@@ -65,6 +70,7 @@ const ToolCallResponse = Schema.Struct({
   ),
   error: Schema.optional(Schema.Struct({ code: Schema.Number, message: Schema.String })),
 });
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeToolCallResponse = Schema.decodeUnknownEffect(Schema.fromJsonString(ToolCallResponse));
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -363,8 +369,30 @@ const make = Effect.gen(function* () {
               }),
         );
       }
-      const success = Schema.fromJsonString(input.success);
-      return yield* Schema.decodeEffect(success)(text).pipe(
+      const image = body.result.content.find(
+        (part) =>
+          part.type === "image" &&
+          typeof part.data === "string" &&
+          typeof part.mimeType === "string",
+      );
+      const success = input.success;
+      const jsonSuccess = Schema.fromJsonString(success);
+      const decoded =
+        image === undefined
+          ? Schema.decodeEffect(jsonSuccess)(text)
+          : decodeJson(text).pipe(
+              Effect.flatMap((parsed) =>
+                Schema.decodeUnknownEffect(success)(
+                  typeof parsed === "object" &&
+                    parsed !== null &&
+                    !Array.isArray(parsed) &&
+                    !("image" in parsed)
+                    ? { ...parsed, image: { mimeType: image.mimeType, data: image.data } }
+                    : parsed,
+                ),
+              ),
+            );
+      return yield* decoded.pipe(
         Effect.map(Result.succeed),
         Effect.mapError(
           () =>

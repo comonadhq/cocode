@@ -669,6 +669,30 @@ it.effect("a filter keeps the entries of one kind or one maker", () =>
       );
       assert.equal(pages[0]?.total, expected[kind].length);
     }
+    for (const [filter, keys] of [
+      [{ maker: "user" }, ["attachment:clip", ...expected.file]],
+      [
+        { maker: "agent" },
+        [
+          "tool-image:0:deep",
+          "attachment:scripted",
+          ...oneOfEachKeys.filter((key) => !expected.file.includes(key)),
+        ],
+      ],
+      [{ query: "mAg" }, images],
+      [{ query: "cRiP" }, ["attachment:scripted"]],
+    ] as const) {
+      const pages = yield* listPages({ ...filter, limit: 2 });
+      assert.deepEqual(
+        pages.flatMap(({ entries }) => keysOf(entries)),
+        [...keys],
+      );
+      assert.lengthOf(pages, Math.ceil(keys.length / 2));
+      for (const [index, page] of pages.entries()) {
+        assert.equal(page.total, keys.length);
+        assert.equal(page.nextCursor === null, index === pages.length - 1);
+      }
+    }
     const ofAgent = yield* list({ scope: "tree", makerThreadId: agent });
     assert.deepEqual(keysOf(ofAgent.entries), ["tool-image:0:agent-shot"]);
     assert.equal(ofAgent.total, 1);
@@ -745,6 +769,7 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
     const shot = (owner: ThreadId, name: string, minute: number) =>
       tool(owner, name, minute, {
         toolName: "mcp__cocode__preview_snapshot",
+        title: "Order summary",
         output: { screenshotPath: pathOf(name) },
       });
     const reply = (owner: ThreadId, name: string, minute: number, runId?: RunId) =>
@@ -790,6 +815,27 @@ it.effect("a reply that shows a screenshot of another thread lists the row that 
     const fileOf = (name: string) => rowOf(`browser-screenshot-${name}.png`, threadId);
 
     const own = yield* list();
+    const results = yield* listPages({ scope: "tree", query: "DER suM", limit: 1 });
+    assert.deepEqual(
+      results.flatMap(({ entries }) => keysOf(entries)),
+      [
+        "saved-screenshot:elsewhere",
+        "saved-screenshot:above",
+        "saved-screenshot:below",
+        "saved-screenshot:fork-shows",
+      ],
+    );
+    assert.deepEqual(
+      results.map(({ total }) => total),
+      [4, 4, 4, 4],
+    );
+    const { findThreadAttachment } = yield* ThreadAttachments.ThreadAttachments;
+    for (const entry of own.entries) {
+      assert.deepEqual(
+        (yield* findThreadAttachment({ threadId, scope: "thread", key: entry.key }))?.entry,
+        entry,
+      );
+    }
     assert.deepEqual(yield* screenshotsOf({}), [
       ["saved-screenshot:browser-screenshot-other-home.png", threadId, pathOf("other-home")],
       fileOf("only-opened"),
@@ -854,4 +900,37 @@ it.effect("only the rows of the asked page are read beside the attachment index"
       [],
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "lookup follows list visibility beyond the first page and returns the owner's workspace",
+  () =>
+    Effect.gen(function* () {
+      const child = ThreadId.make("child");
+      const deleted = ThreadId.make("deleted");
+      yield* apply([
+        ...oneOfEach,
+        ...Array.from({ length: 61 }, (_, i) => tool(threadId, `new-${i}`, i + 20)),
+        thread(child, { ...under(threadId, threadId), worktreePath: "/child" }),
+        tool(child, "child-shot", 12),
+        thread(deleted, { deletedAt: at(9) }),
+      ]);
+      const { findThreadAttachment: find } = yield* ThreadAttachments.ThreadAttachments;
+      const input = { threadId, scope: "thread" } as const;
+      const first = yield* list();
+      const second = yield* list(cursorOf(first));
+      for (const key of ["attachment:a", "tool-image:2:three"] as const) {
+        const entry = second.entries.find((row) => row.key === key);
+        assert.isDefined(entry);
+        assert.deepEqual((yield* find({ ...input, key }))?.entry, entry);
+      }
+      const key = "tool-image:0:child-shot";
+      assert.isNull(yield* find({ ...input, key }));
+      assert.isNull(yield* find({ ...input, key: "attachment:missing" }));
+      const result = yield* find({ threadId, scope: "tree", key });
+      assert.equal(result?.entry.threadId, child);
+      assert.equal(result?.workspaceRoot, "/child");
+      const error = yield* Effect.flip(find({ ...input, threadId: deleted, key }));
+      assert.equal(error._tag, "ThreadAttachmentsReadError");
+    }).pipe(Effect.provide(layerTest)),
 );

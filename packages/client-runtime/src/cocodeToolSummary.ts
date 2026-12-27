@@ -2095,6 +2095,29 @@ export function summarizeCoCodeToolCalls(
       }
       break;
     }
+    case "attachment-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read attachments ${{ count }} time`,
+                other: part`Read attachments ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read attachments ${{ count }} time`,
+                other: part`Tried to read attachments ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "attachment-list": {
       const count = selected.length;
       label = done

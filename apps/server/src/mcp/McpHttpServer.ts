@@ -96,7 +96,12 @@ import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
-import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
+import * as AttachmentPreview from "../assets/AttachmentPreview.ts";
+import {
+  AttachmentReadTool,
+  AttachmentReadToolkit,
+  AttachmentToolkit,
+} from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
@@ -1109,6 +1114,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
   >,
   operation: string,
   failureText: string | ((error: E) => string),
+  formatResult?: (result: unknown) => McpSchema.CallToolResult,
 ) {
   const server = yield* McpServer.McpServer;
   yield* server.addTool({
@@ -1139,6 +1145,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
           Effect.matchCauseEffect({
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
+              if (formatResult) return Effect.succeed(formatResult(encodedResult));
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
               const metadata = {
                 ...rest,
@@ -1167,6 +1174,59 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
         );
       }),
   });
+});
+
+const registerAttachmentRead = Effect.fn("McpHttpServer.registerAttachmentRead")(function* () {
+  const built = yield* decodeAsAdvertised(AttachmentReadToolkit);
+  const services =
+    yield* Effect.context<
+      Exclude<
+        Tool.Requirements<typeof AttachmentReadTool>,
+        McpInvocationContext.McpInvocationContext
+      >
+    >();
+  const previews = yield* Effect.serviceOption(AttachmentPreview.AttachmentPreview);
+  yield* registerImageTool(
+    AttachmentReadTool,
+    (payload) =>
+      built
+        .handle(AttachmentReadTool.name, payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      Effect.updateContext(
+        effect,
+        (request: Context.Context<McpInvocationContext.McpInvocationContext>) => {
+          const context = Context.merge(services, request);
+          return Option.isSome(previews)
+            ? Context.add(context, AttachmentPreview.AttachmentPreview, previews.value)
+            : context;
+        },
+      ),
+    "attachment-read",
+    (error) =>
+      isOrchestratorMcpFailure(error)
+        ? JSON.stringify({ code: error.code, message: error.message })
+        : (parameterValidationMessage(error) ?? "Attachment read failed."),
+    (result) => {
+      const { image, ...metadata } = result as typeof AttachmentReadTool.successSchema.Encoded;
+      return new McpSchema.CallToolResult({
+        isError: false,
+        structuredContent: metadata,
+        content: [
+          { type: "text", text: JSON.stringify(metadata) },
+          ...(image
+            ? [
+                {
+                  type: "image" as const,
+                  data: new Uint8Array(Buffer.from(image.data, "base64")),
+                  mimeType: image.mimeType,
+                },
+              ]
+            : []),
+        ],
+      });
+    },
+  );
 });
 
 const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreenshot")(function* () {
@@ -1560,10 +1620,12 @@ export const layerProjectRegistration = servedToolkitRegistration(
   ProjectHandlers.layer,
 ).pipe(Layer.provide(CoCodeProjectFileLoader.layer));
 
-export const layerAttachmentToolkit = servedToolkitRegistration(
-  AttachmentToolkit,
-  AttachmentHandlers.layer,
-).pipe(Layer.provide(PendingUploadOwners.layer));
+export const layerAttachmentToolkit = Layer.merge(
+  imageToolRegistration(registerAttachmentRead(), AttachmentHandlers.layerRead),
+  servedToolkitRegistration(AttachmentToolkit, AttachmentHandlers.layer).pipe(
+    Layer.provide(PendingUploadOwners.layer),
+  ),
+);
 
 export const layerPullRequestsToolkit = servedToolkitRegistration(
   PullRequestsToolkit,

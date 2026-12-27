@@ -73,6 +73,7 @@ export type CoCodeMcpToolSummaryAction =
   | "attachment-prepare"
   | "attachment-discard"
   | "attachment-send"
+  | "attachment-read"
   | "attachment-list"
   | "link-pr"
   | "unlink-pr"
@@ -525,6 +526,10 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
   cocode_thread_send_attachments: tool(
     ["Send", "Sending", "Sent", "attachments"],
     "attachment-send",
+  ),
+  cocode_thread_attachment_read: tool(
+    ["Read", "Reading", "Read", "a thread attachment"],
+    "attachment-read",
   ),
   cocode_thread_attachments: tool(
     ["List", "Listing", "Listed", "thread attachments"],

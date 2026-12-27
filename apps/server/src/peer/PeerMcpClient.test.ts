@@ -26,7 +26,10 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const Result = Schema.Struct({ modes: Schema.String });
+const Result = Schema.Struct({
+  modes: Schema.String,
+  image: Schema.optionalKey(Schema.Struct({ mimeType: Schema.String, data: Schema.String })),
+});
 const toolkit = Toolkit.make(
   Tool.make("probe", {
     description: "Returns this request's mode limits.",
@@ -109,6 +112,32 @@ const probeThrough = Effect.fn(function* (
     success: Result,
   });
 });
+
+it.effect("restores image blocks alongside peer attachment metadata", () =>
+  Effect.gen(function* () {
+    const image = { mimeType: "image/png", data: "iVBORw0KGgo=" };
+    const http = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            JSON.stringify({
+              result: {
+                content: [
+                  { type: "text", text: JSON.stringify({ modes: "read" }) },
+                  { type: "image", ...image },
+                ],
+              },
+            }),
+            { headers: { "mcp-session-id": "image" } },
+          ),
+        ),
+      ),
+    );
+    const probe = yield* probeThrough(http);
+    expect(yield* probe).toEqual({ modes: "read", image });
+  }),
+);
 
 const probeResult = JSON.stringify({
   result: { content: [{ type: "text", text: '{"modes":"approval-required/plan"}' }] },

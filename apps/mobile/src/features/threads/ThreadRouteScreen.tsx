@@ -1020,15 +1020,14 @@ function ThreadRouteContent(
   const handleOpenAttachments = () => {
     if (selectedThread === null) return;
     Keyboard.dismiss();
-    if (layout.usesSplitView) return openInspectorPane("attachments");
+    if (layout.usesSplitView && !props.inspectorPresentation)
+      return openInspectorPane("attachments");
     navigation.navigate("ThreadAttachments", {
       environmentId: selectedThread.environmentId,
       threadId: selectedThread.id,
     });
   };
-  const attachmentAccess = useThreadAttachmentAccess(
-    props.inspectorPresentation ? null : selectedThreadDetailRef,
-  );
+  const attachmentAccess = useThreadAttachmentAccess(selectedThreadDetailRef);
   useHardwareKeyboardCommand(
     props.inspectorPresentation ? EMPTY_THREAD_KEYBOARD_COMMANDS : PANE_THREAD_KEYBOARD_COMMANDS,
     (command) => {
@@ -1632,6 +1631,14 @@ function ThreadRouteContent(
       onPress: handleOpenAgentsInspector,
     });
   }
+  if (attachmentAccess.isSupported) {
+    activityItems.push({
+      id: "thread-attachments",
+      title: gt`Attachments`,
+      icon: "paperclip",
+      onPress: handleOpenAttachments,
+    });
+  }
   if (canShowSideChats) {
     activityItems.push({
       id: "thread-side-chats",
@@ -1712,7 +1719,6 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
-              onOpenAttachments={attachmentAccess.isSupported ? handleOpenAttachments : undefined}
               onReturnToThread={props.onReturnToThread}
             />
           )

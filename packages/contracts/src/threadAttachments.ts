@@ -20,10 +20,13 @@ export const THREAD_ATTACHMENTS_REMOVE_MAX_KEYS = 100;
 export const ThreadAttachmentKind = Schema.Literals(["image", "file", "page", "video"]);
 export type ThreadAttachmentKind = typeof ThreadAttachmentKind.Type;
 
+export const ThreadAttachmentMaker = Schema.Literals(["user", "agent"]);
+export type ThreadAttachmentMaker = typeof ThreadAttachmentMaker.Type;
+
 export const ThreadAttachment = Schema.Struct({
   key: ThreadAttachmentKey,
   kind: ThreadAttachmentKind,
-  maker: Schema.Literals(["user", "agent"]),
+  maker: ThreadAttachmentMaker,
   name: TrimmedNonEmptyString,
   mimeType: Schema.NullOr(TrimmedNonEmptyString),
   sizeBytes: Schema.NullOr(NonNegativeInt),
@@ -49,6 +52,8 @@ export const ThreadAttachmentsListInput = Schema.Struct({
   threadId: ThreadId,
   scope: Schema.Literals(["thread", "tree"]),
   kind: Schema.optionalKey(ThreadAttachmentKind),
+  maker: Schema.optionalKey(ThreadAttachmentMaker),
+  query: Schema.optionalKey(TrimmedNonEmptyString),
   makerThreadId: Schema.optionalKey(ThreadId),
   cursor: Schema.optionalKey(TrimmedNonEmptyString),
   limit: Schema.optionalKey(

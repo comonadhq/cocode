@@ -1,4 +1,3 @@
-import { McpAttachmentInput } from "./input.ts";
 import {
   AgentAttachmentCreateUploadUrlInput,
   AttachmentCreateUploadUrlResult,
@@ -8,9 +7,13 @@ import {
   IsoDateTime,
   MessageId,
   NonNegativeInt,
+  PositiveInt,
+  TrimmedNonEmptyString,
+  TurnItemId,
   RunId,
   ThreadId,
 } from "@cocode/contracts/baseSchemas";
+import { ThreadAttachmentKey } from "@cocode/contracts/chatAttachment";
 import { OrchestrationV2RunStatus } from "@cocode/contracts/orchestrationV2";
 import {
   clampedPositiveInt,
@@ -21,21 +24,25 @@ import {
 import {
   ThreadAttachmentEntry,
   ThreadAttachmentKind,
+  ThreadAttachmentMaker,
   ThreadAttachmentsListInput,
   ThreadAttachmentsListResult,
 } from "@cocode/contracts/threadAttachments";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ThreadAttachments from "../../../orchestration-v2/ThreadAttachments.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { McpAttachmentInput } from "./input.ts";
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -93,7 +100,7 @@ const AttachmentListTool = Tool.make("cocode_thread_attachments", {
   ...shared,
   dependencies: [...shared.dependencies, ThreadAttachments.ThreadAttachments],
   description:
-    "Files and images of a thread and the threads under it, newest first: sent files, agents' screenshots, images they showed or opened outside the project, pages, recordings. Use it to find one, such as a subagent's screenshot. Older: `cursor=nextCursor`. `path`: the saved file on that machine, to read or upload. No `path`: point the user to Attachments. `remote` threads are not listed: call again with their ids. To send files: `cocode_thread_send_attachments`.",
+    "List attachments of a thread and its subagents, newest first. Filter by `query`, `maker`, `makerThreadId`, or `kind`. Pass `key` to `cocode_thread_attachment_read` to inspect an image or document. Older: `cursor=nextCursor`. For `remote` threads, call again with their environment and thread ids.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -101,6 +108,9 @@ const AttachmentListTool = Tool.make("cocode_thread_attachments", {
       description: "`thread`: leave out the threads under it.",
     }),
     kind: Schema.optional(ThreadAttachmentKind),
+    maker: Schema.optional(ThreadAttachmentMaker),
+    query: Schema.optional(TrimmedNonEmptyString),
+    makerThreadId: Schema.optional(ThreadId),
     cursor: Schema.optional(Schema.String),
     limit: Schema.optional(clampedPositiveInt(LISTED_ATTACHMENTS_MAX)).annotate({
       description: `Max ${LISTED_ATTACHMENTS_MAX}.`,
@@ -109,6 +119,13 @@ const AttachmentListTool = Tool.make("cocode_thread_attachments", {
   success: Schema.Struct({
     attachments: Schema.Array(
       Schema.Struct({
+        key: ThreadAttachmentKey,
+        mimeType: Schema.optionalKey(Schema.String),
+        source: Schema.Literals(["stored", "tool-image", "saved-screenshot", "disk"]),
+        record: Schema.Union([
+          Schema.Struct({ kind: Schema.Literal("message"), messageId: MessageId }),
+          Schema.Struct({ kind: Schema.Literal("turn-item"), itemId: TurnItemId }),
+        ]),
         name: Schema.String,
         kind: ThreadAttachmentKind,
         maker: ThreadAttachmentEntry.fields.maker,
@@ -146,3 +163,52 @@ export const AttachmentToolkit = Toolkit.make(
   AttachmentSendTool,
   AttachmentListTool,
 );
+
+export const AttachmentReadTool = Tool.make("cocode_thread_attachment_read", {
+  failure: OrchestratorMcpFailure,
+  dependencies: [
+    Digest.Digest,
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ServerConfig.ServerConfig,
+    FileSystem.FileSystem,
+    Path.Path,
+    HostProcess.HomeDirectory,
+    ThreadAttachments.ThreadAttachments,
+    DocumentText.DocumentText,
+  ],
+  description:
+    "Read an image or paged document text by key from cocode_thread_attachments. Use the same thread and scope. Continue at nextOffset.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    key: ThreadAttachmentKey,
+    scope: Schema.optional(ThreadAttachmentsListInput.fields.scope),
+    offset: Schema.optional(NonNegativeInt),
+    maxChars: Schema.optional(clampedPositiveInt(16_000)),
+  }),
+  success: Schema.Struct({
+    key: ThreadAttachmentKey,
+    name: Schema.String,
+    kind: ThreadAttachmentKind,
+    mimeType: Schema.optionalKey(Schema.String),
+    sizeBytes: Schema.optionalKey(NonNegativeInt),
+    dimensions: Schema.optionalKey(Schema.Struct({ width: PositiveInt, height: PositiveInt })),
+    threadId: ThreadId,
+    createdAt: IsoDateTime,
+    originalMissing: Schema.optionalKey(Schema.Literal(true)),
+    previewFallback: Schema.optionalKey(Schema.Literal(true)),
+    image: Schema.optionalKey(Schema.Struct({ mimeType: Schema.String, data: Schema.String })),
+    text: Schema.optionalKey(Schema.String),
+    offset: Schema.optionalKey(NonNegativeInt),
+    nextOffset: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+    hasMore: Schema.optionalKey(Schema.Boolean),
+    totalChars: Schema.optionalKey(NonNegativeInt),
+    textSource: Schema.optionalKey(Schema.Literals(["extracted", "utf8"])),
+  }),
+})
+  .annotate(Tool.Title, "Read a thread attachment")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+export const AttachmentReadToolkit = Toolkit.make(AttachmentReadTool);

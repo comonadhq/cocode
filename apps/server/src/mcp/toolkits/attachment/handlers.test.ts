@@ -35,6 +35,9 @@ import {
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../../../testkit/PersistenceFixtures.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as AttachmentPreview from "../../../assets/AttachmentPreview.ts";
+import { extractedTextPath } from "../../../attachmentPaths.ts";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
@@ -167,7 +170,14 @@ const layerServer = Layer.mergeAll(
   McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(QuestionnaireService.layer)),
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(Layer.mergeAll(AssetSigner.layer, DocumentText.layer, FetchHttpClient.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      AttachmentPreview.layer,
+      AssetSigner.layer,
+      DocumentText.layer,
+      FetchHttpClient.layer,
+    ),
+  ),
   Layer.provideMerge(
     McpToolkitSupport.makeMcpTestBaseLayer({
       prefix: "cocode-attachment-toolkit-",
@@ -258,6 +268,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
       attachments: [
         {
           name: "/orders",
+          key: "tool-image:0:shot",
+          source: "tool-image",
+          record: { kind: "turn-item", itemId: "shot" },
+          mimeType: "image/png",
           kind: "image",
           maker: "agent",
           createdAt: "2026-12-01T10:06:00.000Z",
@@ -266,6 +280,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "Report",
+          key: `attachment:${page}`,
+          source: "stored",
+          record: { kind: "turn-item", itemId: "rendered" },
+          mimeType: "text/html",
           kind: "page",
           maker: "agent",
           createdAt: "2026-12-01T10:05:00.000Z",
@@ -274,6 +292,9 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "chart.png",
+          key: expect.stringMatching(/^shown-image:.*:reply$/),
+          source: "disk",
+          record: { kind: "message", messageId: "reply" },
           kind: "image",
           maker: "agent",
           createdAt: "2026-12-01T10:04:00.000Z",
@@ -281,6 +302,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "Cart",
+          key: "saved-screenshot:saved",
+          source: "saved-screenshot",
+          record: { kind: "turn-item", itemId: "saved" },
+          mimeType: "image/png",
           kind: "image",
           maker: "agent",
           createdAt: "2026-12-01T10:03:00.000Z",
@@ -288,6 +313,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "before.png",
+          key: "tool-image:0:opened",
+          source: "tool-image",
+          record: { kind: "turn-item", itemId: "opened" },
+          mimeType: "image/png",
           kind: "image",
           maker: "agent",
           createdAt: "2026-12-01T10:02:00.000Z",
@@ -296,6 +325,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "orders.csv",
+          key: `attachment:${orders}`,
+          source: "stored",
+          record: { kind: "message", messageId: "sent" },
+          mimeType: "text/csv",
           kind: "file",
           maker: "user",
           createdAt: "2026-12-01T10:01:00.000Z",
@@ -306,6 +339,10 @@ it.effect("lists the files of a thread and its subagents, with a path only for a
         },
         {
           name: "missing.pdf",
+          key: `attachment:${missing}`,
+          source: "stored",
+          record: { kind: "message", messageId: "sent" },
+          mimeType: "application/pdf",
           kind: "file",
           maker: "user",
           createdAt: "2026-12-01T10:01:00.000Z",
@@ -340,6 +377,9 @@ it.effect("filters by kind and thread and reads page by page", () =>
         total,
         ...attachments.map(({ name }) => name),
       ]);
+    expect(yield* names({ query: "chart" })).toEqual([1, "chart.png"]);
+    expect(yield* names({ maker: "user" })).toEqual([2, "orders.csv", "missing.pdf"]);
+    expect(yield* names({ makerThreadId: child })).toEqual([1, "/orders"]);
     expect(yield* names({ scope: "thread", kind: "image" })).toEqual([
       3,
       "chart.png",
@@ -416,7 +456,7 @@ it.effect("the longest page stays under the size that Claude Code shows to its a
     expect([attachments.length, threads.length, total]).toEqual([20, 20, 40]);
     expect([remote?.threads.length, remote?.total]).toEqual([10, 40]);
     expect(attachments[0]).toMatchObject({
-      name: `${"名".repeat(40)}…`,
+      name: `${"名".repeat(24)}…`,
       path: path.join(attachmentsDir, `${agents.at(-1)?.fileId}.pdf`),
     });
     expect(Buffer.byteLength(JSON.stringify(reply.structuredContent))).toBeLessThan(30_000);
@@ -495,5 +535,188 @@ it.effect("answers each caller as cocode_thread_read does", () =>
     }
     const unnamed = yield* call("cocode_thread_attachments", {}, client());
     expect(yield* failureOf(unnamed)).toMatchObject({ code: "target_required" });
+  }).pipe(Effect.provide(layerServer)),
+);
+
+const read = (key: string, args: Record<string, unknown> = {}) =>
+  call("cocode_thread_attachment_read", { key, ...args });
+it.effect("reads a child tool image as a separate MCP block", () =>
+  Effect.gen(function* () {
+    yield* seed(attachmentsOfEachSource);
+    const key = "tool-image:0:shot";
+    const reply = yield* read(key);
+    expect(reply.structuredContent).toMatchObject({ key, threadId: child, mimeType: "image/png" });
+    expect(reply.structuredContent).not.toHaveProperty("image");
+    expect(reply.content).toEqual([
+      { type: "text", text: JSON.stringify(reply.structuredContent) },
+      { ...png, data: new Uint8Array(Buffer.from(png.data, "base64")) },
+    ]);
+    expect(yield* failureOf(yield* read(key, { scope: "thread" }))).toEqual({
+      code: "invalid_request",
+      message: "Attachment not found in this thread.",
+    });
+  }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect(
+  "pages UTF-8 files and HTML without splitting surrogate pairs, and reads extracted DOCX text",
+  () =>
+    Effect.gen(function* () {
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      const doc = fileId("d", "docx");
+      const docPath = path.join(attachmentsDir, doc + ".docx");
+      yield* fs.writeFileString(docPath, "zip");
+      yield* fs.writeFileString(extractedTextPath(docPath), "extracted contents");
+      yield* fs.writeFileString(path.join(attachmentsDir, orders + ".csv"), "a😀b");
+      yield* fs.writeFileString(path.join(attachmentsDir, page + ".html"), "<p>Report</p>");
+      yield* seed([
+        ...attachmentsOfEachSource,
+        messageUpdatedEvent(
+          "event:doc",
+          makeMessage(main, MessageId.make("doc"), at(7), {
+            attachments: [
+              {
+                type: "file",
+                name: "doc.docx",
+                id: doc,
+                mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                sizeBytes: 3,
+              },
+            ],
+          }),
+        ),
+      ]);
+      const first = yield* read("attachment:" + orders, { maxChars: 2 });
+      expect(first.structuredContent).toMatchObject({
+        text: "a",
+        offset: 0,
+        nextOffset: 1,
+        hasMore: true,
+        totalChars: 4,
+        textSource: "utf8",
+      });
+      expect(first.content).toEqual([
+        { type: "text", text: JSON.stringify(first.structuredContent) },
+      ]);
+      expect((yield* read("attachment:" + orders, { offset: 1 })).structuredContent).toMatchObject({
+        text: "😀b",
+        offset: 1,
+        nextOffset: null,
+        hasMore: false,
+      });
+      expect(
+        (yield* read("attachment:" + page, { offset: 3, maxChars: 6 })).structuredContent,
+      ).toMatchObject({
+        text: "Report",
+        offset: 3,
+        nextOffset: 9,
+        hasMore: true,
+        totalChars: 13,
+        textSource: "utf8",
+      });
+      expect((yield* read("attachment:" + doc)).structuredContent).toMatchObject({
+        text: "extracted contents",
+        textSource: "extracted",
+      });
+      expect((yield* failureOf(yield* read("attachment:" + missing))).message).toBe(
+        "The attachment file is no longer on disk.",
+      );
+    }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect(
+  "[control:attachments-mcp-read-boundary] refuses internal files even with previews and restores missing disk images",
+  () =>
+    Effect.gen(function* () {
+      const { secretsDir, stateDir } = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const secret = path.join(secretsDir, "secret.png");
+      const alias = path.join(stateDir, "alias.png");
+      const original = path.join(stateDir, "original.png");
+      yield* fs.makeDirectory(secretsDir, { recursive: true });
+      yield* fs.writeFileString(secret, "private");
+      yield* fs.symlink(secret, alias);
+      yield* fs.writeFile(original, Buffer.from(png.data, "base64"));
+      const paths = [
+        secret,
+        alias,
+        original,
+        path.join(stateDir, "data.sqlite"),
+        path.join(stateDir, "gone.png"),
+      ];
+      yield* seed([
+        thread(main),
+        messageUpdatedEvent(
+          "event:images",
+          makeMessage(main, MessageId.make("images"), at(1), {
+            mediaSizes: Object.fromEntries(paths.map((file) => [file, { width: 1, height: 1 }])),
+          }),
+        ),
+      ]);
+      const { attachments } = yield* list({});
+      expect(attachments).toHaveLength(paths.length);
+      for (const { key, name } of attachments) {
+        yield* sql`
+          INSERT INTO thread_attachment_previews (
+            record_id, entry_key, source_revision, mime_type, width, height, created_at, bytes
+          ) VALUES ('images',${key},'old','image/jpeg',1,1,${DateTime.formatIso(start)},${new Uint8Array([1, 2, 3])})`;
+        const reply = yield* read(key);
+        if (name === "original.png") {
+          expect(reply.content[1]).toEqual({
+            ...png,
+            data: new Uint8Array(Buffer.from(png.data, "base64")),
+          });
+          expect(reply.structuredContent).not.toHaveProperty("previewFallback");
+        } else if (name === "gone.png") {
+          expect(reply.structuredContent).toMatchObject({
+            originalMissing: true,
+            previewFallback: true,
+          });
+          expect(reply.content[1]).toEqual({
+            type: "image",
+            mimeType: "image/jpeg",
+            data: new Uint8Array([1, 2, 3]),
+          });
+        } else
+          expect(yield* failureOf(reply)).toEqual({
+            code: "invalid_request",
+            message: "This attachment points to a server-internal file and cannot be read.",
+          });
+      }
+    }).pipe(Effect.provide(layerServer)),
+);
+
+it.effect("refuses videos and binary files", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    yield* fs.writeFileString(path.join(attachmentsDir, orders + ".csv"), "a\0b");
+    const video = fileId("e", "mp4");
+    yield* seed([
+      ...attachmentsOfEachSource,
+      messageUpdatedEvent(
+        "event:video",
+        makeMessage(main, MessageId.make("video"), at(7), {
+          attachments: [
+            { type: "file", name: "movie.mp4", id: video, mimeType: "video/mp4", sizeBytes: 3 },
+          ],
+        }),
+      ),
+    ]);
+    expect(yield* failureOf(yield* read("attachment:" + video))).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("Video attachments"),
+    });
+    expect(yield* failureOf(yield* read("attachment:" + orders))).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("binary file"),
+    });
   }).pipe(Effect.provide(layerServer)),
 );
