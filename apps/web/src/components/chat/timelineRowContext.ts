@@ -11,6 +11,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@cocode/contracts/baseSchemas";
+import type { AssistantCitation } from "@cocode/contracts/assistantCitations";
 import type { ResponseContextRecord } from "@cocode/contracts/composerContext";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
@@ -52,6 +53,8 @@ export interface TimelineRowSharedState {
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
     | undefined;
+  onCiteAssistantText: ((citation: AssistantCitation) => boolean) | undefined;
+  onAskAssistantTextInSideChat: ((citation: AssistantCitation) => boolean) | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;

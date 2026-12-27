@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import type { AssetResource } from "@cocode/contracts/assets";
@@ -36,6 +37,7 @@ const state = vi.hoisted(() => ({
   threadRef: null as ScopedThreadRef | null,
   previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
   patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
+  patchByPath: new Map<string, ResultAtom<ReviewDiffPreviewSource>>(),
   diffFilesCollapsed: false,
   project: { workspaceRoot: "/project", repositoryIdentity: null } as {
     workspaceRoot: string;
@@ -65,7 +67,8 @@ vi.mock("~/state/review", () => ({
     diffPreview: ({ input }: { input: { baseRef?: string } }) =>
       state.previews.get(input.baseRef ?? null)!,
     branchCommits: () => state.commits,
-    diffFilePatch: () => state.patch,
+    diffFilePatch: ({ input }: { input: { request: { file: { path: string } } } }) =>
+      state.patchByPath.get(input.request.file.path) ?? state.patch,
     diffFileContents: {},
   },
 }));
@@ -224,6 +227,7 @@ function setup(failedBaseRef: string | null) {
   state.diffFilesCollapsed = false;
   state.project = { workspaceRoot: "/project", repositoryIdentity: null };
   state.statusByCwd.clear();
+  state.patchByPath.clear();
   state.taskFolder = null;
   state.toolCallItem = null;
   state.checkpoints = [];
@@ -466,6 +470,101 @@ it.each([false])(
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   },
 );
+
+const longFileLines = Array.from({ length: 300 }, (_, index) => `SELECT ${index + 1};`);
+
+async function renderLongFileDiff(context: ReturnType<typeof setup>, path: string) {
+  const metadata = preview();
+  const source = {
+    ...metadata.sources[0]!,
+    files: [{ path, previousPath: null, additions: longFileLines.length, deletions: 0 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using stack = new AsyncDisposableStack();
+  const screen = stack.use(
+    await render(
+      <RegistryContext.Provider value={context.registry}>
+        <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+          <DiffPanel
+            threadRef={context.threadRef}
+            composerDraftTarget={context.threadRef}
+            workspaceMutationId={null}
+            visible
+          />
+        </div>
+        <textarea aria-label="Paste target" />
+      </RegistryContext.Provider>,
+    ),
+  );
+  await userEvent.click(screen.getByRole("button", { name: `Expand ${path}`, exact: true }));
+  await act(() =>
+    context.registry.set(
+      context.patch,
+      AsyncResult.success({
+        ...source,
+        diff: `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${longFileLines.length} @@\n${longFileLines.map((line) => `+${line}\n`).join("")}`,
+      }),
+    ),
+  );
+  await expect
+    .element(screen.getByText(requirePresent(longFileLines[0]), { exact: true }))
+    .toBeVisible();
+  const pasteTarget = screen.getByRole("textbox", { name: "Paste target" }).element();
+  if (!(pasteTarget instanceof HTMLTextAreaElement)) throw new Error("Expected a paste target");
+  // A copy that writes nothing must not pass with an earlier test's clipboard.
+  pasteTarget.value = "nothing was copied";
+  pasteTarget.select();
+  await userEvent.copy();
+  pasteTarget.value = "";
+  return {
+    screen: stack.move(),
+    row: (line: number) =>
+      screen.container
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? null,
+    scroller: requirePresent(screen.container.querySelector<HTMLElement>(".diff-render-surface")),
+    copiedRows: async () => {
+      await userEvent.copy();
+      pasteTarget.focus();
+      await userEvent.paste();
+      return pasteTarget.value.trimEnd().split("\n");
+    },
+  };
+}
+
+it("copies every row of a long file after select all inside its diff", async () => {
+  using context = setup("origin/orphan");
+  const diff = await renderLongFileDiff(context, "select-all.sql");
+  await using _screen = diff.screen;
+  await userEvent.click(requirePresent(diff.row(2)));
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  expect(await diff.copiedRows()).toEqual(longFileLines);
+});
+
+it("copies a selection whose first row has scrolled out of the mounted rows", async () => {
+  using context = setup("origin/orphan");
+  const diff = await renderLongFileDiff(context, "scrolled-selection.sql");
+  await using _screen = diff.screen;
+  await userEvent.click(requirePresent(diff.row(1)));
+  const last = requirePresent(diff.row(20));
+  const selected = new Promise((resolve) =>
+    document.addEventListener("selectionchange", resolve, { once: true }),
+  );
+  requirePresent(document.getSelection()).setBaseAndExtent(
+    requirePresent(diff.row(1)),
+    0,
+    last,
+    last.childNodes.length,
+  );
+  await selected;
+  diff.scroller.scrollTop = 4000;
+  await vi.waitFor(() => {
+    expect(diff.row(205)).not.toBeNull();
+    expect(diff.row(1)).toBeNull();
+  });
+  expect(await diff.copiedRows()).toEqual(longFileLines.slice(0, 20));
+});
 
 it("says a turn diff cut off at the server's size limit is incomplete", async () => {
   using context = setup("origin/orphan");
@@ -766,7 +865,7 @@ it("[control:sync-fix-48480-hidden] preserves unsaved annotation drafts across h
   const path = "annotated.ts";
   const metadata = preview();
   const source = {
-    ...metadata.sources[0]!,
+    ...requirePresent(metadata.sources[0]),
     files: [{ path, previousPath: null, additions: 1, deletions: 1 }],
   };
   let previewReads = 0;
@@ -936,4 +1035,86 @@ it("[control:quality-diff-block] [control:sync-fix-53262-menu] hides Latest turn
   await expect
     .element(screen.getByRole("button", { name: "Diff scope: Latest turn" }))
     .toBeVisible();
+});
+
+it("reopens at the line it was left on in a file past the first batch", async () => {
+  using context = setup("origin/orphan");
+  const metadata = preview();
+  const lines = Array.from(
+    { length: 1000 },
+    (_, index) => `SELECT ${index + 1}${", wrapped".repeat((index % 6) * 6)};`,
+  );
+  const files = Array.from({ length: 6 }, (_, index) => ({
+    path: `file-${index}.sql`,
+    previousPath: null,
+    additions: lines.length,
+    deletions: 0,
+  }));
+  const source = { ...requirePresent(metadata.sources[0]), files };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  for (const file of files) {
+    const { path } = file;
+    state.patchByPath.set(
+      path,
+      Atom.make(
+        AsyncResult.success({
+          ...source,
+          files: [file],
+          diff: `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}\n`).join("")}`,
+        }),
+      ),
+    );
+  }
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  const panel = () => (
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </div>
+    </RegistryContext.Provider>
+  );
+  const scroller = () =>
+    requirePresent(document.querySelector<HTMLElement>(".diff-render-surface"));
+  const savedLine = () => {
+    const file = [...document.querySelectorAll("diffs-container")].find((item) =>
+      item.shadowRoot?.querySelector("[data-title]")?.textContent?.includes("file-5.sql"),
+    );
+    return file?.shadowRoot?.querySelector('[data-line="965"]') ?? null;
+  };
+  // From the edge of the sticky file header, or null while the line is not drawn.
+  const lineOffset = () => {
+    const row = savedLine();
+    return row
+      ? row.getBoundingClientRect().top - scroller().getBoundingClientRect().top - 32
+      : null;
+  };
+  {
+    await using _screen = await render(panel());
+    await vi.waitFor(() => {
+      const offset = lineOffset();
+      if (offset === null) scroller().scrollTop = scroller().scrollHeight;
+      else if (offset !== 0) scroller().scrollTop += offset;
+      expect(offset).toBe(0);
+    });
+    // The viewer ignores the pointer while it scrolls, and the panel finds its top line by hit test.
+    await vi.waitFor(() => {
+      const row = requirePresent(savedLine());
+      const { left, width, top } = row.getBoundingClientRect();
+      const root = row.getRootNode();
+      if (!(root instanceof ShadowRoot)) throw new Error("Expected the diff shadow root");
+      const hit = root.elementFromPoint(left + width / 2, top + 1);
+      expect(hit?.closest("[data-line]")).toBe(row);
+    });
+  }
+  await using _reopened = await render(panel());
+  await vi.waitFor(() => {
+    const offset = lineOffset();
+    expect(offset).not.toBeNull();
+    expect(Math.abs(requirePresent(offset))).toBeLessThan(20);
+  });
 });

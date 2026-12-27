@@ -1,3 +1,4 @@
+import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -385,6 +386,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
       ProviderInstanceRegistry.layerEmpty,
       ProviderInstallationGate.layer,
       ThreadViewers.layer,
+      AgentPullRequestEnds.layer,
       GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer), Layer.provide(ProcessRunner.layer)),
       ThreadCommandExecutor.layer,
     ).pipe(Layer.provideMerge(layerConfig));

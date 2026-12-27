@@ -89,7 +89,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import type { UsageAccessPrompt } from "@cocode/client-runtime/state/usage-access";
+import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";

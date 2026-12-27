@@ -7,6 +7,7 @@ import {
   sortPullRequestsByRecency,
   type EnvironmentPullRequestEntry,
 } from "@cocode/client-runtime/pull-request-list-merge";
+import { matchesPullRequestQuery } from "@cocode/shared/pullRequestComposerTrigger";
 
 import type { PullRequestTabStatusSeed } from "~/components/RightPanelTabs";
 import { pullRequestSurfaceId } from "~/rightPanelStore";
@@ -14,7 +15,6 @@ import {
   filterPullRequestsByInvolvement,
   groupPullRequestsByInvolvement,
   matchesPullRequestFilters,
-  matchesPullRequestQuery,
   partitionPullRequestsWithPriority,
   pullRequestEntryKey,
   pullRequestEntryViewer,

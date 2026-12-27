@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import type { PullRequestDetailView } from "@cocode/contracts/pullRequest";
 import { SourceControlProviderKind } from "@cocode/contracts/sourceControl";
@@ -202,12 +203,14 @@ it("[control:sync-comment-edit-50036] [control:sync-fix-50688-timeline] comes ba
     </div>
   );
   {
-    let scroller: HTMLElement | null = null;
-    await using screen = await render(timeline((node) => (scroller = node ?? scroller)));
+    const scroller: { current: HTMLElement | null } = { current: null };
+    await using screen = await render(
+      timeline((node) => (scroller.current = node ?? scroller.current)),
+    );
     await expect.element(screen.getByText("Commit number 0")).toBeVisible();
-    scroller!.scrollTop = 4000;
-    scroller!.dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() => expect(scroller!.scrollTop).toBe(4000));
+    requirePresent(scroller.current).scrollTop = 4000;
+    requirePresent(scroller.current).dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(requirePresent(scroller.current).scrollTop).toBe(4000));
   }
 
   let remounted: HTMLElement | null = null;
@@ -243,19 +246,71 @@ it("[control:sync-fix-50688-timeline-discussion] comes back with an opened conve
     </div>
   );
   {
-    let scroller: HTMLElement | null = null;
-    await using screen = await render(timeline((node) => (scroller = node ?? scroller)));
+    const scroller: { current: HTMLElement | null } = { current: null };
+    await using screen = await render(
+      timeline((node) => (scroller.current = node ?? scroller.current)),
+    );
     await screen.getByText("15 comments", { exact: true }).click();
     await expect.element(screen.getByText("Note 14", { exact: true })).toBeInTheDocument();
     // The list measures the opened group after it renders.
-    await vi.waitFor(() => expect(scroller!.scrollHeight).toBeGreaterThan(600));
-    scroller!.scrollTop = 122;
-    scroller!.dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() => expect(scroller!.scrollTop).toBe(122));
+    await vi.waitFor(() =>
+      expect(requirePresent(scroller.current).scrollHeight).toBeGreaterThan(600),
+    );
+    requirePresent(scroller.current).scrollTop = 122;
+    requirePresent(scroller.current).dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(requirePresent(scroller.current).scrollTop).toBe(122));
   }
 
   let remounted: HTMLElement | null = null;
   await using screen = await render(timeline((node) => (remounted = node ?? remounted)));
   await expect.element(screen.getByText("Note 14", { exact: true })).toBeInTheDocument();
   await vi.waitFor(() => expect(remounted!.scrollTop).toBe(122));
+});
+
+it("keeps an unsaved comment edit when its row scrolls out of view", async () => {
+  const view: PullRequestDetailView = {
+    ...detail,
+    comments: [
+      {
+        id: "mine",
+        kind: "issue-comment",
+        author: detail.author,
+        body: "Original words",
+        createdAt: "2026-08-31T00:00:00Z",
+        url: `${detail.url}#issuecomment-1`,
+        path: null,
+        reviewState: null,
+      },
+    ],
+    commentCount: 1,
+    capabilities: { ...detail.capabilities, edit: { changeRequest: false, comment: true } },
+  };
+  const scroller: { current: HTMLElement | null } = { current: null };
+  await using screen = await render(
+    <div style={{ height: 600 }}>
+      <PullRequestTimelineTab
+        scrollerRef={(node) => (scroller.current = node ?? scroller.current)}
+        detail={view}
+        environmentId={EnvironmentId.make("edit-environment")}
+        reference={detail}
+        order="oldest"
+        onOpenCommit={() => {}}
+        onRefresh={() => {}}
+      />
+    </div>,
+  );
+  await screen.getByText("1 comment", { exact: true }).click();
+  await screen.getByRole("button", { name: "Edit comment", exact: true }).click();
+  const input = screen.getByRole("textbox", { name: "Edit comment" });
+  await input.fill("Unsaved words");
+  // The list already keeps the focused row mounted; focus leaves with a click elsewhere.
+  await screen.getByText("Pull request opened", { exact: true }).click();
+
+  requirePresent(scroller.current).scrollTop = 20_000;
+  await expect
+    .element(screen.getByText("Commit number 0", { exact: true }))
+    .not.toBeInTheDocument();
+  requirePresent(scroller.current).scrollTop = 0;
+
+  await expect.element(input).toHaveValue("Unsaved words");
 });

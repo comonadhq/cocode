@@ -33,6 +33,7 @@ Providers enforce permissions differently, and some read-only actions proceed ev
 - **Muse Code** uses **Supervised** for **Auto-accept edits**.
 - [Kiro](./providers-kiro.md#permission-modes) supports **Supervised** and **Full access**. Other modes use **Supervised**, where Kiro also asks you to review file changes.
 - **Antigravity**: May still send native approval prompts in **Full access**.
+- **GitHub Copilot**: In every mode, reads workspace files and runs commands it considers read-only without asking; see [GitHub Copilot](./providers-copilot.md#permission-modes).
 - **ACP Registry agents**: CoCode answers their approval requests according to the selected mode; see [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
 See the [provider guides](./install.md#providers) for provider-specific setup and limits.

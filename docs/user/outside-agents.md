@@ -78,12 +78,18 @@ id=$(cocode thread start . "Find why the tests are slow")
 cocode thread send "$id" "Now fix it" --wait
 cocode thread send "$id" "Start over: review the diff" --fresh
 cocode thread show "$id"
+cocode thread configure "$id" --provider codex --model gpt-5.5
+cocode thread settle "$id"
 cocode thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - To start a fresh provider session in the same thread, pass `--fresh` to `cocode thread send`. The composer's `/clear` does not work here: `cocode thread send` passes it to the provider as ordinary message text.
+
+Use `cocode thread settle "$id"` to move a finished thread out of the active list. If a turn is running, it settles when the turn ends. Run `cocode thread unsettle "$id"` or send a message to bring it back.
+
+For scripts, `cocode thread show "$id" --json` includes each message's author in `createdBy` and how it arrived in `creationSource`.
 
 ### Change the model
 

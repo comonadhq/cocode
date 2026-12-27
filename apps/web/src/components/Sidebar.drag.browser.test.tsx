@@ -304,10 +304,13 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
   await drop();
   await page.getByRole("button", { name: "Move thread", exact: true }).click();
   await vi.waitFor(() =>
-    expect(move).toHaveBeenCalledExactlyOnceWith({
-      threadId: thread.id,
-      target: { type: "project", projectId },
-    }),
+    expect(move).toHaveBeenCalledExactlyOnceWith(
+      {
+        threadId: thread.id,
+        target: { type: "project", projectId },
+      },
+      ENVIRONMENT_ID,
+    ),
   );
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 

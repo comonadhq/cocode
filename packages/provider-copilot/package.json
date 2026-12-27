@@ -1,0 +1,27 @@
+{
+  "name": "@cocode/provider-copilot",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./settings": "./src/settings.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@cocode/contracts": "workspace:*",
+    "@cocode/provider-acp": "workspace:*",
+    "@cocode/provider-core": "workspace:*",
+    "@cocode/shared": "workspace:*",
+    "@microsoft/copilot-sdk": "2.0.16",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@cocode/provider-testing": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

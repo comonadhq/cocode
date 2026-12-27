@@ -395,6 +395,22 @@ function cursorToolOutput(toolCall: ToolCall): unknown {
   return result.status === "success" ? result.value : result.error;
 }
 
+const CURSOR_ERROR_CONTEXT_KEYS = new Set(["command", "workingDirectory", "isReadonly", "path"]);
+
+/** The SDK sends `message`; the steps saved for a subagent hold `error` or `errorMessage`. */
+function cursorErrorReason(error: unknown): string | undefined {
+  const [reason, ...others] = Object.entries(unknownRecord(error) ?? {}).filter(
+    ([key]) => !CURSOR_ERROR_CONTEXT_KEYS.has(key),
+  );
+  if (reason === undefined || others.length > 0) return undefined;
+  const [key, text] = reason;
+  return ["message", "error", "errorMessage"].includes(key) &&
+    typeof text === "string" &&
+    text.trim().length > 0
+    ? text
+    : undefined;
+}
+
 function cursorToolOutputText(toolCall: ToolCall): string {
   if (toolCall.type === "shell" && toolCall.result?.status === "success") {
     return [toolCall.result.value.stdout, toolCall.result.value.stderr]
@@ -410,7 +426,13 @@ function cursorToolOutputText(toolCall: ToolCall): string {
   if (output === undefined) {
     return "";
   }
-  return typeof output === "string" ? output : stableJson(output);
+  if (typeof output === "string") {
+    return output;
+  }
+  return (
+    (toolCall.result?.status === "error" ? cursorErrorReason(output) : undefined) ??
+    stableJson(output)
+  );
 }
 
 function cursorToolName(toolCall: ToolCall): string {
@@ -428,8 +450,11 @@ function cursorToolFileName(toolCall: ToolCall): string {
     case "delete":
     case "read":
     case "edit":
-    case "ls":
-      return toolCall.args.path;
+    case "ls": {
+      // Models sometimes emit these without a path; the wire schema needs a non-blank name.
+      const filePath: unknown = toolCall.args.path;
+      return typeof filePath === "string" && filePath.trim().length > 0 ? filePath : toolCall.type;
+    }
     default:
       return cursorToolName(toolCall);
   }
@@ -1007,6 +1032,13 @@ function startsRepeatedCursorAnswer(context: ActiveCursorTurn, update: Interacti
       return false;
     case "step-completed":
       if (context.stepAnswered || context.answerPasses > 0) context.answerPasses += 1;
+      return false;
+    // The only sign of web searches and fetches that Cursor runs on its own servers.
+    case "tool-requests-listed":
+      if (update.callCount > 0) {
+        context.stepAnswered = false;
+        context.answerPasses = 0;
+      }
       return false;
     case "turn-ended":
     case "user-message-appended":
@@ -1777,7 +1809,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             case "read":
               turnItem = {
                 ...base,
-                title: formatReadToolLabel(toolCall.args.path),
+                title: formatReadToolLabel(toolCall.args.path ?? ""),
                 type: "dynamic_tool",
                 toolName: "Read",
                 input: toolCall.args,
@@ -3229,7 +3261,16 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               runtimePolicy: turnInput.runtimePolicy,
               reportLaunch: true,
             });
-            const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+            const mcpSession = yield* McpProviderSession.withCommandsOnFirstUse(
+              yield* mcpSessions.read(turnInput.threadId),
+              {
+                agent: "cursor",
+                cwd: turnInput.runtimePolicy.cwd ?? process.cwd(),
+                environment: {
+                  ...adapterOptions.environment,
+                },
+              },
+            );
             const known = yield* Ref.get(told);
             // A conversation this process has not sent to was told on its first run.
             const delivered =

@@ -71,6 +71,7 @@ describe("filterSettingsSections", () => {
       expected: [
         [null, ["Usage"]],
         ["Interface", ["Appearance"]],
+        ["Server settings", ["Provider accounts"]],
       ],
     },
     { query: "usage consumed", expected: [["Interface", ["Appearance"]]] },

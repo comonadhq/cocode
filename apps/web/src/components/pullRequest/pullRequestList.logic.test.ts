@@ -8,6 +8,7 @@ import {
 } from "@cocode/client-runtime/pull-request-list-merge";
 import { toSortableTimestamp } from "@cocode/client-runtime/state/thread-sort";
 import { pullRequestMergeReadinessTier } from "@cocode/client-runtime/thread-pull-requests";
+import { matchesPullRequestQuery } from "@cocode/shared/pullRequestComposerTrigger";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -16,7 +17,6 @@ import {
   filterPullRequestsByInvolvement,
   findProjectForRepository,
   matchesPullRequestFilters,
-  matchesPullRequestQuery,
   samePullRequestListCursors,
   pullRequestEntryKey,
   groupPullRequestsByInvolvement,

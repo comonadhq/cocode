@@ -106,8 +106,11 @@ vi.mock(import("./publicConfig"), async (original) => ({
   resolveRelayClerkTokenOptions: () => ({}) as never,
 }));
 
-import { CloudEnvironmentLinkError } from "./linkEnvironment";
-import { useCloudLinkController, type CloudLinkDesiredState } from "./useCloudLinkController";
+import {
+  CloudEnvironmentLinkError,
+  type CloudLinkDesiredState,
+} from "@cocode/client-runtime/cloud-link";
+import { useCloudLinkController } from "./useCloudLinkController";
 
 const target = { environmentId: EnvironmentId.make("service") };
 const linkedState: EnvironmentCloudLinkStateResult = {

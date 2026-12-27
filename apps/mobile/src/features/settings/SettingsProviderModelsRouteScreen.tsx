@@ -1,33 +1,47 @@
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@cocode/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import { LegendList } from "@legendapp/list/react-native";
-import type { StaticScreenProps } from "@react-navigation/native";
+import {
+  type CustomModelMode,
+  supportsCustomModels,
+  withCustomModels,
+} from "@cocode/client-runtime/custom-model-editor";
+import {
+  classifyProviderEnvironmentAccess,
+  providerEnvironmentUnavailableText,
+  resolveRemoteOperateAccess,
+} from "@cocode/client-runtime/provider-instance-settings";
+import {
+  favoriteModelPatch,
+  forgetModelPatch,
+  hideAllQuestion,
+  hideModelsPatch,
+  listProviderModels,
+  moveProviderModel,
+  orderModelsPatch,
+  providerModelCounts,
+  providerModelsNote,
+} from "@cocode/client-runtime/provider-models";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@cocode/contracts/providerInstance";
-import { T, useGT, Var } from "gt-react-native";
+import type { StaticScreenProps } from "@react-navigation/native";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import { useSearchToolbarInset } from "../../components/ui/useBarInset";
-import { cn } from "../../lib/cn";
-import {
-  modelVisibilityPatch,
-  modelVisibilityRows,
-  type ModelVisibilityChoice,
-} from "../../lib/modelOptions";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { useEnvironments } from "../../state/environments";
-import { serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
+import { environmentSession } from "../../state/session";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { CustomModelSheet } from "./CustomModelSheet";
+import { ProviderModelList } from "./ProviderModelList";
+import type { SettingsTarget } from "./settings-environment-filter";
+import { useProviderModels } from "./useProviderModels";
 
+const isTarget = (environment: EnvironmentPresentation): environment is SettingsTarget =>
+  environment.serverConfig !== null;
+
+/** A provider's models: which the picker shows, their order, favorites and custom ones. */
 export function SettingsProviderModelsRouteScreen({
   route,
 }: StaticScreenProps<{
@@ -36,116 +50,188 @@ export function SettingsProviderModelsRouteScreen({
 }>) {
   const { environmentId, instanceId } = route.params;
   const gt = useGT();
-  const insets = useSafeAreaInsets();
+  const m = useMessages();
   const { environments } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
-  const label = environment?.label ?? gt`This environment`;
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
-  const updateSettings = useAtomCommand(
-    serverEnvironment.updateSettings,
-    "model visibility update",
-  );
-  const preferences = environment?.serverConfig?.settings.providerModelPreferences;
-  const [choices, setChoices] = useState<ReadonlyMap<string, ModelVisibilityChoice>>(new Map());
-  const [query, setQuery] = useState("");
-  const search = {
-    value: query,
-    onChangeText: setQuery,
-    placeholder: gt`Find a model`,
-    clearAccessibilityLabel: gt`Clear model search`,
-    mode: "inline" as const,
-    compactToolbar: true,
-  };
-  const searchToolbarInset = useSearchToolbarInset(search);
-  const rows = modelVisibilityRows({
-    models: providers?.find((provider) => provider.instanceId === instanceId)?.models ?? [],
-    instanceId,
-    preferences,
-    choices,
-    query,
-  });
-
-  const setHidden = async (slug: string, hidden: boolean) => {
-    setChoices((current) => new Map(current).set(slug, { hidden, madeOn: preferences }));
-    const result = await updateSettings({
-      environmentId,
-      input: { patch: modelVisibilityPatch(instanceId, slug, hidden) },
-    });
-    if (result._tag === "Success") return;
-    setChoices((current) => {
-      const next = new Map(current);
-      next.delete(slug);
-      return next;
-    });
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    Dialog.alert(
-      gt`Could not save settings`,
-      error instanceof Error ? error.message : String(error),
-    );
-  };
-
+  const session = useAtomValue(environmentSession.sessionStateAtom(environmentId));
+  const access =
+    environment === undefined
+      ? null
+      : classifyProviderEnvironmentAccess({
+          connectionPhase: environment.connection.phase,
+          hasServerConfig: environment.serverConfig !== null,
+          operateAccess: resolveRemoteOperateAccess({
+            session: AsyncResult.getOrElse(session, () => null),
+            isPending: session.waiting,
+            hasError: session._tag === "Failure",
+          }),
+        });
+  const usable = access?.kind === "editable" || access?.kind === "read-only";
+  // Kept while the environment is away, so an open form stays and can be saved again.
+  const [last, setLast] = useState<SettingsTarget | null>(null);
+  if (
+    usable &&
+    environment !== undefined &&
+    isTarget(environment) &&
+    environment.serverConfig !== last?.serverConfig
+  ) {
+    setLast(environment);
+  }
+  const notice =
+    environment === undefined || access === null
+      ? {
+          title: gt`Device unavailable`,
+          description: gt`This environment is no longer saved on this device.`,
+          error: null,
+        }
+      : access.kind === "editable" || access.kind === "read-only"
+        ? null
+        : providerEnvironmentUnavailableText(access, environment, m);
+  if (last === null) return <ModelsNotice {...(notice ?? { title: "", description: "" })} />;
   return (
-    <SettingsScreen title={gt`Models`} search={search}>
-      <LegendList
-        renderScrollComponent={NativeScrollView}
-        data={rows}
-        keyExtractor={({ model }) => model.slug}
-        extraData={canUpdate}
-        estimatedItemSize={56}
-        recycleItems
+    <ProviderModels
+      key={`${environmentId}:${instanceId}`}
+      environment={last}
+      instanceId={instanceId}
+      readOnly={access?.kind === "read-only"}
+      notice={notice}
+    />
+  );
+}
+
+interface NoticeText {
+  readonly title: string;
+  readonly description: string;
+  readonly error?: string | null;
+}
+
+function ModelsNotice({ title, description, error }: NoticeText) {
+  const gt = useGT();
+  return (
+    <SettingsScreen title={gt`Models`} search={null}>
+      <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 16,
-          paddingBottom: searchToolbarInset
-            ? searchToolbarInset + 16
-            : Math.max(insets.bottom, 18) + 18,
-        }}
-        ListHeaderComponent={
-          <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
-            {canUpdate ? (
-              <T>
-                Models that are off stay out of the model picker for this environment, on each
-                device.
-              </T>
-            ) : (
-              <T>
-                This connection can’t change settings on <Var>{label}</Var>.
-              </T>
-            )}
+        contentContainerClassName="gap-1 px-7 pt-4"
+      >
+        <Text className="text-base text-foreground">{title}</Text>
+        <Text className="text-sm text-foreground-muted">{description}</Text>
+        {error ? (
+          <Text selectable className="text-sm text-foreground-muted">
+            {error}
           </Text>
-        }
-        ListEmptyComponent={
-          <Text className="p-5 text-center text-sm text-foreground-muted">
-            {query.trim() ? gt`No matching models` : gt`No available models`}
-          </Text>
-        }
-        renderItem={({ item: { model, shown }, index }) => (
-          <View
-            className={cn(
-              "overflow-hidden bg-grouped-card",
-              index > 0 && "border-t border-border-subtle",
-              index === 0 && "rounded-t-2xl",
-              index === rows.length - 1 && "rounded-b-2xl",
-            )}
-          >
-            <SettingsSwitchRow
-              label={model.name}
-              subtitle={model.subProvider}
-              value={shown}
-              disabled={!canUpdate || model.isCustom}
-              onValueChange={(show) => void setHidden(model.slug, !show)}
-            />
-          </View>
-        )}
-      />
+        ) : null}
+      </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function ProviderModels(props: {
+  readonly environment: SettingsTarget;
+  readonly instanceId: ProviderInstanceId;
+  readonly readOnly: boolean;
+  readonly notice: NoticeText | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environment, instanceId, notice } = props;
+  const provider = useProviderModels(environment, instanceId, props.readOnly);
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<CustomModelMode | null>(null);
+  const [held, setHeld] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  if (provider === null) {
+    return (
+      <ModelsNotice
+        title={gt`This provider is no longer available on this device.`}
+        description=""
+      />
+    );
+  }
+  const { description, lists, locks, providers, settings, saveInstance, write } = provider;
+  const { driver } = description.row;
+  const listing = listProviderModels(lists, held, query);
+  const saveCustomModels = (next: typeof lists.customModels) =>
+    saveInstance(withCustomModels(description.instance, next));
+  const hide = (slugs: ReadonlyArray<string>, hidden: boolean) =>
+    void write(hideModelsPatch(instanceId, slugs, hidden));
+
+  return (
+    <>
+      {notice !== null ? (
+        <ModelsNotice {...notice} />
+      ) : (
+        <ProviderModelList
+          query={query}
+          onQuery={setQuery}
+          listing={listing}
+          counts={providerModelCounts(lists.models, listing, m)}
+          note={providerModelsNote(locks, driver, environment.label, listing.rows, m)}
+          canHide={locks.lists === null}
+          canStar={locks.favorites === null}
+          customModels={supportsCustomModels(driver) ? locks.customModels === null : null}
+          onAdd={() => setEditing({ kind: "add" })}
+          onEdit={(slug) => {
+            const entry = lists.customModels.find((model) => model.slug === slug);
+            if (entry) setEditing({ kind: "edit", entry });
+          }}
+          onMove={(slug, to) => {
+            const order = moveProviderModel(listing.rows, slug, to);
+            if (order !== null) void write(orderModelsPatch(instanceId, order));
+          }}
+          onHideAll={(hidden) => {
+            const slugs = listing.builtIn.map(({ slug }) => slug);
+            const apply = () => {
+              setHeld(new Map());
+              hide(slugs, hidden);
+            };
+            if (!hidden) {
+              apply();
+              return;
+            }
+            void Dialog.confirm({
+              ...hideAllQuestion(slugs.length, environment.label, m),
+              destructive: true,
+              onConfirm: apply,
+            });
+          }}
+          onHide={({ model, hidden }) => {
+            // The row stays where it is until all are switched or the page opens again.
+            setHeld((current) =>
+              current.has(model.slug) ? current : new Map(current).set(model.slug, hidden),
+            );
+            hide([model.slug], !hidden);
+          }}
+          onStar={({ model, group }) =>
+            void write(
+              favoriteModelPatch(
+                settings,
+                providers,
+                lists.favorites,
+                instanceId,
+                model.slug,
+                group !== "favorite",
+              ),
+            )
+          }
+        />
+      )}
+      {editing === null ? null : (
+        <CustomModelSheet
+          mode={editing}
+          driver={driver}
+          environmentLabel={environment.label}
+          connected={notice === null}
+          lock={locks.customModels}
+          models={lists.models}
+          customModels={lists.customModels}
+          onSave={saveCustomModels}
+          onRemoved={(slug) => {
+            const patch = forgetModelPatch(instanceId, lists, locks, slug);
+            if (patch !== null) void write(patch);
+          }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </>
   );
 }

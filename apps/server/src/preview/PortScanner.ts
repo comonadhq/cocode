@@ -461,12 +461,8 @@ const parseEnvironThread = (raw: string): ThreadId | null => {
 const hasEnvironMcpServer = (raw: string): boolean =>
   raw.split("\0").some((entry) => entry.startsWith(`${AGENT_MCP_SERVER_ENV}=`));
 
-/**
- * A listener with an agent thread in its environment. An agent CLI is spawned directly by this
- * server or its Linux process launcher and has that environment too, but its own ports are not
- * servers it started. Agents run each command as a process group of its own, so a process left in
- * the CLI's group, such as a stdio MCP server it launched, is the CLI's own as well.
- */
+// An agent CLI and its MCP servers can inherit the same thread ID as the commands
+// they launch, even when each command runs in a separate process group.
 interface AgentListener {
   readonly threadId: ThreadId;
   readonly isAgentCli: boolean;
@@ -761,19 +757,20 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           Effect.map(parseProcStat),
           Effect.orElseSucceed(() => null),
         );
-      const readAgentCli = Effect.fnUntraced(function* (cliPid: number) {
+      const readAgentCli = Effect.fnUntraced(function* (cliPid: number, mcpServer = false) {
         const stat = yield* readStat(cliPid);
         const leader = stat === null || stat.group === cliPid ? stat : yield* readStat(stat.group);
         return {
           stat,
           isAgentCli:
             isServerSpawnedChild(stat?.parent ?? null, process.pid, launcherPid) ||
-            isServerSpawnedChild(leader?.parent ?? null, process.pid, launcherPid),
+            (!mcpServer && isServerSpawnedChild(leader?.parent ?? null, process.pid, launcherPid)),
         };
       });
-      const { stat, isAgentCli } = yield* readAgentCli(pid);
+      const mcpServer = hasEnvironMcpServer(environ);
+      const { stat, isAgentCli } = yield* readAgentCli(pid, mcpServer);
       const startedByAgentCli =
-        !isAgentCli && stat?.group === pid && hasEnvironMcpServer(environ)
+        !isAgentCli && stat?.group === pid && mcpServer
           ? (yield* readAgentCli(stat.parent)).isAgentCli
           : false;
       return [pid, { threadId, isAgentCli: isAgentCli || startedByAgentCli }] as const;
@@ -888,7 +885,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
                 threadId,
                 isAgentCli:
                   isServerSpawnedChild(parent, process.pid, launcherPid) ||
-                  isServerSpawnedChild(leaderParent(group), process.pid, launcherPid) ||
+                  (!mcpServer &&
+                    isServerSpawnedChild(leaderParent(group), process.pid, launcherPid)) ||
                   (mcpServer && group === pid && startedByAgentCli(parent)),
               },
         ]),

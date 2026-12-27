@@ -73,11 +73,6 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import { readComposerImageBytes } from "./chat/composerAttachmentFiles";
 import { videoMimeType } from "@cocode/shared/video";
-import {
-  appendCodexArtifactTemplateUsePrompt,
-  codexArtifactTemplateUsePrompt,
-  type CodexArtifactTemplate,
-} from "@cocode/shared/codexArtifactTemplates";
 import { presentThreadShell } from "@cocode/client-runtime/state/shell";
 import {
   type ChatMessage,
@@ -335,15 +330,6 @@ export function resolveProactiveTurnDiffRevision(input: {
     deferral:
       input.diffAction === "defer" ? { turnId: input.completedTurnId, revision } : undefined,
   };
-}
-
-export function codexArtifactTemplatePromptToAppend(
-  currentDraft: string,
-  template: CodexArtifactTemplate,
-): string | null {
-  return appendCodexArtifactTemplateUsePrompt(currentDraft, template) === currentDraft
-    ? null
-    : codexArtifactTemplateUsePrompt(template);
 }
 
 export const LastInvokedScriptByProjectSchema = Schema.Record(ProjectId, Schema.String);

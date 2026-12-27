@@ -36,7 +36,7 @@ describe("absoluteFilePathMatches", () => {
   ])(
     "[control:sync-fix-52561] [control:sync-fix-52809] excludes typographic quotes from %s",
     (quoted) => {
-      expect(absoluteFilePathMatches(`see ${quoted} now`)).toEqual([
+      expect(absoluteFilePathMatches(`see ${quoted} now`)).toMatchObject([
         { index: 5, path: "/tmp/file.ts" },
       ]);
     },
@@ -44,14 +44,14 @@ describe("absoluteFilePathMatches", () => {
 
   it("[control:sync-fix-52923] links a dashed file name before a second dash leads into prose", () => {
     for (const path of ["/tmp/draft—final.md", "/tmp/a.md–b.md:12", "/tmp/dir/index.ts"]) {
-      expect(absoluteFilePathMatches(`see ${path}—the latest`)).toEqual([{ index: 4, path }]);
+      expect(absoluteFilePathMatches(`see ${path}—the latest`)).toMatchObject([{ index: 4, path }]);
     }
-    expect(absoluteFilePathMatches(`see /tmp/index.ts${"—more".repeat(20)}`)).toEqual([
+    expect(absoluteFilePathMatches(`see /tmp/index.ts${"—more".repeat(20)}`)).toMatchObject([
       { index: 4, path: "/tmp/index.ts" },
     ]);
   });
   it("leaves an ellipsis after a complete file name outside the link", () => {
-    expect(absoluteFilePathMatches("see /tmp/file.ts… and more")).toEqual([
+    expect(absoluteFilePathMatches("see /tmp/file.ts… and more")).toMatchObject([
       { index: 4, path: "/tmp/file.ts" },
     ]);
   });
@@ -69,7 +69,7 @@ describe("absoluteFilePathMatches", () => {
     ["see /tmp/draft—final.md#L12 now", "/tmp/draft—final.md#L12"],
     ["see (/tmp/draft—final.md) now", "/tmp/draft—final.md"],
   ])("[control:sync-fix-52840] distinguishes prose dashes from file names in %s", (text, path) => {
-    expect(absoluteFilePathMatches(text)).toEqual([{ index: text.indexOf("/"), path }]);
+    expect(absoluteFilePathMatches(text)).toMatchObject([{ index: text.indexOf("/"), path }]);
   });
 });
 
@@ -113,6 +113,7 @@ describe("inlineCodeFilePathCandidate", () => {
     ["routes/$threadId.tsx", "routes/$threadId.tsx"],
     ["config/.caf\u00e9", "config/.caf\u00e9"],
     ["config/.cafe\u0301", "config/.cafe\u0301"],
+    ["./src/**/*.ts", null],
   ])(
     "[control:sync-fix-51867] distinguishes file paths from code and hostnames in %s",
     (source, candidate) => {
@@ -374,6 +375,11 @@ describe("INLINE_CODE_FILE_LINK_REGEX", () => {
     expect(INLINE_CODE_FILE_LINK_REGEX.test("/home/u/a.ts#L12")).toBe(true);
   });
 
+  it("leaves wildcard paths as inline code", () => {
+    expect(INLINE_CODE_FILE_LINK_REGEX.test("/tmp/*.log")).toBe(false);
+    expect(INLINE_CODE_FILE_LINK_REGEX.test("./src/**/*.ts")).toBe(false);
+  });
+
   it.each([
     "src/routes/[id=integer]/+page.svelte",
     "src/routes/[id=integer]/+page.ts:3:5",
@@ -429,6 +435,22 @@ describe("INLINE_CODE_FILE_LINK_REGEX", () => {
       ].filter((span) => !INLINE_CODE_FILE_LINK_REGEX.test(span)),
     ).toEqual([]);
   });
+
+  it.each(["anthropic/claude-3.5-sonnet", "v1.2.3:10"])(
+    "leaves version-like inline code %s unlinked",
+    (text) => {
+      expect(INLINE_CODE_FILE_LINK_REGEX.test(text)).toBe(false);
+      expect(isInlineCodeFileLink(text, INLINE_CODE_FILE_LINK_REGEX)).toBe(false);
+    },
+  );
+
+  it.each(["src/v1.2.ts", "./release/1.2.0", "/usr/bin/python3.12", "docker/3.12/Dockerfile#L4"])(
+    "keeps explicit real path %s linkable",
+    (text) => {
+      expect(INLINE_CODE_FILE_LINK_REGEX.test(text)).toBe(true);
+      expect(isInlineCodeFileLink(text, INLINE_CODE_FILE_LINK_REGEX)).toBe(true);
+    },
+  );
 });
 
 describe("absoluteFilePathMatches", () => {
@@ -465,8 +487,16 @@ describe("absoluteFilePathMatches", () => {
 
   it("skips drive paths on a host that cannot open them", () => {
     expect(
-      absoluteFilePathMatches("see C:\\a\\b.md and /tmp/c.md", false).map((match) => match.path),
+      absoluteFilePathMatches("see C:\\a\\b.md, file:///C:/a/b.md and /tmp/c.md", false).map(
+        (match) => match.path,
+      ),
     ).toEqual(["/tmp/c.md"]);
+  });
+
+  it("keeps a file URL's escapes and quotes a plain path's percent signs", () => {
+    expect(
+      absoluteFilePathMatches("see file:///tmp/a%20b.md and /tmp/a%20b.md").map(({ href }) => href),
+    ).toEqual(["file:///tmp/a%20b.md", "/tmp/a%2520b.md"]);
   });
 
   it("ends a path at an ellipsis", () => {
@@ -496,8 +526,17 @@ describe("absoluteFilePathMatches", () => {
   it.each([
     ["see /home/u/issue#12/log.txt now", []],
     ["see /Users/me/What?.md now", []],
+    ["see /tmp/*.log now", []],
+    ["see /tmp/a.md—*.log now", []],
+    ["see /tmp/a.md—*b.md* now", ["/tmp/a.md"]],
     ["Did you read /home/u/a.ts?", ["/home/u/a.ts"]],
-  ])("skips a path with `#` or `?` in a name in %s", (text, paths) => {
+    ["see file:///srv/x/a.md, or /api/a.json", ["file:///srv/x/a.md"]],
+    [
+      "file:///home/u/a.md,file:///home/u/b.md:3.",
+      ["file:///home/u/a.md", "file:///home/u/b.md:3"],
+    ],
+    ["see file:////host/share/a.md now", []],
+  ])("skips a path with `#`, `?` or `*` in a name in %s", (text, paths) => {
     expect(absoluteFilePathMatches(text).map((match) => match.path)).toEqual(paths);
   });
 });

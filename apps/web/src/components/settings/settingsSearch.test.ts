@@ -152,6 +152,22 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds settings by the section heading they sit under", () => {
+    const ids = (query: string) => searchSettings(query).map((item) => item.id);
+    expect(ids("creation")).toEqual(
+      expect.arrayContaining([
+        "storage-worktrees-location",
+        "worktree-submodules",
+        "start-from-origin",
+      ]),
+    );
+    expect(ids("confirmations")).toEqual(
+      expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
+    );
+    expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
+    expect(ids("checkouts")).toContain("project-overview");
+  });
+
   it("shows the Secrets page in nav and search only when an environment enables secret providers", () => {
     const availability = {
       hasCloudPublicConfig: false,
@@ -324,6 +340,7 @@ describe("settings search targets", () => {
       "boring-sidebar-multiline",
       "broadcast-mode",
       "thread-popout-windows",
+      "keep-running-in-tray",
     ]);
     expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
       true,

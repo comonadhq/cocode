@@ -79,7 +79,9 @@ migrations. The snapshot is made once per update and survives launcher restarts;
 replacing it during a retry could capture changes from the failed trial.
 
 Rollback stops the trial before restoring. A durable restore marker makes an
-interrupted restore finish before either version boots. Keep the snapshot until
+interrupted restore finish before either version boots. If the disk fills up, the
+launcher retries the restore itself. Exiting on every attempt could exhaust the
+service manager's restart limit before space becomes available. Keep the snapshot until
 commit, or until both restoration and the terminal rollback state are durable.
 Attachments and other files outside SQLite are outside this rollback boundary.
 

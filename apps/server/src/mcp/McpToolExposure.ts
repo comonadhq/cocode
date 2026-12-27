@@ -181,7 +181,12 @@ export const make = (
     isListed: (providerSessionId, tool, mode = "deferred") => {
       const direct = directTools();
       if (mode === "deferred-proxy")
-        return tool === TOOL_CALL || tool === TOOL_SEARCH || direct.has(tool);
+        return (
+          tool === TOOL_CALL ||
+          tool === TOOL_SEARCH ||
+          tool === "cocode_submit_output" ||
+          direct.has(tool)
+        );
       return (
         tool === TOOL_SEARCH ||
         direct.has(tool) ||

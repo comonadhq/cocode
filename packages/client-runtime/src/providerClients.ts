@@ -3,6 +3,7 @@ import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@cocode/cont
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@cocode/provider-core/client";
 import { modelShortName } from "@cocode/provider-core/modelShortName";
+import { copilotClient } from "@cocode/provider-copilot/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { fxClient } from "@cocode/provider-fx/client";
 import { grokClient } from "@cocode/provider-grok/client";
@@ -62,6 +63,7 @@ export const providerClients = makeProviderClientRegistry([
   grokClient,
   fxClient,
   openCodeClient,
+  copilotClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",

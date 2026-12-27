@@ -347,7 +347,7 @@ describe("installed migration identities", () => {
     expect(digest.digest("hex")).toBe(
       "4e70ab0355deb0663b6acca2d8c75dec989684e888984bf6e528820648ec92f8",
     );
-    expect(entries.filter(({ id }) => id > 174)).toEqual([
+    expect(entries.filter(({ id }) => id > 174 && id <= 186)).toEqual([
       { id: 175, name: "TaskFolderBaseBranch" },
       { id: 176, name: "DeletedThreadWorktreeIndex" },
       { id: 177, name: "PullRequestWatchCandidateIndex" },
@@ -360,6 +360,28 @@ describe("installed migration identities", () => {
       { id: 184, name: "ContextHandoffWindowIndex" },
       { id: 185, name: "ScopedMessageSearchThreadTriggers" },
       { id: 186, name: "RefreshEscapeSearchText" },
+    ]);
+  });
+
+  it("[control:sync018-migrations] keeps the bodies of ids 1 to 187 and appends four operations in release order", () => {
+    const entries = readRegistry(registrySource);
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of entries.filter((entry) => entry.id <= 187)) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      digest.update(`${id}:${name}:${migrationBodySha256(file)}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "500fb872165416519b8d89a2442c2abbed2014a61e6eba05d52cd23816950c27",
+    );
+    expect(entries.filter(({ id }) => id > 187)).toEqual([
+      { id: 188, name: "WorkflowStepMessage" },
+      { id: 189, name: "DeletedThreadCleanupClaims" },
+      { id: 190, name: "LatestAuthoredMessageIndex" },
+      { id: 191, name: "FewerEventIndexWrites" },
     ]);
   });
 });

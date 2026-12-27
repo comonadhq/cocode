@@ -637,9 +637,9 @@ const deviceCases = () =>
     .split("\n")
     .map((line) => decodeDeviceCase(line));
 
-it("keeps one bad native case and one seeded history among 21 device cases", () => {
+it("keeps one bad native case and one seeded history among 22 device cases", () => {
   const cases = deviceCases();
-  assert.equal(new Set(cases.map((c) => c.id)).size, 21);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 22);
   const native = requirePresent(cases.find((c) => c.id === "NAT-01"));
   assert.equal(native.kind, "bad");
   assert.equal(native.setup.harness, "claude");

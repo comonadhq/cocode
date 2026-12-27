@@ -1,9 +1,13 @@
-import type { ProviderInstanceConfig } from "@cocode/contracts/providerInstance";
+import * as Schema from "effect/Schema";
+import * as Predicate from "effect/Predicate";
+import { ProviderInstanceConfig } from "@cocode/contracts/providerInstance";
 import * as Equal from "effect/Equal";
 
 import type { ProviderInstanceRow } from "./providerInstanceSettings.ts";
 
 /** Undefined is an instance with no saved entry, such as a default one after a reset. */
+const decodeProviderInstance = Schema.decodeUnknownSync(Schema.toType(ProviderInstanceConfig));
+
 type Version = ProviderInstanceConfig | undefined;
 
 /**
@@ -87,4 +91,69 @@ export function savedProviderInstanceRow(
   return explicitInstance === undefined && !row.isDefault
     ? undefined
     : { ...row, explicitInstance };
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+const asFields = (value: unknown): Fields | null => (Predicate.isObject(value) ? value : null);
+
+function rebaseFields(
+  base: Fields,
+  next: Fields,
+  latest: Fields,
+  rebase: (key: string, base: unknown, next: unknown, latest: unknown) => unknown,
+): Fields {
+  const rebased: Record<string, unknown> = { ...latest };
+  for (const key of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    if (Equal.equals(base[key], next[key])) continue;
+    const value = Equal.equals(base[key], latest[key])
+      ? next[key]
+      : rebase(key, base[key], next[key], latest[key]);
+    if (value === undefined) delete rebased[key];
+    else rebased[key] = value;
+  }
+  return rebased;
+}
+
+type Environment = NonNullable<ProviderInstanceConfig["environment"]>;
+
+function rebaseEnvironment(
+  base: Environment = [],
+  next: Environment = [],
+  latest: Environment = [],
+): Environment {
+  const changed = (from: Environment, to: Environment) =>
+    from.filter((entry) => !to.some((candidate) => Equal.equals(candidate, entry)));
+  const written = changed(next, base);
+  const replaced = new Set([...changed(base, next), ...written].map((entry) => entry.name));
+  return [...latest.filter((entry) => !replaced.has(entry.name)), ...written];
+}
+
+/**
+ * An edit made against `base`, carried over to `latest`. A save replaces the whole instance, so one
+ * made before the previous save landed must bring that save's changes along.
+ */
+export function rebaseProviderInstance(
+  base: ProviderInstanceConfig,
+  next: ProviderInstanceConfig,
+  latest: ProviderInstanceConfig,
+): ProviderInstanceConfig {
+  if (Equal.equals(base, latest)) return next;
+  const result = rebaseFields(
+    { ...base },
+    { ...next },
+    { ...latest },
+    (key, before, after, current) => {
+      if (key === "environment")
+        return rebaseEnvironment(base.environment, next.environment, latest.environment);
+      if (key !== "config") return after;
+      const original = asFields(before ?? {});
+      const edited = asFields(after ?? {});
+      const saved = asFields(current ?? {});
+      return original && edited && saved
+        ? rebaseFields(original, edited, saved, (_key, _before, value) => value)
+        : after;
+    },
+  );
+  return decodeProviderInstance(result);
 }

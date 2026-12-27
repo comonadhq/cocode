@@ -129,6 +129,98 @@ export function isMissedFixedTimeRun(
   return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
 }
 
+// A time zone change can move a fixed-time slot further ahead without a clock jump.
+function slotSavedAhead(
+  schedule: ScheduledTaskSchedule,
+  slot: DateTime.DateTime,
+  savedAt: DateTime.DateTime | undefined,
+  now: DateTime.DateTime,
+  lastRunAt?: DateTime.DateTime,
+): DateTime.DateTime | null {
+  // After a small step back, the next fixed time can be the one that just ran.
+  if (
+    schedule.type !== "interval" &&
+    (savedAt === undefined ||
+      DateTime.toEpochMillis(savedAt) - DateTime.toEpochMillis(now) <= MISSED_FIXED_TIME_GRACE_MS)
+  ) {
+    return null;
+  }
+  let next = nextScheduledRunAt(schedule, now);
+  // A fixed time that already ran stays used, whichever clock it ran on.
+  if (next !== null && schedule.type === "fixed_time" && lastRunAt !== undefined) {
+    const sinceSlotMs = DateTime.toEpochMillis(lastRunAt) - DateTime.toEpochMillis(next);
+    if (sinceSlotMs >= 0 && sinceSlotMs <= MISSED_FIXED_TIME_GRACE_MS) {
+      next = nextScheduledRunAt(schedule, next);
+    }
+  }
+  return next !== null && DateTime.toEpochMillis(next) < DateTime.toEpochMillis(slot) ? next : null;
+}
+
+// Longer than any poll interval, and shorter than a step back that moves a fixed time.
+const CLOCK_RETURN_MS = MINUTE_MS;
+
+/**
+ * Corrects slots after the clock steps back. Nothing tells whether the clock was ahead before
+ * the step or is behind after it, so a corrected slot is remembered and comes back when the
+ * clock jumps forward again to where it was. Call `observe` once per poll, before `correct`.
+ */
+export const makeSlotCorrections = () => {
+  type Correction = {
+    readonly slotMs: number;
+    readonly original: DateTime.DateTime;
+    readonly savedAtMs: number;
+  };
+  let seenMs: number | undefined;
+  let latestMs = -Infinity;
+  const corrections = new Map<string, Correction>();
+  const returning = new Map<string, Correction>();
+  return {
+    observe: (nowMs: number) => {
+      const jumped = seenMs !== undefined && nowMs - seenMs > CLOCK_RETURN_MS;
+      seenMs = nowMs;
+      latestMs = Math.max(latestMs, nowMs);
+      returning.clear();
+      for (const [id, correction] of corrections) {
+        if (correction.savedAtMs > nowMs) continue;
+        corrections.delete(id);
+        if (jumped) returning.set(id, correction);
+      }
+      return { behind: nowMs < latestMs, returned: returning.size > 0 };
+    },
+    /** The slot to save instead of `slot`, or null when it stands. */
+    correct: (
+      id: string,
+      schedule: ScheduledTaskSchedule,
+      slot: DateTime.DateTime,
+      now: DateTime.DateTime,
+      savedAt: DateTime.DateTime | undefined,
+      lastRunAt?: DateTime.DateTime,
+    ): DateTime.DateTime | null => {
+      const slotMs = DateTime.toEpochMillis(slot);
+      const back = returning.get(id);
+      if (back?.slotMs === slotMs) return back.original;
+      const corrected = slotSavedAhead(schedule, slot, savedAt, now, lastRunAt);
+      if (corrected === null) return null;
+      const correctedMs = DateTime.toEpochMillis(corrected);
+      const earlier = corrections.get(id);
+      corrections.set(id, {
+        ...(earlier?.slotMs === slotMs
+          ? earlier
+          : {
+              original: slot,
+              // Without a save time this is an interval, saved at most one interval before its slot.
+              savedAtMs:
+                savedAt === undefined
+                  ? slotMs - (correctedMs - DateTime.toEpochMillis(now))
+                  : DateTime.toEpochMillis(savedAt),
+            }),
+        slotMs: correctedMs,
+      });
+      return corrected;
+    },
+  };
+};
+
 /**
  * The fixed-time slot that `now` is no more than the grace period past, if any. A server
  * back after missing one slot can still be on time for a later one.

@@ -1,5 +1,6 @@
+import { testConfig, testProvider } from "../testkit/environmentFixture.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@cocode/contracts/model";
 import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
 import type { ServerConfig } from "@cocode/contracts/server";
@@ -93,5 +94,43 @@ describe("scheduledTaskDefaultModel", () => {
       instanceId: codex,
       model: "listed",
     });
+  });
+
+  it("skips a saved default the user hid, unless it is a custom model", () => {
+    const withSavedDefault = (isCustom: boolean) =>
+      testConfig(EnvironmentId.make("scheduled"), {
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          defaultModelSelection: { instanceId: codex, model: "hidden" },
+          providerModelPreferences: { [codex]: { hiddenModels: ["hidden"], modelOrder: [] } },
+        },
+        providers: [
+          testProvider("claudeAgent", {
+            models: [
+              {
+                slug: "other-provider",
+                name: "Other",
+                isDefault: true,
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
+          }),
+          testProvider("codex", {
+            models: [
+              { slug: "hidden", name: "Hidden", isCustom, capabilities: null },
+              {
+                slug: "listed",
+                name: "Listed",
+                isDefault: true,
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
+          }),
+        ],
+      });
+    expect(scheduledTaskDefaultModel(withSavedDefault(true), null)?.model).toBe("hidden");
+    expect(scheduledTaskDefaultModel(withSavedDefault(false), null)?.model).toBe("listed");
   });
 });

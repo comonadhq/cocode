@@ -53,6 +53,8 @@ const DRIVERS: Readonly<Record<string, DriverImport>> = {
   "tanstack-source": () => import("@cocode/source-control-tanstack-source/server/driver"),
   forgejo: () => import("@cocode/source-control-forgejo/server/driver"),
   bitbucket: () => import("@cocode/source-control-bitbucket/server/driver"),
+  "bitbucket-data-center": () =>
+    import("@cocode/source-control-bitbucket-data-center/server/driver"),
   "azure-devops": () => import("@cocode/source-control-azure-devops/server/driver"),
 };
 

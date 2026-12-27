@@ -29,6 +29,7 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "generate-release-notes.ts",
+        "generate-mobile-wrapped.ts",
         "knip-schemas.ts",
         "lint-staged.ts",
         "macos-after-pack.ts",
@@ -114,6 +115,8 @@
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
         "api/releases.ts",
+        "src/components/wrapped/mobileWrappedEntry.tsx!",
+        "src/components/wrapped/mobileWrappedUtilsShim.ts!",
       ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
@@ -159,7 +162,9 @@
     "packages/shared": {
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.
-      "entry": ["src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage}.js!"],
+      "entry": [
+        "src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage,selection}.js!",
+      ],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

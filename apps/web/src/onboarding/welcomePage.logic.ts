@@ -54,10 +54,34 @@ const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
     return pick === undefined ? [] : [pick];
   });
 
+const COPILOT_DRIVER = ProviderDriverKind.make("githubCopilot");
+
+/** Welcome cannot install Copilot, so it guides Copilot's sign-in only once the CLI is there. */
+export const welcomeGuidesSignIn = (provider: ServerProvider) =>
+  provider.driver === COPILOT_DRIVER &&
+  provider.installed &&
+  provider.auth.status === "unauthenticated" &&
+  provider.setup?.canAuthenticate === true;
+
+/**
+ * Whether the Welcome page guides this instance's setup. It guides the first-class rows and a
+ * signed-out Copilot, so a second account of a first-class agent, such as `codex-work`, is set up
+ * in Settings instead.
+ */
 export const welcomeGuidesInstance = (
   allowed: ReadonlyArray<ServerProvider>,
   instanceId: ProviderInstanceId,
-) => firstClassAgents(allowed).some((provider) => provider.instanceId === instanceId);
+) =>
+  [...firstClassAgents(allowed), ...allowed.filter(welcomeGuidesSignIn)].some(
+    (provider) => provider.instanceId === instanceId,
+  );
+
+/**
+ * Splits allowed providers into first-class agents (each driver's default instance, else its
+ * first), other agents already on the computer, and agents to add. Other groups sort by state,
+ * then name. Agents still being checked go with the ones to add, so a slow check drops none.
+ * `readyCount` leaves out the dev-only replay agent, which goes with the ones to add.
+ */
 export function groupWelcomeAgents(
   providers: ReadonlyArray<ServerProvider> | null | undefined,
   settings: ComputerSettings | null | undefined,

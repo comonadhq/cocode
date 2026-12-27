@@ -602,6 +602,42 @@ describe("IssueService", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("serves a brief read from a recent whole one until a write", () =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const service = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({
+            getIssue: (input) =>
+              Effect.sync(
+                () => (reads.push(input.brief === true ? "brief" : "whole"), issue(input.key)),
+              ),
+          }),
+        ],
+      });
+      const ref = {
+        projectId: ProjectId.make("web"),
+        tracker: GITHUB,
+        scope: "acme/web",
+        key: "42",
+      };
+      const brief = { ...ref, brief: true };
+      yield* service.detail(brief);
+      yield* service.detail(brief);
+      yield* service.detail(ref);
+      expect(reads).toEqual(["brief", "whole"]);
+
+      // After a write both kinds of read must see it; the page's then serves the agent's.
+      yield* service.setState({ ...ref, state: "closed" });
+      yield* service.detail(ref);
+      yield* service.detail(brief);
+      yield* service.setState({ ...ref, state: "open" });
+      yield* service.detail(brief);
+      expect(reads).toEqual(["brief", "whole", "whole", "brief"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("refuses what the tracker did not declare before calling it", () =>
     Effect.gen(function* () {
       let calls = 0;

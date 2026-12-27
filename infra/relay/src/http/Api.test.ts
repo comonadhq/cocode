@@ -1080,6 +1080,7 @@ describe("relay managed tunnel recovery", () => {
       clients.tunnels.delete(tunnelId);
 
       const recovered = yield* recoverEnvironmentTunnelRecord({
+        dnsMissing: false,
         userId: "user-1",
         environmentId: "environment-1",
         environmentPublicKey: "public-key",
@@ -1107,6 +1108,22 @@ describe("relay managed tunnel recovery", () => {
         origin: DEFAULT_ORIGIN,
         recoveryEnabled: true,
       });
+
+      clients.dnsRecords.clear();
+      const repaired = yield* recoverEnvironmentTunnelRecord({
+        dnsMissing: true,
+        userId: "user-1",
+        environmentId: "environment-1",
+        environmentPublicKey: "public-key",
+        origin: DEFAULT_ORIGIN,
+      });
+      expect(repaired.endpointRuntime.tunnelId).toBe(replacementTunnelId);
+      expect([...clients.dnsRecords.values()]).toMatchObject([
+        {
+          name: new URL(provisioned.endpoint.httpBaseUrl).hostname,
+          content: `${replacementTunnelId}.cfargotunnel.com`,
+        },
+      ]);
     }).pipe(
       Effect.provide(
         makeRelayRuntimeLayer({
@@ -1126,6 +1143,7 @@ describe("relay managed tunnel recovery", () => {
 
       const error = yield* Effect.flip(
         recoverEnvironmentTunnelRecord({
+          dnsMissing: false,
           userId: "user-1",
           environmentId: "environment-1",
           environmentPublicKey: "different-public-key",

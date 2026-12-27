@@ -589,6 +589,8 @@ it.live.each(["pooled", "exclusive"] as const)(
             Effect.forkScoped,
           );
         // What cocode_worktree_handoff dispatches while the calling turn is still running.
+        const [caller] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        if (!caller) return assert.fail("Expected the active run");
         const bound = yield* orchestrator.dispatch({
           type: "thread.metadata.update",
           commandId: CommandId.make("command:workspace-handoff:rebind"),
@@ -597,7 +599,7 @@ it.live.each(["pooled", "exclusive"] as const)(
           worktreePath: handoffCwd,
           continuation: {
             messageId: MessageId.make("message:workspace-handoff:continuation"),
-            text: "continue in the worktree",
+            resumeRunId: caller.id,
           },
         });
         assert.deepEqual(

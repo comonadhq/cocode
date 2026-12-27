@@ -662,6 +662,12 @@ export function resolveCoCodeMcpToolDefinition(
   ) {
     return COCODE_MCP_TOOLS.cocode_thread_configuration!;
   }
+  if (
+    name === "schedule_task" &&
+    (fields?.scheduledTaskId ?? asSummaryInput(fields?.args)?.scheduledTaskId) != null
+  ) {
+    return COCODE_MCP_TOOLS.update_scheduled_task!;
+  }
   const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(COCODE_MCP_TOOLS, actionTool)
@@ -669,23 +675,11 @@ export function resolveCoCodeMcpToolDefinition(
     : COCODE_MCP_TOOLS[name]!;
 }
 
-/** Tools whose summary depends on which fields a call sets. */
-const ACTION_SUMMARIES: Readonly<
-  Record<string, (input: SummaryInput) => CoCodeMcpToolSummaryAction | undefined>
-> = {
-  schedule_task: ({ scheduledTaskId }) =>
-    scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
-};
-
 export function resolveCoCodeMcpSummaryAction(
   toolName: string | null | undefined,
   input: unknown,
 ): CoCodeMcpToolSummaryAction | null {
-  const definition = resolveCoCodeMcpToolDefinition(toolName, input);
-  if (definition === null) return null;
-  const summarize = ACTION_SUMMARIES[resolveCoCodeMcpToolName(toolName!) ?? ""];
-  const fields = asSummaryInput(input);
-  return (fields && summarize?.(fields)) ?? definition.summaryAction;
+  return resolveCoCodeMcpToolDefinition(toolName, input)?.summaryAction ?? null;
 }
 
 export function resolveCoCodeMcpToolPresentation(

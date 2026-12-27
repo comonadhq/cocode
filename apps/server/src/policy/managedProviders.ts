@@ -22,6 +22,7 @@ import {
 } from "@cocode/contracts/settings";
 import * as EffectRecord from "effect/Record";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
+import { copilotClient } from "@cocode/provider-copilot/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { fxClient } from "@cocode/provider-fx/client";
 import { grokClient } from "@cocode/provider-grok/client";
@@ -49,6 +50,7 @@ const known = (
   ] as const;
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
+  copilotClient,
   cursorClient,
   grokClient,
   fxClient,

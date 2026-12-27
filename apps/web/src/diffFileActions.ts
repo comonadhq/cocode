@@ -1,3 +1,4 @@
+import { projectPanelPath } from "@cocode/client-runtime/project-entry-path";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { joinPath } from "@cocode/shared/fileLinks";
 import {
@@ -130,7 +131,7 @@ export function openDiffFilePrimaryAction({
   if (!workspaceFilePath) return;
 
   if (threadRef) {
-    useRightPanelStore.getState().openFile(threadRef, workspaceFilePath);
+    useRightPanelStore.getState().openFile(threadRef, projectPanelPath(workspaceFilePath));
     return;
   }
 

@@ -6,7 +6,7 @@ Drive CoCode from your phone, browser (`code.comonad.co.uk`), or another desktop
 
 CoCode Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster. A background service or CLI host needs no setup for this. On a desktop host, turn on **Network access**, or **Tailscale HTTPS** for your tailnet only. On desktop, a direct connection also allows [larger attachments](./composer.md#attach-files).
 
-- **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **CoCode Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
+- **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **CoCode Connect**. To keep agents and remote connections running, enable **Settings → Labs → Keep running in tray**. Close the window. Use the CoCode icon in the menu bar or system tray to reopen the window or quit. On Linux, this requires a desktop with a system tray.
 - **CLI / headless host**: Run `cocode up` (or `cocode connect` / `cocode up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `cocode status [--json]`.
 - **Other devices**: Sign in to the same CoCode Connect account. CoCode adds compatible machines to your device. If you remove a machine, you can add it again from **Settings → Environments**.
 
@@ -147,6 +147,12 @@ Scheduled tasks for the thread stay on the source machine. CoCode turns them off
 ## Manage or revoke access
 
 Manage pairing links and active client sessions in **Settings → Sharing & access** (or **Settings → Outside agents** for MCP clients and access tokens), or via `cocode auth --help`.
+
+The page covers every environment at once. It lists each client once, with when it last connected to each environment, followed by the pairing links still open. Pick one environment at the top on web and desktop, or in the filter on mobile, to see only that one; on web and desktop this also shows what belongs to that computer, such as network access and its MCP address.
+
+The switches below, such as **Require approval** and the managed tunnel, change every environment shown that allows it. A switch is off and says "Mixed" while environments differ; turning it on turns it on everywhere. Most phones can turn a tunnel off but not on again, so the app asks first.
+
+Open a device to revoke it on every environment shown that lists it and that you can manage. **Sign out all other clients** signs out every client except this one, ends unused pairing links, and breaks the links other machines have to these environments. The app names any environment where a client may still have access, so you can try again there. Clients that only look alike stay separate sessions, because CoCode can't tell whether they are the same device. If a device you revoke is also listed as a separate client, revoke that one too.
 
 - **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `cocode pair`, `cocode auth pairing create`, or `cocode auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`, `relay:configure`). Re-pair with a fresh link to change an existing client's scopes.
 - **Deregister from CoCode Connect**: Open **Settings → Profile → Registered environments → Deregister** (or `cocode connect unlink` / `cocode connect logout` on CLI hosts). A deregistered CLI host stays unlinked after a restart. To link it again, run `cocode connect link` on it, or `cocode connect link --publish-only` if it only publishes agent activity. Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).

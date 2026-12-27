@@ -125,19 +125,20 @@ The iOS app is installed through TestFlight. The bundle id is `uk.co.comonad.coc
 
 Open **Settings → Providers**, select the environment, and enable the providers you use. CoCode installs the CLI and saves the sign-in on the selected computer. The mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. Add and install providers on web or desktop. You can also use the [Welcome page](./welcome-page.md#agents) for Claude Code, Codex, and Antigravity.
 
-| Provider         | Install and authenticate                                                                                                 | Guide                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| **Codex**        | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
-| **Claude**       | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **Cursor**       | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
-| **Grok Build**   | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
-| **Antigravity**  | Install the CLI and sign in with Google in Settings.                                                                     | [Antigravity](./providers-antigravity.md) |
-| **OpenCode**     | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
-| **Kiro**         | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
-| **Pi**           | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |
-| **Muse Code**    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
-| **fx**           | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
-| **ACP Registry** | Add GitHub Copilot and other agents in **Settings → Providers → Add provider → Show more**.                              | [ACP](./providers-acp.md)                 |
+| Provider           | Install and authenticate                                                                                                 | Guide                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| **Codex**          | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
+| **Claude**         | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
+| **Cursor**         | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
+| **Grok Build**     | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
+| **Antigravity**    | Install the CLI and sign in with Google in Settings.                                                                     | [Antigravity](./providers-antigravity.md) |
+| **OpenCode**       | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
+| **Kiro**           | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
+| **Pi**             | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |
+| **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
+| **fx**             | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
+| **GitHub Copilot** | Install `@github/copilot` and sign in from Settings.                                                                     | [GitHub Copilot](./providers-copilot.md)  |
+| **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → Show more**.                                                 | [ACP](./providers-acp.md)                 |
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update pinned mise installs manually).
@@ -151,19 +152,20 @@ If a working CLI times out during CoCode's readiness check, increase its probe d
 COCODE_CODEX_PROBE_TIMEOUT_MS=60000 COCODE_CLAUDE_PROBE_TIMEOUT_MS=60000 cocode serve
 ```
 
-| Provider     | Environment variable                   |
-| ------------ | -------------------------------------- |
-| Codex        | `COCODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude       | `COCODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor       | `COCODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity  | `COCODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok         | `COCODE_GROK_PROBE_TIMEOUT_MS`         |
-| Kiro         | `COCODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx           | `COCODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi           | `COCODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code    | `COCODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode     | `COCODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry | `COCODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider       | Environment variable                   |
+| -------------- | -------------------------------------- |
+| Codex          | `COCODE_CODEX_PROBE_TIMEOUT_MS`        |
+| Claude         | `COCODE_CLAUDE_PROBE_TIMEOUT_MS`       |
+| Cursor         | `COCODE_CURSOR_PROBE_TIMEOUT_MS`       |
+| Antigravity    | `COCODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
+| Grok           | `COCODE_GROK_PROBE_TIMEOUT_MS`         |
+| Kiro           | `COCODE_KIRO_PROBE_TIMEOUT_MS`         |
+| fx             | `COCODE_FX_PROBE_TIMEOUT_MS`           |
+| Pi             | `COCODE_PI_PROBE_TIMEOUT_MS`           |
+| Muse Code      | `COCODE_MUSE_PROBE_TIMEOUT_MS`         |
+| OpenCode       | `COCODE_OPENCODE_PROBE_TIMEOUT_MS`     |
+| GitHub Copilot | `COCODE_COPILOT_PROBE_TIMEOUT_MS`      |
+| ACP Registry   | `COCODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
 
 ## Next steps
 

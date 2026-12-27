@@ -119,6 +119,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverListTextGeneratorModels]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetUsageSummary]: "server",
+  [WS_METHODS.serverGetWrappedHistory]: "server",
   [WS_METHODS.serverRefreshUsageRates]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",
@@ -328,7 +329,7 @@ export const makeRpcInstrumentationLayer = (client: {
       : {}),
     ...(client.surface === undefined ? {} : { "cocode.client.surface": client.surface }),
   };
-  return Layer.succeed(RpcInstrumentation)((effect, { rpc }) => {
+  return Layer.succeed(RpcInstrumentation)((effect, { rpc, payload }) => {
     const method = rpc._tag;
     if (
       method === WS_METHODS.serverStageUpdate ||
@@ -337,6 +338,14 @@ export const makeRpcInstrumentationLayer = (client: {
     ) {
       return effect.pipe(Effect.provideService(References.TracerEnabled, false));
     }
+    // Open for minutes by design, so it would only skew the timings.
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      "ahead" in payload &&
+      payload.ahead === true
+    )
+      return effect;
     const measured = effect.pipe(
       withMetrics({ counter: rpcRequestsTotal, timer: rpcRequestDuration, attributes: { method } }),
     );
