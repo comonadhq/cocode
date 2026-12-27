@@ -1088,4 +1088,83 @@ it.layer(NodeServices.layer)("BrowserExtensionStore", (it) => {
         expect(yield* fs.readFileString(path.join(storeDir, "registry.json"))).toBe(corruptContent);
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "backfills action, optionsPagePath, and nativeMessaging metadata when migrating V1 registry records",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const storeDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-v1-migrate-" });
+        const extId = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
+        const relDir = `versions/${extId}/${"a".repeat(64)}`;
+        const extDir = path.join(storeDir, relDir);
+        yield* fs.makeDirectory(extDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(extDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Legacy Vault",
+            version: "1.2.3",
+            permissions: ["storage", "nativeMessaging"],
+            action: {
+              default_title: "Unlock Legacy Vault",
+              default_popup: "popup.html",
+            },
+            options_ui: { page: "options.html" },
+          }),
+        );
+        yield* fs.writeFileString(path.join(extDir, "popup.html"), "<html></html>");
+        yield* fs.writeFileString(path.join(extDir, "options.html"), "<html></html>");
+        yield* fs.writeFileString(
+          path.join(storeDir, "registry.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            bindings: {
+              default: {
+                [extId]: {
+                  extensionId: extId,
+                  name: "Legacy Vault",
+                  version: "1.2.3",
+                  manifestVersion: 3,
+                  sourceKind: "chrome-web-store",
+                  storeId: extId,
+                  artifactSha256: "a".repeat(64),
+                  installedAt: "2026-01-01T00:00:00.000Z",
+                  permissions: ["storage", "nativeMessaging"],
+                  optionalPermissions: [],
+                  hostPermissions: [],
+                  relativeDir: relDir,
+                  enabled: true,
+                },
+              },
+            },
+          }),
+        );
+
+        const store = yield* makeBrowserExtensionStore({
+          storeDir,
+          chromeVersion: "158.0.8127.88",
+          checkPolicy: () => Effect.void,
+        });
+        const listed = yield* store.listWithState("default");
+        expect(listed.extensions).toHaveLength(1);
+        expect(listed.extensions[0]?.action).toEqual({
+          hasAction: true,
+          defaultTitle: "Unlock Legacy Vault",
+          defaultPopupPath: "popup.html",
+        });
+        expect(listed.extensions[0]?.optionsPagePath).toBe("options.html");
+        expect(listed.extensions[0]?.requestsNativeMessaging).toBe(true);
+
+        const persisted = JSON.parse(
+          yield* fs.readFileString(path.join(storeDir, "registry.json")),
+        ) as {
+          schemaVersion: number;
+          bindings: Record<string, Record<string, { action?: unknown }>>;
+        };
+        expect(persisted.schemaVersion).toBe(2);
+        expect(persisted.bindings["default"]?.[extId]?.action).toBeDefined();
+      }).pipe(Effect.scoped),
+  );
 });

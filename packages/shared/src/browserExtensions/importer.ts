@@ -1083,6 +1083,75 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
 
   const stagedByToken = new Map<string, StagedEntry>();
 
+  const saveRegistry = Effect.fn("BrowserExtensionStore.saveRegistry")(function* (
+    registry: ExtensionRegistryFile,
+  ) {
+    const contents = yield* encodeRegistryJson(registry).pipe(
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not encode browser extension registry.",
+            cause,
+          }),
+      ),
+    );
+    yield* writeFileStringAtomically({ filePath: registryPath, contents }).pipe(
+      Effect.provideContext(fileServices),
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not save browser extension registry.",
+            cause,
+          }),
+      ),
+    );
+  });
+
+  const resolvedStoreDir = path.resolve(options.storeDir);
+
+  const hydrateLegacyRecordMetadata = Effect.fn("BrowserExtensionStore.hydrateLegacyRecord")(
+    function* (record: StoredExtensionRecord): Effect.fn.Return<StoredExtensionRecord> {
+      const extensionDir = path.resolve(resolvedStoreDir, record.relativeDir);
+      if (!extensionDir.startsWith(`${resolvedStoreDir}${path.sep}`)) return record;
+      const hydrated = yield* Effect.gen(function* () {
+        const rawManifest = yield* fs.readFileString(path.join(extensionDir, "manifest.json"));
+        const manifest = yield* decodeManifestJson(rawManifest);
+        if (manifest.manifest_version !== 3) return record;
+        const meta = yield* extractManifestActionMeta(
+          extensionDir,
+          manifest,
+          record.permissions,
+          record.optionalPermissions,
+        );
+        return {
+          ...record,
+          ...(record.iconDataUrl === undefined && meta.iconDataUrl !== undefined
+            ? { iconDataUrl: meta.iconDataUrl }
+            : {}),
+          ...(record.action === undefined && meta.action !== undefined
+            ? { action: meta.action }
+            : {}),
+          ...(record.optionsPagePath === undefined && meta.optionsPagePath !== undefined
+            ? { optionsPagePath: meta.optionsPagePath }
+            : {}),
+          ...(record.commands === undefined && meta.commands !== undefined
+            ? { commands: meta.commands }
+            : {}),
+          ...(record.requestsNativeMessaging === undefined &&
+          meta.requestsNativeMessaging !== undefined
+            ? { requestsNativeMessaging: meta.requestsNativeMessaging }
+            : {}),
+        } satisfies StoredExtensionRecord;
+      }).pipe(
+        Effect.provideContext(fileServices),
+        Effect.orElseSucceed(() => record),
+      );
+      return hydrated;
+    },
+  );
+
   const loadRegistry = Effect.fn("BrowserExtensionStore.loadRegistry")(function* () {
     const raw = yield* fs.readFileString(registryPath).pipe(
       Effect.catchIf(
@@ -1110,39 +1179,23 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
       ),
     );
     if (decoded.schemaVersion === 1) {
-      return {
+      const bindings: Record<string, Record<string, StoredExtensionRecord>> = {};
+      for (const [bindingKey, profileMap] of Object.entries(decoded.bindings)) {
+        const migratedProfile: Record<string, StoredExtensionRecord> = {};
+        for (const [extId, record] of Object.entries(profileMap)) {
+          migratedProfile[extId] = yield* hydrateLegacyRecordMetadata(record);
+        }
+        bindings[bindingKey] = migratedProfile;
+      }
+      const migrated: ExtensionRegistryFile = {
         schemaVersion: 2 as const,
-        bindings: decoded.bindings,
+        bindings,
         profileControls: {},
       };
+      yield* saveRegistry(migrated).pipe(Effect.ignore);
+      return migrated;
     }
     return decoded;
-  });
-
-  const saveRegistry = Effect.fn("BrowserExtensionStore.saveRegistry")(function* (
-    registry: ExtensionRegistryFile,
-  ) {
-    const contents = yield* encodeRegistryJson(registry).pipe(
-      Effect.mapError(
-        (cause) =>
-          new BrowserExtensionError({
-            reason: "runtime-error",
-            detail: "Could not encode browser extension registry.",
-            cause,
-          }),
-      ),
-    );
-    yield* writeFileStringAtomically({ filePath: registryPath, contents }).pipe(
-      Effect.provideContext(fileServices),
-      Effect.mapError(
-        (cause) =>
-          new BrowserExtensionError({
-            reason: "runtime-error",
-            detail: "Could not save browser extension registry.",
-            cause,
-          }),
-      ),
-    );
   });
 
   const pruneExpiredStaging = Effect.fn("BrowserExtensionStore.pruneExpiredStaging")(function* () {
