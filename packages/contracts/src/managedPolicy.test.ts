@@ -55,6 +55,13 @@ describe("managed policy helpers", () => {
       "Example Corp's policy does not allow installing or running browser extensions.",
     ],
     ["browser extensions unset", {}, "browserExtensions", undefined],
+    [
+      "browser extension native messaging off",
+      { browserExtensionNativeMessaging: false },
+      "browserExtensionNativeMessaging",
+      "Example Corp's policy does not allow browser extension native messaging.",
+    ],
+    ["browser extension native messaging unset", {}, "browserExtensionNativeMessaging", undefined],
   ] as const)("managedCapabilityDenial with %s", (_name, limits, capability, expected) => {
     expect(managedCapabilityDenial(summary(limits), capability)).toBe(expected);
   });

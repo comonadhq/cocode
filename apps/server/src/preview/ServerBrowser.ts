@@ -4,12 +4,18 @@
 import { graphemePrefix } from "@cocode/shared/graphemes";
 import { ThreadId } from "@cocode/contracts/baseSchemas";
 import {
+  type BrowserExtensionClosePopupInput,
   BrowserExtensionError,
   type BrowserExtensionInstallInput,
   type BrowserExtensionListInput,
   type BrowserExtensionListResult,
+  type BrowserExtensionOpenOptionsInput,
+  type BrowserExtensionProfileState,
   type BrowserExtensionSetEnabledInput,
+  type BrowserExtensionSetSuspendedInput,
   type BrowserExtensionStageInput,
+  type BrowserExtensionTriggerActionInput,
+  type BrowserExtensionTriggerActionResult,
   type BrowserExtensionUninstallInput,
   type BrowserExtensionUpdateInput,
   type BrowserExtensionUpdateResult,
@@ -392,6 +398,22 @@ export class ServerBrowser extends Context.Service<
     readonly setExtensionEnabled: (
       input: BrowserExtensionSetEnabledInput,
     ) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+
+    readonly setExtensionsSuspended: (
+      input: BrowserExtensionSetSuspendedInput,
+    ) => Effect.Effect<BrowserExtensionProfileState, BrowserExtensionError>;
+
+    readonly triggerExtensionAction: (
+      input: BrowserExtensionTriggerActionInput,
+    ) => Effect.Effect<BrowserExtensionTriggerActionResult, BrowserExtensionError>;
+
+    readonly closeExtensionPopup: (
+      input: BrowserExtensionClosePopupInput,
+    ) => Effect.Effect<void, BrowserExtensionError>;
+
+    readonly openExtensionOptions: (
+      input: BrowserExtensionOpenOptionsInput,
+    ) => Effect.Effect<void, BrowserExtensionError>;
 
     readonly uninstallExtension: (
       input: BrowserExtensionUninstallInput,
@@ -4592,8 +4614,7 @@ const make = Effect.gen(function* () {
   const listExtensions = Effect.fn("ServerBrowser.listExtensions")(function* (
     input: BrowserExtensionListInput,
   ) {
-    const extensions = yield* extensionStore.list(input.profileId);
-    return { extensions };
+    return yield* extensionStore.listWithState(input.profileId);
   });
 
   const stageExtension = Effect.fn("ServerBrowser.stageExtension")(function* (
@@ -4625,6 +4646,42 @@ const make = Effect.gen(function* () {
     );
     yield* restartProfileForExtensions(input.profileId);
     return updated;
+  });
+
+  const setExtensionsSuspended = Effect.fn("ServerBrowser.setExtensionsSuspended")(function* (
+    input: BrowserExtensionSetSuspendedInput,
+  ) {
+    const state = yield* extensionStore.setProfileSuspended(
+      input.profileId,
+      input.profileId,
+      input.suspended,
+    );
+    yield* restartProfileForExtensions(input.profileId);
+    return state;
+  });
+
+  const triggerExtensionAction = Effect.fn("ServerBrowser.triggerExtensionAction")(function* (
+    _input: BrowserExtensionTriggerActionInput,
+  ): Effect.fn.Return<BrowserExtensionTriggerActionResult, BrowserExtensionError> {
+    return yield* new BrowserExtensionError({
+      reason: "runtime-error",
+      detail: "Server browser extension actions are not yet available.",
+    });
+  });
+
+  const closeExtensionPopup = Effect.fn("ServerBrowser.closeExtensionPopup")(function* (
+    _input: BrowserExtensionClosePopupInput,
+  ): Effect.fn.Return<void, BrowserExtensionError> {
+    return yield* Effect.void;
+  });
+
+  const openExtensionOptions = Effect.fn("ServerBrowser.openExtensionOptions")(function* (
+    _input: BrowserExtensionOpenOptionsInput,
+  ): Effect.fn.Return<void, BrowserExtensionError> {
+    return yield* new BrowserExtensionError({
+      reason: "runtime-error",
+      detail: "Server browser extension options are not yet available.",
+    });
   });
 
   const uninstallExtension = Effect.fn("ServerBrowser.uninstallExtension")(function* (
@@ -4675,6 +4732,10 @@ const make = Effect.gen(function* () {
     stageExtension,
     installExtension,
     setExtensionEnabled,
+    setExtensionsSuspended,
+    triggerExtensionAction,
+    closeExtensionPopup,
+    openExtensionOptions,
     uninstallExtension,
     updateExtension,
     openPreview,

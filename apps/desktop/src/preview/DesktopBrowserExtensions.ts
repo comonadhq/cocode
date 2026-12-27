@@ -3,11 +3,16 @@ import {
   BrowserExtensionError,
   type BrowserExtensionId,
   type BrowserExtensionListResult,
+  type BrowserExtensionPopupAnchor,
+  type BrowserExtensionProfileState,
+  type BrowserExtensionRuntimeAction,
   type BrowserExtensionSourceInput,
+  type BrowserExtensionTriggerActionResult,
   type BrowserExtensionUpdateResult,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
 } from "@cocode/contracts/browserExtension";
+import type { DesktopPreviewListExtensionActionsResult } from "@cocode/contracts/ipc";
 import {
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
@@ -55,6 +60,37 @@ export class DesktopBrowserExtensions extends Context.Service<
       readonly extensionId: BrowserExtensionId;
       readonly enabled: boolean;
     }) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+    readonly setExtensionsSuspended: (input: {
+      readonly environmentId: string;
+      readonly profileId: string;
+      readonly suspended: boolean;
+    }) => Effect.Effect<BrowserExtensionProfileState, BrowserExtensionError>;
+    readonly setExtensionsNativeMessaging: (input: {
+      readonly environmentId: string;
+      readonly profileId: string;
+      readonly enabled: boolean;
+    }) => Effect.Effect<BrowserExtensionProfileState, BrowserExtensionError>;
+    readonly listExtensionActions: (input: {
+      readonly environmentId: string;
+      readonly profileId: string;
+      readonly tabId?: string;
+    }) => Effect.Effect<DesktopPreviewListExtensionActionsResult, BrowserExtensionError>;
+    readonly triggerExtensionAction: (input: {
+      readonly environmentId: string;
+      readonly profileId: string;
+      readonly tabId: string;
+      readonly extensionId: BrowserExtensionId;
+      readonly anchor?: BrowserExtensionPopupAnchor;
+    }) => Effect.Effect<BrowserExtensionTriggerActionResult, BrowserExtensionError>;
+    readonly closeExtensionPopup: (input?: {
+      readonly popupId?: string;
+    }) => Effect.Effect<void, BrowserExtensionError>;
+    readonly openExtensionOptions: (input: {
+      readonly environmentId: string;
+      readonly profileId: string;
+      readonly tabId: string;
+      readonly extensionId: BrowserExtensionId;
+    }) => Effect.Effect<void, BrowserExtensionError>;
     readonly uninstallExtension: (input: {
       readonly environmentId: string;
       readonly profileId: string;
@@ -132,10 +168,36 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       ),
     );
 
+  const checkNativeMessagingPolicy = (): Effect.Effect<void, BrowserExtensionError> =>
+    managedPolicy.read.pipe(
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "policy-denied",
+            detail: `The managed policy at ${cause.path} could not be read, so browser extension native messaging is not allowed.`,
+            cause,
+          }),
+      ),
+      Effect.flatMap((policy) =>
+        policy?.document.limits?.browserExtensionNativeMessaging === false
+          ? Effect.fail(
+              new BrowserExtensionError({
+                reason: "policy-denied",
+                detail: managedPolicyDeniedMessage(
+                  policy.document.organization,
+                  "browser extension native messaging",
+                ),
+              }),
+            )
+          : Effect.void,
+      ),
+    );
+
   const store = yield* makeBrowserExtensionStore({
     storeDir: options.storeDir ?? path.join(environment.stateDir, "desktop-browser-extensions"),
     chromeVersion: process.versions.chrome || "158.0.0.0",
     checkPolicy,
+    checkNativeMessagingPolicy,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     ...(options.publisherKeyHashes === undefined
       ? {}
@@ -253,8 +315,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       profileId,
     }) {
       const bindingKey = bindingKeyFor(environmentId, profileId);
-      const extensions = yield* store.list(bindingKey, loadErrorsByBinding.get(bindingKey));
-      return { extensions };
+      return yield* store.listWithState(bindingKey, loadErrorsByBinding.get(bindingKey));
     }),
     stageExtension: Effect.fn("DesktopBrowserExtensions.stageExtension")(function* ({
       environmentId,
@@ -288,6 +349,84 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       yield* reconcileOpenSessionIfPresent(environmentId, profileId);
       const loadError = loadErrorsByBinding.get(bindingKey)?.get(extensionId);
       return loadError === undefined ? updated : { ...updated, loadError };
+    }),
+    setExtensionsSuspended: Effect.fn("DesktopBrowserExtensions.setExtensionsSuspended")(
+      function* ({ environmentId, profileId, suspended }) {
+        const bindingKey = bindingKeyFor(environmentId, profileId);
+        yield* store.setProfileSuspended(
+          bindingKey,
+          profileId,
+          suspended,
+          loadErrorsByBinding.get(bindingKey),
+        );
+        if (suspended) {
+          loadErrorsByBinding.delete(bindingKey);
+        }
+        yield* reconcileOpenSessionIfPresent(environmentId, profileId);
+        return yield* store.getProfileState(
+          bindingKey,
+          profileId,
+          loadErrorsByBinding.get(bindingKey),
+        );
+      },
+    ),
+    setExtensionsNativeMessaging: Effect.fn(
+      "DesktopBrowserExtensions.setExtensionsNativeMessaging",
+    )(function* ({ environmentId, profileId, enabled }) {
+      const bindingKey = bindingKeyFor(environmentId, profileId);
+      return yield* store.setProfileNativeMessaging(
+        bindingKey,
+        profileId,
+        enabled,
+        loadErrorsByBinding.get(bindingKey),
+      );
+    }),
+    listExtensionActions: Effect.fn("DesktopBrowserExtensions.listExtensionActions")(function* ({
+      environmentId,
+      profileId,
+    }) {
+      const bindingKey = bindingKeyFor(environmentId, profileId);
+      const state = yield* store.getProfileState(
+        bindingKey,
+        profileId,
+        loadErrorsByBinding.get(bindingKey),
+      );
+      const actions: ReadonlyArray<BrowserExtensionRuntimeAction> = state.extensions
+        .filter((ext) => ext.enabled)
+        .map((ext) => ({
+          extensionId: ext.extensionId,
+          title: ext.action?.defaultTitle ?? ext.name,
+          badgeText: "",
+          ...(ext.action?.defaultIconDataUrl !== undefined
+            ? { iconDataUrl: ext.action.defaultIconDataUrl }
+            : ext.iconDataUrl !== undefined
+              ? { iconDataUrl: ext.iconDataUrl }
+              : {}),
+          enabled: !state.suspended && ext.loadError === undefined,
+          hasPopup: ext.action?.defaultPopupPath !== undefined,
+        }));
+      return {
+        suspended: state.suspended,
+        nativeMessagingEnabled: state.nativeMessagingEnabled,
+        actions,
+      };
+    }),
+    triggerExtensionAction: Effect.fn("DesktopBrowserExtensions.triggerExtensionAction")(
+      function* () {
+        return yield* new BrowserExtensionError({
+          reason: "runtime-error",
+          detail: "Desktop extension host is not yet initialized.",
+        });
+      },
+    ),
+    closeExtensionPopup: Effect.fn("DesktopBrowserExtensions.closeExtensionPopup")(function* () {
+      return yield* Effect.void;
+    }),
+    openExtensionOptions: Effect.fn("DesktopBrowserExtensions.openExtensionOptions")(function* () {
+      return yield* new BrowserExtensionError({
+        reason: "runtime-error",
+        detail: "Desktop extension host is not yet initialized.",
+      });
     }),
     uninstallExtension: Effect.fn("DesktopBrowserExtensions.uninstallExtension")(function* ({
       environmentId,

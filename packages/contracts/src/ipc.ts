@@ -7,7 +7,11 @@ import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.
 import {
   BrowserExtensionId,
   BrowserExtensionListResult,
+  BrowserExtensionPopupAnchor,
+  BrowserExtensionProfileState,
+  BrowserExtensionRuntimeAction,
   BrowserExtensionSourceInput,
+  BrowserExtensionTriggerActionResult,
   BrowserExtensionUpdateResult,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
@@ -1129,6 +1133,62 @@ export const DesktopPreviewSetExtensionEnabledInputSchema = Schema.Struct({
   enabled: Schema.Boolean,
 });
 
+export const DesktopPreviewSetExtensionsSuspendedInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  suspended: Schema.Boolean,
+});
+
+export const DesktopPreviewSetExtensionsNativeMessagingInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  enabled: Schema.Boolean,
+});
+
+export const DesktopPreviewListExtensionActionsInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  tabId: Schema.optionalKey(DesktopPreviewTabIdSchema),
+});
+
+export const DesktopPreviewListExtensionActionsResultSchema = Schema.Struct({
+  suspended: Schema.Boolean,
+  nativeMessagingEnabled: Schema.Boolean,
+  actions: Schema.Array(BrowserExtensionRuntimeAction),
+});
+export type DesktopPreviewListExtensionActionsResult =
+  typeof DesktopPreviewListExtensionActionsResultSchema.Type;
+
+export const DesktopPreviewTriggerExtensionActionInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  tabId: DesktopPreviewTabIdSchema,
+  extensionId: BrowserExtensionId,
+  anchor: Schema.optionalKey(BrowserExtensionPopupAnchor),
+});
+
+export const DesktopPreviewCloseExtensionPopupInputSchema = Schema.Struct({
+  popupId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+
+export const DesktopPreviewOpenExtensionOptionsInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  tabId: DesktopPreviewTabIdSchema,
+  extensionId: BrowserExtensionId,
+});
+
+export const DesktopPreviewExtensionStateChangeEventSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  suspended: Schema.Boolean,
+  nativeMessagingEnabled: Schema.Boolean,
+  activePopupId: Schema.NullOr(TrimmedNonEmptyString),
+  actions: Schema.Array(BrowserExtensionRuntimeAction),
+});
+export type DesktopPreviewExtensionStateChangeEvent =
+  typeof DesktopPreviewExtensionStateChangeEventSchema.Type;
+
 export const DesktopPreviewUninstallExtensionInputSchema = Schema.Struct({
   environmentId: EnvironmentId,
   profileId: BrowserProfileId,
@@ -1537,6 +1597,38 @@ export interface DesktopPreviewBridge {
     readonly extensionId: string;
     readonly enabled: boolean;
   }) => Promise<InstalledBrowserExtension>;
+  setExtensionsSuspended: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly suspended: boolean;
+  }) => Promise<BrowserExtensionProfileState>;
+  setExtensionsNativeMessaging: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly enabled: boolean;
+  }) => Promise<BrowserExtensionProfileState>;
+  listExtensionActions: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly tabId?: string;
+  }) => Promise<DesktopPreviewListExtensionActionsResult>;
+  triggerExtensionAction: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly tabId: string;
+    readonly extensionId: string;
+    readonly anchor?: BrowserExtensionPopupAnchor;
+  }) => Promise<BrowserExtensionTriggerActionResult>;
+  closeExtensionPopup: (input?: { readonly popupId?: string }) => Promise<void>;
+  openExtensionOptions: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly tabId: string;
+    readonly extensionId: string;
+  }) => Promise<void>;
+  onExtensionStateChange: (
+    listener: (event: DesktopPreviewExtensionStateChangeEvent) => void,
+  ) => () => void;
   uninstallExtension: (input: {
     readonly environmentId: EnvironmentId;
     readonly profileId: string;

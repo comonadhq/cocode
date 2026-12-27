@@ -124,6 +124,14 @@ export const PREVIEW_LIST_EXTENSIONS_CHANNEL = "desktop:preview-list-extensions"
 export const PREVIEW_STAGE_EXTENSION_CHANNEL = "desktop:preview-stage-extension";
 export const PREVIEW_INSTALL_EXTENSION_CHANNEL = "desktop:preview-install-extension";
 export const PREVIEW_SET_EXTENSION_ENABLED_CHANNEL = "desktop:preview-set-extension-enabled";
+export const PREVIEW_SET_EXTENSIONS_SUSPENDED_CHANNEL = "desktop:preview-set-extensions-suspended";
+export const PREVIEW_SET_EXTENSIONS_NATIVE_MESSAGING_CHANNEL =
+  "desktop:preview-set-extensions-native-messaging";
+export const PREVIEW_LIST_EXTENSION_ACTIONS_CHANNEL = "desktop:preview-list-extension-actions";
+export const PREVIEW_TRIGGER_EXTENSION_ACTION_CHANNEL = "desktop:preview-trigger-extension-action";
+export const PREVIEW_CLOSE_EXTENSION_POPUP_CHANNEL = "desktop:preview-close-extension-popup";
+export const PREVIEW_OPEN_EXTENSION_OPTIONS_CHANNEL = "desktop:preview-open-extension-options";
+export const PREVIEW_EXTENSION_STATE_CHANGE_CHANNEL = "desktop:preview-extension-state-change";
 export const PREVIEW_UNINSTALL_EXTENSION_CHANNEL = "desktop:preview-uninstall-extension";
 export const PREVIEW_UPDATE_EXTENSION_CHANNEL = "desktop:preview-update-extension";
 export const PREVIEW_CLEAR_PROFILE_EXTENSIONS_CHANNEL = "desktop:preview-clear-profile-extensions";

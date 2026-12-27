@@ -56,6 +56,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.previewStageExtension]: AuthSettingsWriteScope,
   [WS_METHODS.previewInstallExtension]: AuthSettingsWriteScope,
   [WS_METHODS.previewSetExtensionEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.previewSetExtensionsSuspended]: AuthPreviewOperateScope,
+  [WS_METHODS.previewTriggerExtensionAction]: AuthPreviewOperateScope,
+  [WS_METHODS.previewCloseExtensionPopup]: AuthPreviewOperateScope,
+  [WS_METHODS.previewOpenExtensionOptions]: AuthPreviewOperateScope,
   [WS_METHODS.previewUninstallExtension]: AuthSettingsWriteScope,
   [WS_METHODS.previewUpdateExtension]: AuthSettingsWriteScope,
   // Stopping a server signals its processes, as closing a terminal does.

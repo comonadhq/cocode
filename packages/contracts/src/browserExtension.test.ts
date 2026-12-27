@@ -1,8 +1,12 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  BrowserExtensionIconDataUrl,
   computeExpandedPermissions,
   isExtensionEligibleProfileId,
+  isProfileExtensionsSuspended,
+  normalizeExtensionRelativePath,
   parseChromeWebStoreInput,
 } from "./browserExtension.ts";
 
@@ -74,5 +78,26 @@ describe("browserExtension contracts", () => {
     expect(isExtensionEligibleProfileId("incognito")).toBe(false);
     expect(isExtensionEligibleProfileId("default")).toBe(true);
     expect(isExtensionEligibleProfileId("profile-work")).toBe(true);
+  });
+
+  it("validates extension relative page paths, raster-only icon data URLs, and suspended helper", () => {
+    expect(normalizeExtensionRelativePath("popup/index.html")).toBe("popup/index.html");
+    expect(normalizeExtensionRelativePath("/popup/index.html")).toBe("popup/index.html");
+    expect(normalizeExtensionRelativePath("index.html#/popup?v=1", { allowSuffix: true })).toBe(
+      "index.html#/popup?v=1",
+    );
+    expect(normalizeExtensionRelativePath("index.html#/popup")).toBeNull();
+    expect(normalizeExtensionRelativePath("../secret.html#/x", { allowSuffix: true })).toBeNull();
+    expect(normalizeExtensionRelativePath("https://evil.example/popup.html")).toBeNull();
+    expect(normalizeExtensionRelativePath("//evil.example/popup.html")).toBeNull();
+    expect(normalizeExtensionRelativePath("a\\b.html")).toBeNull();
+
+    const isIconUrl = Schema.is(BrowserExtensionIconDataUrl);
+    expect(isIconUrl("data:image/png;base64,iVBORw0KGgo=")).toBe(true);
+    expect(isIconUrl("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")).toBe(false);
+
+    expect(isProfileExtensionsSuspended(undefined)).toBe(false);
+    expect(isProfileExtensionsSuspended({ suspended: false })).toBe(false);
+    expect(isProfileExtensionsSuspended({ suspended: true })).toBe(true);
   });
 });

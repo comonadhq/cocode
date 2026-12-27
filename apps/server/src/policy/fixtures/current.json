@@ -153,6 +153,7 @@
     "webhookTasks": false,
     "browserCookieImport": false,
     "browserExtensions": false,
+    "browserExtensionNativeMessaging": false,
     "previewTunnel": false,
     "worktreeLayoutCommands": false,
     "linkedEnvironments": false,

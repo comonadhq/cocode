@@ -1284,6 +1284,10 @@ it.effect(
         WS_METHODS.previewListExtensions,
         WS_METHODS.previewStageExtension,
         WS_METHODS.previewInstallExtension,
+        WS_METHODS.previewSetExtensionsSuspended,
+        WS_METHODS.previewTriggerExtensionAction,
+        WS_METHODS.previewCloseExtensionPopup,
+        WS_METHODS.previewOpenExtensionOptions,
         WS_METHODS.previewClearProfile,
       ] as const;
       const group = WsRpcGroup.omit(
@@ -1296,6 +1300,17 @@ it.effect(
         [WS_METHODS.previewListExtensions]: () => Effect.succeed({ extensions: [] }),
         [WS_METHODS.previewStageExtension]: () => Effect.die("not expected"),
         [WS_METHODS.previewInstallExtension]: () => Effect.die("not expected"),
+        [WS_METHODS.previewSetExtensionsSuspended]: ({ profileId, suspended }) =>
+          Effect.succeed({
+            profileId,
+            suspended,
+            nativeMessagingEnabled: false,
+            extensions: [],
+          }),
+        [WS_METHODS.previewTriggerExtensionAction]: () =>
+          Effect.succeed({ outcome: "clicked" as const }),
+        [WS_METHODS.previewCloseExtensionPopup]: () => Effect.void,
+        [WS_METHODS.previewOpenExtensionOptions]: () => Effect.void,
         [WS_METHODS.previewClearProfile]: () => Effect.void,
       });
 
@@ -1311,10 +1326,46 @@ it.effect(
           stagingToken: "token",
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* reader[WS_METHODS.previewSetExtensionsSuspended]({
+          profileId: "work",
+          suspended: true,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthPreviewOperateScope });
+      expect(
+        yield* reader[WS_METHODS.previewTriggerExtensionAction]({
+          threadId: ThreadId.make("thread-1"),
+          tabId: "tab-1",
+          extensionId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthPreviewOperateScope });
 
       const previewOnly = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthPreviewOperateScope]))),
       );
+      expect(
+        yield* previewOnly[WS_METHODS.previewSetExtensionsSuspended]({
+          profileId: "work",
+          suspended: true,
+        }),
+      ).toMatchObject({ profileId: "work", suspended: true });
+      expect(
+        yield* previewOnly[WS_METHODS.previewTriggerExtensionAction]({
+          threadId: ThreadId.make("thread-1"),
+          tabId: "tab-1",
+          extensionId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }),
+      ).toEqual({ outcome: "clicked" });
+      yield* previewOnly[WS_METHODS.previewCloseExtensionPopup]({
+        threadId: ThreadId.make("thread-1"),
+        tabId: "tab-1",
+        popupId: "popup-1",
+      });
+      yield* previewOnly[WS_METHODS.previewOpenExtensionOptions]({
+        threadId: ThreadId.make("thread-1"),
+        tabId: "tab-1",
+        extensionId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      });
       yield* previewOnly[WS_METHODS.previewClearProfile]({ profileId: "work" });
       expect(
         yield* previewOnly[WS_METHODS.previewClearProfile]({

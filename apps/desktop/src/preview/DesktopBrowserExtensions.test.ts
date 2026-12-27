@@ -152,6 +152,24 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
         });
         expect(loadExtension).toHaveBeenCalledTimes(3);
 
+        const hardStopped = yield* service.setExtensionsSuspended({
+          environmentId: "env-1",
+          profileId: "work",
+          suspended: true,
+        });
+        expect(hardStopped.suspended).toBe(true);
+        expect(hardStopped.extensions[0]?.enabled).toBe(true);
+        expect(removeExtension).toHaveBeenCalledWith("electron-id-2");
+        expect(reloadSessionGuests).toHaveBeenCalledTimes(2);
+
+        const resumed = yield* service.setExtensionsSuspended({
+          environmentId: "env-1",
+          profileId: "work",
+          suspended: false,
+        });
+        expect(resumed.suspended).toBe(false);
+        expect(loadExtension).toHaveBeenCalledTimes(4);
+
         const missingArchive = yield* service
           .readPickedArchiveFile(path.join(tempDir, "missing.zip"))
           .pipe(Effect.flip);
@@ -168,8 +186,8 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
         expect(denied.reason).toBe("policy-denied");
 
         yield* service.reconcileSession("env-1", "work", fakeSession);
-        expect(removeExtension).toHaveBeenCalledWith("electron-id-2");
-        expect(reloadSessionGuests).toHaveBeenCalledTimes(2);
+        expect(removeExtension).toHaveBeenCalledWith("electron-id-3");
+        expect(reloadSessionGuests).toHaveBeenCalledTimes(3);
 
         policyMode = "corrupt";
         const corruptErr = yield* service

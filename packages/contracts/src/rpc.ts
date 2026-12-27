@@ -1,10 +1,16 @@
 import {
+  BrowserExtensionClosePopupInput,
   BrowserExtensionError,
   BrowserExtensionInstallInput,
   BrowserExtensionListInput,
   BrowserExtensionListResult,
+  BrowserExtensionOpenOptionsInput,
+  BrowserExtensionProfileState,
   BrowserExtensionSetEnabledInput,
+  BrowserExtensionSetSuspendedInput,
   BrowserExtensionStageInput,
+  BrowserExtensionTriggerActionInput,
+  BrowserExtensionTriggerActionResult,
   BrowserExtensionUninstallInput,
   BrowserExtensionUpdateInput,
   BrowserExtensionUpdateResult,
@@ -654,6 +660,10 @@ export const WS_METHODS = {
   previewStageExtension: "preview.stageExtension",
   previewInstallExtension: "preview.installExtension",
   previewSetExtensionEnabled: "preview.setExtensionEnabled",
+  previewSetExtensionsSuspended: "preview.setExtensionsSuspended",
+  previewTriggerExtensionAction: "preview.triggerExtensionAction",
+  previewCloseExtensionPopup: "preview.closeExtensionPopup",
+  previewOpenExtensionOptions: "preview.openExtensionOptions",
   previewUninstallExtension: "preview.uninstallExtension",
   previewUpdateExtension: "preview.updateExtension",
   previewClearProfile: "preview.clearProfile",
@@ -2358,6 +2368,28 @@ const WsPreviewSetExtensionEnabledRpc = Rpc.make(WS_METHODS.previewSetExtensionE
   error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
 });
 
+const WsPreviewSetExtensionsSuspendedRpc = Rpc.make(WS_METHODS.previewSetExtensionsSuspended, {
+  payload: BrowserExtensionSetSuspendedInput,
+  success: BrowserExtensionProfileState,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewTriggerExtensionActionRpc = Rpc.make(WS_METHODS.previewTriggerExtensionAction, {
+  payload: BrowserExtensionTriggerActionInput,
+  success: BrowserExtensionTriggerActionResult,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewCloseExtensionPopupRpc = Rpc.make(WS_METHODS.previewCloseExtensionPopup, {
+  payload: BrowserExtensionClosePopupInput,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewOpenExtensionOptionsRpc = Rpc.make(WS_METHODS.previewOpenExtensionOptions, {
+  payload: BrowserExtensionOpenOptionsInput,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewUninstallExtensionRpc = Rpc.make(WS_METHODS.previewUninstallExtension, {
   payload: BrowserExtensionUninstallInput,
   error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
@@ -3144,6 +3176,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewStageExtensionRpc,
   WsPreviewInstallExtensionRpc,
   WsPreviewSetExtensionEnabledRpc,
+  WsPreviewSetExtensionsSuspendedRpc,
+  WsPreviewTriggerExtensionActionRpc,
+  WsPreviewCloseExtensionPopupRpc,
+  WsPreviewOpenExtensionOptionsRpc,
   WsPreviewUninstallExtensionRpc,
   WsPreviewUpdateExtensionRpc,
   WsPreviewClearProfileRpc,
