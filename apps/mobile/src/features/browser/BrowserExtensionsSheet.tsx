@@ -40,8 +40,12 @@ import { previewEnvironment, usePreviewStreamAccess } from "../../state/preview"
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  selectPinnedMobileExtensions,
+  useBrowserPinnedExtensionIds,
+} from "./useBrowserPinnedExtensionIds";
 
-interface ActiveMobilePopup {
+export interface ActiveMobilePopup {
   readonly popupId: string;
   readonly extensionId: BrowserExtensionId;
   readonly extensionName: string;
@@ -199,11 +203,12 @@ export interface BrowserExtensionsSheetProps {
   readonly tab: PreviewSessionSnapshot;
   readonly canControlTab: boolean;
   readonly background: string;
+  readonly initialPopup?: ActiveMobilePopup | null;
   readonly onClose: () => void;
 }
 
 export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
-  const { environmentId, threadId, tab, canControlTab, background, onClose } = props;
+  const { environmentId, threadId, tab, canControlTab, background, initialPopup, onClose } = props;
   const gt = useGT();
   const m = useMessages();
   const profileId = tab.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
@@ -219,6 +224,7 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
   );
   const canOperate = policyDenial === undefined && hasOperatePermission;
   const canWrite = policyDenial === undefined && hasWritePermission;
+  const { pinnedIds, togglePinned } = useBrowserPinnedExtensionIds();
 
   const query = useEnvironmentQuery(
     canRead && !isIncognito
@@ -243,10 +249,17 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [activePopup, setActivePopup] = useState<ActiveMobilePopup | null>(null);
+  const [activePopup, setActivePopup] = useState<ActiveMobilePopup | null>(
+    () => initialPopup ?? null,
+  );
 
   const extensions = query.data?.extensions ?? [];
   const suspended = !isIncognito && query.data?.suspended === true;
+  const pinnedExtensions = selectPinnedMobileExtensions({
+    extensions,
+    pinnedIds,
+    suspended,
+  });
 
   const dismissPopup = () => {
     const current = activePopup;
@@ -421,6 +434,47 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
               />
             </View>
 
+            {pinnedExtensions.length > 0 ? (
+              <View className="gap-2 rounded-2xl border border-border-subtle bg-secondary p-4">
+                <AppText className="text-xs font-cocode-medium text-foreground-muted">
+                  <T>Pinned</T>
+                </AppText>
+                <View className="flex-row flex-wrap gap-2">
+                  {pinnedExtensions.map((extension) => {
+                    const iconUri = extension.action?.defaultIconDataUrl ?? extension.iconDataUrl;
+                    const canRun = canOperate && busyKey === null;
+                    return (
+                      <Pressable
+                        key={`pinned:${extension.extensionId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={extension.name}
+                        disabled={!canRun}
+                        onPress={() => void handleTrigger(extension)}
+                        className="flex-row items-center gap-2 rounded-full border border-border-subtle bg-sheet px-3 py-2 active:opacity-70"
+                      >
+                        {iconUri ? (
+                          <Image
+                            source={{ uri: iconUri }}
+                            className="size-4 rounded-sm"
+                            accessibilityIgnoresInvertColors
+                          />
+                        ) : (
+                          <SymbolView
+                            name={{ ios: "puzzlepiece.extension", android: "build" }}
+                            size={14}
+                            tintColorClassName="accent-icon"
+                          />
+                        )}
+                        <AppText className="text-xs font-cocode-medium text-foreground">
+                          {extension.name}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
             {errorMessage !== null ? (
               <AppText className="text-xs text-danger">{errorMessage}</AppText>
             ) : null}
@@ -494,6 +548,12 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
                         value={extension.enabled}
                         disabled={!canWrite || busyKey !== null}
                         onValueChange={(enabled) => void handleToggleEnabled(extension, enabled)}
+                      />
+                      <ListToggleRow
+                        label={gt`Pin to toolbar`}
+                        value={pinnedIds.includes(extension.extensionId)}
+                        disabled={busyKey !== null}
+                        onValueChange={() => togglePinned(extension.extensionId)}
                       />
                       {extension.optionsPagePath !== undefined ? (
                         <View className="px-4 pb-3">

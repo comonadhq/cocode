@@ -1,9 +1,17 @@
+import {
+  BrowserExtensionId,
+  type InstalledBrowserExtension,
+} from "@cocode/contracts/browserExtension";
 import { PreviewTabId, type PreviewSessionSnapshot } from "@cocode/contracts/preview";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
+import {
+  selectPinnedMobileExtensions,
+  togglePinnedExtensionId,
+} from "./useBrowserPinnedExtensionIds";
 
 function makeTab(tabId: string): PreviewSessionSnapshot {
   return {
@@ -206,4 +214,66 @@ it("does not overwrite a pending initialTabId with an older cached tab before th
     act(() => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+it("pins and filters enabled mobile browser extensions while respecting Hard Stop and toolbar cap", () => {
+  const makeExt = (
+    id: string,
+    overrides: Partial<InstalledBrowserExtension> = {},
+  ): InstalledBrowserExtension => ({
+    extensionId: BrowserExtensionId.make(id),
+    name: `Ext ${id.slice(0, 4)}`,
+    version: "1.0.0",
+    manifestVersion: 3,
+    sourceKind: "unpacked",
+    artifactSha256: "a".repeat(64),
+    enabled: true,
+    permissions: [],
+    optionalPermissions: [],
+    hostPermissions: [],
+    installedAt: "2026-12-27T00:00:00.000Z",
+    requestsNativeMessaging: false,
+    ...overrides,
+  });
+
+  const extA = makeExt("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  const extB = makeExt("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  const extDisabled = makeExt("cccccccccccccccccccccccccccccccc", { enabled: false });
+  const extErrored = makeExt("dddddddddddddddddddddddddddddddd", { loadError: "Invalid" });
+
+  let pinned = togglePinnedExtensionId([], extA.extensionId);
+  pinned = togglePinnedExtensionId(pinned, extB.extensionId);
+  pinned = togglePinnedExtensionId(pinned, extDisabled.extensionId);
+  pinned = togglePinnedExtensionId(pinned, extErrored.extensionId);
+  expect(pinned).toEqual([
+    extA.extensionId,
+    extB.extensionId,
+    extDisabled.extensionId,
+    extErrored.extensionId,
+  ]);
+
+  const active = selectPinnedMobileExtensions({
+    extensions: [extA, extB, extDisabled, extErrored],
+    pinnedIds: pinned,
+    suspended: false,
+  });
+  expect(active.map((ext) => ext.extensionId)).toEqual([extA.extensionId, extB.extensionId]);
+
+  const capped = selectPinnedMobileExtensions({
+    extensions: [extA, extB],
+    pinnedIds: pinned,
+    suspended: false,
+    maxCount: 1,
+  });
+  expect(capped.map((ext) => ext.extensionId)).toEqual([extA.extensionId]);
+
+  expect(
+    selectPinnedMobileExtensions({
+      extensions: [extA, extB],
+      pinnedIds: pinned,
+      suspended: true,
+    }),
+  ).toEqual([]);
+
+  expect(togglePinnedExtensionId(pinned, extA.extensionId)).not.toContain(extA.extensionId);
 });
