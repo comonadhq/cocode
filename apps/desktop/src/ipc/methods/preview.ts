@@ -1,5 +1,7 @@
 import {
   BrowserExtensionListResult,
+  BrowserExtensionProfileState,
+  BrowserExtensionTriggerActionResult,
   BrowserExtensionUpdateResult,
   InstalledBrowserExtension,
   StagedBrowserExtension,
@@ -32,6 +34,13 @@ import {
   DesktopPreviewStageExtensionInputSchema,
   DesktopPreviewInstallExtensionInputSchema,
   DesktopPreviewSetExtensionEnabledInputSchema,
+  DesktopPreviewSetExtensionsSuspendedInputSchema,
+  DesktopPreviewSetExtensionsNativeMessagingInputSchema,
+  DesktopPreviewListExtensionActionsInputSchema,
+  DesktopPreviewListExtensionActionsResultSchema,
+  DesktopPreviewTriggerExtensionActionInputSchema,
+  DesktopPreviewCloseExtensionPopupInputSchema,
+  DesktopPreviewOpenExtensionOptionsInputSchema,
   DesktopPreviewUninstallExtensionInputSchema,
   DesktopPreviewUpdateExtensionInputSchema,
   DesktopPreviewClearProfileExtensionsInputSchema,
@@ -39,6 +48,8 @@ import {
   DesktopPreviewPickedExtensionSourceSchema,
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
+  DesktopPreviewOpenLinkResolutionInputSchema,
+  DesktopPreviewCloseTabResolutionInputSchema,
   DesktopPreviewTunnelAccessResolutionInputSchema,
   DesktopPortForwardInputSchema,
   DesktopPortForwardSchema,
@@ -59,6 +70,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as BrowserImport from "../../preview/BrowserImport/BrowserImport.ts";
 import * as BrowserSession from "../../preview/BrowserSession.ts";
 import * as DesktopBrowserExtensions from "../../preview/DesktopBrowserExtensions.ts";
+import * as DesktopExtensionHost from "../../preview/DesktopExtensionHost.ts";
 import * as LoopbackTunnel from "../../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import { normalizeCaptureFailure } from "../../preview/captureErrors.ts";
@@ -84,9 +96,18 @@ export const installPreviewEventForwarding = Effect.fn(
   yield* manager.subscribeOpenLinks((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, event),
   );
+  yield* manager.subscribeCloseTabs((request) =>
+    electronWindow.sendAll(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, request),
+  );
   yield* manager.subscribeFindResults((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, event),
   );
+  const extensionHost = yield* Effect.serviceOption(DesktopExtensionHost.DesktopExtensionHost);
+  if (Option.isSome(extensionHost)) {
+    yield* extensionHost.value.subscribeStateChanges((event) =>
+      electronWindow.sendAll(IpcChannels.PREVIEW_EXTENSION_STATE_CHANGE_CHANNEL, event),
+    );
+  }
   const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
   yield* tunnel.subscribeForwards((forwards) =>
     electronWindow.sendAll(IpcChannels.PORT_FORWARD_CHANGE_CHANNEL, forwards),
@@ -426,6 +447,66 @@ export const setExtensionEnabled = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const setExtensionsSuspended = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_EXTENSIONS_SUSPENDED_CHANNEL,
+  payload: DesktopPreviewSetExtensionsSuspendedInputSchema,
+  result: BrowserExtensionProfileState,
+  handler: Effect.fn("desktop.ipc.preview.setExtensionsSuspended")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.setExtensionsSuspended(input);
+  }),
+});
+
+export const setExtensionsNativeMessaging = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_EXTENSIONS_NATIVE_MESSAGING_CHANNEL,
+  payload: DesktopPreviewSetExtensionsNativeMessagingInputSchema,
+  result: BrowserExtensionProfileState,
+  handler: Effect.fn("desktop.ipc.preview.setExtensionsNativeMessaging")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.setExtensionsNativeMessaging(input);
+  }),
+});
+
+export const listExtensionActions = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_LIST_EXTENSION_ACTIONS_CHANNEL,
+  payload: DesktopPreviewListExtensionActionsInputSchema,
+  result: DesktopPreviewListExtensionActionsResultSchema,
+  handler: Effect.fn("desktop.ipc.preview.listExtensionActions")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.listExtensionActions(input);
+  }),
+});
+
+export const triggerExtensionAction = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_TRIGGER_EXTENSION_ACTION_CHANNEL,
+  payload: DesktopPreviewTriggerExtensionActionInputSchema,
+  result: BrowserExtensionTriggerActionResult,
+  handler: Effect.fn("desktop.ipc.preview.triggerExtensionAction")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.triggerExtensionAction(input);
+  }),
+});
+
+export const closeExtensionPopup = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CLOSE_EXTENSION_POPUP_CHANNEL,
+  payload: DesktopPreviewCloseExtensionPopupInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.closeExtensionPopup")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    yield* extensions.closeExtensionPopup(input);
+  }),
+});
+
+export const openExtensionOptions = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_OPEN_EXTENSION_OPTIONS_CHANNEL,
+  payload: DesktopPreviewOpenExtensionOptionsInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.openExtensionOptions")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    yield* extensions.openExtensionOptions(input);
+  }),
+});
+
 export const uninstallExtension = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_UNINSTALL_EXTENSION_CHANNEL,
   payload: DesktopPreviewUninstallExtensionInputSchema,
@@ -480,6 +561,26 @@ export const pickExtensionSource = DesktopIpc.makeIpcMethod({
     if (filePath === undefined) return null;
     const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
     return yield* extensions.readPickedArchiveFile(filePath);
+  }),
+});
+
+const resolveOpenLink = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_OPEN_LINK_RESOLVE_CHANNEL,
+  payload: DesktopPreviewOpenLinkResolutionInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.resolveOpenLink")(function* (input) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.resolveOpenLink(input);
+  }),
+});
+
+const resolveCloseTab = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL,
+  payload: DesktopPreviewCloseTabResolutionInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.resolveCloseTab")(function* (input) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.resolveCloseTab(input);
   }),
 });
 
@@ -692,6 +793,8 @@ export const methods = [
   clearCookies,
   clearCache,
   getPreviewConfig,
+  resolveOpenLink,
+  resolveCloseTab,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

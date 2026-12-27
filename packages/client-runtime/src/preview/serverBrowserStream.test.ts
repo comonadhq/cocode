@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE } from "@cocode/contracts/preview";
 
-import { createPreviewStreamClient, type PreviewStreamControl } from "./serverBrowserStream.ts";
+import {
+  createExtensionPopupStreamClient,
+  createPreviewStreamClient,
+  type PreviewStreamControl,
+} from "./serverBrowserStream.ts";
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
@@ -263,5 +267,51 @@ describe("preview stream downloads", () => {
       sizeBytes: 3,
       url: "http://preview.test/api/preview-stream/download?threadId=thread&tabId=tab&id=d1&wsTicket=ticket",
     });
+  });
+});
+
+describe("extension popup stream", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("streams popup frames, dispatches input, and reports gone on close", () => {
+    const onFrame = vi.fn();
+    const onViewport = vi.fn();
+    const onConnectedChange = vi.fn();
+    const onUnauthorized = vi.fn();
+    const onGone = vi.fn();
+    const client = createExtensionPopupStreamClient(
+      {
+        access: { ...target.access, query: { wsTicket: "ticket" }, credentials: false },
+        threadId: "thread",
+        tabId: "tab",
+        popupId: "popup-1",
+        maxWidth: 400,
+        maxHeight: 520,
+      },
+      { onFrame, onViewport, onConnectedChange, onUnauthorized, onGone },
+    );
+    const socket = FakeSocket.current;
+    expect(socket.url).toBe(
+      "ws://preview.test/api/preview-stream/extension-popup/ws?threadId=thread&tabId=tab&popupId=popup-1&maxWidth=400&maxHeight=520&wsTicket=ticket",
+    );
+    socket.dispatchEvent(new Event("open"));
+    expect(onConnectedChange).toHaveBeenCalledWith(true);
+
+    socket.message(JSON.stringify({ type: "viewport", width: 380, height: 500 }));
+    expect(onViewport).toHaveBeenCalledWith({ width: 380, height: 500 });
+
+    const frame = new Uint8Array([0xff, 0xd8]).buffer;
+    socket.message(frame);
+    expect(onFrame).toHaveBeenCalledWith(frame);
+    expect(socket.sent).toEqual(['{"type":"ack"}']);
+
+    expect(client.send({ type: "paste", text: "secret" })).toBe(true);
+    expect(socket.sent).toEqual(['{"type":"ack"}', '{"type":"paste","text":"secret"}']);
+
+    socket.dispatchEvent(Object.assign(new Event("close"), { code: 4404 }));
+    expect(onGone).toHaveBeenCalledOnce();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(client.send({ type: "close" })).toBe(false);
   });
 });

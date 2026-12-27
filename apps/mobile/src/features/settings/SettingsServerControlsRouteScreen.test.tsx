@@ -23,6 +23,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     stageExtension: vi.fn(),
     installExtension: vi.fn(),
     setExtensionEnabled: vi.fn(),
+    setExtensionsSuspended: vi.fn(),
     uninstallExtension: vi.fn(),
     updateExtension: vi.fn(),
     refreshExtensions: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => AsyncResult.success({}),
+  useAtomValue: (atom: unknown) => (typeof atom === "boolean" ? atom : AsyncResult.success({})),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/preferences", () => ({
@@ -93,6 +94,10 @@ vi.mock("../../state/preview", () => ({
     stageExtension: "stageExtension",
     installExtension: "installExtension",
     setExtensionEnabled: "setExtensionEnabled",
+    setExtensionsSuspended: {
+      name: "setExtensionsSuspended",
+      permissionAtom: (environmentId: string) => !mocks.readOnly.has(environmentId),
+    },
     uninstallExtension: "uninstallExtension",
     updateExtension: "updateExtension",
   },
@@ -108,6 +113,14 @@ vi.mock("../../state/use-atom-command", () => ({
     if (command === "stageExtension") return mocks.stageExtension;
     if (command === "installExtension") return mocks.installExtension;
     if (command === "setExtensionEnabled") return mocks.setExtensionEnabled;
+    if (
+      typeof command === "object" &&
+      command !== null &&
+      "name" in command &&
+      command.name === "setExtensionsSuspended"
+    ) {
+      return mocks.setExtensionsSuspended;
+    }
     if (command === "uninstallExtension") return mocks.uninstallExtension;
     if (command === "updateExtension") return mocks.updateExtension;
     return mocks.updateSettings;
@@ -313,6 +326,7 @@ beforeEach(() => {
   mocks.stageExtension.mockReset();
   mocks.installExtension.mockReset();
   mocks.setExtensionEnabled.mockReset();
+  mocks.setExtensionsSuspended.mockReset();
   mocks.uninstallExtension.mockReset();
   mocks.updateExtension.mockReset();
   mocks.refreshExtensions.mockReset();

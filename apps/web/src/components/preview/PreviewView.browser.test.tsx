@@ -51,6 +51,28 @@ const mocks = vi.hoisted(() => ({
   readArtifact: vi.fn(async (_path: string) => new Uint8Array([1, 2, 3])),
   snapshotProfileId: undefined as string | undefined,
   supportsServerBrowser: false,
+  listExtensions: vi.fn(async () => ({
+    extensions: [] as Array<Record<string, unknown>>,
+    suspended: false,
+    nativeMessagingEnabled: false,
+  })),
+  listExtensionActions: vi.fn(async () => ({
+    suspended: false,
+    nativeMessagingEnabled: false,
+    actions: [] as Array<Record<string, unknown>>,
+  })),
+  setExtensionsSuspended: vi.fn(async (input: { readonly suspended: boolean }) => ({
+    profileId: "default",
+    suspended: input.suspended,
+    nativeMessagingEnabled: false,
+    extensions: [] as Array<Record<string, unknown>>,
+  })),
+  setExtensionEnabled: vi.fn(async () => undefined),
+  triggerExtensionAction: vi.fn(async () => ({ outcome: "clicked" as const })),
+  openExtensionOptions: vi.fn(async () => undefined),
+  onExtensionStateChange: vi.fn(
+    (_listener: (event: Record<string, unknown>) => void) => () => undefined,
+  ),
 }));
 
 const STUB_BROWSER_DEFAULTS = {
@@ -92,6 +114,13 @@ vi.mock(import("./previewBridge"), async (original) => ({
     findInPage: vi.fn(async () => undefined),
     stopFindInPage: vi.fn(async () => undefined),
     onFindResult: vi.fn(() => () => undefined),
+    listExtensions: mocks.listExtensions,
+    listExtensionActions: mocks.listExtensionActions,
+    setExtensionsSuspended: mocks.setExtensionsSuspended,
+    setExtensionEnabled: mocks.setExtensionEnabled,
+    triggerExtensionAction: mocks.triggerExtensionAction,
+    openExtensionOptions: mocks.openExtensionOptions,
+    onExtensionStateChange: mocks.onExtensionStateChange,
   } as never,
 }));
 vi.mock(import("~/browserHistoryStore"), async (original) => ({
@@ -270,6 +299,26 @@ function setup() {
   mocks.servers = [];
   mocks.recordingTabIds = new Set();
   mocks.recordingRuntimeTabId = null;
+  mocks.listExtensions.mockReset().mockResolvedValue({
+    extensions: [],
+    suspended: false,
+    nativeMessagingEnabled: false,
+  });
+  mocks.listExtensionActions.mockReset().mockResolvedValue({
+    suspended: false,
+    nativeMessagingEnabled: false,
+    actions: [],
+  });
+  mocks.setExtensionsSuspended.mockReset().mockImplementation(async (input) => ({
+    profileId: "default",
+    suspended: input.suspended,
+    nativeMessagingEnabled: false,
+    extensions: [],
+  }));
+  mocks.setExtensionEnabled.mockReset().mockResolvedValue(undefined);
+  mocks.triggerExtensionAction.mockReset().mockResolvedValue({ outcome: "clicked" });
+  mocks.openExtensionOptions.mockReset().mockResolvedValue(undefined);
+  mocks.onExtensionStateChange.mockReset().mockReturnValue(() => undefined);
   useComposerDraftStore.setState({
     addPreviewAnnotation: mocks.addPreviewAnnotation,
     addImage: mocks.addImage,
@@ -372,6 +421,135 @@ describe("PreviewView", () => {
       mocks.snapshotProfileId = undefined;
       mocks.supportsServerBrowser = false;
       vi.restoreAllMocks();
+    }
+  });
+
+  it("opens the Extensions menu, pins and triggers an extension, and toggles Hard Stop / Resume", async () => {
+    setup();
+    const { updateClientSettings } = await import("~/hooks/useSettings");
+    updateClientSettings({ browserPinnedExtensionIds: [] });
+    const extId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const extension = {
+      extensionId: extId,
+      name: "1Password",
+      version: "2.0.0",
+      manifestVersion: 3,
+      sourceKind: "chrome-web-store",
+      artifactSha256: "b".repeat(64),
+      installedAt: "2026-12-27T00:00:00.000Z",
+      permissions: ["storage"],
+      optionalPermissions: [],
+      hostPermissions: [],
+      enabled: true,
+    };
+    const stateListener: { current: ((event: Record<string, unknown>) => void) | null } = {
+      current: null,
+    };
+    mocks.onExtensionStateChange.mockImplementation((listener) => {
+      stateListener.current = listener;
+      return () => {
+        stateListener.current = null;
+      };
+    });
+    mocks.listExtensionActions.mockResolvedValue({
+      suspended: false,
+      nativeMessagingEnabled: false,
+      actions: [
+        {
+          extensionId: extId,
+          title: "1Password",
+          badgeText: "3",
+          enabled: true,
+          hasPopup: true,
+        },
+      ],
+    });
+    mocks.listExtensions.mockResolvedValue({
+      extensions: [extension],
+      suspended: false,
+      nativeMessagingEnabled: false,
+    });
+    mocks.setExtensionsSuspended.mockImplementation(async (input) => ({
+      profileId: "default",
+      suspended: input.suspended,
+      nativeMessagingEnabled: false,
+      extensions: [extension],
+    }));
+
+    await using _screen = await render(<ToastProvider timeout={0}>{view()}</ToastProvider>);
+    await userEvent.click(page.getByRole("button", { name: "Extensions" }));
+    await expect.element(page.getByText("1Password")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Pin 1Password" }));
+    await expect.element(page.getByRole("button", { name: "1Password" }).first()).toBeVisible();
+    await expect.element(page.getByText("3").first()).toBeVisible();
+
+    // Emitting a global update without tab overrides must refresh and keep tab-specific badge "3".
+    stateListener.current?.({
+      environmentId: TEST_THREAD_REF.environmentId,
+      profileId: DEFAULT_BROWSER_PROFILE_ID,
+      suspended: false,
+      nativeMessagingEnabled: false,
+      activePopupId: null,
+      actions: [
+        {
+          extensionId: extId,
+          title: "1Password",
+          badgeText: "",
+          enabled: true,
+          hasPopup: true,
+        },
+      ],
+    });
+    await vi.waitFor(() =>
+      expect(mocks.listExtensionActions).toHaveBeenLastCalledWith({
+        environmentId: TEST_THREAD_REF.environmentId,
+        profileId: DEFAULT_BROWSER_PROFILE_ID,
+        tabId: TEST_RUNTIME_TAB_ID,
+      }),
+    );
+    await expect.element(page.getByText("3").first()).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Hard Stop all" }));
+    expect(mocks.setExtensionsSuspended).toHaveBeenCalledWith({
+      environmentId: TEST_THREAD_REF.environmentId,
+      profileId: DEFAULT_BROWSER_PROFILE_ID,
+      suspended: true,
+    });
+    await expect.element(page.getByRole("button", { name: "Resume all" })).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Resume all" }));
+    expect(mocks.setExtensionsSuspended).toHaveBeenLastCalledWith({
+      environmentId: TEST_THREAD_REF.environmentId,
+      profileId: DEFAULT_BROWSER_PROFILE_ID,
+      suspended: false,
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "1Password" }).first());
+    await vi.waitFor(() =>
+      expect(mocks.triggerExtensionAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environmentId: TEST_THREAD_REF.environmentId,
+          profileId: DEFAULT_BROWSER_PROFILE_ID,
+          tabId: TEST_RUNTIME_TAB_ID,
+          extensionId: extId,
+        }),
+      ),
+    );
+    updateClientSettings({ browserPinnedExtensionIds: [] });
+  });
+
+  it("explains that extensions are disabled in Incognito profiles", async () => {
+    setup();
+    mocks.snapshotProfileId = "incognito";
+    try {
+      await using _screen = await render(view());
+      await userEvent.click(page.getByRole("button", { name: "Extensions" }));
+      await expect
+        .element(page.getByText("Extensions are disabled in Incognito profiles."))
+        .toBeVisible();
+    } finally {
+      mocks.snapshotProfileId = undefined;
     }
   });
 });

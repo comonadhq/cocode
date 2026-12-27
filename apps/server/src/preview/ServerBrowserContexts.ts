@@ -86,6 +86,8 @@ interface Options {
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
+  readonly preserveStartupPage?: (profileId: string, page: Page) => boolean | Promise<boolean>;
+  readonly onPersistentContextCreated?: (profileId: string, context: BrowserContext) => void;
   readonly browserType?: Pick<BrowserType, "launch" | "launchPersistentContext">;
   readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
 }
@@ -289,6 +291,7 @@ export class ServerBrowserContexts {
               "--headless=new",
               "--hide-scrollbars",
               "--mute-audio",
+              "--enable-unsafe-extension-debugging",
               "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
               `--disable-extensions-except=${joinedExtensions}`,
               `--load-extension=${joinedExtensions}`,
@@ -385,12 +388,24 @@ export class ServerBrowserContexts {
           if (this.contexts.get(key) === pending) this.contexts.delete(key);
           this.options.onContextClose?.(context);
         });
-        for (const page of context.pages()) await page.close().catch(Function.constVoid);
+        for (const page of context.pages()) {
+          if (
+            isolationKey === undefined &&
+            sharedWindowContexts.has(context) &&
+            (await this.options.preserveStartupPage?.(profileId, page))
+          ) {
+            continue;
+          }
+          await page.close().catch(Function.constVoid);
+        }
         if (this.closing) {
           await context.close().catch(Function.constVoid);
           throw new Error("The preview browser is closed.");
         }
         await context.addInitScript(PASSKEYS_SCRIPT);
+        if (isolationKey === undefined && profileId !== INCOGNITO_BROWSER_PROFILE_ID) {
+          this.options.onPersistentContextCreated?.(profileId, context);
+        }
         return context;
       });
     this.contexts.set(key, pending);

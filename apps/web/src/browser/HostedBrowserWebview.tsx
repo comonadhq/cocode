@@ -64,6 +64,8 @@ export function HostedBrowserWebview(props: {
   readonly tabId: string;
   readonly runtimeTabId: string;
   readonly initialUrl: string | null;
+  readonly pendingExtensionUrl?: string | undefined;
+  readonly onConsumePendingExtensionUrl?: ((runtimeTabId: string) => void) | undefined;
   readonly viewport: PreviewViewportSetting;
   readonly pictureInPicture: boolean;
   /** Fixed for the tab lifetime; Electron reads partition before guest attachment. */
@@ -80,6 +82,8 @@ export function HostedBrowserWebview(props: {
     tabId,
     runtimeTabId,
     initialUrl,
+    pendingExtensionUrl,
+    onConsumePendingExtensionUrl,
     viewport,
     pictureInPicture,
     zoomFactor,
@@ -151,11 +155,20 @@ export function HostedBrowserWebview(props: {
     withDesktopTab(runtimeTabId, () => bridge.setZoomFactor(runtimeTabId, serverZoomFactor));
   }, [runtimeTabId, serverZoomFactor]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- routes authorized desktop chrome-extension:// URLs through desktop navigate after tab creation
+  useEffect(() => {
+    if (!clientSettingsHydrated || !pendingExtensionUrl) return;
+    const bridge = previewBridge;
+    if (!bridge) return;
+    onConsumePendingExtensionUrl?.(runtimeTabId);
+    withDesktopTab(runtimeTabId, () => bridge.navigate(runtimeTabId, pendingExtensionUrl));
+  }, [clientSettingsHydrated, onConsumePendingExtensionUrl, pendingExtensionUrl, runtimeTabId]);
+
   const [webviewGeneration, setWebviewGeneration] = useState(0);
   const [recoverySrc, setRecoverySrc] = useState(initialSrc);
   const active = presentation.visible && presentation.rect !== null;
   const shown = active || pictureInPicture;
-  const reportedShown = useEffectEvent(() => serverDriven && shown);
+  const reportedShown = useEffectEvent(() => shown);
   const remountCrashedWebview = useEffectEvent(() => {
     setRecoverySrc(lostUrlRef.current ?? initialUrl ?? initialSrc);
     setWebviewGeneration((generation) => generation + 1);
@@ -357,12 +370,12 @@ export function HostedBrowserWebview(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Report the mounted webview's visibility to the desktop host.
   useEffect(() => {
     const bridge = window.desktopBridge?.preview;
-    if (!clientSettingsHydrated || !bridge || !serverDriven) return;
+    if (!clientSettingsHydrated || !bridge) return;
     withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, shown));
     // Registration can already have reported the new visibility before the old effect cleans up.
     if (!shown) return;
     return () => withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, false));
-  }, [clientSettingsHydrated, runtimeTabId, serverDriven, shown]);
+  }, [clientSettingsHydrated, runtimeTabId, shown]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a guest outside the panel, hidden or in picture-in-picture, enters the host's top layer on HTML fullscreen and covers the app, so the host exits it
   useEffect(() => {

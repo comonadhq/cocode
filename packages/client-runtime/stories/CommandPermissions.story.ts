@@ -454,6 +454,18 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         Commands.expectDenied(target, WS_METHODS.previewOpen, {
           requiredPermission: AuthPreviewOperateScope,
         }),
+        Commands.expectDenied(target, WS_METHODS.previewSetExtensionsSuspended, {
+          requiredPermission: AuthPreviewOperateScope,
+        }),
+        Commands.expectDenied(target, WS_METHODS.previewTriggerExtensionAction, {
+          requiredPermission: AuthPreviewOperateScope,
+        }),
+        Commands.expectDenied(target, WS_METHODS.previewCloseExtensionPopup, {
+          requiredPermission: AuthPreviewOperateScope,
+        }),
+        Commands.expectDenied(target, WS_METHODS.previewOpenExtensionOptions, {
+          requiredPermission: AuthPreviewOperateScope,
+        }),
         Commands.expectDenied(target, WS_METHODS.previewInstallExtension, {
           requiredPermission: AuthSettingsWriteScope,
         }),
@@ -461,6 +473,10 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
 
         Commands.grant(target, [AuthPreviewOperateScope]),
         Commands.expectAllowed(target, WS_METHODS.previewOpen),
+        Commands.expectAllowed(target, WS_METHODS.previewSetExtensionsSuspended),
+        Commands.expectAllowed(target, WS_METHODS.previewTriggerExtensionAction),
+        Commands.expectAllowed(target, WS_METHODS.previewCloseExtensionPopup),
+        Commands.expectAllowed(target, WS_METHODS.previewOpenExtensionOptions),
 
         Commands.grant(target, [AuthOrchestrationReadScope]),
         Commands.expectDenied(target, WS_METHODS.issuesMemoryDrafts, {

@@ -229,6 +229,13 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         claim(event);
         dispatchPreviewAction("find");
       },
+      "preview.toggleExtensionsHardStop": (event) => {
+        if (!readPreviewOpen()) return false;
+        const environmentId = readRouteEnvironmentId();
+        if (!environmentId || !canOperatePreview(environmentId)) return false;
+        claim(event);
+        dispatchPreviewAction("toggle-extensions-hard-stop");
+      },
     },
     {
       when: () =>

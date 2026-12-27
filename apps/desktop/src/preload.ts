@@ -496,6 +496,30 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.PREVIEW_INSTALL_EXTENSION_CHANNEL, input),
     setExtensionEnabled: (input) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_EXTENSION_ENABLED_CHANNEL, input),
+    setExtensionsSuspended: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_EXTENSIONS_SUSPENDED_CHANNEL, input),
+    setExtensionsNativeMessaging: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_EXTENSIONS_NATIVE_MESSAGING_CHANNEL, input),
+    listExtensionActions: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_LIST_EXTENSION_ACTIONS_CHANNEL, input),
+    triggerExtensionAction: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_TRIGGER_EXTENSION_ACTION_CHANNEL, input),
+    closeExtensionPopup: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_CLOSE_EXTENSION_POPUP_CHANNEL, input ?? {}),
+    openExtensionOptions: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_OPEN_EXTENSION_OPTIONS_CHANNEL, input),
+    onExtensionStateChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+        if (typeof state !== "object" || state === null) return;
+        listener(state as Parameters<typeof listener>[0]);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_EXTENSION_STATE_CHANGE_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(
+          IpcChannels.PREVIEW_EXTENSION_STATE_CHANGE_CHANNEL,
+          wrappedListener,
+        );
+    },
     uninstallExtension: (input) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_UNINSTALL_EXTENSION_CHANNEL, input),
     updateExtension: (input) =>
@@ -633,6 +657,26 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
     },
+    resolveOpenLink: (requestId, tabId) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_OPEN_LINK_RESOLVE_CHANNEL, { requestId, tabId }),
+    onCloseTab: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
+        if (
+          typeof request !== "object" ||
+          request === null ||
+          typeof (request as { requestId?: unknown }).requestId !== "string" ||
+          typeof (request as { tabId?: unknown }).tabId !== "string"
+        ) {
+          return;
+        }
+        listener(request as { readonly requestId: string; readonly tabId: string });
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
+    },
+    resolveCloseTab: (requestId, closed) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL, { requestId, closed }),
     onFindResult: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, findEvent: unknown) => {
         if (typeof findEvent !== "object" || findEvent === null) return;

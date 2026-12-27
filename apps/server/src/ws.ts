@@ -4966,6 +4966,14 @@ const layerWsRpc = (
           [WS_METHODS.previewInstallExtension]: (input) => serverBrowser.installExtension(input),
           [WS_METHODS.previewSetExtensionEnabled]: (input) =>
             serverBrowser.setExtensionEnabled(input),
+          [WS_METHODS.previewSetExtensionsSuspended]: (input) =>
+            serverBrowser.setExtensionsSuspended(input),
+          [WS_METHODS.previewTriggerExtensionAction]: (input) =>
+            serverBrowser.triggerExtensionAction(input),
+          [WS_METHODS.previewCloseExtensionPopup]: (input) =>
+            serverBrowser.closeExtensionPopup(input),
+          [WS_METHODS.previewOpenExtensionOptions]: (input) =>
+            serverBrowser.openExtensionOptions(input),
           [WS_METHODS.previewUninstallExtension]: (input) =>
             serverBrowser.uninstallExtension(input),
           [WS_METHODS.previewUpdateExtension]: (input) => serverBrowser.updateExtension(input),

@@ -32,10 +32,16 @@ it.effect(
         { command: "someFuture.toggle", shortcut },
         { command: "chat.citeSelection", shortcut },
         { command: "filePicker.toggle", shortcut },
+        { command: "preview.toggleExtensionsHardStop", shortcut },
       ]);
       assert.deepEqual(
         parsed.map((rule) => rule.command),
-        ["terminal.toggle", "chat.citeSelection", "filePicker.toggle"],
+        [
+          "terminal.toggle",
+          "chat.citeSelection",
+          "filePicker.toggle",
+          "preview.toggleExtensionsHardStop",
+        ],
       );
     }),
 );

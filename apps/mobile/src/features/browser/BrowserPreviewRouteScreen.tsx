@@ -2,30 +2,54 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AuthOrchestrationReadScope } from "@cocode/contracts/auth";
 import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
+import {
+  type BrowserExtensionListResult,
+  type InstalledBrowserExtension,
+  isExtensionEligibleProfileId,
+} from "@cocode/contracts/browserExtension";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@cocode/contracts/browserProfile";
+import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@cocode/shared/preview";
+import { useAtomValue } from "@effect/atom-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useAppForeground } from "../../lib/appState";
 
+import { useEnvironmentServerConfig } from "../../state/entities";
 import {
+  previewEnvironment,
   refreshThreadPreviewTabs,
   useThreadPreviewRefreshCount,
   useThreadServerBrowserTabs,
 } from "../../state/preview";
-import { usePreparedConnection } from "../../state/session";
+import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
+import { type ActiveMobilePopup, BrowserExtensionsSheet } from "./BrowserExtensionsSheet";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import { browserTabTitle, browserTabUrl } from "./browserTabs";
 import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
+import {
+  MOBILE_TOOLBAR_MAX_PINNED_ACTIONS,
+  MOBILE_TOOLBAR_PINNED_MIN_WIDTH,
+  selectPinnedMobileExtensions,
+  settleExtensionTriggerForTab,
+  useBrowserPinnedExtensionIds,
+} from "./useBrowserPinnedExtensionIds";
 import {
   PreviewStreamWebView,
   type PreviewPictureInPictureState,
@@ -33,6 +57,9 @@ import {
 } from "./PreviewStreamWebView";
 
 const NO_PICTURE_IN_PICTURE: PreviewPictureInPictureState = { supported: false, active: false };
+const EMPTY_EXTENSIONS_QUERY_ATOM = Atom.make<
+  AsyncResult.AsyncResult<BrowserExtensionListResult, never>
+>(AsyncResult.success({ extensions: [] }));
 
 type BrowserPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
@@ -97,7 +124,38 @@ function BrowserPreviewScreen({
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
   const [canControl, setCanControl] = useState(false);
+  const [extensionsOpen, setExtensionsOpen] = useState(false);
+  const [initialExtensionPopup, setInitialExtensionPopup] = useState<ActiveMobilePopup | null>(
+    null,
+  );
+  const { width: windowWidth } = useWindowDimensions();
   const streamRef = useRef<PreviewStreamRef>(null);
+  const serverConfig = useEnvironmentServerConfig(environmentId);
+  const canReadExtensions = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const hasOperateExtensionsPermission = useAtomValue(
+    previewEnvironment.setExtensionsSuspended.permissionAtom(environmentId),
+  );
+  const canOperateExtensions =
+    managedCapabilityDenial(serverConfig?.managedPolicy, "browserExtensions") === undefined &&
+    hasOperateExtensionsPermission;
+  const triggerExtensionAction = useAtomCommand(previewEnvironment.triggerExtensionAction, {
+    reportFailure: false,
+  });
+  const closeExtensionPopup = useAtomCommand(previewEnvironment.closeExtensionPopup, {
+    reportFailure: false,
+  });
+  const mountedRef = useRef(true);
+  const tabGenerationRef = useRef(0);
+  const activeTabIdRef = useRef<string | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tracks mount state so late pinned triggers close orphaned popups
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      tabGenerationRef.current += 1;
+    };
+  }, []);
+  const { pinnedIds } = useBrowserPinnedExtensionIds();
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const refreshCount = useThreadPreviewRefreshCount({ environmentId, threadId });
   const { tab, tabId, selectTab } = useBrowserPreviewTabReconciliation({
@@ -108,8 +166,17 @@ function BrowserPreviewScreen({
     focused,
     onRefresh: () => refreshThreadPreviewTabs(environmentId, threadId),
     onClose,
-    onTabChanged: () => setPictureInPicture(NO_PICTURE_IN_PICTURE),
+    onTabChanged: () => {
+      tabGenerationRef.current += 1;
+      setPictureInPicture(NO_PICTURE_IN_PICTURE);
+      setExtensionsOpen(false);
+      setInitialExtensionPopup(null);
+    },
   });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- mirrors latest active tab id for async pinned extension trigger staleness checks
+  useEffect(() => {
+    activeTabIdRef.current = tabId;
+  }, [tabId]);
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
@@ -120,6 +187,68 @@ function BrowserPreviewScreen({
 
   const ready = streaming && canControl;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
+  const activeProfileId = tab?.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+  const supportsExtensions =
+    serverConfig?.environment.capabilities.serverBrowserExtensions === true &&
+    tab != null &&
+    isExtensionEligibleProfileId(activeProfileId);
+  const showPinnedInToolbar = supportsExtensions && windowWidth >= MOBILE_TOOLBAR_PINNED_MIN_WIDTH;
+  const extensionsQuery = useEnvironmentQuery(
+    showPinnedInToolbar && canReadExtensions
+      ? previewEnvironment.listExtensions({ environmentId, input: { profileId: activeProfileId } })
+      : EMPTY_EXTENSIONS_QUERY_ATOM,
+  );
+  const toolbarPinnedExtensions = showPinnedInToolbar
+    ? selectPinnedMobileExtensions({
+        extensions: extensionsQuery.data?.extensions ?? [],
+        pinnedIds,
+        suspended: extensionsQuery.data?.suspended === true,
+        maxCount: MOBILE_TOOLBAR_MAX_PINNED_ACTIONS,
+      })
+    : [];
+  const handleTriggerPinnedExtension = async (extension: InstalledBrowserExtension) => {
+    if (!tab || !canOperateExtensions) return;
+    if (!ready) {
+      Dialog.alert(
+        gt`Take control first`,
+        gt`Take control of the browser tab before running extensions.`,
+      );
+      return;
+    }
+    const originTabId = tab.tabId;
+    const originGeneration = tabGenerationRef.current;
+    const result = await triggerExtensionAction({
+      environmentId,
+      input: { threadId, tabId: originTabId, extensionId: extension.extensionId },
+    });
+    const settled = settleExtensionTriggerForTab({
+      originTabId,
+      currentTabId: activeTabIdRef.current,
+      originGeneration,
+      currentGeneration: tabGenerationRef.current,
+      mounted: mountedRef.current,
+      result,
+      onCloseStalePopup: (staleTabId, popupId) => {
+        void closeExtensionPopup({
+          environmentId,
+          input: { threadId, tabId: staleTabId, popupId },
+        });
+      },
+    });
+    if (settled.kind === "stale" || settled.kind === "clicked") return;
+    if (settled.kind === "failed") {
+      Dialog.alert(extension.name, resolveMessage(msg("The extension operation failed.")));
+      return;
+    }
+    setInitialExtensionPopup({
+      popupId: settled.popup.popupId,
+      extensionId: extension.extensionId,
+      extensionName: extension.name,
+      width: settled.popup.width,
+      height: settled.popup.height,
+    });
+    setExtensionsOpen(true);
+  };
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.
     Platform.OS === "ios" &&
@@ -184,11 +313,56 @@ function BrowserPreviewScreen({
                   />
                 </Menu>
               ) : null}
+              {toolbarPinnedExtensions.map((extension) => {
+                const iconUri = extension.action?.defaultIconDataUrl ?? extension.iconDataUrl;
+                return (
+                  <Pressable
+                    key={`toolbar-ext:${extension.extensionId}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={extension.name}
+                    disabled={!canOperateExtensions}
+                    onPress={() => void handleTriggerPinnedExtension(extension)}
+                    className="size-11 items-center justify-center rounded-full border border-border-subtle bg-secondary active:opacity-70"
+                  >
+                    {iconUri ? (
+                      <Image
+                        source={{ uri: iconUri }}
+                        className="size-5 rounded-sm"
+                        accessibilityIgnoresInvertColors
+                      />
+                    ) : (
+                      <SymbolView
+                        name={{ ios: "puzzlepiece.extension", android: "build" }}
+                        size={18}
+                        tintColorClassName="accent-icon"
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+              {supportsExtensions ? (
+                <ControlPill
+                  icon={{ ios: "puzzlepiece.extension", android: "build" }}
+                  accessibilityLabel={gt`Extensions`}
+                  onPress={() => {
+                    setInitialExtensionPopup(null);
+                    setExtensionsOpen(true);
+                  }}
+                />
+              ) : null}
               {tab ? (
                 <BrowserTabMenu
                   environmentId={environmentId}
                   tab={tab}
                   streaming={streaming}
+                  onOpenExtensions={
+                    supportsExtensions
+                      ? () => {
+                          setInitialExtensionPopup(null);
+                          setExtensionsOpen(true);
+                        }
+                      : undefined
+                  }
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
                   onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
                 />
@@ -226,6 +400,20 @@ function BrowserPreviewScreen({
           )
         }
       </BrowserChrome>
+      {extensionsOpen && tab && supportsExtensions ? (
+        <BrowserExtensionsSheet
+          environmentId={environmentId}
+          threadId={threadId}
+          tab={tab}
+          canControlTab={ready}
+          background={themeVariables["--color-sheet-solid"]}
+          initialPopup={initialExtensionPopup}
+          onClose={() => {
+            setExtensionsOpen(false);
+            setInitialExtensionPopup(null);
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

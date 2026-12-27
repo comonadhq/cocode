@@ -61,6 +61,7 @@ export const ManagedPolicyLimits = Schema.Struct({
   webhookTasks: Schema.optionalKey(Schema.Boolean),
   browserCookieImport: Schema.optionalKey(Schema.Boolean),
   browserExtensions: Schema.optionalKey(Schema.Boolean),
+  browserExtensionNativeMessaging: Schema.optionalKey(Schema.Boolean),
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   /** `false` turns a project's `worktreeLayout` commands off: none runs, approved or not. */
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
@@ -85,6 +86,7 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
   webhookTasks: Schema.optionalKey(Schema.Boolean),
   browserCookieImport: Schema.optionalKey(Schema.Boolean),
   browserExtensions: Schema.optionalKey(Schema.Boolean),
+  browserExtensionNativeMessaging: Schema.optionalKey(Schema.Boolean),
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
   linkedEnvironments: Schema.optionalKey(Schema.Boolean),
@@ -218,6 +220,7 @@ const CAPABILITY_LABELS = {
   webhookTasks: "webhook tasks",
   browserCookieImport: "importing browser cookies",
   browserExtensions: "installing or running browser extensions",
+  browserExtensionNativeMessaging: "browser extension native messaging",
   previewTunnel: "opening this machine's local servers on other devices",
   worktreeLayoutCommands: "project worktree layout commands",
   linkedEnvironments: "linked environments",

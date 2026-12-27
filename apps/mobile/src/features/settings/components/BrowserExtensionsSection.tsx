@@ -15,6 +15,7 @@ import {
   type BrowserProfile,
 } from "@cocode/contracts/browserProfile";
 import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
+import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, part, plural, T, useGT, useMessages, Var, type M } from "gt-react-native";
@@ -154,6 +155,9 @@ function EnvironmentBrowserExtensions(props: {
   const setExtensionEnabled = useAtomCommand(previewEnvironment.setExtensionEnabled, {
     reportFailure: false,
   });
+  const setExtensionsSuspended = useAtomCommand(previewEnvironment.setExtensionsSuspended, {
+    reportFailure: false,
+  });
   const uninstallExtension = useAtomCommand(previewEnvironment.uninstallExtension, {
     reportFailure: false,
   });
@@ -161,12 +165,17 @@ function EnvironmentBrowserExtensions(props: {
     reportFailure: false,
   });
 
+  const canOperate = useAtomValue(
+    previewEnvironment.setExtensionsSuspended.permissionAtom(environmentId),
+  );
   const [storeInput, setStoreInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const extensions = query.data?.extensions ?? [];
+  const suspended = query.data?.suspended === true;
   const mutationsBlocked = policyDenial !== undefined || !props.canWrite || busy;
+  const hardStopBlocked = policyDenial !== undefined || !canOperate || busy;
 
   const commitInstall = async (name: string, stagingToken: string) => {
     setBusy(true);
@@ -231,6 +240,26 @@ function EnvironmentBrowserExtensions(props: {
         setExtensionEnabled({
           environmentId,
           input: { profileId, extensionId: extension.extensionId, enabled },
+        }),
+      m,
+    );
+    setBusy(false);
+    if (!outcome.ok) {
+      setErrorMessage(outcome.message);
+      return;
+    }
+    query.refresh();
+  };
+
+  const handleToggleSuspended = async (nextSuspended: boolean) => {
+    if (hardStopBlocked) return;
+    setBusy(true);
+    setErrorMessage(null);
+    const outcome = await runCommand(
+      () =>
+        setExtensionsSuspended({
+          environmentId,
+          input: { profileId, suspended: nextSuspended },
         }),
       m,
     );
@@ -359,6 +388,40 @@ function EnvironmentBrowserExtensions(props: {
       ) : null}
 
       <View className="gap-2.5 p-4">
+        {suspended ? (
+          <View className="gap-2 rounded-[12px] border border-border-subtle bg-subtle p-3">
+            <Text className="text-xs font-cocode-medium text-foreground">
+              <T>
+                All extensions are Hard Stopped in <Var>{activeProfile?.name ?? gt`Default`}</Var>.
+              </T>
+            </Text>
+            <Text className="text-xs text-foreground-muted">
+              <T>Per-extension settings are preserved until you resume.</T>
+            </Text>
+            <Button
+              label={gt`Resume extensions`}
+              tone="primary"
+              fullWidth
+              disabled={hardStopBlocked}
+              loading={busy}
+              onPress={() => {
+                void handleToggleSuspended(false);
+              }}
+            />
+          </View>
+        ) : extensions.length > 0 ? (
+          <Button
+            label={gt`Hard Stop all extensions`}
+            tone="danger"
+            fullWidth
+            disabled={hardStopBlocked}
+            loading={busy}
+            onPress={() => {
+              void handleToggleSuspended(true);
+            }}
+          />
+        ) : null}
+
         <AppTextInput
           accessibilityLabel={gt`Chrome Web Store URL or ID`}
           placeholder={gt`Chrome Web Store URL or extension ID`}

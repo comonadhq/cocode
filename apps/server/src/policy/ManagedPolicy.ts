@@ -63,6 +63,7 @@ export function deniedBy(
     | "webhookTasks"
     | "browserCookieImport"
     | "browserExtensions"
+    | "browserExtensionNativeMessaging"
     | "previewTunnel"
     | "worktreeLayoutCommands"
     | "linkedEnvironments",
@@ -153,6 +154,7 @@ function summarizeLimits(
     webhookTasks,
     browserCookieImport,
     browserExtensions,
+    browserExtensionNativeMessaging,
     previewTunnel,
     worktreeLayoutCommands,
     linkedEnvironments,
@@ -168,6 +170,7 @@ function summarizeLimits(
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
     ...(browserExtensions === undefined ? {} : { browserExtensions }),
+    ...(browserExtensionNativeMessaging === undefined ? {} : { browserExtensionNativeMessaging }),
     ...(previewTunnel === undefined ? {} : { previewTunnel }),
     ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(linkedEnvironments === undefined ? {} : { linkedEnvironments }),

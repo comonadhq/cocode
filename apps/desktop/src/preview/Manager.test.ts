@@ -4191,4 +4191,305 @@ describe("PreviewManager", () => {
       }),
     ),
   );
+
+  effectIt.effect(
+    "correlates overlapping openExtensionPage requests by requestId, ignores unrelated tabs, and authorizes navigateExtensionPage",
+    () =>
+      withManager((manager) =>
+        Effect.gen(function* () {
+          const fakeSession = {} as Electron.Session;
+          const loadURL = vi.fn(async () => undefined);
+          const wcListeners = new Map<number, Map<string, (...args: unknown[]) => void>>();
+          const makeWc = (id: number, url: string) => {
+            const listeners = new Map<string, (...args: unknown[]) => void>();
+            wcListeners.set(id, listeners);
+            return {
+              id,
+              session: fakeSession,
+              getType: () => "webview",
+              isDestroyed: () => false,
+              isFocused: () => true,
+              focusedFrame: {},
+              getURL: () => url,
+              getTitle: () => `Page ${id}`,
+              isLoadingMainFrame: () => false,
+              loadURL,
+              setZoomFactor: vi.fn(),
+              getZoomFactor: () => 1,
+              setAudioMuted: vi.fn(),
+              isAudioMuted: () => false,
+              setBackgroundThrottling: vi.fn(),
+              isCurrentlyAudible: () => false,
+              on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+                listeners.set(event, listener);
+              }),
+              off: vi.fn(),
+              ipc: { on: vi.fn(), off: vi.fn() },
+              send: vi.fn(),
+              navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+              setIgnoreMenuShortcuts: vi.fn(),
+              setWindowOpenHandler: vi.fn(),
+              debugger: {
+                isAttached: () => false,
+                attach: vi.fn(),
+                sendCommand: vi.fn(),
+                on: vi.fn(),
+                off: vi.fn(),
+              },
+            } as never;
+          };
+
+          const byId = new Map([
+            [61, makeWc(61, "https://example.com/")],
+            [62, makeWc(62, "about:blank")],
+            [63, makeWc(63, "https://1password.com/vault")],
+            [64, makeWc(64, "https://unrelated.example/")],
+          ]);
+          fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
+
+          const openLinkEvents: Array<{
+            tabId: string;
+            url: string;
+            background: boolean;
+            requestId?: string;
+          }> = [];
+          yield* manager.subscribeOpenLinks((event) =>
+            Effect.sync(() => {
+              openLinkEvents.push(event);
+            }),
+          );
+
+          yield* manager.createTab("tab_existing");
+          yield* manager.registerWebview("tab_existing", 61);
+
+          const extUrl = "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html";
+          const secondUrl = "https://1password.com/vault";
+          const firstFiber = yield* Effect.forkChild(
+            manager.openExtensionPage({
+              tabId: "tab_existing",
+              url: extUrl,
+              session: fakeSession,
+              awaitCreatedTab: true,
+            }),
+          );
+          const secondFiber = yield* Effect.forkChild(
+            manager.openExtensionPage({
+              tabId: "tab_existing",
+              url: secondUrl,
+              session: fakeSession,
+              awaitCreatedTab: true,
+            }),
+          );
+          yield* Effect.yieldNow;
+          expect(openLinkEvents).toHaveLength(2);
+          const firstReqId = openLinkEvents[0]!.requestId!;
+          const secondReqId = openLinkEvents[1]!.requestId!;
+
+          // Unrelated user tab registering first must not satisfy either extension waiter.
+          yield* manager.createTab("tab_unrelated");
+          yield* manager.registerWebview("tab_unrelated", 64);
+
+          // Second request registers before resolveOpenLink arrives; first resolves before register.
+          yield* manager.createTab("tab_second");
+          yield* manager.registerWebview("tab_second", 63);
+          yield* manager.resolveOpenLink({ requestId: secondReqId, tabId: "tab_second" });
+
+          yield* manager.resolveOpenLink({ requestId: firstReqId, tabId: "tab_created" });
+          yield* manager.createTab("tab_created");
+          yield* manager.registerWebview("tab_created", 62);
+
+          const firstSnapshot = yield* Fiber.join(firstFiber);
+          const secondSnapshot = yield* Fiber.join(secondFiber);
+          expect(firstSnapshot?.tabId).toBe("tab_created");
+          expect(firstSnapshot?.webContentsId).toBe(62);
+          expect(secondSnapshot?.tabId).toBe("tab_second");
+          expect(secondSnapshot?.webContentsId).toBe(63);
+
+          yield* manager.navigateExtensionPage("tab_created", extUrl);
+          expect(loadURL).toHaveBeenCalledWith(extUrl);
+
+          // Registered extension shortcut interceptor prevents default on matching guest keyDown.
+          const intercepted: Array<string> = [];
+          yield* manager.setExtensionShortcutInterceptor((event) => {
+            intercepted.push(`${event.tabId}:${event.input.code}`);
+            return event.input.code === "KeyX";
+          });
+          const beforeInput = wcListeners.get(61)!.get("before-input-event")!;
+          const preventMatched = vi.fn();
+          beforeInput(
+            { preventDefault: preventMatched },
+            {
+              type: "keyDown",
+              key: "x",
+              code: "KeyX",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: true,
+              isAutoRepeat: false,
+              isComposing: false,
+            },
+          );
+          expect(preventMatched).toHaveBeenCalledTimes(1);
+          const preventOther = vi.fn();
+          beforeInput(
+            { preventDefault: preventOther },
+            {
+              type: "keyDown",
+              key: "a",
+              code: "KeyA",
+              meta: false,
+              control: false,
+              alt: false,
+              shift: false,
+              isAutoRepeat: false,
+              isComposing: false,
+            },
+          );
+          expect(preventOther).not.toHaveBeenCalled();
+          expect(intercepted).toEqual(["tab_existing:KeyX", "tab_existing:KeyA"]);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "preserves active extension tab across background creation, switches on setShown, and routes extension closures through subscribeCloseTabs",
+    () =>
+      withManager((manager) =>
+        Effect.gen(function* () {
+          const fakeSession = {} as Electron.Session;
+          const destroyedIds = new Set<number>();
+          const wcEventsById = new Map<number, Map<string, (...args: unknown[]) => void>>();
+          const makeWc = (id: number, url: string) => {
+            const listeners = new Map<string, (...args: unknown[]) => void>();
+            wcEventsById.set(id, listeners);
+            return {
+              id,
+              session: fakeSession,
+              getType: () => "webview",
+              isDestroyed: () => destroyedIds.has(id),
+              getURL: () => url,
+              getTitle: () => `Page ${id}`,
+              isLoadingMainFrame: () => false,
+              setZoomFactor: vi.fn(),
+              getZoomFactor: () => 1,
+              setAudioMuted: vi.fn(),
+              isAudioMuted: () => false,
+              setBackgroundThrottling: vi.fn(),
+              isCurrentlyAudible: () => false,
+              on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+                listeners.set(event, listener);
+              }),
+              off: vi.fn(),
+              ipc: { on: vi.fn(), off: vi.fn() },
+              send: vi.fn(),
+              navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+              setIgnoreMenuShortcuts: vi.fn(),
+              setWindowOpenHandler: vi.fn(),
+              debugger: {
+                isAttached: () => false,
+                attach: vi.fn(),
+                sendCommand: vi.fn(),
+                on: vi.fn(),
+                off: vi.fn(),
+              },
+            } as never;
+          };
+
+          const byId = new Map([
+            [71, makeWc(71, "https://app.example/one")],
+            [72, makeWc(72, "https://app.example/two")],
+            [73, makeWc(73, "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html")],
+          ]);
+          fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
+
+          const navEvents: Array<PreviewManager.PreviewNavigationEvent> = [];
+          yield* manager.subscribeNavigationEvents((event) => {
+            navEvents.push(event);
+          });
+
+          yield* manager.createTab("tab_one");
+          yield* manager.registerWebview("tab_one", 71);
+          yield* manager.setShown("tab_one", true);
+
+          // Creating and registering a background tab must not steal active focus from tab_one
+          // and must emit tab-created with active: false.
+          yield* manager.createTab("tab_two");
+          yield* manager.registerWebview("tab_two", 72);
+          const afterBg = yield* manager.listSessionTabs(fakeSession);
+          expect(afterBg.map((tab) => ({ tabId: tab.tabId, active: tab.active }))).toEqual([
+            { tabId: "tab_one", active: true },
+            { tabId: "tab_two", active: false },
+          ]);
+          const createdEvents = navEvents.filter((event) => event.kind === "tab-created");
+          expect(
+            createdEvents.map((event) => ({ tabId: event.tabId, active: event.active })),
+          ).toEqual([
+            { tabId: "tab_one", active: true },
+            { tabId: "tab_two", active: false },
+          ]);
+
+          // Switching visibility updates active tab for desktop-only guests too.
+          yield* manager.setShown("tab_one", false);
+          yield* manager.setShown("tab_two", true);
+          const afterSwitch = yield* manager.listSessionTabs(fakeSession);
+          expect(afterSwitch.map((tab) => ({ tabId: tab.tabId, active: tab.active }))).toEqual([
+            { tabId: "tab_one", active: false },
+            { tabId: "tab_two", active: true },
+          ]);
+
+          // Pre-register setShown(true) still activates once the webview attaches.
+          yield* manager.createTab("tab_ext");
+          yield* manager.setShown("tab_ext", true);
+          yield* manager.registerWebview("tab_ext", 73);
+          const afterExt = yield* manager.listSessionTabs(fakeSession);
+          expect(afterExt.find((tab) => tab.tabId === "tab_ext")?.active).toBe(true);
+
+          // Extension-requested closures acknowledge actual closure and still emit tab-removed
+          // even when unmounting destroys the guest before deferred closeTab runs.
+          let closeShouldSucceed = false;
+          const closeRequests: Array<string> = [];
+          yield* manager.subscribeCloseTabs((request) =>
+            Effect.gen(function* () {
+              closeRequests.push(request.tabId);
+              if (closeShouldSucceed) {
+                destroyedIds.add(73);
+                yield* manager.closeTab(request.tabId).pipe(Effect.ignore);
+              }
+              yield* manager.resolveCloseTab({
+                requestId: request.requestId,
+                closed: closeShouldSucceed,
+              });
+            }),
+          );
+          expect(yield* manager.requestCloseTab("tab_ext")).toBe(false);
+          closeShouldSucceed = true;
+          yield* manager.closeExtensionSessionTabs(fakeSession);
+          expect(closeRequests).toEqual(["tab_ext", "tab_ext"]);
+          const remaining = yield* manager.listSessionTabs(fakeSession);
+          expect(remaining.map((tab) => tab.tabId)).toEqual(["tab_one", "tab_two"]);
+          const removedEvents = navEvents.filter((event) => event.kind === "tab-removed");
+          expect(removedEvents).toEqual([
+            expect.objectContaining({
+              tabId: "tab_ext",
+              webContentsId: 73,
+              session: fakeSession,
+            }),
+          ]);
+
+          // S2: After closing the active tab without another setShown call, navigation events on
+          // remaining tabs use the exact same fallback selection as listSessionTabs (last tab).
+          navEvents.length = 0;
+          wcEventsById.get(71)?.get("did-navigate")?.();
+          wcEventsById.get(72)?.get("did-navigate")?.();
+          const updatedEvents = navEvents.filter((event) => event.kind === "tab-updated");
+          expect(
+            updatedEvents.map((event) => ({ tabId: event.tabId, active: event.active })),
+          ).toEqual([
+            { tabId: "tab_one", active: false },
+            { tabId: "tab_two", active: true },
+          ]);
+        }),
+      ),
+  );
 });

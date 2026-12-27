@@ -73,6 +73,14 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
           const list = openByProfile.get(profileId) ?? [];
           list.push(context);
           openByProfile.set(profileId, list);
+          for (const startupPage of nextStartupPages.splice(0)) {
+            startupPage.context = () => context as never;
+            context.addStartupPage(startupPage);
+          }
+          options.onPersistentContextCreated?.(profileId, context as unknown as BrowserContext);
+          const onCreated = nextPersistentContextHook;
+          nextPersistentContextHook = null;
+          onCreated?.(context);
         }
         return context as unknown as BrowserContext;
       },
@@ -253,6 +261,7 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
       throw new Error("Unexpected locator action");
     }),
     isClosed: () => closed,
+    opener: vi.fn(async () => null),
     // Models Playwright: unload handlers always run, but `beforeunload` only with
     // `runBeforeUnload`, and a guarding page stays open behind a `beforeunload` dialog.
     beforeUnload: "none" as "none" | "listen" | "guard",
@@ -295,11 +304,25 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
       events.emit("dialog", dialog);
     }),
   };
+  const contextEvents = new NodeEvents.EventEmitter();
+  const contextPages: Array<unknown> = [];
   const context = {
     page,
     sessions,
     cssViewport,
-    newPage: async () => page as unknown as Page,
+    pages: () => [...contextPages],
+    addStartupPage: (startupPage: unknown) => {
+      contextPages.push(startupPage);
+    },
+    on: (name: string, callback: (...args: unknown[]) => void) => contextEvents.on(name, callback),
+    off: (name: string, callback: (...args: unknown[]) => void) =>
+      contextEvents.off(name, callback),
+    emit: (name: string, ...args: unknown[]) => contextEvents.emit(name, ...args),
+    newPage: async () => {
+      // Mirrors Playwright: BrowserContext emits "page" before newPage() resolves.
+      contextEvents.emit("page", page);
+      return page as unknown as Page;
+    },
     grantPermissions: vi.fn(async () => {}),
     newCDPSession: async (_target: unknown) => {
       const session = makeSession(cssViewport);
@@ -423,6 +446,8 @@ const clearedProfiles: string[] = [];
 let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
 let keyCopy = "";
+const nextStartupPages: Array<ReturnType<typeof makeContext>["page"]> = [];
+let nextPersistentContextHook: ((context: ReturnType<typeof makeContext>) => void) | null = null;
 let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
@@ -675,6 +700,8 @@ beforeEach(() => {
   initialNavigation = null;
   pageCopy = "";
   keyCopy = "";
+  nextStartupPages.length = 0;
+  nextPersistentContextHook = null;
   desktopTabs.clear();
   shownDesktopTabs.clear();
   threadProjects.clear();
@@ -4064,6 +4091,380 @@ it.effect(
             .map((ctx) => ctx.page.url())
             .sort(),
         ).toEqual(["https://app-one.test/dashboard", "https://app-two.test/settings"]);
+
+        // Re-enable, then Hard Stop: preserves per-extension enabled flag while suspending runtime and blocking triggers.
+        yield* browser.setExtensionEnabled({
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: true,
+        });
+        const hardStopped = yield* browser.setExtensionsSuspended({
+          profileId: "work",
+          suspended: true,
+        });
+        expect(hardStopped.suspended).toBe(true);
+        expect(hardStopped.extensions[0]?.enabled).toBe(true);
+
+        const suspendedTriggerErr = yield* browser
+          .triggerExtensionAction({
+            threadId: threadOne,
+            tabId: tabOne.tabId,
+            extensionId: installed.extensionId,
+          })
+          .pipe(Effect.flip);
+        expect(suspendedTriggerErr.reason).toBe("suspended");
+
+        const resumed = yield* browser.setExtensionsSuspended({
+          profileId: "work",
+          suspended: false,
+        });
+        expect(resumed.suspended).toBe(false);
+        expect(resumed.extensions[0]?.enabled).toBe(true);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "associates extension-created tabs with the triggering thread, adopts startup/concurrent extension pages, and excludes extension tabs from automation open",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-srv-ext-routing-" });
+      const extDir = path.join(tempDir, "vault-ext");
+      yield* fs.makeDirectory(extDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(extDir, "manifest.json"),
+        JSON.stringify({
+          manifest_version: 3,
+          name: "Vault Helper",
+          version: "1.0.0",
+          permissions: ["storage", "tabs"],
+          options_page: "options.html",
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const threadOne = scope.thread.threadId;
+        const threadTwo = ThreadId.make("thread-ext-routing-2");
+
+        const staged = yield* browser.stageExtension({
+          profileId: "work",
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installed = yield* browser.installExtension({
+          profileId: "work",
+          stagingToken: staged.stagingToken,
+        });
+        const extOrigin = `chrome-extension://${installed.extensionId}`;
+
+        // S6: A verified extension startup page already present at persistent context launch is
+        // queued until the first host tab exists, a verified onboarding page arriving between
+        // newManagedPage() and tabs.set() is also queued, and a concurrent extension page emitted
+        // during newManagedPage() is matched by identity rather than swallowed.
+        const eventsSub = yield* manager.subscribeEvents;
+        const startupOnboardingPage = makeContext(undefined, `${extOrigin}/onboarding.html`).page;
+        nextStartupPages.push(startupOnboardingPage);
+
+        const tabOne = yield* browser.openPreview({
+          threadId: threadOne,
+          runtime: "server",
+          profileId: "work",
+          url: "https://thread-one.test/login",
+        });
+        const startupAdopted = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === threadOne &&
+              event.snapshot.openerTabId === tabOne.tabId,
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(startupAdopted.length).toBe(1);
+        expect(startupOnboardingPage.isClosed()).toBe(false);
+
+        // S6: Verify a page emitted AFTER newManagedPage() resolves and BEFORE tabs.set() is queued
+        // and adopted once the first host tab registers.
+        const freshProfile = "work-mid-setup";
+        const stagedFresh = yield* browser.stageExtension({
+          profileId: freshProfile,
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installedFresh = yield* browser.installExtension({
+          profileId: freshProfile,
+          stagingToken: stagedFresh.stagingToken,
+        });
+        const freshExtOrigin = `chrome-extension://${installedFresh.extensionId}`;
+        const midSetupOnboardingPage = makeContext(
+          undefined,
+          `${freshExtOrigin}/mid-setup.html`,
+        ).page;
+        nextPersistentContextHook = (ctx) => {
+          const origSetViewport = ctx.page.setViewportSize;
+          ctx.page.setViewportSize = vi.fn(async (size) => {
+            midSetupOnboardingPage.context = () => ctx as never;
+            ctx.emit("page", midSetupOnboardingPage);
+            return origSetViewport(size);
+          });
+        };
+        const freshThread = ThreadId.make("thread-ext-mid-setup");
+        const freshTab = yield* browser.openPreview({
+          threadId: freshThread,
+          runtime: "server",
+          profileId: freshProfile,
+          url: "https://fresh-profile.test/",
+        });
+        const midSetupAdopted = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === freshThread &&
+              event.snapshot.openerTabId === freshTab.tabId,
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(midSetupAdopted.length).toBe(1);
+        expect(midSetupOnboardingPage.isClosed()).toBe(false);
+
+        // S6: If first-tab setup fails while a startup onboarding page is still verifying,
+        // rechecking pending hosts closes the orphan instead of queueing it for another thread.
+        const failProfile = "work-setup-fail";
+        const stagedFail = yield* browser.stageExtension({
+          profileId: failProfile,
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installedFail = yield* browser.installExtension({
+          profileId: failProfile,
+          stagingToken: stagedFail.stagingToken,
+        });
+        const orphanOnboardingPage = makeContext(undefined, "about:blank").page;
+        const orphanVerifyStarted = Promise.withResolvers<void>();
+        const orphanVerifyGate = Promise.withResolvers<void>();
+        orphanOnboardingPage.waitForLoadState.mockImplementationOnce(async () => {
+          orphanVerifyStarted.resolve();
+          await orphanVerifyGate.promise;
+          orphanOnboardingPage.commit(
+            `chrome-extension://${installedFail.extensionId}/orphan.html`,
+          );
+        });
+        nextStartupPages.push(orphanOnboardingPage);
+        pageSetupFailure = new Error("cdp attach failed");
+        const failThread = ThreadId.make("thread-ext-fail");
+        const openedFail = yield* browser.openPreview({
+          threadId: failThread,
+          runtime: "server",
+          profileId: failProfile,
+          url: "https://fail-profile.test/",
+        });
+        const failExit = yield* Effect.exit(
+          browser.attachViewer({
+            ...viewerInput(openedFail.tabId, true),
+            threadId: failThread,
+          }),
+        );
+        pageSetupFailure = null;
+        expect(Exit.isFailure(failExit)).toBe(true);
+        yield* Effect.promise(() => orphanVerifyStarted.promise);
+
+        // Thread B opens the same profile BEFORE Setup A's orphan finishes verification:
+        // Setup A's invalidated epoch ensures the orphan closes instead of adopting into Thread B.
+        const threadB = ThreadId.make("thread-ext-after-fail");
+        const tabB = yield* browser.openPreview({
+          threadId: threadB,
+          runtime: "server",
+          profileId: failProfile,
+          url: "https://thread-b.test/",
+        });
+        orphanVerifyGate.resolve();
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              if (orphanOnboardingPage.isClosed()) return resolve();
+              orphanOnboardingPage.once("close", () => resolve());
+            }),
+        );
+        expect(orphanOnboardingPage.isClosed()).toBe(true);
+        expect((yield* manager.list({ threadId: threadB })).sessions.map((s) => s.tabId)).toEqual([
+          tabB.tabId,
+        ]);
+
+        // S12: Revalidate actionability inside the serialized options queue so releasing an
+        // agent-owned tab while queued fails with agent-controlled instead of opening options.
+        const agentTab = yield* manager.open({
+          threadId: threadB,
+          runtime: "server",
+          profileId: failProfile,
+          automationOwner: "agent-a",
+          url: "https://agent-owned.test/",
+        });
+        const agentViewer = yield* browser.attachViewer({
+          ...viewerInput(agentTab.tabId, true),
+          threadId: threadB,
+        });
+        yield* agentViewer.input({ type: "takeControl" });
+        const queueHold = Promise.withResolvers<void>();
+        const queueStarted = Promise.withResolvers<void>();
+        const tabBContext = contexts.find((ctx) => ctx.page.url() === "https://thread-b.test/")!;
+        tabBContext.page.goto.mockImplementationOnce(async (next: string) => {
+          queueStarted.resolve();
+          await queueHold.promise;
+          tabBContext.page.commit(next);
+        });
+        const firstOptionsFiber = yield* Effect.forkChild(
+          browser.openExtensionOptions({
+            threadId: threadB,
+            tabId: tabB.tabId,
+            extensionId: installedFail.extensionId,
+          }),
+        );
+        yield* Effect.promise(() => queueStarted.promise);
+        const queuedAgentOptionsFiber = yield* Effect.forkChild(
+          browser
+            .openExtensionOptions({
+              threadId: threadB,
+              tabId: agentTab.tabId,
+              extensionId: installedFail.extensionId,
+            })
+            .pipe(Effect.flip),
+        );
+        yield* Effect.yieldNow;
+        yield* agentViewer.input({ type: "releaseControl" });
+        queueHold.resolve();
+        yield* Fiber.join(firstOptionsFiber);
+        const queuedErr = yield* Fiber.join(queuedAgentOptionsFiber);
+        expect(queuedErr.reason).toBe("agent-controlled");
+
+        // S12: Releasing human control during the extension-store read itself is also rejected
+        // by the post-read live tab & control recheck.
+        yield* agentViewer.input({ type: "takeControl" });
+        const fsService = yield* FileSystem.FileSystem;
+        const origReadFileString = fsService.readFileString.bind(fsService);
+        let registryReads = 0;
+        const readSpy = vi
+          .spyOn(fsService, "readFileString")
+          .mockImplementation((filePath: string, encoding?: string) => {
+            if (filePath.endsWith("registry.json")) {
+              registryReads += 1;
+              if (registryReads === 2) {
+                return Effect.gen(function* () {
+                  const content = yield* origReadFileString(filePath, encoding);
+                  yield* agentViewer.input({ type: "releaseControl" });
+                  return content;
+                });
+              }
+            }
+            return origReadFileString(filePath, encoding);
+          });
+        try {
+          const midReadErr = yield* browser
+            .openExtensionOptions({
+              threadId: threadB,
+              tabId: agentTab.tabId,
+              extensionId: installedFail.extensionId,
+            })
+            .pipe(Effect.flip);
+          expect(midReadErr.reason).toBe("agent-controlled");
+          expect(registryReads).toBe(2);
+        } finally {
+          readSpy.mockRestore();
+        }
+
+        const tabOneContext = contexts[0]!;
+        const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;
+        concurrentExtPage.context = () => tabOneContext as never;
+        const origNewPage = tabOneContext.newPage.bind(tabOneContext);
+        tabOneContext.newPage = async () => {
+          tabOneContext.emit("page", concurrentExtPage);
+          return origNewPage();
+        };
+
+        // Open tabTwo on threadTwo AFTER tabOne so threadTwo has a newer createdAt/usedAt.
+        const tabTwo = yield* browser.openPreview({
+          threadId: threadTwo,
+          runtime: "server",
+          profileId: "work",
+          url: "https://thread-two.test/other",
+        });
+        expect(tabTwo.tabId).toBeTruthy();
+
+        // S5: Human triggers openExtensionOptions on threadOne's tabOne; even though threadTwo's
+        // tabTwo was created more recently, subsequent extension-created pages belong to threadOne.
+        yield* browser.openExtensionOptions({
+          threadId: threadOne,
+          tabId: tabOne.tabId,
+          extensionId: installed.extensionId,
+        });
+
+        // S5: Arrival-time capture preserves Thread 1 ownership even if Thread 2 triggers an
+        // extension action while Thread 1's new page is still awaiting load.
+        const createdLoginPage = makeContext(undefined, "about:blank").page;
+        const loginLoadGate = Promise.withResolvers<void>();
+        createdLoginPage.waitForLoadState.mockImplementationOnce(async () => {
+          await loginLoadGate.promise;
+          createdLoginPage.commit("https://vault.example/unlock");
+        });
+        createdLoginPage.context = () => tabOneContext as never;
+        tabOneContext.emit("page", createdLoginPage);
+        yield* browser.openExtensionOptions({
+          threadId: threadTwo,
+          tabId: tabTwo.tabId,
+          extensionId: installed.extensionId,
+        });
+        loginLoadGate.resolve();
+
+        const adoptedOpened = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === threadOne &&
+              event.snapshot.openerTabId === tabOne.tabId,
+          ),
+          Stream.take(3),
+          Stream.runCollect,
+        );
+        expect(adoptedOpened.length).toBe(3);
+        const threadOneAfter = (yield* manager.list({ threadId: threadOne })).sessions;
+        const threadTwoAfter = (yield* manager.list({ threadId: threadTwo })).sessions;
+        const optionsTab = threadOneAfter.find(
+          (session) => session.tabId !== tabOne.tabId && session.openerTabId === tabOne.tabId,
+        );
+        expect(optionsTab).toBeDefined();
+        expect(threadTwoAfter.filter((s) => s.openerTabId === tabTwo.tabId)).toHaveLength(1);
+        expect(
+          threadTwoAfter.some(
+            (s) =>
+              (s.navStatus._tag === "Loading" || s.navStatus._tag === "Success") &&
+              s.navStatus.url === "https://vault.example/unlock",
+          ),
+        ).toBe(false);
+        expect(concurrentExtPage.isClosed()).toBe(false);
+        expect(createdLoginPage.isClosed()).toBe(false);
+
+        // S9: Automation open refuses to reuse or navigate an explicit extension tab ID.
+        const openExtErr = yield* broker
+          .invoke<PreviewAutomationStatus>({
+            scope,
+            operation: "open",
+            tabId: optionsTab!.tabId,
+            input: { url: "https://hijack.test/", reuseExistingTab: true, show: false },
+          })
+          .pipe(Effect.flip);
+        expect(openExtErr._tag).toBe("PreviewAutomationTabNotFoundError");
+
+        // S9: Implicit reuseExistingTab=true also skips extension tabs instead of reusing them.
+        const implicitOpen = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://agent.test/", reuseExistingTab: true, show: false },
+        });
+        expect(implicitOpen.tabId).toBeTruthy();
+        expect(implicitOpen.tabId).not.toBe(optionsTab!.tabId);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

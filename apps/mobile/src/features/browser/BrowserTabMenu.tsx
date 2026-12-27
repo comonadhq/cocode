@@ -55,12 +55,14 @@ export function BrowserTabMenu({
   environmentId,
   tab,
   streaming,
+  onOpenExtensions,
   onPaste,
   onReleaseControl,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot;
   readonly streaming: boolean;
+  readonly onOpenExtensions?: () => void;
   readonly onPaste?: () => void;
   readonly onReleaseControl?: () => void;
 }) {
@@ -98,8 +100,12 @@ export function BrowserTabMenu({
   const openOnDevice: MenuAction[] = deviceUrl
     ? [{ id: "open-on-device", title: gt`Open on this device`, image: "iphone" }]
     : [];
+  const extensionsAction: MenuAction[] = onOpenExtensions
+    ? [{ id: "extensions", title: gt`Extensions`, image: "puzzlepiece.extension" }]
+    : [];
   const actions: MenuAction[] = [
     ...openOnDevice,
+    ...extensionsAction,
     ...(onPaste
       ? [{ id: "paste", title: gt({ context: "verb" })`Paste`, image: "doc.on.clipboard" }]
       : []),
@@ -169,6 +175,7 @@ export function BrowserTabMenu({
         deviceUrl,
       );
     }
+    if (id === "extensions") return onOpenExtensions?.();
     if (id === "paste") return onPaste?.();
     if (id === "release-control") return onReleaseControl?.();
     if (id === "hard-reload") return void run({ hardReload: true });
@@ -202,7 +209,7 @@ export function BrowserTabMenu({
       accessible
       accessibilityLabel={gt`Browser tab options`}
       accessibilityRole="button"
-      actions={streaming ? actions : [...openOnDevice, closeAction]}
+      actions={streaming ? actions : [...openOnDevice, ...extensionsAction, closeAction]}
       onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
     >
       <ControlPill icon="ellipsis" accessibilityLabel={gt`Browser tab options`} />

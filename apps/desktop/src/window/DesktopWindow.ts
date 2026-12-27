@@ -45,6 +45,7 @@ import {
   PRIMARY_PASTE_DISABLED_ARGUMENT,
 } from "../preview/GuestProtocol.ts";
 import { trackHostComposition } from "../preview/GuestInput.ts";
+import * as DesktopExtensionHost from "../preview/DesktopExtensionHost.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -509,6 +510,9 @@ export const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const previewManager = yield* PreviewManager.PreviewManager;
   const previewPasskeys = yield* PreviewPasskeys.PreviewPasskeys;
+  const extensionHost = Option.getOrUndefined(
+    yield* Effect.serviceOption(DesktopExtensionHost.DesktopExtensionHost),
+  );
   const primaryPaste = yield* DesktopPrimaryPaste.DesktopPrimaryPaste;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
@@ -879,6 +883,13 @@ export const make = Effect.gen(function* () {
             enabled: params.editFlags.canSelectAll,
           },
         );
+
+        if (isBrowserContents && extensionHost !== undefined) {
+          const extensionItems = extensionHost.getContextMenuItemsForContents(contents, params);
+          if (extensionItems.length > 0) {
+            menuTemplate.push({ type: "separator" }, ...extensionItems);
+          }
+        }
 
         void runPromise(
           electronMenu.popupTemplate({

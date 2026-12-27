@@ -218,6 +218,12 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(PreviewIpc.stageExtension);
   yield* ipc.handle(PreviewIpc.installExtension);
   yield* ipc.handle(PreviewIpc.setExtensionEnabled);
+  yield* ipc.handle(PreviewIpc.setExtensionsSuspended);
+  yield* ipc.handle(PreviewIpc.setExtensionsNativeMessaging);
+  yield* ipc.handle(PreviewIpc.listExtensionActions);
+  yield* ipc.handle(PreviewIpc.triggerExtensionAction);
+  yield* ipc.handle(PreviewIpc.closeExtensionPopup);
+  yield* ipc.handle(PreviewIpc.openExtensionOptions);
   yield* ipc.handle(PreviewIpc.uninstallExtension);
   yield* ipc.handle(PreviewIpc.updateExtension);
   yield* ipc.handle(PreviewIpc.clearProfileExtensions);

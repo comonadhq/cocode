@@ -1,5 +1,6 @@
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import * as SchemaGetter from "effect/SchemaGetter";
+import { BrowserExtensionId } from "./browserExtension.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -500,6 +501,10 @@ export const ClientSettingsSchema = Schema.Struct({
 
   browserDefaultProfileId: BrowserProfileId.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_BROWSER_PROFILE_ID)),
+  ),
+
+  browserPinnedExtensionIds: Schema.Array(BrowserExtensionId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
 
   confirmQuit: QuitConfirmationModeSetting.pipe(

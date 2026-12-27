@@ -18,6 +18,7 @@ interface ClosePreviewSessionInput<E> {
     readonly environmentId: EnvironmentId;
     readonly input: PreviewCloseInput;
   }) => Promise<AtomCommandResult<void, E>>;
+  readonly keepMounted?: boolean;
   readonly snapshot: PreviewSessionSnapshot | null;
   readonly tabId: string;
   readonly threadRef: ScopedThreadRef;
@@ -28,11 +29,13 @@ export async function closePreviewSession<E>(
 ): Promise<AtomCommandResult<void, E>> {
   // Unmounting a webview destroys its page, so a tab this window renders stays mounted until the
   // server has unloaded it.
-  const keepMounted = rendersServerTabNatively(
-    input.threadRef.environmentId,
-    appAtomRegistry.get(primaryEnvironmentIdAtom),
-    input.snapshot,
-  );
+  const keepMounted =
+    input.keepMounted === true ||
+    rendersServerTabNatively(
+      input.threadRef.environmentId,
+      appAtomRegistry.get(primaryEnvironmentIdAtom),
+      input.snapshot,
+    );
   let fallbackTabId: string | undefined;
   if (keepMounted) markPreviewSessionClosing(input.threadRef, input.tabId);
   else fallbackTabId = beginPreviewSessionClose(input.threadRef, input.tabId);

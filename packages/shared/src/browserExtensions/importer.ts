@@ -1,10 +1,17 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Uses node:crypto for content digests and node:fs/promises lstat for symlink-safe directory staging.
 import {
   BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
+  BROWSER_EXTENSION_MAX_COMMANDS,
   BROWSER_EXTENSION_MAX_FILE_COUNT,
+  BROWSER_EXTENSION_MAX_ICON_BYTES,
   BROWSER_EXTENSION_MAX_UNPACKED_BYTES,
+  BrowserExtensionActionMeta,
+  BrowserExtensionCommand,
   BrowserExtensionError,
+  BrowserExtensionIconDataUrl,
   BrowserExtensionId,
+  type BrowserExtensionListResult,
+  type BrowserExtensionProfileState,
   BrowserExtensionSourceKind,
   type BrowserExtensionSourceInput,
   type BrowserExtensionUpdateResult,
@@ -12,6 +19,7 @@ import {
   type StagedBrowserExtension,
   computeExpandedPermissions,
   isExtensionEligibleProfileId,
+  normalizeExtensionRelativePath,
 } from "@cocode/contracts/browserExtension";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -58,6 +66,11 @@ const StoredExtensionRecord = Schema.Struct({
   permissions: Schema.Array(Schema.String),
   optionalPermissions: Schema.Array(Schema.String),
   hostPermissions: Schema.Array(Schema.String),
+  iconDataUrl: Schema.optionalKey(BrowserExtensionIconDataUrl),
+  action: Schema.optionalKey(BrowserExtensionActionMeta),
+  optionsPagePath: Schema.optionalKey(Schema.String),
+  commands: Schema.optionalKey(Schema.Array(BrowserExtensionCommand)),
+  requestsNativeMessaging: Schema.optionalKey(Schema.Boolean),
   relativeDir: Schema.String,
   enabled: Schema.Boolean,
   sourceSeed: Schema.optionalKey(Schema.String),
@@ -65,20 +78,38 @@ const StoredExtensionRecord = Schema.Struct({
 });
 type StoredExtensionRecord = typeof StoredExtensionRecord.Type;
 
-const ExtensionRegistryFile = Schema.Struct({
+const StoredProfileControl = Schema.Struct({
+  suspended: Schema.Boolean,
+  nativeMessagingEnabled: Schema.optionalKey(Schema.Boolean),
+});
+type StoredProfileControl = typeof StoredProfileControl.Type;
+
+const ExtensionRegistryFileV1 = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   bindings: Schema.Record(Schema.String, Schema.Record(Schema.String, StoredExtensionRecord)),
 });
-type ExtensionRegistryFile = typeof ExtensionRegistryFile.Type;
 
-const ExtensionRegistryJson = Schema.fromJsonString(ExtensionRegistryFile);
-const decodeRegistryJson = Schema.decodeEffect(ExtensionRegistryJson);
-const encodeRegistryJson = Schema.encodeEffect(ExtensionRegistryJson);
+const ExtensionRegistryFileV2 = Schema.Struct({
+  schemaVersion: Schema.Literal(2),
+  bindings: Schema.Record(Schema.String, Schema.Record(Schema.String, StoredExtensionRecord)),
+  profileControls: Schema.Record(Schema.String, StoredProfileControl),
+});
+type ExtensionRegistryFile = typeof ExtensionRegistryFileV2.Type;
+
+const AnyExtensionRegistryJson = Schema.fromJsonString(
+  Schema.Union([ExtensionRegistryFileV2, ExtensionRegistryFileV1]),
+);
+const ExtensionRegistryV2Json = Schema.fromJsonString(ExtensionRegistryFileV2);
+const decodeRegistryJson = Schema.decodeEffect(AnyExtensionRegistryJson);
+const encodeRegistryJson = Schema.encodeEffect(ExtensionRegistryV2Json);
 
 const EMPTY_REGISTRY: ExtensionRegistryFile = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   bindings: {},
+  profileControls: {},
 };
+
+const ManifestIconMap = Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]);
 
 const ManifestSchema = Schema.Struct({
   manifest_version: Schema.Number,
@@ -87,6 +118,31 @@ const ManifestSchema = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   default_locale: Schema.optionalKey(Schema.String),
   key: Schema.optionalKey(Schema.String),
+  icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  action: Schema.optionalKey(
+    Schema.Struct({
+      default_title: Schema.optionalKey(Schema.String),
+      default_popup: Schema.optionalKey(Schema.String),
+      default_icon: Schema.optionalKey(ManifestIconMap),
+    }),
+  ),
+  options_page: Schema.optionalKey(Schema.String),
+  options_ui: Schema.optionalKey(
+    Schema.Struct({
+      page: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  commands: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        description: Schema.optionalKey(Schema.String),
+        suggested_key: Schema.optionalKey(
+          Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]),
+        ),
+      }),
+    ),
+  ),
   permissions: Schema.optionalKey(Schema.Array(Schema.String)),
   optional_permissions: Schema.optionalKey(Schema.Array(Schema.String)),
   host_permissions: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -126,6 +182,7 @@ export interface BrowserExtensionStoreOptions {
   readonly storeDir: string;
   readonly chromeVersion: string;
   readonly checkPolicy: () => Effect.Effect<void, BrowserExtensionError>;
+  readonly checkNativeMessagingPolicy?: () => Effect.Effect<void, BrowserExtensionError>;
   readonly fetchImpl?: typeof fetch;
   readonly publisherKeyHashes?: ReadonlySet<string>;
 }
@@ -600,6 +657,259 @@ const injectManifestKey = Effect.fn("browserExtensions.injectManifestKey")(funct
   );
 });
 
+const PREFERRED_ICON_SIZES = ["32", "48", "64", "16", "128"] as const;
+
+function detectSafeIconMime(filePath: string, bytes: Uint8Array): string | null {
+  const lower = filePath.toLowerCase();
+  if (
+    lower.endsWith(".png") &&
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (
+    lower.endsWith(".webp") &&
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  if (
+    (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) &&
+    bytes.byteLength >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return "image/jpeg";
+  }
+  if (
+    lower.endsWith(".gif") &&
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  ) {
+    return "image/gif";
+  }
+  return null;
+}
+
+function orderedIconCandidates(
+  iconSpec: string | Readonly<Record<string, string>> | undefined,
+): ReadonlyArray<string> {
+  if (iconSpec === undefined) return [];
+  if (typeof iconSpec === "string") return [iconSpec];
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const size of PREFERRED_ICON_SIZES) {
+    const candidate = iconSpec[size];
+    if (candidate !== undefined && !seen.has(candidate)) {
+      seen.add(candidate);
+      ordered.push(candidate);
+    }
+  }
+  const restKeys = Object.keys(iconSpec).sort((a, b) => Number(a) - Number(b));
+  for (const key of restKeys) {
+    const candidate = iconSpec[key];
+    if (candidate !== undefined && !seen.has(candidate)) {
+      seen.add(candidate);
+      ordered.push(candidate);
+    }
+  }
+  return ordered;
+}
+
+const readBoundedExtensionIcon = Effect.fn("browserExtensions.readBoundedExtensionIcon")(function* (
+  extensionDir: string,
+  iconSpec: string | Readonly<Record<string, string>> | undefined,
+) {
+  const path = yield* Path.Path;
+  const resolvedRoot = path.resolve(extensionDir);
+  const candidates = orderedIconCandidates(iconSpec);
+  for (const rawCandidate of candidates) {
+    const normalized = normalizeExtensionRelativePath(rawCandidate);
+    if (normalized === null) {
+      return yield* unsafeArchiveError(
+        `Extension icon path "${rawCandidate}" escapes the extension root.`,
+      );
+    }
+    const absPath = path.resolve(resolvedRoot, normalized);
+    if (!absPath.startsWith(`${resolvedRoot}${path.sep}`)) {
+      return yield* unsafeArchiveError(
+        `Extension icon path "${rawCandidate}" escapes the extension root.`,
+      );
+    }
+    const stat = yield* Effect.tryPromise({
+      try: () => NodeFSP.lstat(absPath),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (stat === null) continue;
+    if (stat.isSymbolicLink()) {
+      return yield* unsafeArchiveError(
+        `Extension icon "${normalized}" is a symbolic link, which is not allowed.`,
+      );
+    }
+    if (!stat.isFile() || stat.size === 0 || stat.size > BROWSER_EXTENSION_MAX_ICON_BYTES) {
+      continue;
+    }
+    const bytes = yield* Effect.tryPromise({
+      try: () => NodeFSP.readFile(absPath),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (
+      bytes === null ||
+      bytes.byteLength === 0 ||
+      bytes.byteLength > BROWSER_EXTENSION_MAX_ICON_BYTES
+    ) {
+      continue;
+    }
+    const mime = detectSafeIconMime(normalized, bytes);
+    if (mime === null) continue;
+    return `data:${mime};base64,${bytes.toString("base64")}`;
+  }
+  return undefined;
+});
+
+const validateExtensionPageFile = Effect.fn("browserExtensions.validateExtensionPageFile")(
+  function* (extensionDir: string, rawPage: string, fieldName: string) {
+    const path = yield* Path.Path;
+    const normalized = normalizeExtensionRelativePath(rawPage, { allowSuffix: true });
+    if (normalized === null) {
+      return yield* unsafeArchiveError(
+        `Extension manifest ${fieldName} path "${rawPage}" is invalid or escapes the extension root.`,
+      );
+    }
+    const filePart = normalized.split(/[?#]/, 1)[0] ?? normalized;
+    const resolvedRoot = path.resolve(extensionDir);
+    const absPath = path.resolve(resolvedRoot, filePart);
+    if (!absPath.startsWith(`${resolvedRoot}${path.sep}`)) {
+      return yield* unsafeArchiveError(
+        `Extension manifest ${fieldName} path "${rawPage}" escapes the extension root.`,
+      );
+    }
+    const stat = yield* Effect.tryPromise({
+      try: () => NodeFSP.lstat(absPath),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (stat !== null && stat.isSymbolicLink()) {
+      return yield* unsafeArchiveError(
+        `Extension manifest ${fieldName} "${filePart}" is a symbolic link, which is not allowed.`,
+      );
+    }
+    return normalized;
+  },
+);
+
+/** Extracts bounded action, icon, options, command, and native-messaging metadata from an MV3 manifest. */
+const extractManifestActionMeta = Effect.fn("browserExtensions.extractManifestActionMeta")(
+  function* (
+    extensionDir: string,
+    manifest: typeof ManifestSchema.Type,
+    permissions: ReadonlyArray<string>,
+    optionalPermissions: ReadonlyArray<string>,
+  ) {
+    const platform = yield* HostProcess.Platform;
+    const manifestIconDataUrl = yield* readBoundedExtensionIcon(extensionDir, manifest.icons);
+    let action: BrowserExtensionActionMeta | undefined;
+    if (manifest.action !== undefined) {
+      const defaultTitle =
+        manifest.action.default_title === undefined
+          ? undefined
+          : yield* resolveLocalizedString(
+              extensionDir,
+              manifest.default_locale,
+              manifest.action.default_title,
+            );
+      const defaultPopupPath =
+        manifest.action.default_popup !== undefined &&
+        manifest.action.default_popup.trim().length > 0
+          ? yield* validateExtensionPageFile(
+              extensionDir,
+              manifest.action.default_popup,
+              "action.default_popup",
+            )
+          : undefined;
+      const actionIconDataUrl =
+        (yield* readBoundedExtensionIcon(extensionDir, manifest.action.default_icon)) ??
+        manifestIconDataUrl;
+      action = {
+        hasAction: true,
+        ...(defaultTitle === undefined || defaultTitle.length === 0 ? {} : { defaultTitle }),
+        ...(defaultPopupPath === undefined ? {} : { defaultPopupPath }),
+        ...(actionIconDataUrl === undefined ? {} : { defaultIconDataUrl: actionIconDataUrl }),
+      };
+    }
+    const iconDataUrl = action?.defaultIconDataUrl ?? manifestIconDataUrl;
+
+    const rawOptionsPage = manifest.options_ui?.page ?? manifest.options_page;
+    const optionsPagePath =
+      rawOptionsPage !== undefined && rawOptionsPage.trim().length > 0
+        ? yield* validateExtensionPageFile(extensionDir, rawOptionsPage, "options_page")
+        : undefined;
+
+    const commands: Array<BrowserExtensionCommand> = [];
+    if (manifest.commands !== undefined) {
+      for (const [cmdName, spec] of Object.entries(manifest.commands).slice(
+        0,
+        BROWSER_EXTENSION_MAX_COMMANDS,
+      )) {
+        const trimmedName = cmdName.trim();
+        if (trimmedName.length === 0) continue;
+        const description =
+          spec.description === undefined
+            ? undefined
+            : yield* resolveLocalizedString(
+                extensionDir,
+                manifest.default_locale,
+                spec.description,
+              );
+        const rawKey =
+          typeof spec.suggested_key === "string"
+            ? spec.suggested_key
+            : platform === "darwin"
+              ? (spec.suggested_key?.["mac"] ?? spec.suggested_key?.["default"])
+              : platform === "win32"
+                ? (spec.suggested_key?.["windows"] ?? spec.suggested_key?.["default"])
+                : (spec.suggested_key?.["linux"] ?? spec.suggested_key?.["default"]);
+        const suggestedKey = rawKey?.trim();
+        commands.push({
+          name: trimmedName,
+          ...(description === undefined || description.length === 0 ? {} : { description }),
+          ...(suggestedKey === undefined || suggestedKey.length === 0 ? {} : { suggestedKey }),
+        });
+      }
+    }
+
+    const requestsNativeMessaging =
+      permissions.includes("nativeMessaging") || optionalPermissions.includes("nativeMessaging");
+
+    return {
+      ...(iconDataUrl === undefined ? {} : { iconDataUrl }),
+      ...(action === undefined ? {} : { action }),
+      ...(optionsPagePath === undefined ? {} : { optionsPagePath }),
+      ...(commands.length === 0 ? {} : { commands }),
+      ...(requestsNativeMessaging ? { requestsNativeMessaging: true } : {}),
+    };
+  },
+);
+
 const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedManifest")(function* (
   extensionDir: string,
   existingSeedKeyBase64: string | undefined,
@@ -689,6 +999,12 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
   const hostPermissions = [
     ...new Set([...(manifest.host_permissions ?? []), ...contentScriptMatches]),
   ];
+  const actionMeta = yield* extractManifestActionMeta(
+    extensionDir,
+    manifest,
+    permissions,
+    optionalPermissions,
+  );
 
   return {
     extensionId,
@@ -699,6 +1015,7 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
     permissions,
     optionalPermissions,
     hostPermissions,
+    ...actionMeta,
   };
 });
 
@@ -766,34 +1083,6 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
 
   const stagedByToken = new Map<string, StagedEntry>();
 
-  const loadRegistry = Effect.fn("BrowserExtensionStore.loadRegistry")(function* () {
-    const raw = yield* fs.readFileString(registryPath).pipe(
-      Effect.catchIf(
-        (cause) => cause.reason._tag === "NotFound",
-        () => Effect.succeed<string | null>(null),
-      ),
-      Effect.mapError(
-        (cause) =>
-          new BrowserExtensionError({
-            reason: "runtime-error",
-            detail: "Could not read browser extension registry.",
-            cause,
-          }),
-      ),
-    );
-    if (raw === null) return EMPTY_REGISTRY;
-    return yield* decodeRegistryJson(raw).pipe(
-      Effect.mapError(
-        (cause) =>
-          new BrowserExtensionError({
-            reason: "runtime-error",
-            detail: "Browser extension registry is corrupted and cannot be modified safely.",
-            cause,
-          }),
-      ),
-    );
-  });
-
   const saveRegistry = Effect.fn("BrowserExtensionStore.saveRegistry")(function* (
     registry: ExtensionRegistryFile,
   ) {
@@ -818,6 +1107,95 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
           }),
       ),
     );
+  });
+
+  const resolvedStoreDir = path.resolve(options.storeDir);
+
+  const hydrateLegacyRecordMetadata = Effect.fn("BrowserExtensionStore.hydrateLegacyRecord")(
+    function* (record: StoredExtensionRecord): Effect.fn.Return<StoredExtensionRecord> {
+      const extensionDir = path.resolve(resolvedStoreDir, record.relativeDir);
+      if (!extensionDir.startsWith(`${resolvedStoreDir}${path.sep}`)) return record;
+      const hydrated = yield* Effect.gen(function* () {
+        const rawManifest = yield* fs.readFileString(path.join(extensionDir, "manifest.json"));
+        const manifest = yield* decodeManifestJson(rawManifest);
+        if (manifest.manifest_version !== 3) return record;
+        const meta = yield* extractManifestActionMeta(
+          extensionDir,
+          manifest,
+          record.permissions,
+          record.optionalPermissions,
+        );
+        return {
+          ...record,
+          ...(record.iconDataUrl === undefined && meta.iconDataUrl !== undefined
+            ? { iconDataUrl: meta.iconDataUrl }
+            : {}),
+          ...(record.action === undefined && meta.action !== undefined
+            ? { action: meta.action }
+            : {}),
+          ...(record.optionsPagePath === undefined && meta.optionsPagePath !== undefined
+            ? { optionsPagePath: meta.optionsPagePath }
+            : {}),
+          ...(record.commands === undefined && meta.commands !== undefined
+            ? { commands: meta.commands }
+            : {}),
+          ...(record.requestsNativeMessaging === undefined &&
+          meta.requestsNativeMessaging !== undefined
+            ? { requestsNativeMessaging: meta.requestsNativeMessaging }
+            : {}),
+        } satisfies StoredExtensionRecord;
+      }).pipe(
+        Effect.provideContext(fileServices),
+        Effect.orElseSucceed(() => record),
+      );
+      return hydrated;
+    },
+  );
+
+  const loadRegistry = Effect.fn("BrowserExtensionStore.loadRegistry")(function* () {
+    const raw = yield* fs.readFileString(registryPath).pipe(
+      Effect.catchIf(
+        (cause) => cause.reason._tag === "NotFound",
+        () => Effect.succeed<string | null>(null),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not read browser extension registry.",
+            cause,
+          }),
+      ),
+    );
+    if (raw === null) return EMPTY_REGISTRY;
+    const decoded = yield* decodeRegistryJson(raw).pipe(
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Browser extension registry is corrupted and cannot be modified safely.",
+            cause,
+          }),
+      ),
+    );
+    if (decoded.schemaVersion === 1) {
+      const bindings: Record<string, Record<string, StoredExtensionRecord>> = {};
+      for (const [bindingKey, profileMap] of Object.entries(decoded.bindings)) {
+        const migratedProfile: Record<string, StoredExtensionRecord> = {};
+        for (const [extId, record] of Object.entries(profileMap)) {
+          migratedProfile[extId] = yield* hydrateLegacyRecordMetadata(record);
+        }
+        bindings[bindingKey] = migratedProfile;
+      }
+      const migrated: ExtensionRegistryFile = {
+        schemaVersion: 2 as const,
+        bindings,
+        profileControls: {},
+      };
+      yield* saveRegistry(migrated).pipe(Effect.ignore);
+      return migrated;
+    }
+    return decoded;
   });
 
   const pruneExpiredStaging = Effect.fn("BrowserExtensionStore.pruneExpiredStaging")(function* () {
@@ -879,9 +1257,38 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     permissions: record.permissions,
     optionalPermissions: record.optionalPermissions,
     hostPermissions: record.hostPermissions,
+    ...(record.iconDataUrl === undefined ? {} : { iconDataUrl: record.iconDataUrl }),
+    ...(record.action === undefined ? {} : { action: record.action }),
+    ...(record.optionsPagePath === undefined ? {} : { optionsPagePath: record.optionsPagePath }),
+    ...(record.commands === undefined ? {} : { commands: record.commands }),
+    ...(record.requestsNativeMessaging === undefined
+      ? {}
+      : { requestsNativeMessaging: record.requestsNativeMessaging }),
     enabled: record.enabled,
     ...(loadError === undefined ? {} : { loadError }),
   });
+
+  const sortedInstalledList = (
+    registry: ExtensionRegistryFile,
+    bindingKey: string,
+    loadErrors?: ReadonlyMap<string, string>,
+  ): ReadonlyArray<InstalledBrowserExtension> => {
+    const profileMap = registry.bindings[bindingKey] ?? {};
+    const items: InstalledBrowserExtension[] = [];
+    for (const record of Object.values(profileMap)) {
+      items.push(toInstalled(record, loadErrors?.get(record.extensionId)));
+    }
+    items.sort((left, right) => left.name.localeCompare(right.name));
+    return items;
+  };
+
+  const controlFor = (registry: ExtensionRegistryFile, bindingKey: string) => {
+    const control = registry.profileControls[bindingKey];
+    return {
+      suspended: control?.suspended === true,
+      nativeMessagingEnabled: control?.nativeMessagingEnabled === true,
+    };
+  };
 
   const assertPersistentProfile = (profileId: string) =>
     isExtensionEligibleProfileId(profileId)
@@ -1015,6 +1422,15 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         permissions: manifest.permissions,
         optionalPermissions: manifest.optionalPermissions,
         hostPermissions: manifest.hostPermissions,
+        ...(manifest.iconDataUrl === undefined ? {} : { iconDataUrl: manifest.iconDataUrl }),
+        ...(manifest.action === undefined ? {} : { action: manifest.action }),
+        ...(manifest.optionsPagePath === undefined
+          ? {}
+          : { optionsPagePath: manifest.optionsPagePath }),
+        ...(manifest.commands === undefined ? {} : { commands: manifest.commands }),
+        ...(manifest.requestsNativeMessaging === undefined
+          ? {}
+          : { requestsNativeMessaging: manifest.requestsNativeMessaging }),
         ...(existing === null ? {} : { existingVersion: existing.version }),
         expandedPermissions: expanded.expandedPermissions,
         expandedHostPermissions: expanded.expandedHostPermissions,
@@ -1125,13 +1541,22 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
             permissions: staged.permissions,
             optionalPermissions: staged.optionalPermissions,
             hostPermissions: staged.hostPermissions,
+            ...(staged.iconDataUrl === undefined ? {} : { iconDataUrl: staged.iconDataUrl }),
+            ...(staged.action === undefined ? {} : { action: staged.action }),
+            ...(staged.optionsPagePath === undefined
+              ? {}
+              : { optionsPagePath: staged.optionsPagePath }),
+            ...(staged.commands === undefined ? {} : { commands: staged.commands }),
+            ...(staged.requestsNativeMessaging === undefined
+              ? {}
+              : { requestsNativeMessaging: staged.requestsNativeMessaging }),
             relativeDir,
             enabled,
             sourceSeed: entry.sourceSeed,
             manifestKeyBase64: entry.manifestKeyBase64,
           };
           const nextRegistry: ExtensionRegistryFile = {
-            schemaVersion: 1,
+            schemaVersion: 2,
             bindings: {
               ...registry.bindings,
               [bindingKey]: {
@@ -1139,6 +1564,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
                 [record.extensionId]: record,
               },
             },
+            profileControls: registry.profileControls,
           };
           yield* saveRegistry(nextRegistry);
           yield* cleanupUnreferencedVersions(nextRegistry);
@@ -1159,16 +1585,154 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     return yield* lock.withPermit(
       Effect.gen(function* () {
         const registry = yield* loadRegistry();
-        const profileMap = registry.bindings[bindingKey] ?? {};
-        const items: InstalledBrowserExtension[] = [];
-        for (const record of Object.values(profileMap)) {
-          items.push(toInstalled(record, loadErrors?.get(record.extensionId)));
-        }
-        items.sort((left, right) => left.name.localeCompare(right.name));
-        return items;
+        return sortedInstalledList(registry, bindingKey, loadErrors);
       }),
     );
   });
+
+  const listWithState = Effect.fn("BrowserExtensionStore.listWithState")(function* (
+    bindingKey: string,
+    loadErrors?: ReadonlyMap<string, string>,
+  ): Effect.fn.Return<BrowserExtensionListResult, BrowserExtensionError> {
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const registry = yield* loadRegistry();
+        const control = controlFor(registry, bindingKey);
+        return {
+          extensions: sortedInstalledList(registry, bindingKey, loadErrors),
+          suspended: control.suspended,
+          nativeMessagingEnabled: control.nativeMessagingEnabled,
+        };
+      }),
+    );
+  });
+
+  const getProfileState = Effect.fn("BrowserExtensionStore.getProfileState")(function* (
+    bindingKey: string,
+    profileId: string,
+    loadErrors?: ReadonlyMap<string, string>,
+  ): Effect.fn.Return<BrowserExtensionProfileState, BrowserExtensionError> {
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const registry = yield* loadRegistry();
+        const control = controlFor(registry, bindingKey);
+        return {
+          profileId,
+          suspended: control.suspended,
+          nativeMessagingEnabled: control.nativeMessagingEnabled,
+          extensions: sortedInstalledList(registry, bindingKey, loadErrors),
+        };
+      }),
+    );
+  });
+
+  const setProfileSuspended = Effect.fn("BrowserExtensionStore.setProfileSuspended")(function* (
+    bindingKey: string,
+    profileId: string,
+    suspended: boolean,
+    loadErrors?: ReadonlyMap<string, string>,
+  ): Effect.fn.Return<BrowserExtensionProfileState, BrowserExtensionError> {
+    yield* assertPersistentProfile(profileId);
+    if (!suspended) {
+      yield* options.checkPolicy();
+    }
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const registry = yield* loadRegistry();
+        const existingControl = controlFor(registry, bindingKey);
+        const nextControl: StoredProfileControl = {
+          suspended,
+          ...(existingControl.nativeMessagingEnabled ? { nativeMessagingEnabled: true } : {}),
+        };
+        const nextProfileControls = { ...registry.profileControls };
+        if (!nextControl.suspended && nextControl.nativeMessagingEnabled !== true) {
+          delete nextProfileControls[bindingKey];
+        } else {
+          nextProfileControls[bindingKey] = nextControl;
+        }
+        const nextRegistry: ExtensionRegistryFile = {
+          schemaVersion: 2,
+          bindings: registry.bindings,
+          profileControls: nextProfileControls,
+        };
+        yield* saveRegistry(nextRegistry);
+        return {
+          profileId,
+          suspended: nextControl.suspended,
+          nativeMessagingEnabled: existingControl.nativeMessagingEnabled,
+          extensions: sortedInstalledList(nextRegistry, bindingKey, loadErrors),
+        };
+      }),
+    );
+  });
+
+  const setProfileNativeMessaging = Effect.fn("BrowserExtensionStore.setProfileNativeMessaging")(
+    function* (
+      bindingKey: string,
+      profileId: string,
+      enabled: boolean,
+      loadErrors?: ReadonlyMap<string, string>,
+    ): Effect.fn.Return<BrowserExtensionProfileState, BrowserExtensionError> {
+      yield* assertPersistentProfile(profileId);
+      if (enabled) {
+        yield* options.checkPolicy();
+        if (options.checkNativeMessagingPolicy !== undefined) {
+          yield* options.checkNativeMessagingPolicy();
+        }
+      }
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          const registry = yield* loadRegistry();
+          const existingControl = controlFor(registry, bindingKey);
+          const nextControl: StoredProfileControl = {
+            suspended: existingControl.suspended,
+            ...(enabled ? { nativeMessagingEnabled: true } : {}),
+          };
+          const nextProfileControls = { ...registry.profileControls };
+          if (!nextControl.suspended && nextControl.nativeMessagingEnabled !== true) {
+            delete nextProfileControls[bindingKey];
+          } else {
+            nextProfileControls[bindingKey] = nextControl;
+          }
+          const nextRegistry: ExtensionRegistryFile = {
+            schemaVersion: 2,
+            bindings: registry.bindings,
+            profileControls: nextProfileControls,
+          };
+          yield* saveRegistry(nextRegistry);
+          return {
+            profileId,
+            suspended: nextControl.suspended,
+            nativeMessagingEnabled: enabled,
+            extensions: sortedInstalledList(nextRegistry, bindingKey, loadErrors),
+          };
+        }),
+      );
+    },
+  );
+
+  const isNativeMessagingEnabled = Effect.fn("BrowserExtensionStore.isNativeMessagingEnabled")(
+    function* (bindingKey: string, profileId: string): Effect.fn.Return<boolean> {
+      if (!isExtensionEligibleProfileId(profileId)) return false;
+      const policyAllowed = yield* options.checkPolicy().pipe(
+        Effect.andThen(
+          options.checkNativeMessagingPolicy === undefined
+            ? Effect.void
+            : options.checkNativeMessagingPolicy(),
+        ),
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!policyAllowed) return false;
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          const registry = yield* loadRegistry().pipe(Effect.orElseSucceed(() => EMPTY_REGISTRY));
+          const control = controlFor(registry, bindingKey);
+          return !control.suspended && control.nativeMessagingEnabled;
+        }),
+      );
+    },
+  );
 
   const setEnabled = Effect.fn("BrowserExtensionStore.setEnabled")(function* (
     bindingKey: string,
@@ -1193,7 +1757,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         }
         const updatedRecord: StoredExtensionRecord = { ...record, enabled };
         const nextRegistry: ExtensionRegistryFile = {
-          schemaVersion: 1,
+          schemaVersion: 2,
           bindings: {
             ...registry.bindings,
             [bindingKey]: {
@@ -1201,6 +1765,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
               [extensionId]: updatedRecord,
             },
           },
+          profileControls: registry.profileControls,
         };
         yield* saveRegistry(nextRegistry);
         return toInstalled(updatedRecord);
@@ -1228,8 +1793,9 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
           nextBindings[bindingKey] = nextProfileMap;
         }
         const nextRegistry: ExtensionRegistryFile = {
-          schemaVersion: 1,
+          schemaVersion: 2,
           bindings: nextBindings,
+          profileControls: registry.profileControls,
         };
         yield* saveRegistry(nextRegistry);
         yield* cleanupUnreferencedVersions(nextRegistry);
@@ -1245,17 +1811,23 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
       Effect.gen(function* () {
         const registry = yield* loadRegistry();
         const nextBindings = { ...registry.bindings };
+        const nextProfileControls = { ...registry.profileControls };
         let changed = false;
         for (const key of bindingKeys) {
           if (key in nextBindings) {
             delete nextBindings[key];
             changed = true;
           }
+          if (key in nextProfileControls) {
+            delete nextProfileControls[key];
+            changed = true;
+          }
         }
         if (!changed) return;
         const nextRegistry: ExtensionRegistryFile = {
-          schemaVersion: 1,
+          schemaVersion: 2,
           bindings: nextBindings,
+          profileControls: nextProfileControls,
         };
         yield* saveRegistry(nextRegistry);
         yield* cleanupUnreferencedVersions(nextRegistry);
@@ -1320,51 +1892,59 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     return { status: "updated", extension: committed };
   });
 
-  const enabledExtensionDirs = Effect.fn("BrowserExtensionStore.enabledExtensionDirs")(function* (
-    bindingKey: string,
-    profileId: string,
-  ): Effect.fn.Return<ReadonlyArray<EnabledExtensionDirectory>> {
-    if (!isExtensionEligibleProfileId(profileId)) return [];
-    const policyAllowed = yield* options.checkPolicy().pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!policyAllowed) return [];
-    return yield* lock.withPermit(
-      Effect.gen(function* () {
-        const registry = yield* loadRegistry().pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Failed to read browser extension registry for launch.", {
-              registryPath,
-              cause,
-            }).pipe(Effect.as(EMPTY_REGISTRY)),
-          ),
-        );
-        const profileMap = registry.bindings[bindingKey] ?? {};
-        const directories: EnabledExtensionDirectory[] = [];
-        for (const record of Object.values(profileMap)) {
-          if (!record.enabled) continue;
-          const directory = path.resolve(options.storeDir, record.relativeDir);
-          if (
-            yield* fs
-              .exists(path.join(directory, "manifest.json"))
-              .pipe(Effect.orElseSucceed(() => false))
-          ) {
-            directories.push({
-              extensionId: record.extensionId,
-              version: record.version,
-              directory,
-            });
+  const resolveEffectiveExtensions = Effect.fn("BrowserExtensionStore.resolveEffectiveExtensions")(
+    function* (
+      bindingKey: string,
+      profileId: string,
+    ): Effect.fn.Return<ReadonlyArray<EnabledExtensionDirectory>> {
+      if (!isExtensionEligibleProfileId(profileId)) return [];
+      const policyAllowed = yield* options.checkPolicy().pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!policyAllowed) return [];
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          const registry = yield* loadRegistry().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to read browser extension registry for launch.", {
+                registryPath,
+                cause,
+              }).pipe(Effect.as(EMPTY_REGISTRY)),
+            ),
+          );
+          if (controlFor(registry, bindingKey).suspended) return [];
+          const profileMap = registry.bindings[bindingKey] ?? {};
+          const directories: EnabledExtensionDirectory[] = [];
+          for (const record of Object.values(profileMap)) {
+            if (!record.enabled) continue;
+            const directory = path.resolve(options.storeDir, record.relativeDir);
+            if (
+              yield* fs
+                .exists(path.join(directory, "manifest.json"))
+                .pipe(Effect.orElseSucceed(() => false))
+            ) {
+              directories.push({
+                extensionId: record.extensionId,
+                version: record.version,
+                directory,
+              });
+            }
           }
-        }
-        directories.sort((left, right) => left.extensionId.localeCompare(right.extensionId));
-        return directories;
-      }),
-    );
-  });
+          directories.sort((left, right) => left.extensionId.localeCompare(right.extensionId));
+          return directories;
+        }),
+      );
+    },
+  );
 
   return {
     list,
+    listWithState,
+    getProfileState,
+    setProfileSuspended,
+    setProfileNativeMessaging,
+    isNativeMessagingEnabled,
     stage: (bindingKey: string, profileId: string, source: BrowserExtensionSourceInput) =>
       stageUnpackedSource(bindingKey, profileId, source),
     install: commitStaged,
@@ -1372,7 +1952,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     uninstall,
     clearBindings,
     update,
-    enabledExtensionDirs,
+    enabledExtensionDirs: resolveEffectiveExtensions,
   };
 });
 

@@ -117,6 +117,22 @@ export function createPreviewEnvironmentAtoms<R, E>(
       label: "environment-data:preview:set-extension-enabled",
       tag: WS_METHODS.previewSetExtensionEnabled,
     }),
+    setExtensionsSuspended: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:set-extensions-suspended",
+      tag: WS_METHODS.previewSetExtensionsSuspended,
+    }),
+    triggerExtensionAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:trigger-extension-action",
+      tag: WS_METHODS.previewTriggerExtensionAction,
+    }),
+    closeExtensionPopup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:close-extension-popup",
+      tag: WS_METHODS.previewCloseExtensionPopup,
+    }),
+    openExtensionOptions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:open-extension-options",
+      tag: WS_METHODS.previewOpenExtensionOptions,
+    }),
     uninstallExtension: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:uninstall-extension",
       tag: WS_METHODS.previewUninstallExtension,

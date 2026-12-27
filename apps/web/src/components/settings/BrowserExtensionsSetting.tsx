@@ -26,7 +26,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { FolderOpenIcon, PackagePlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import {
+  FolderOpenIcon,
+  OctagonXIcon,
+  PackagePlusIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 
 import { mergeBrowserProfiles, useBrowserDefaults } from "~/browser/browserDefaults";
@@ -277,9 +284,18 @@ export function BrowserExtensionsSetting() {
     (activeTarget?.kind === "desktop"
       ? managedCapabilityDenial(primaryPolicy, "browserExtensions")
       : undefined);
+  const nativeMessagingOnlyDenial =
+    managedCapabilityDenial(targetPolicy, "browserExtensionNativeMessaging") ??
+    (activeTarget?.kind === "desktop"
+      ? managedCapabilityDenial(primaryPolicy, "browserExtensionNativeMessaging")
+      : undefined);
+  const nativeMessagingPolicyDenial = policyDenial ?? nativeMessagingOnlyDenial;
 
   const serverEnvId = activeTarget?.kind === "server" ? activeTarget.environmentId : null;
   const canReadServer = useEnvironmentScope(serverEnvId, AuthOrchestrationReadScope);
+  const canOperateServer = useAtomValue(
+    previewEnvironment.setExtensionsSuspended.permissionAtom(serverEnvId),
+  );
   const canWriteServer = useAtomValue(
     previewEnvironment.stageExtension.permissionAtom(serverEnvId),
   );
@@ -306,6 +322,10 @@ export function BrowserExtensionsSetting() {
   const runSetServerExtensionEnabled = useAtomCommand(previewEnvironment.setExtensionEnabled, {
     reportFailure: false,
   });
+  const runSetServerExtensionsSuspended = useAtomCommand(
+    previewEnvironment.setExtensionsSuspended,
+    { reportFailure: false },
+  );
   const runUninstallServerExtension = useAtomCommand(previewEnvironment.uninstallExtension, {
     reportFailure: false,
   });
@@ -324,6 +344,9 @@ export function BrowserExtensionsSetting() {
   const extensions: ReadonlyArray<InstalledBrowserExtension> = AsyncResult.isSuccess(listResult)
     ? listResult.value.extensions
     : [];
+  const suspended = AsyncResult.isSuccess(listResult) && listResult.value.suspended === true;
+  const nativeMessagingEnabled =
+    AsyncResult.isSuccess(listResult) && listResult.value.nativeMessagingEnabled === true;
   const listLoading =
     activeTarget !== null &&
     (activeTarget.kind === "desktop" || canReadServer) &&
@@ -339,6 +362,15 @@ export function BrowserExtensionsSetting() {
     activeTarget === null ||
     policyDenial !== undefined ||
     (activeTarget.kind === "server" && !canWriteServer) ||
+    busyAction !== null;
+  const hardStopBlocked =
+    activeTarget === null ||
+    policyDenial !== undefined ||
+    (activeTarget.kind === "server" && !canOperateServer) ||
+    busyAction !== null;
+  const nativeMessagingBlocked =
+    activeTarget?.kind !== "desktop" ||
+    nativeMessagingPolicyDenial !== undefined ||
     busyAction !== null;
 
   const stageSource = async (target: ExtensionTarget, source: BrowserExtensionSourceInput) => {
@@ -649,6 +681,74 @@ export function BrowserExtensionsSetting() {
     refreshActiveList();
   };
 
+  const handleToggleSuspended = async (nextSuspended: boolean) => {
+    if (activeTarget === null || hardStopBlocked) return;
+    setActionError(null);
+    setBusyAction("hard-stop");
+    let outcome: OpResult<unknown>;
+    if (activeTarget.kind === "desktop") {
+      const bridge = previewBridge;
+      outcome =
+        bridge === null
+          ? { ok: false, message: gt`The desktop preview bridge is unavailable.` }
+          : await runBridgeCall(
+              () =>
+                bridge.setExtensionsSuspended({
+                  environmentId: activeTarget.environmentId,
+                  profileId,
+                  suspended: nextSuspended,
+                }),
+              m,
+            );
+    } else {
+      outcome = await runServerCommand(
+        () =>
+          runSetServerExtensionsSuspended({
+            environmentId: activeTarget.environmentId,
+            input: { profileId, suspended: nextSuspended },
+          }),
+        m,
+      );
+    }
+    setBusyAction(null);
+    if (!outcome.ok) {
+      setActionError(outcome.message);
+      return;
+    }
+    toastManager.add({
+      type: "info",
+      title: nextSuspended
+        ? gt`Hard stopped all extensions in ${{ profile: profileName }}`
+        : gt`Resumed extensions in ${{ profile: profileName }}`,
+    });
+    refreshActiveList();
+  };
+
+  const handleToggleNativeMessaging = async (enabled: boolean) => {
+    if (activeTarget?.kind !== "desktop" || nativeMessagingBlocked) return;
+    setActionError(null);
+    setBusyAction("native-messaging");
+    const bridge = previewBridge;
+    const outcome =
+      bridge === null
+        ? { ok: false as const, message: gt`The desktop preview bridge is unavailable.` }
+        : await runBridgeCall(
+            () =>
+              bridge.setExtensionsNativeMessaging({
+                environmentId: activeTarget.environmentId,
+                profileId,
+                enabled,
+              }),
+            m,
+          );
+    setBusyAction(null);
+    if (!outcome.ok) {
+      setActionError(outcome.message);
+      return;
+    }
+    refreshActiveList();
+  };
+
   const expandedList =
     pendingConfirmation !== null
       ? uniquePermissions(
@@ -737,6 +837,73 @@ export function BrowserExtensionsSetting() {
       }
     >
       <div className="mt-2 mb-2 space-y-3">
+        {activeTarget !== null && suspended ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-warning/8 px-3 py-2.5">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-medium text-warning-foreground">
+                <T>
+                  All extensions are Hard Stopped in <Var>{profileName}</Var>.
+                </T>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                <T>Per-extension settings are preserved. Resume to restart enabled extensions.</T>
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="default"
+              disabled={hardStopBlocked}
+              onClick={() => void handleToggleSuspended(false)}
+            >
+              <PlayIcon />
+              <T>Resume extensions</T>
+            </Button>
+          </div>
+        ) : activeTarget !== null && extensions.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Stop all extensions immediately in <Var>{profileName}</Var> without losing your
+                enabled list.
+              </T>
+            </p>
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              disabled={hardStopBlocked}
+              onClick={() => void handleToggleSuspended(true)}
+            >
+              <OctagonXIcon />
+              <T>Hard Stop all extensions</T>
+            </Button>
+          </div>
+        ) : null}
+
+        {activeTarget?.kind === "desktop" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2.5">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-medium text-foreground">
+                <T>Native messaging (1Password biometric unlock)</T>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {nativeMessagingOnlyDenial ?? (
+                  <T>
+                    Allow installed desktop extensions in <Var>{profileName}</Var> to communicate
+                    with verified OS native hosts (such as the 1Password desktop app). 1Password
+                    also requires allowing CoCode in its browser integration allowlist.
+                  </T>
+                )}
+              </p>
+            </div>
+            <Switch
+              checked={nativeMessagingEnabled}
+              disabled={nativeMessagingBlocked}
+              aria-label={gt`Enable native messaging for ${{ profile: profileName }}`}
+              onCheckedChange={(checked) => void handleToggleNativeMessaging(Boolean(checked))}
+            />
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-52 flex-1">
             <Input

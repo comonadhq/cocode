@@ -263,11 +263,14 @@ describe("ServerBrowserContexts", () => {
         ignoreDefaultArgs: ["--enable-automation", "--disable-extensions"],
         args: expect.arrayContaining([
           "--headless=new",
+          "--enable-unsafe-extension-debugging",
           "--disable-extensions-except=/test/ext/a,/test/ext/b",
           "--load-extension=/test/ext/a,/test/ext/b",
         ]),
       }),
     );
+    const launchArgs = (launches.persistent.mock.calls.at(-1)?.[1]?.args ?? []) as string[];
+    expect(launchArgs.some((arg) => arg.startsWith("--remote-debugging-port"))).toBe(false);
 
     await pool.contextFor("work", "agent");
     await pool.contextFor("incognito");
@@ -297,6 +300,44 @@ describe("ServerBrowserContexts", () => {
         ignoreDefaultArgs: ["--enable-automation"],
       }),
     );
+    await pool.close();
+  });
+
+  it("preserves verified extension startup pages while closing blank startup pages before firing onPersistentContextCreated", async () => {
+    const blankPage = {
+      url: () => "about:blank",
+      close: vi.fn(async () => {}),
+    };
+    const onboardingPage = {
+      url: () => "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/welcome.html",
+      close: vi.fn(async () => {}),
+    };
+    const ctx = makeContext();
+    const openPages = [blankPage, onboardingPage];
+    blankPage.close.mockImplementation(async () => {
+      const idx = openPages.indexOf(blankPage);
+      if (idx >= 0) openPages.splice(idx, 1);
+    });
+    ctx.pages.mockImplementation(() => [...openPages] as never);
+    launches.persistent.mockResolvedValueOnce(ctx as unknown as BrowserContext);
+
+    const seenAtCreate: Array<string> = [];
+    const pool = new ServerBrowserContexts({
+      ...options(),
+      fullExecutable: vi.fn(async () => "/test/full-chrome"),
+      extensionsForProfile: async () => ["/test/ext/vault"],
+      preserveStartupPage: (_profileId, page) => page.url().startsWith("chrome-extension://"),
+      onPersistentContextCreated: (_profileId, context) => {
+        for (const page of context.pages()) seenAtCreate.push(page.url());
+      },
+    });
+
+    await pool.contextFor("work");
+    expect(blankPage.close).toHaveBeenCalledTimes(1);
+    expect(onboardingPage.close).not.toHaveBeenCalled();
+    expect(seenAtCreate).toEqual([
+      "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/welcome.html",
+    ]);
     await pool.close();
   });
 

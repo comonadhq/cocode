@@ -7,7 +7,8 @@ export type PreviewAction =
   | "zoom-in"
   | "zoom-out"
   | "reset-zoom"
-  | "find";
+  | "find"
+  | "toggle-extensions-hard-stop";
 
 const EVENT_NAME = "cocode:preview-action";
 

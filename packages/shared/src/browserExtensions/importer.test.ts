@@ -806,4 +806,365 @@ it.layer(NodeServices.layer)("BrowserExtensionStore", (it) => {
         expect(linkedDirErr.reason).toBe("unsafe-archive");
       }).pipe(Effect.provideService(HostProcess.Platform, "win32"), Effect.scoped),
   );
+
+  it.effect(
+    "[control:ext-store-v2-migration] extracts bounded raster action metadata, preserves SPA suffixes, and rejects SVG or path escapes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-action-" });
+        const store = yield* makeBrowserExtensionStore({
+          storeDir: path.join(tempDir, "store"),
+          chromeVersion: "159.0.8154.112",
+          checkPolicy: () => Effect.void,
+        });
+
+        const png1x1 = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+          "base64",
+        );
+        const extDir = path.join(tempDir, "action-ext");
+        yield* fs.makeDirectory(path.join(extDir, "_locales", "en"), { recursive: true });
+        yield* fs.makeDirectory(path.join(extDir, "assets"), { recursive: true });
+        yield* fs.writeFile(path.join(extDir, "assets", "icon32.png"), png1x1);
+        yield* fs.writeFileString(path.join(extDir, "assets", "icon.svg"), "<svg></svg>");
+        yield* fs.writeFileString(path.join(extDir, "assets", "fake.png"), "not-a-png");
+        yield* fs.writeFileString(path.join(extDir, "index.html"), "<html></html>");
+        yield* fs.writeFileString(path.join(extDir, "app.html"), "<html></html>");
+        yield* fs.writeFileString(
+          path.join(extDir, "_locales", "en", "messages.json"),
+          JSON.stringify({
+            actionTitle: { message: "1Password Vault" },
+            fillDesc: { message: "Autofill credentials" },
+          }),
+        );
+        yield* fs.writeFileString(
+          path.join(extDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Vault Helper",
+            version: "2.0.0",
+            default_locale: "en",
+            permissions: ["storage", "nativeMessaging"],
+            icons: { "16": "assets/icon.svg", "32": "assets/icon32.png" },
+            action: {
+              default_title: "__MSG_actionTitle__",
+              default_popup: "index.html#/popup?v=1",
+              default_icon: { "16": "assets/fake.png", "32": "assets/icon32.png" },
+            },
+            options_ui: { page: "app.html?view=options" },
+            commands: {
+              _execute_action: {
+                description: "__MSG_fillDesc__",
+                suggested_key: { default: "Ctrl+Shift+X", mac: "Command+Shift+X" },
+              },
+            },
+          }),
+        );
+
+        const staged = yield* store.stage("work", "work", {
+          kind: "unpacked",
+          directoryPath: extDir,
+        });
+        expect(staged.iconDataUrl).toBe(`data:image/png;base64,${png1x1.toString("base64")}`);
+        expect(staged.action).toEqual({
+          hasAction: true,
+          defaultTitle: "1Password Vault",
+          defaultPopupPath: "index.html#/popup?v=1",
+          defaultIconDataUrl: `data:image/png;base64,${png1x1.toString("base64")}`,
+        });
+        expect(staged.optionsPagePath).toBe("app.html?view=options");
+        expect(staged.requestsNativeMessaging).toBe(true);
+        expect(staged.commands).toEqual([
+          {
+            name: "_execute_action",
+            description: "Autofill credentials",
+            suggestedKey: "Command+Shift+X",
+          },
+        ]);
+
+        const installed = yield* store.install("work", "work", staged.stagingToken);
+        expect(installed.action?.defaultPopupPath).toBe("index.html#/popup?v=1");
+        expect(installed.optionsPagePath).toBe("app.html?view=options");
+        expect(installed.requestsNativeMessaging).toBe(true);
+
+        const svgOnlyDir = path.join(tempDir, "svg-only");
+        yield* fs.makeDirectory(svgOnlyDir, { recursive: true });
+        yield* fs.writeFileString(path.join(svgOnlyDir, "logo.svg"), "<svg></svg>");
+        yield* fs.writeFileString(
+          path.join(svgOnlyDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Svg Only",
+            version: "1.0.0",
+            icons: { "32": "logo.svg" },
+          }),
+        );
+        const svgStaged = yield* store.stage("work", "work", {
+          kind: "unpacked",
+          directoryPath: svgOnlyDir,
+        });
+        expect(svgStaged.iconDataUrl).toBeUndefined();
+
+        const escapeDir = path.join(tempDir, "escape-popup");
+        yield* fs.makeDirectory(escapeDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(escapeDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Bad Popup",
+            version: "1.0.0",
+            action: { default_popup: "../secret.html#/x" },
+          }),
+        );
+        const escapeErr = yield* store
+          .stage("work", "work", { kind: "unpacked", directoryPath: escapeDir })
+          .pipe(Effect.flip);
+        expect(escapeErr.reason).toBe("unsafe-archive");
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin"), Effect.scoped),
+  );
+
+  it.effect(
+    "[control:ext-hardstop-orthogonal] [control:ext-policy-fail-closed] migrates v1 registry, persists Hard Stop orthogonally across reload, enforces policy fail-closed, and resets on clearBindings",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-hardstop-" });
+        const storeDir = path.join(tempDir, "store");
+        const extAId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const extBId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        yield* fs.makeDirectory(path.join(storeDir, "versions", extAId, "1111111111111111"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(storeDir, "versions", extBId, "2222222222222222"), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(
+          path.join(storeDir, "versions", extAId, "1111111111111111", "manifest.json"),
+          JSON.stringify({ manifest_version: 3, name: "Ext A", version: "1.0.0" }),
+        );
+        yield* fs.writeFileString(
+          path.join(storeDir, "versions", extBId, "2222222222222222", "manifest.json"),
+          JSON.stringify({ manifest_version: 3, name: "Ext B", version: "1.0.0" }),
+        );
+        yield* fs.writeFileString(
+          path.join(storeDir, "registry.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            bindings: {
+              work: {
+                [extAId]: {
+                  extensionId: extAId,
+                  name: "Ext A",
+                  version: "1.0.0",
+                  manifestVersion: 3,
+                  sourceKind: "unpacked",
+                  artifactSha256: "1".repeat(64),
+                  installedAt: "2026-12-01T00:00:00.000Z",
+                  permissions: ["storage"],
+                  optionalPermissions: [],
+                  hostPermissions: [],
+                  relativeDir: path.join("versions", extAId, "1111111111111111"),
+                  enabled: true,
+                },
+                [extBId]: {
+                  extensionId: extBId,
+                  name: "Ext B",
+                  version: "1.0.0",
+                  manifestVersion: 3,
+                  sourceKind: "unpacked",
+                  artifactSha256: "2".repeat(64),
+                  installedAt: "2026-12-01T00:00:00.000Z",
+                  permissions: ["storage"],
+                  optionalPermissions: [],
+                  hostPermissions: [],
+                  relativeDir: path.join("versions", extBId, "2222222222222222"),
+                  enabled: false,
+                },
+              },
+            },
+          }),
+        );
+
+        let extPolicyDenied = false;
+        let nativePolicyDenied = false;
+        const makeStore = () =>
+          makeBrowserExtensionStore({
+            storeDir,
+            chromeVersion: "159.0.8154.112",
+            checkPolicy: () =>
+              extPolicyDenied
+                ? Effect.fail(
+                    new BrowserExtensionError({
+                      reason: "policy-denied",
+                      detail: "Blocked by managed policy.",
+                    }),
+                  )
+                : Effect.void,
+            checkNativeMessagingPolicy: () =>
+              nativePolicyDenied
+                ? Effect.fail(
+                    new BrowserExtensionError({
+                      reason: "policy-denied",
+                      detail: "Native messaging blocked by managed policy.",
+                    }),
+                  )
+                : Effect.void,
+          });
+
+        const store1 = yield* makeStore();
+        expect(
+          (yield* store1.enabledExtensionDirs("work", "work")).map((d) => d.extensionId),
+        ).toEqual([extAId]);
+
+        const suspendedState = yield* store1.setProfileSuspended("work", "work", true);
+        expect(suspendedState.suspended).toBe(true);
+        expect(suspendedState.extensions.find((e) => e.extensionId === extAId)?.enabled).toBe(true);
+        expect(suspendedState.extensions.find((e) => e.extensionId === extBId)?.enabled).toBe(
+          false,
+        );
+        expect(yield* store1.enabledExtensionDirs("work", "work")).toEqual([]);
+
+        const store2 = yield* makeStore();
+        const reloaded = yield* store2.listWithState("work");
+        expect(reloaded.suspended).toBe(true);
+        expect(reloaded.extensions.find((e) => e.extensionId === extAId)?.enabled).toBe(true);
+        expect(reloaded.extensions.find((e) => e.extensionId === extBId)?.enabled).toBe(false);
+        expect(yield* store2.enabledExtensionDirs("work", "work")).toEqual([]);
+
+        extPolicyDenied = true;
+        const resumeDenied = yield* store2
+          .setProfileSuspended("work", "work", false)
+          .pipe(Effect.flip);
+        expect(resumeDenied.reason).toBe("policy-denied");
+        expect((yield* store2.setProfileSuspended("work", "work", true)).suspended).toBe(true);
+
+        extPolicyDenied = false;
+        const resumed = yield* store2.setProfileSuspended("work", "work", false);
+        expect(resumed.suspended).toBe(false);
+        expect(
+          (yield* store2.enabledExtensionDirs("work", "work")).map((d) => d.extensionId),
+        ).toEqual([extAId]);
+
+        const nmOn = yield* store2.setProfileNativeMessaging("work", "work", true);
+        expect(nmOn.nativeMessagingEnabled).toBe(true);
+        expect(yield* store2.isNativeMessagingEnabled("work", "work")).toBe(true);
+
+        nativePolicyDenied = true;
+        expect(yield* store2.isNativeMessagingEnabled("work", "work")).toBe(false);
+        const nmDenied = yield* store2
+          .setProfileNativeMessaging("work", "work", true)
+          .pipe(Effect.flip);
+        expect(nmDenied.reason).toBe("policy-denied");
+        expect(
+          (yield* store2.setProfileNativeMessaging("work", "work", false)).nativeMessagingEnabled,
+        ).toBe(false);
+        nativePolicyDenied = false;
+
+        yield* store2.setProfileSuspended("work", "work", true);
+        yield* store2.setProfileNativeMessaging("work", "work", true);
+        yield* store2.uninstall("work", "work", extAId);
+        yield* store2.uninstall("work", "work", extBId);
+        expect((yield* store2.listWithState("work")).suspended).toBe(true);
+
+        yield* store2.clearBindings(["work"]);
+        const cleared = yield* store2.listWithState("work");
+        expect(cleared.suspended).toBe(false);
+        expect(cleared.nativeMessagingEnabled).toBe(false);
+
+        const incognitoErr = yield* store2
+          .setProfileSuspended("incognito", "incognito", true)
+          .pipe(Effect.flip);
+        expect(incognitoErr.reason).toBe("incognito-unsupported");
+
+        const corruptContent = "{corrupt json";
+        yield* fs.writeFileString(path.join(storeDir, "registry.json"), corruptContent);
+        const corruptErr = yield* store2
+          .setProfileSuspended("work", "work", true)
+          .pipe(Effect.flip);
+        expect(corruptErr.reason).toBe("runtime-error");
+        expect(yield* fs.readFileString(path.join(storeDir, "registry.json"))).toBe(corruptContent);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "backfills action, optionsPagePath, and nativeMessaging metadata when migrating V1 registry records",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const storeDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-v1-migrate-" });
+        const extId = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
+        const relDir = `versions/${extId}/${"a".repeat(64)}`;
+        const extDir = path.join(storeDir, relDir);
+        yield* fs.makeDirectory(extDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(extDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Legacy Vault",
+            version: "1.2.3",
+            permissions: ["storage", "nativeMessaging"],
+            action: {
+              default_title: "Unlock Legacy Vault",
+              default_popup: "popup.html",
+            },
+            options_ui: { page: "options.html" },
+          }),
+        );
+        yield* fs.writeFileString(path.join(extDir, "popup.html"), "<html></html>");
+        yield* fs.writeFileString(path.join(extDir, "options.html"), "<html></html>");
+        yield* fs.writeFileString(
+          path.join(storeDir, "registry.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            bindings: {
+              default: {
+                [extId]: {
+                  extensionId: extId,
+                  name: "Legacy Vault",
+                  version: "1.2.3",
+                  manifestVersion: 3,
+                  sourceKind: "chrome-web-store",
+                  storeId: extId,
+                  artifactSha256: "a".repeat(64),
+                  installedAt: "2026-01-01T00:00:00.000Z",
+                  permissions: ["storage", "nativeMessaging"],
+                  optionalPermissions: [],
+                  hostPermissions: [],
+                  relativeDir: relDir,
+                  enabled: true,
+                },
+              },
+            },
+          }),
+        );
+
+        const store = yield* makeBrowserExtensionStore({
+          storeDir,
+          chromeVersion: "158.0.8127.88",
+          checkPolicy: () => Effect.void,
+        });
+        const listed = yield* store.listWithState("default");
+        expect(listed.extensions).toHaveLength(1);
+        expect(listed.extensions[0]?.action).toEqual({
+          hasAction: true,
+          defaultTitle: "Unlock Legacy Vault",
+          defaultPopupPath: "popup.html",
+        });
+        expect(listed.extensions[0]?.optionsPagePath).toBe("options.html");
+        expect(listed.extensions[0]?.requestsNativeMessaging).toBe(true);
+
+        const persisted = JSON.parse(
+          yield* fs.readFileString(path.join(storeDir, "registry.json")),
+        ) as {
+          schemaVersion: number;
+          bindings: Record<string, Record<string, { action?: unknown }>>;
+        };
+        expect(persisted.schemaVersion).toBe(2);
+        expect(persisted.bindings["default"]?.[extId]?.action).toBeDefined();
+      }).pipe(Effect.scoped),
+  );
 });
