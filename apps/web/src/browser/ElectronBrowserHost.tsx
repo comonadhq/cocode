@@ -149,11 +149,11 @@ async function openDesktopExtensionUrlInPreview(input: {
   readonly url: string;
   readonly profileId?: string;
   readonly background?: boolean;
-}): Promise<void> {
+}): Promise<string | null> {
   const threadRef = rightPanelHostRef(input.threadRef);
   const openPanel = startPanelOpen();
   const defaults = await resolveBrowserDefaults().catch(() => null);
-  if (defaults === null) return;
+  if (defaults === null) return null;
   const runtime = previewRuntimeFor(threadRef.environmentId);
   const profileId = await resolvePreviewOpenProfileId({
     threadRef,
@@ -179,7 +179,7 @@ async function openDesktopExtensionUrlInPreview(input: {
         : { runtime, zoomFactor: defaults.zoomFactor, colorScheme: defaults.appearance }),
     },
   });
-  if (result._tag !== "Success") return;
+  if (result._tag !== "Success") return null;
   const snapshot = result.value;
   const serverEpoch = readThreadPreviewState(threadRef).serverEpoch;
   const runtimeTabId = previewRuntimeTabId(threadRef, serverEpoch, snapshot.tabId);
@@ -193,34 +193,57 @@ async function openDesktopExtensionUrlInPreview(input: {
     ) {
       setActivePreviewTab(threadRef, previousActiveTabId);
     }
-    return;
+    return runtimeTabId;
   }
   applyPreviewServerSnapshot(threadRef, snapshot);
   openPanel(() => useRightPanelStore.getState().openBrowser(threadRef, snapshot.tabId));
+  return runtimeTabId;
 }
 
-function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEvent): void {
+function openLinkInPreview({
+  tabId,
+  url,
+  background,
+  requestId,
+}: DesktopPreviewOpenLinkEvent): void {
+  const preview = window.desktopBridge?.preview;
+  const resolveOpen = (createdRuntimeTabId: string | null) => {
+    if (requestId !== undefined) {
+      void preview?.resolveOpenLink?.(requestId, createdRuntimeTabId);
+    }
+  };
   const source = hostedBrowserSessions(
     readActivePreviewSessions(),
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
-  if (!source) return;
+  if (!source) {
+    resolveOpen(null);
+    return;
+  }
   if (url.startsWith("chrome-extension://")) {
     void openDesktopExtensionUrlInPreview({
       threadRef: source.threadRef,
       url,
       ...(source.snapshot.profileId === undefined ? {} : { profileId: source.snapshot.profileId }),
       ...(background === undefined ? {} : { background }),
-    });
+    }).then(resolveOpen, () => resolveOpen(null));
     return;
   }
+  let createdRuntimeTabId: string | null = null;
   void openUrlInPreview({
     threadRef: source.threadRef,
     url,
     openPreview: (input) => runAtomCommand(appAtomRegistry, previewEnvironment.open, input),
     profileId: source.snapshot.profileId,
     background,
-  });
+    onOpened: (snapshot, hostThreadRef) => {
+      const serverEpoch = readThreadPreviewState(hostThreadRef).serverEpoch;
+      createdRuntimeTabId = previewRuntimeTabId(hostThreadRef, serverEpoch, snapshot.tabId);
+    },
+  }).then(
+    (result) => resolveOpen(result._tag === "Success" ? createdRuntimeTabId : null),
+    () => resolveOpen(null),
+  );
 }
 
 async function closeTabInPreview({

@@ -162,6 +162,13 @@ export interface PreviewNavigationEvent {
   readonly errorDescription?: string;
 }
 
+export type PreviewExtensionShortcutInterceptor = (event: {
+  readonly session: Session;
+  readonly tabId: string;
+  readonly webContents: Electron.WebContents;
+  readonly input: Electron.Input;
+}) => boolean;
+
 const ZOOM_LEVELS: ReadonlyArray<number> = [
   0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
 ];
@@ -696,11 +703,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       Effect.runSyncWith(context)(SynchronizedRef.get(tabsRef)),
     ) === targetTabId;
   const allowedExtensionUrls = new Map<string, number>();
-  const pendingExtensionTabWaiters = new Set<{
-    readonly session: Session;
-    readonly existingTabIds: ReadonlySet<string>;
-    readonly deferred: Deferred.Deferred<PreviewSessionTabSnapshot | undefined>;
-  }>();
+  const pendingExtensionTabWaiters = new Map<
+    string,
+    {
+      readonly session: Session;
+      runtimeTabId: string | null;
+      readonly deferred: Deferred.Deferred<PreviewSessionTabSnapshot | undefined>;
+    }
+  >();
+  let extensionShortcutInterceptor: PreviewExtensionShortcutInterceptor | null = null;
   const EXTENSION_URL_ALLOW_TTL_MS = 15_000;
   const EXTENSION_TAB_CREATE_TIMEOUT_MS = 5_000;
 
@@ -1944,6 +1955,22 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         );
         return;
       }
+      if (
+        input.type === "keyDown" &&
+        !input.isComposing &&
+        !input.isAutoRepeat &&
+        holdsKeyboardFocus(wc) &&
+        wc.session != null &&
+        extensionShortcutInterceptor?.({
+          session: wc.session,
+          tabId,
+          webContents: wc,
+          input,
+        }) === true
+      ) {
+        event.preventDefault();
+        return;
+      }
     };
     const pageUnhandledShortcut = (_event: unknown, rawKeys?: unknown): void => {
       const host = wc.hostWebContents;
@@ -2170,6 +2197,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     if (Option.isNone(removal)) return;
     const { tab: closedTab, remaining: remainingTabs } = removal.value;
+    for (const [requestId, waiter] of pendingExtensionTabWaiters.entries()) {
+      if (waiter.runtimeTabId === tabId) {
+        pendingExtensionTabWaiters.delete(requestId);
+        yield* Deferred.succeed(waiter.deferred, undefined).pipe(Effect.ignore);
+      }
+    }
     shownTabs.delete(tabId);
     const knownMeta = tabLastKnownMeta.get(tabId);
     tabLastKnownMeta.delete(tabId);
@@ -2406,9 +2439,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         active: resolveActiveSessionTabId(wc.session, currentTabs) === tabId,
         isMainFrame: true,
       });
-      for (const waiter of pendingExtensionTabWaiters) {
-        if (waiter.session === wc.session && !waiter.existingTabIds.has(tabId)) {
-          pendingExtensionTabWaiters.delete(waiter);
+      for (const [requestId, waiter] of pendingExtensionTabWaiters.entries()) {
+        if (waiter.session === wc.session && waiter.runtimeTabId === tabId) {
+          pendingExtensionTabWaiters.delete(requestId);
           const snapshot = yield* getTabSnapshot(tabId);
           yield* Deferred.succeed(waiter.deferred, snapshot);
           break;
@@ -4252,6 +4285,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       yield* Deferred.succeed(deferred, false).pipe(Effect.ignore);
     }
     pendingCloseTabRequests.clear();
+    for (const waiter of pendingExtensionTabWaiters.values()) {
+      yield* Deferred.succeed(waiter.deferred, undefined).pipe(Effect.ignore);
+    }
+    pendingExtensionTabWaiters.clear();
+    extensionShortcutInterceptor = null;
     tabLastKnownMeta.clear();
     shownTabs.clear();
     yield* Effect.all(
@@ -4333,18 +4371,19 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       });
       return undefined;
     }
+    const requestId = yield* random.uuidV4();
     const deferred = yield* Deferred.make<PreviewSessionTabSnapshot | undefined>();
-    const waiter = {
+    pendingExtensionTabWaiters.set(requestId, {
       session: input.session,
-      existingTabIds: new Set(tabs.keys()),
+      runtimeTabId: null,
       deferred,
-    };
-    pendingExtensionTabWaiters.add(waiter);
+    });
     return yield* Effect.gen(function* () {
       yield* emitOpenLink({
         tabId: fallbackTabId,
         url: input.url,
         background: input.background === true,
+        requestId,
       });
       const awaited = yield* Deferred.await(deferred).pipe(
         Effect.timeoutOption(EXTENSION_TAB_CREATE_TIMEOUT_MS),
@@ -4353,11 +4392,38 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          pendingExtensionTabWaiters.delete(waiter);
+          pendingExtensionTabWaiters.delete(requestId);
         }),
       ),
     );
   });
+
+  const resolveOpenLink = Effect.fn("PreviewManager.resolveOpenLink")(function* (input: {
+    readonly requestId: string;
+    readonly tabId: string | null;
+  }) {
+    const waiter = pendingExtensionTabWaiters.get(input.requestId);
+    if (waiter === undefined) return;
+    if (input.tabId === null) {
+      pendingExtensionTabWaiters.delete(input.requestId);
+      yield* Deferred.succeed(waiter.deferred, undefined).pipe(Effect.ignore);
+      return;
+    }
+    waiter.runtimeTabId = input.tabId;
+    const snapshot = yield* getTabSnapshot(input.tabId);
+    if (snapshot !== undefined && snapshot.session === waiter.session) {
+      pendingExtensionTabWaiters.delete(input.requestId);
+      yield* Deferred.succeed(waiter.deferred, snapshot).pipe(Effect.ignore);
+    }
+  });
+
+  const setExtensionShortcutInterceptor = Effect.fn(
+    "PreviewManager.setExtensionShortcutInterceptor",
+  )((interceptor: PreviewExtensionShortcutInterceptor | null) =>
+    Effect.sync(() => {
+      extensionShortcutInterceptor = interceptor;
+    }),
+  );
 
   const navigateExtensionPage = Effect.fn("PreviewManager.navigateExtensionPage")(function* (
     tabId: string,
@@ -4437,6 +4503,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     navigate,
     navigateExtensionPage,
     openExtensionPage,
+    resolveOpenLink,
+    setExtensionShortcutInterceptor,
     openPictureInPicture,
     openDevTools,
     closeDevTools,
@@ -4680,6 +4748,13 @@ export class PreviewManager extends Context.Service<
       readonly session?: Session;
       readonly awaitCreatedTab?: boolean;
     }) => Effect.Effect<PreviewSessionTabSnapshot | undefined>;
+    readonly resolveOpenLink: (input: {
+      readonly requestId: string;
+      readonly tabId: string | null;
+    }) => Effect.Effect<void>;
+    readonly setExtensionShortcutInterceptor: (
+      interceptor: PreviewExtensionShortcutInterceptor | null,
+    ) => Effect.Effect<void>;
     readonly navigateExtensionPage: (
       tabId: string,
       url: string,
@@ -4890,6 +4965,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     getTabSnapshot: operations.getTabSnapshot,
     getMainWindow: operations.getMainWindow,
     openExtensionPage: operations.openExtensionPage,
+    resolveOpenLink: operations.resolveOpenLink,
+    setExtensionShortcutInterceptor: operations.setExtensionShortcutInterceptor,
     navigateExtensionPage: operations.navigateExtensionPage,
     requestCloseTab: operations.requestCloseTab,
     resolveCloseTab: operations.resolveCloseTab,

@@ -63,6 +63,91 @@ const POPUP_DEFAULT_WIDTH = 380;
 const POPUP_DEFAULT_HEIGHT = 520;
 const MAX_BADGE_TEXT_LENGTH = 16;
 const MAX_CONTEXT_MENUS_PER_EXTENSION = 64;
+
+const NAMED_COMMAND_KEYS: Readonly<Record<string, readonly [string, string]>> = {
+  comma: [",", "Comma"],
+  period: [".", "Period"],
+  space: [" ", "Space"],
+  home: ["Home", "Home"],
+  end: ["End", "End"],
+  pageup: ["PageUp", "PageUp"],
+  pagedown: ["PageDown", "PageDown"],
+  insert: ["Insert", "Insert"],
+  delete: ["Delete", "Delete"],
+  up: ["ArrowUp", "ArrowUp"],
+  down: ["ArrowDown", "ArrowDown"],
+  left: ["ArrowLeft", "ArrowLeft"],
+  right: ["ArrowRight", "ArrowRight"],
+  tab: ["Tab", "Tab"],
+  medianexttrack: ["MediaTrackNext", "MediaTrackNext"],
+  mediaplaypause: ["MediaPlayPause", "MediaPlayPause"],
+  mediaprevtrack: ["MediaTrackPrevious", "MediaTrackPrevious"],
+  mediastop: ["MediaStop", "MediaStop"],
+};
+
+const matchesChromeCommandShortcut = (
+  suggestedKey: string,
+  input: Pick<Electron.Input, "key" | "code" | "meta" | "control" | "alt" | "shift">,
+  platform: NodeJS.Platform,
+): boolean => {
+  const parts = suggestedKey
+    .split("+")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return false;
+  let wantMeta = false;
+  let wantControl = false;
+  let wantAlt = false;
+  let wantShift = false;
+  let keyToken: string | null = null;
+  for (const rawPart of parts) {
+    const lower = rawPart.toLowerCase();
+    if (lower === "command" || lower === "cmd") {
+      if (platform === "darwin") wantMeta = true;
+      else wantControl = true;
+    } else if (lower === "ctrl") {
+      // Chrome MV3 maps Ctrl in default suggested_key to Command on macOS; MacCtrl targets Control.
+      if (platform === "darwin") wantMeta = true;
+      else wantControl = true;
+    } else if (lower === "macctrl") {
+      if (platform !== "darwin") return false;
+      wantControl = true;
+    } else if (lower === "alt" || lower === "option") {
+      wantAlt = true;
+    } else if (lower === "shift") {
+      wantShift = true;
+    } else {
+      if (keyToken !== null) return false;
+      keyToken = rawPart;
+    }
+  }
+  if (keyToken === null) return false;
+  if (
+    input.meta !== wantMeta ||
+    input.control !== wantControl ||
+    input.alt !== wantAlt ||
+    input.shift !== wantShift
+  ) {
+    return false;
+  }
+  if (/^[A-Za-z]$/.test(keyToken)) {
+    const upper = keyToken.toUpperCase();
+    return input.code === `Key${upper}` || input.key.toUpperCase() === upper;
+  }
+  if (/^[0-9]$/.test(keyToken)) {
+    return input.code === `Digit${keyToken}` || input.key === keyToken;
+  }
+  if (/^F([1-9]|1[0-2])$/i.test(keyToken)) {
+    const upper = keyToken.toUpperCase();
+    return input.code.toUpperCase() === upper || input.key.toUpperCase() === upper;
+  }
+  const named = NAMED_COMMAND_KEYS[keyToken.toLowerCase()];
+  if (named !== undefined) {
+    const [expectedKey, expectedCode] = named;
+    return input.code === expectedCode || input.key.toLowerCase() === expectedKey.toLowerCase();
+  }
+  return input.key.toLowerCase() === keyToken.toLowerCase();
+};
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -1164,36 +1249,40 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
         const tabs = await runPromise(previewManager.listSessionTabs(sessionState.session));
         const details = isRecord(args[0]) ? args[0] : {};
         const target = tabs.find((tab) => tab.webContentsId === details["tabId"]);
-        if (method === "getFrame") {
-          if (target === undefined) return { ok: true, value: null };
-          return {
-            ok: true,
-            value: {
+        const listTargetFrames = (snapshot: PreviewManager.PreviewSessionTabSnapshot) => {
+          const mainFrame = snapshot.webContents.mainFrame;
+          const frames = mainFrame?.framesInSubtree ?? [];
+          if (frames.length === 0) {
+            return [{ errorOccurred: false, url: snapshot.url, parentFrameId: -1, frameId: 0 }];
+          }
+          return frames.map((frame, index) => {
+            const isMain = index === 0 || frame === mainFrame;
+            const parent = frame.parent;
+            const parentFrameId = isMain
+              ? -1
+              : parent == null || parent === mainFrame
+                ? 0
+                : parent.routingId;
+            return {
               errorOccurred: false,
-              url: target.url,
-              parentFrameId: -1,
-              frameId: 0,
-            },
-          };
+              url: frame.url,
+              parentFrameId,
+              frameId: isMain ? 0 : frame.routingId,
+            };
+          });
+        };
+        if (method === "getFrame") {
+          if (target === undefined || typeof details["frameId"] !== "number") {
+            return { ok: true, value: null };
+          }
+          const frame = listTargetFrames(target).find(
+            (entry) => entry.frameId === details["frameId"],
+          );
+          return { ok: true, value: frame ?? null };
         }
         if (method === "getAllFrames") {
           if (target === undefined) return { ok: true, value: null };
-          const frames = target.webContents.mainFrame?.framesInSubtree ?? [];
-          if (frames.length === 0) {
-            return {
-              ok: true,
-              value: [{ errorOccurred: false, url: target.url, parentFrameId: -1, frameId: 0 }],
-            };
-          }
-          return {
-            ok: true,
-            value: frames.map((frame, index) => ({
-              errorOccurred: false,
-              url: frame.url,
-              parentFrameId: index === 0 ? -1 : 0,
-              frameId: index === 0 ? 0 : frame.routingId,
-            })),
-          };
+          return { ok: true, value: listTargetFrames(target) };
         }
         return { ok: false, error: `Unsupported webNavigation.${method}` };
       }
@@ -1351,6 +1440,12 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       if (gateResult._tag === "Failure") {
         return gateResult.failure.detail;
       }
+      if (sessionState.suspended) {
+        return "Extensions are stopped for this profile.";
+      }
+      if (!sessionState.nativeMessagingEnabled) {
+        return "Native messaging is disabled for this browser profile. Enable it in Settings > Browser Extensions.";
+      }
     }
     return null;
   };
@@ -1433,7 +1528,18 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       return { ok: false, error: connected.failure.detail };
     }
     const createdPortId = connected.success.portId;
-    if (pending.cancelled) {
+    if (
+      pending.cancelled ||
+      !caller.sessionState.nativeMessagingEnabled ||
+      caller.sessionState.suspended
+    ) {
+      if (!pending.cancelled) {
+        try {
+          endTask?.();
+        } catch {
+          // Ignore already-ended worker task.
+        }
+      }
       void runPromise(nativeMessaging.disconnectPort(createdPortId).pipe(Effect.ignore));
       return { ok: false, error: "Native messaging connection was cancelled." };
     }
@@ -2333,7 +2439,68 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       ).pipe(Effect.asVoid),
   );
 
+  const dispatchShortcutCommand = (event: {
+    readonly session: Session;
+    readonly tabId: string;
+    readonly webContents: WebContents;
+    readonly input: Electron.Input;
+  }): boolean => {
+    const sessionState = sessionsBySession.get(event.session);
+    if (sessionState === undefined || sessionState.suspended) return false;
+    for (const extension of sessionState.extensionsById.values()) {
+      if (!extension.installed.enabled) continue;
+      for (const command of extension.installed.commands ?? []) {
+        if (!command.suggestedKey) continue;
+        if (
+          !matchesChromeCommandShortcut(command.suggestedKey, event.input, environment.platform)
+        ) {
+          continue;
+        }
+        if (command.name === "_execute_action" || command.name === "_execute_browser_action") {
+          void runPromise(
+            triggerAction({
+              environmentId: sessionState.environmentId,
+              profileId: sessionState.profileId,
+              bindingKey: sessionState.bindingKey,
+              tabId: event.tabId,
+              extensionId: extension.installed.extensionId,
+            }).pipe(Effect.ignore),
+          );
+          return true;
+        }
+        void runPromise(
+          previewManager.getTabSnapshot(event.tabId).pipe(
+            Effect.andThen((snapshot) =>
+              snapshot?.controller === "agent"
+                ? Effect.void
+                : Effect.promise(() =>
+                    sendEventToExtension(
+                      sessionState,
+                      extension,
+                      {
+                        api: "commands",
+                        event: "onCommand",
+                        args:
+                          snapshot === undefined
+                            ? [command.name]
+                            : [command.name, formatChromeTab(snapshot)],
+                      },
+                      true,
+                    ),
+                  ),
+            ),
+            Effect.ignore,
+          ),
+        );
+        return true;
+      }
+    }
+    return false;
+  };
+  yield* previewManager.setExtensionShortcutInterceptor(dispatchShortcutCommand);
+
   const shutdown = Effect.gen(function* () {
+    yield* previewManager.setExtensionShortcutInterceptor(null);
     closeActivePopup();
     yield* nativeMessaging.killAll;
   });
@@ -2348,7 +2515,8 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       if (state === undefined) return;
       state.suspended = input.suspended;
       state.nativeMessagingEnabled = input.nativeMessagingEnabled;
-      if (!input.nativeMessagingEnabled) {
+      if (!input.nativeMessagingEnabled || input.suspended) {
+        releasePortsMatching((owner) => owner.bindingKey === input.bindingKey, true);
         yield* nativeMessaging.killForBinding(input.bindingKey);
       }
       emitStateChange(state);

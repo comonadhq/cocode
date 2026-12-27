@@ -292,7 +292,11 @@ describe("ElectronBrowserHost", () => {
   it("closes the owning preview session, acknowledges success/failure, and unmounts the webview when desktop requests closing a tab", async () => {
     using _state = setup();
     const closeListeners: Array<(request: { requestId: string; tabId: string }) => void> = [];
+    const openLinkListeners: Array<
+      (event: { tabId: string; url: string; background: boolean; requestId?: string }) => void
+    > = [];
     const resolveCloseTab = vi.fn(async (_requestId: string, _closed: boolean) => undefined);
+    const resolveOpenLink = vi.fn(async (_requestId: string, _tabId: string | null) => undefined);
     const previousDesktopBridge = window.desktopBridge;
     mocks.runAtomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
     Object.defineProperty(window, "desktopBridge", {
@@ -304,7 +308,21 @@ describe("ElectronBrowserHost", () => {
           setAnnotationTheme: vi.fn(async () => undefined),
           setShown: vi.fn(async () => undefined),
           onPointerEvent: () => () => {},
-          onOpenLink: () => () => {},
+          onOpenLink: (
+            listener: (event: {
+              tabId: string;
+              url: string;
+              background: boolean;
+              requestId?: string;
+            }) => void,
+          ) => {
+            openLinkListeners.push(listener);
+            return () => {
+              const idx = openLinkListeners.indexOf(listener);
+              if (idx >= 0) openLinkListeners.splice(idx, 1);
+            };
+          },
+          resolveOpenLink,
           onCloseTab: (listener: (request: { requestId: string; tabId: string }) => void) => {
             closeListeners.push(listener);
             return () => {
@@ -384,6 +402,42 @@ describe("ElectronBrowserHost", () => {
       await vi.waitFor(() => {
         expect(Object.keys(readThreadPreviewState(threadRef).sessions)).toEqual(["tab_keep"]);
         expect(host.querySelectorAll("webview")).toHaveLength(1);
+      });
+
+      // Correlates desktop open-link requests back to the newly created runtimeTabId.
+      const keepRuntimeId = previewRuntimeTabId(threadRef, "server-close", "tab_keep");
+      const openedSnap = snapshot("tab_opened", "2026-01-01T00:00:03.000Z");
+      mocks.runAtomCommand.mockResolvedValueOnce({ _tag: "Success", value: openedSnap });
+      await act(async () => {
+        for (const listener of openLinkListeners) {
+          listener({
+            requestId: "open-req-1",
+            tabId: keepRuntimeId,
+            url: "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html",
+            background: true,
+          });
+        }
+      });
+      await vi.waitFor(() => {
+        expect(resolveOpenLink).toHaveBeenCalledWith(
+          "open-req-1",
+          previewRuntimeTabId(threadRef, "server-close", "tab_opened"),
+        );
+      });
+
+      mocks.runAtomCommand.mockResolvedValueOnce({ _tag: "Failure", cause: new Error("blocked") });
+      await act(async () => {
+        for (const listener of openLinkListeners) {
+          listener({
+            requestId: "open-req-fail",
+            tabId: keepRuntimeId,
+            url: "https://1password.com/login",
+            background: false,
+          });
+        }
+      });
+      await vi.waitFor(() => {
+        expect(resolveOpenLink).toHaveBeenCalledWith("open-req-fail", null);
       });
     } finally {
       stopHost();

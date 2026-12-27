@@ -673,6 +673,7 @@ export interface DesktopPreviewOpenLinkEvent {
   tabId: string;
   url: string;
   background: boolean;
+  requestId?: string;
 }
 
 export interface DesktopPreviewFindResultEvent {
@@ -1040,6 +1041,11 @@ export interface DesktopPreviewCloseTabRequest {
   readonly requestId: string;
   readonly tabId: string;
 }
+
+export const DesktopPreviewOpenLinkResolutionInputSchema = Schema.Struct({
+  requestId: Schema.String,
+  tabId: Schema.NullOr(Schema.String),
+});
 
 export const DesktopPreviewCloseTabResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
@@ -1694,6 +1700,7 @@ export interface DesktopPreviewBridge {
   onStateChange: (listener: (tabId: string, state: DesktopPreviewTabState) => void) => () => void;
   onPointerEvent: (listener: (event: DesktopPreviewPointerEvent) => void) => () => void;
   onOpenLink: (listener: (event: DesktopPreviewOpenLinkEvent) => void) => () => void;
+  resolveOpenLink?: (requestId: string, tabId: string | null) => Promise<void>;
   onCloseTab?: (listener: (request: DesktopPreviewCloseTabRequest) => void) => () => void;
   resolveCloseTab?: (requestId: string, closed: boolean) => Promise<void>;
   onFindResult: (listener: (event: DesktopPreviewFindResultEvent) => void) => () => void;

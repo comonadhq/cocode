@@ -65,6 +65,7 @@ export async function openUrlInPreview<E>(input: {
   readonly background?: boolean;
   /** From `startPanelOpen`, when the open began before this call. */
   readonly openPanel?: ReturnType<typeof startPanelOpen>;
+  readonly onOpened?: (snapshot: PreviewSessionSnapshot, hostThreadRef: ScopedThreadRef) => void;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   // Read before any await: a side chat pane that unmounts meanwhile drops its host mapping.
   const threadRef = rightPanelHostRef(input.threadRef);
@@ -101,6 +102,7 @@ export async function openUrlInPreview<E>(input: {
     },
   });
   return mapAtomCommandResult(result, (snapshot) => {
+    input.onOpened?.(snapshot, threadRef);
     rememberPreviewUrl(threadRef, input.url);
     if (input.background) {
       updatePreviewServerSnapshot(threadRef, snapshot);

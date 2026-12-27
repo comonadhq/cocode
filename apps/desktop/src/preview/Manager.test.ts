@@ -4193,20 +4193,25 @@ describe("PreviewManager", () => {
   );
 
   effectIt.effect(
-    "resolves openExtensionPage with the created tab snapshot and authorizes navigateExtensionPage",
+    "correlates overlapping openExtensionPage requests by requestId, ignores unrelated tabs, and authorizes navigateExtensionPage",
     () =>
       withManager((manager) =>
         Effect.gen(function* () {
           const fakeSession = {} as Electron.Session;
           const loadURL = vi.fn(async () => undefined);
-          const makeWc = (id: number, url: string) =>
-            ({
+          const wcListeners = new Map<number, Map<string, (...args: unknown[]) => void>>();
+          const makeWc = (id: number, url: string) => {
+            const listeners = new Map<string, (...args: unknown[]) => void>();
+            wcListeners.set(id, listeners);
+            return {
               id,
               session: fakeSession,
               getType: () => "webview",
               isDestroyed: () => false,
+              isFocused: () => true,
+              focusedFrame: {},
               getURL: () => url,
-              getTitle: () => "Extension Page",
+              getTitle: () => `Page ${id}`,
               isLoadingMainFrame: () => false,
               loadURL,
               setZoomFactor: vi.fn(),
@@ -4215,7 +4220,9 @@ describe("PreviewManager", () => {
               isAudioMuted: () => false,
               setBackgroundThrottling: vi.fn(),
               isCurrentlyAudible: () => false,
-              on: vi.fn(),
+              on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+                listeners.set(event, listener);
+              }),
               off: vi.fn(),
               ipc: { on: vi.fn(), off: vi.fn() },
               send: vi.fn(),
@@ -4229,19 +4236,35 @@ describe("PreviewManager", () => {
                 on: vi.fn(),
                 off: vi.fn(),
               },
-            }) as never;
+            } as never;
+          };
 
           const byId = new Map([
             [61, makeWc(61, "https://example.com/")],
             [62, makeWc(62, "about:blank")],
+            [63, makeWc(63, "https://1password.com/vault")],
+            [64, makeWc(64, "https://unrelated.example/")],
           ]);
           fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
+
+          const openLinkEvents: Array<{
+            tabId: string;
+            url: string;
+            background: boolean;
+            requestId?: string;
+          }> = [];
+          yield* manager.subscribeOpenLinks((event) =>
+            Effect.sync(() => {
+              openLinkEvents.push(event);
+            }),
+          );
 
           yield* manager.createTab("tab_existing");
           yield* manager.registerWebview("tab_existing", 61);
 
           const extUrl = "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/options.html";
-          const openFiber = yield* Effect.forkChild(
+          const secondUrl = "https://1password.com/vault";
+          const firstFiber = yield* Effect.forkChild(
             manager.openExtensionPage({
               tabId: "tab_existing",
               url: extUrl,
@@ -4249,17 +4272,82 @@ describe("PreviewManager", () => {
               awaitCreatedTab: true,
             }),
           );
+          const secondFiber = yield* Effect.forkChild(
+            manager.openExtensionPage({
+              tabId: "tab_existing",
+              url: secondUrl,
+              session: fakeSession,
+              awaitCreatedTab: true,
+            }),
+          );
           yield* Effect.yieldNow;
+          expect(openLinkEvents).toHaveLength(2);
+          const firstReqId = openLinkEvents[0]!.requestId!;
+          const secondReqId = openLinkEvents[1]!.requestId!;
 
+          // Unrelated user tab registering first must not satisfy either extension waiter.
+          yield* manager.createTab("tab_unrelated");
+          yield* manager.registerWebview("tab_unrelated", 64);
+
+          // Second request registers before resolveOpenLink arrives; first resolves before register.
+          yield* manager.createTab("tab_second");
+          yield* manager.registerWebview("tab_second", 63);
+          yield* manager.resolveOpenLink({ requestId: secondReqId, tabId: "tab_second" });
+
+          yield* manager.resolveOpenLink({ requestId: firstReqId, tabId: "tab_created" });
           yield* manager.createTab("tab_created");
           yield* manager.registerWebview("tab_created", 62);
 
-          const snapshot = yield* Fiber.join(openFiber);
-          expect(snapshot?.tabId).toBe("tab_created");
-          expect(snapshot?.webContentsId).toBe(62);
+          const firstSnapshot = yield* Fiber.join(firstFiber);
+          const secondSnapshot = yield* Fiber.join(secondFiber);
+          expect(firstSnapshot?.tabId).toBe("tab_created");
+          expect(firstSnapshot?.webContentsId).toBe(62);
+          expect(secondSnapshot?.tabId).toBe("tab_second");
+          expect(secondSnapshot?.webContentsId).toBe(63);
 
           yield* manager.navigateExtensionPage("tab_created", extUrl);
           expect(loadURL).toHaveBeenCalledWith(extUrl);
+
+          // Registered extension shortcut interceptor prevents default on matching guest keyDown.
+          const intercepted: Array<string> = [];
+          yield* manager.setExtensionShortcutInterceptor((event) => {
+            intercepted.push(`${event.tabId}:${event.input.code}`);
+            return event.input.code === "KeyX";
+          });
+          const beforeInput = wcListeners.get(61)!.get("before-input-event")!;
+          const preventMatched = vi.fn();
+          beforeInput(
+            { preventDefault: preventMatched },
+            {
+              type: "keyDown",
+              key: "x",
+              code: "KeyX",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: true,
+              isAutoRepeat: false,
+              isComposing: false,
+            },
+          );
+          expect(preventMatched).toHaveBeenCalledTimes(1);
+          const preventOther = vi.fn();
+          beforeInput(
+            { preventDefault: preventOther },
+            {
+              type: "keyDown",
+              key: "a",
+              code: "KeyA",
+              meta: false,
+              control: false,
+              alt: false,
+              shift: false,
+              isAutoRepeat: false,
+              isComposing: false,
+            },
+          );
+          expect(preventOther).not.toHaveBeenCalled();
+          expect(intercepted).toEqual(["tab_existing:KeyX", "tab_existing:KeyA"]);
         }),
       ),
   );

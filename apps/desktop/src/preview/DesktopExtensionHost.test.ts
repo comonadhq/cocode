@@ -230,6 +230,7 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         const swGenericHandlers = new Map<string, (event: unknown, payload: unknown) => unknown>();
         const swListeners = new Map<string, (event: unknown, payload: unknown) => void>();
         const swSent: Array<{ channel: string; payload: unknown }> = [];
+        let onSwSend: (() => void) | undefined;
         const swStatusListeners: Array<
           (details: { versionId: number; runningStatus: string }) => void
         > = [];
@@ -241,6 +242,7 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           isDestroyed: () => false,
           send: (channel: string, payload: unknown) => {
             swSent.push({ channel, payload });
+            onSwSend?.();
           },
           startTask: () => {
             activeSwTasks += 1;
@@ -291,6 +293,7 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         let closeTabAck = true;
         let pendingConnectGate: PromiseWithResolvers<void> | null = null;
         let navEventListener: ((event: PreviewManager.PreviewNavigationEvent) => void) | undefined;
+        let shortcutInterceptor: PreviewManager.PreviewExtensionShortcutInterceptor | null = null;
         const openedPages: Array<{ tabId?: string; url: string; awaitCreatedTab?: boolean }> = [];
         const navigatedExtensionPages: Array<{ tabId: string; url: string }> = [];
         const requestedCloseTabs: Array<string> = [];
@@ -300,9 +303,26 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         const killedBindings: Array<string> = [];
         const stateEvents: Array<DesktopPreviewExtensionStateChangeEvent> = [];
 
+        const workMainFrame = {
+          routingId: 1,
+          url: "https://app.example/login",
+          parent: null,
+          framesInSubtree: [] as Array<{
+            routingId: number;
+            url: string;
+            parent: unknown;
+          }>,
+        };
+        const workIframe = {
+          routingId: 42,
+          url: "https://auth.example/embedded-login",
+          parent: workMainFrame,
+        };
+        workMainFrame.framesInSubtree = [workMainFrame, workIframe];
         const workTabWc = {
           id: 101,
           session: workSession,
+          mainFrame: workMainFrame,
           getURL: () => "https://app.example/login",
           getTitle: () => "Sign In",
           isDestroyed: () => false,
@@ -400,6 +420,12 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
               Effect.sync(() => {
                 navEventListener = listener;
               }),
+            setExtensionShortcutInterceptor: (
+              interceptor: PreviewManager.PreviewExtensionShortcutInterceptor | null,
+            ) =>
+              Effect.sync(() => {
+                shortcutInterceptor = interceptor;
+              }),
           } as unknown as PreviewManager.PreviewManager["Service"]),
           Layer.succeed(DesktopNativeMessaging.DesktopNativeMessaging, {
             connectPort: () =>
@@ -436,6 +462,14 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
 
         const actionOnlyExt = sampleInstalled({
           action: { hasAction: true, defaultTitle: "Quick Fill" },
+          commands: [
+            { name: "autofill", description: "Autofill login", suggestedKey: "Command+Shift+L" },
+            {
+              name: "_execute_action",
+              description: "Run action",
+              suggestedKey: "Command+Shift+X",
+            },
+          ],
         });
         yield* host.syncLoadedExtensions({
           environmentId: "env-1",
@@ -659,10 +693,142 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           "native-port-3",
         ]);
 
-        const port4 = (yield* Effect.promise(() =>
+        // webNavigation.getFrame honors the requested frameId and returns null for unknown frames.
+        const mainFrameInfo = yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            { api: "webNavigation", method: "getFrame", args: [{ tabId: 101, frameId: 0 }] },
+          ),
+        );
+        expect(mainFrameInfo).toEqual({
+          ok: true,
+          value: {
+            errorOccurred: false,
+            url: "https://app.example/login",
+            parentFrameId: -1,
+            frameId: 0,
+          },
+        });
+        const iframeInfo = yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            { api: "webNavigation", method: "getFrame", args: [{ tabId: 101, frameId: 42 }] },
+          ),
+        );
+        expect(iframeInfo).toEqual({
+          ok: true,
+          value: {
+            errorOccurred: false,
+            url: "https://auth.example/embedded-login",
+            parentFrameId: 0,
+            frameId: 42,
+          },
+        });
+        const missingFrameInfo = yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            { api: "webNavigation", method: "getFrame", args: [{ tabId: 101, frameId: 999 }] },
+          ),
+        );
+        expect(missingFrameInfo).toEqual({ ok: true, value: null });
+
+        // Declared manifest commands dispatch commands.onCommand and _execute_action from guest shortcuts.
+        expect(shortcutInterceptor).not.toBeNull();
+        swSent.length = 0;
+        const twoEventsSent = Promise.withResolvers<void>();
+        onSwSend = () => {
+          if (swSent.length >= 2) twoEventsSent.resolve();
+        };
+        expect(
+          shortcutInterceptor!({
+            session: workSession,
+            tabId: "tab-work",
+            webContents: workTabWc,
+            input: {
+              type: "keyDown",
+              key: "l",
+              code: "KeyL",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: true,
+              isAutoRepeat: false,
+              isComposing: false,
+            } as Electron.Input,
+          }),
+        ).toBe(true);
+        expect(
+          shortcutInterceptor!({
+            session: workSession,
+            tabId: "tab-work",
+            webContents: workTabWc,
+            input: {
+              type: "keyDown",
+              key: "x",
+              code: "KeyX",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: true,
+              isAutoRepeat: false,
+              isComposing: false,
+            } as Electron.Input,
+          }),
+        ).toBe(true);
+        yield* Effect.promise(() => twoEventsSent.promise);
+        onSwSend = undefined;
+        expect(swSent).toContainEqual({
+          channel: EXTENSION_EVENT_CHANNEL,
+          payload: expect.objectContaining({
+            api: "commands",
+            event: "onCommand",
+            args: ["autofill", expect.objectContaining({ id: 101 })],
+          }),
+        });
+        expect(swSent).toContainEqual({
+          channel: EXTENSION_EVENT_CHANNEL,
+          payload: expect.objectContaining({
+            api: "action",
+            event: "onClicked",
+            args: [expect.objectContaining({ id: 101 })],
+          }),
+        });
+
+        // Disabling native messaging while connectPort is in flight cancels the pending launch
+        // and disconnects the late-resolving port.
+        pendingConnectGate = Promise.withResolvers<void>();
+        const disablingConnectPromise = Promise.resolve(nativeConnect({}, "com.onepassword.host"));
+        yield* Effect.promise(() => Promise.resolve());
+        expect(activeSwTasks).toBe(1);
+        yield* host.updateProfileFlags({
+          bindingKey: "env-1:work",
+          suspended: false,
+          nativeMessagingEnabled: false,
+        });
+        expect(activeSwTasks).toBe(0);
+        pendingConnectGate.resolve();
+        pendingConnectGate = null;
+        const disabledPort = (yield* Effect.promise(() => disablingConnectPromise)) as {
+          ok: boolean;
+          error?: string;
+        };
+        expect(disabledPort.ok).toBe(false);
+        expect(disconnectedNativePorts).toEqual([
+          "native-port-1",
+          "native-port-2",
+          "native-port-3",
+          "native-port-4",
+        ]);
+        yield* host.updateProfileFlags({
+          bindingKey: "env-1:work",
+          suspended: false,
+          nativeMessagingEnabled: true,
+        });
+
+        const port5 = (yield* Effect.promise(() =>
           Promise.resolve(nativeConnect({}, "com.onepassword.host")),
         )) as { ok: true; portId: string };
-        expect(port4).toEqual({ ok: true, portId: "native-port-4" });
+        expect(port5).toEqual({ ok: true, portId: "native-port-5" });
         expect(activeSwTasks).toBe(1);
 
         yield* host.openOptions({
@@ -688,14 +854,33 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           loaded: [],
         });
         expect(activeSwTasks).toBe(0);
-        expect(endedSwTasks).toBe(4);
+        expect(endedSwTasks).toBe(5);
         expect(disconnectedNativePorts).toEqual([
           "native-port-1",
           "native-port-2",
           "native-port-3",
+          "native-port-4",
         ]);
-        expect(killedBindings).toEqual(["env-1:work"]);
+        expect(killedBindings).toEqual(["env-1:work", "env-1:work"]);
         expect(closedExtensionSessions).toEqual([{ session: workSession }]);
+        expect(
+          shortcutInterceptor!({
+            session: workSession,
+            tabId: "tab-work",
+            webContents: workTabWc,
+            input: {
+              type: "keyDown",
+              key: "l",
+              code: "KeyL",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: true,
+              isAutoRepeat: false,
+              isComposing: false,
+            } as Electron.Input,
+          }),
+        ).toBe(false);
         expect(
           host.getContextMenuItemsForContents(workTabWc, {
             isEditable: true,

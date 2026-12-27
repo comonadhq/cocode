@@ -657,6 +657,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
     },
+    resolveOpenLink: (requestId, tabId) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_OPEN_LINK_RESOLVE_CHANNEL, { requestId, tabId }),
     onCloseTab: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
         if (

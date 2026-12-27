@@ -48,6 +48,7 @@ import {
   DesktopPreviewPickedExtensionSourceSchema,
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
+  DesktopPreviewOpenLinkResolutionInputSchema,
   DesktopPreviewCloseTabResolutionInputSchema,
   DesktopPreviewTunnelAccessResolutionInputSchema,
   DesktopPortForwardInputSchema,
@@ -563,6 +564,16 @@ export const pickExtensionSource = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const resolveOpenLink = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_OPEN_LINK_RESOLVE_CHANNEL,
+  payload: DesktopPreviewOpenLinkResolutionInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.resolveOpenLink")(function* (input) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.resolveOpenLink(input);
+  }),
+});
+
 const resolveCloseTab = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL,
   payload: DesktopPreviewCloseTabResolutionInputSchema,
@@ -782,6 +793,7 @@ export const methods = [
   clearCookies,
   clearCache,
   getPreviewConfig,
+  resolveOpenLink,
   resolveCloseTab,
   resolveTunnelAccess,
   forwardPort,
