@@ -289,9 +289,10 @@ describe("ElectronBrowserHost", () => {
     }
   });
 
-  it("closes the owning preview session and unmounts the webview when desktop requests closing a tab", async () => {
+  it("closes the owning preview session, acknowledges success/failure, and unmounts the webview when desktop requests closing a tab", async () => {
     using _state = setup();
-    const closeListeners: Array<(tabId: string) => void> = [];
+    const closeListeners: Array<(request: { requestId: string; tabId: string }) => void> = [];
+    const resolveCloseTab = vi.fn(async (_requestId: string, _closed: boolean) => undefined);
     const previousDesktopBridge = window.desktopBridge;
     mocks.runAtomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
     Object.defineProperty(window, "desktopBridge", {
@@ -301,15 +302,17 @@ describe("ElectronBrowserHost", () => {
         getWindowZoomFactor: () => 1,
         preview: {
           setAnnotationTheme: vi.fn(async () => undefined),
+          setShown: vi.fn(async () => undefined),
           onPointerEvent: () => () => {},
           onOpenLink: () => () => {},
-          onCloseTab: (listener: (tabId: string) => void) => {
+          onCloseTab: (listener: (request: { requestId: string; tabId: string }) => void) => {
             closeListeners.push(listener);
             return () => {
               const idx = closeListeners.indexOf(listener);
               if (idx >= 0) closeListeners.splice(idx, 1);
             };
           },
+          resolveCloseTab,
           onTunnelAccessRequest: () => () => {},
           resolveTunnelAccess: vi.fn(async () => undefined),
         },
@@ -335,8 +338,27 @@ describe("ElectronBrowserHost", () => {
       ]);
 
       const extRuntimeId = previewRuntimeTabId(threadRef, "server-close", "tab_ext");
+
+      // Failed close RPC restores the session and acknowledges closed: false.
+      mocks.runAtomCommand.mockResolvedValueOnce({ _tag: "Failure", cause: new Error("denied") });
       await act(async () => {
-        for (const listener of closeListeners) listener(extRuntimeId);
+        for (const listener of closeListeners) {
+          listener({ requestId: "req-fail", tabId: extRuntimeId });
+        }
+      });
+      await vi.waitFor(() => {
+        expect(resolveCloseTab).toHaveBeenCalledWith("req-fail", false);
+      });
+      expect(Object.keys(readThreadPreviewState(threadRef).sessions).toSorted()).toEqual([
+        "tab_ext",
+        "tab_keep",
+      ]);
+
+      // Successful close RPC removes the session, unmounts the webview, and acknowledges closed: true.
+      await act(async () => {
+        for (const listener of closeListeners) {
+          listener({ requestId: "req-ok", tabId: extRuntimeId });
+        }
       });
 
       await vi.waitFor(() => {
@@ -348,6 +370,7 @@ describe("ElectronBrowserHost", () => {
             input: { threadId: threadRef.threadId, tabId: "tab_ext" },
           },
         );
+        expect(resolveCloseTab).toHaveBeenCalledWith("req-ok", true);
       });
       await vi.waitFor(() => {
         expect(Object.keys(readThreadPreviewState(threadRef).sessions)).toEqual(["tab_keep"]);

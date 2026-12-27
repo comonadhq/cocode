@@ -4270,12 +4270,13 @@ describe("PreviewManager", () => {
       withManager((manager) =>
         Effect.gen(function* () {
           const fakeSession = {} as Electron.Session;
+          const destroyedIds = new Set<number>();
           const makeWc = (id: number, url: string) =>
             ({
               id,
               session: fakeSession,
               getType: () => "webview",
-              isDestroyed: () => false,
+              isDestroyed: () => destroyedIds.has(id),
               getURL: () => url,
               getTitle: () => `Page ${id}`,
               isLoadingMainFrame: () => false,
@@ -4308,15 +4309,28 @@ describe("PreviewManager", () => {
           ]);
           fromId.mockImplementation((id) => (id === undefined ? null : (byId.get(id) ?? null)));
 
+          const navEvents: Array<PreviewManager.PreviewNavigationEvent> = [];
+          yield* manager.subscribeNavigationEvents((event) => {
+            navEvents.push(event);
+          });
+
           yield* manager.createTab("tab_one");
           yield* manager.registerWebview("tab_one", 71);
           yield* manager.setShown("tab_one", true);
 
-          // Creating and registering a background tab must not steal active focus from tab_one.
+          // Creating and registering a background tab must not steal active focus from tab_one
+          // and must emit tab-created with active: false.
           yield* manager.createTab("tab_two");
           yield* manager.registerWebview("tab_two", 72);
           const afterBg = yield* manager.listSessionTabs(fakeSession);
           expect(afterBg.map((tab) => ({ tabId: tab.tabId, active: tab.active }))).toEqual([
+            { tabId: "tab_one", active: true },
+            { tabId: "tab_two", active: false },
+          ]);
+          const createdEvents = navEvents.filter((event) => event.kind === "tab-created");
+          expect(
+            createdEvents.map((event) => ({ tabId: event.tabId, active: event.active })),
+          ).toEqual([
             { tabId: "tab_one", active: true },
             { tabId: "tab_two", active: false },
           ]);
@@ -4337,19 +4351,37 @@ describe("PreviewManager", () => {
           const afterExt = yield* manager.listSessionTabs(fakeSession);
           expect(afterExt.find((tab) => tab.tabId === "tab_ext")?.active).toBe(true);
 
-          // Extension-requested closures route through subscribeCloseTabs so the renderer closes
-          // the owning preview session and unmounts the webview.
+          // Extension-requested closures acknowledge actual closure and still emit tab-removed
+          // even when unmounting destroys the guest before deferred closeTab runs.
+          let closeShouldSucceed = false;
           const closeRequests: Array<string> = [];
-          yield* manager.subscribeCloseTabs((tabId) =>
+          yield* manager.subscribeCloseTabs((request) =>
             Effect.gen(function* () {
-              closeRequests.push(tabId);
-              yield* manager.closeTab(tabId).pipe(Effect.ignore);
+              closeRequests.push(request.tabId);
+              if (closeShouldSucceed) {
+                destroyedIds.add(73);
+                yield* manager.closeTab(request.tabId).pipe(Effect.ignore);
+              }
+              yield* manager.resolveCloseTab({
+                requestId: request.requestId,
+                closed: closeShouldSucceed,
+              });
             }),
           );
+          expect(yield* manager.requestCloseTab("tab_ext")).toBe(false);
+          closeShouldSucceed = true;
           yield* manager.closeExtensionSessionTabs(fakeSession);
-          expect(closeRequests).toEqual(["tab_ext"]);
+          expect(closeRequests).toEqual(["tab_ext", "tab_ext"]);
           const remaining = yield* manager.listSessionTabs(fakeSession);
           expect(remaining.map((tab) => tab.tabId)).toEqual(["tab_one", "tab_two"]);
+          const removedEvents = navEvents.filter((event) => event.kind === "tab-removed");
+          expect(removedEvents).toEqual([
+            expect.objectContaining({
+              tabId: "tab_ext",
+              webContentsId: 73,
+              session: fakeSession,
+            }),
+          ]);
         }),
       ),
   );

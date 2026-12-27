@@ -480,16 +480,18 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
     string,
     { readonly title: string; readonly message: string }
   >();
-  const portOwners = new Map<
-    string,
-    {
-      readonly bindingKey: string;
-      readonly electronId: string;
-      readonly sender: ServiceWorkerMain | WebContents;
-      readonly serviceWorkerVersionId?: number;
-      readonly endTask?: () => void;
-    }
-  >();
+  interface NativePortOwnerIdentity {
+    readonly bindingKey: string;
+    readonly electronId: string;
+    readonly sender: ServiceWorkerMain | WebContents;
+    readonly serviceWorkerVersionId?: number;
+  }
+  interface PendingNativeConnect extends NativePortOwnerIdentity {
+    readonly endTask?: () => void;
+    cancelled: boolean;
+  }
+  const portOwners = new Map<string, NativePortOwnerIdentity & { readonly endTask?: () => void }>();
+  const pendingNativeConnects = new Set<PendingNativeConnect>();
 
   const releasePortOwner = (portId: string, disconnectNative: boolean): void => {
     const owner = portOwners.get(portId);
@@ -506,14 +508,19 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
   };
 
   const releasePortsMatching = (
-    predicate: (owner: {
-      readonly bindingKey: string;
-      readonly electronId: string;
-      readonly sender: ServiceWorkerMain | WebContents;
-      readonly serviceWorkerVersionId?: number;
-    }) => boolean,
+    predicate: (owner: NativePortOwnerIdentity) => boolean,
     disconnectNative: boolean,
   ): void => {
+    for (const pending of Array.from(pendingNativeConnects)) {
+      if (!predicate(pending)) continue;
+      pending.cancelled = true;
+      pendingNativeConnects.delete(pending);
+      try {
+        pending.endTask?.();
+      } catch {
+        // Ignore already-ended worker task.
+      }
+    }
     for (const [portId, owner] of Array.from(portOwners.entries())) {
       if (predicate(owner)) {
         releasePortOwner(portId, disconnectNative);
@@ -967,7 +974,14 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
             for (const wcId of ids) {
               const target = tabs.find((tab) => tab.webContentsId === wcId);
               if (target !== undefined) {
-                await runPromise(previewManager.requestCloseTab(target.tabId).pipe(Effect.ignore));
+                const closed = await runPromise(
+                  previewManager
+                    .requestCloseTab(target.tabId)
+                    .pipe(Effect.orElseSucceed(() => false)),
+                );
+                if (!closed) {
+                  return { ok: false, error: `Could not close tab with id: ${wcId}.` };
+                }
               }
             }
             return { ok: true, value: undefined };
@@ -1372,6 +1386,15 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
         // Worker may already be terminating; continue without task handle.
       }
     }
+    const pending: PendingNativeConnect = {
+      bindingKey: caller.sessionState.bindingKey,
+      electronId: caller.extension.electronId,
+      sender,
+      ...(swVersionId === undefined ? {} : { serviceWorkerVersionId: swVersionId }),
+      ...(endTask === undefined ? {} : { endTask }),
+      cancelled: false,
+    };
+    pendingNativeConnects.add(pending);
     const connected = await runPromise(
       Effect.result(
         nativeMessaging.connectPort({
@@ -1379,6 +1402,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
           extensionId: caller.extension.electronId,
           hostName,
           onMessage: (payload, portId) => {
+            if (pending.cancelled) return;
             sendNativeEventToSender(sender, {
               portId,
               kind: "message",
@@ -1387,6 +1411,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
           },
           onDisconnect: (error, portId) => {
             releasePortOwner(portId, false);
+            if (pending.cancelled) return;
             sendNativeEventToSender(sender, {
               portId,
               kind: "disconnect",
@@ -1396,15 +1421,22 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
         }),
       ),
     );
+    pendingNativeConnects.delete(pending);
     if (connected._tag === "Failure") {
-      try {
-        endTask?.();
-      } catch {
-        // Ignore already-ended worker task.
+      if (!pending.cancelled) {
+        try {
+          endTask?.();
+        } catch {
+          // Ignore already-ended worker task.
+        }
       }
       return { ok: false, error: connected.failure.detail };
     }
     const createdPortId = connected.success.portId;
+    if (pending.cancelled) {
+      void runPromise(nativeMessaging.disconnectPort(createdPortId).pipe(Effect.ignore));
+      return { ok: false, error: "Native messaging connection was cancelled." };
+    }
     portOwners.set(createdPortId, {
       bindingKey: caller.sessionState.bindingKey,
       electronId: caller.extension.electronId,
@@ -1706,7 +1738,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
               url: event.url,
               title: event.title ?? "",
               status: "complete",
-              active: true,
+              active: event.active === true,
               incognito: false,
             },
           ],
@@ -1723,7 +1755,7 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
               url: event.url,
               title: event.title ?? "",
               status: "loading",
-              active: true,
+              active: event.active === true,
               incognito: false,
             },
           ],

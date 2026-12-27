@@ -155,6 +155,7 @@ export const PREVIEW_STATE_CHANGE_CHANNEL = "desktop:preview-state-change";
 export const PREVIEW_POINTER_EVENT_CHANNEL = "desktop:preview-pointer-event";
 export const PREVIEW_OPEN_LINK_CHANNEL = "desktop:preview-open-link";
 export const PREVIEW_CLOSE_TAB_EVENT_CHANNEL = "desktop:preview-close-tab-event";
+export const PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL = "desktop:preview-close-tab-resolve";
 export const PREVIEW_FIND_RESULT_CHANNEL = "desktop:preview-find-result";
 export const PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL = "desktop:preview-tunnel-access-request";
 export const PREVIEW_TUNNEL_ACCESS_RESOLVE_CHANNEL = "desktop:preview-tunnel-access-resolve";

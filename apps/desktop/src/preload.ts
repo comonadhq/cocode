@@ -658,14 +658,23 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         ipcRenderer.removeListener(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
     },
     onCloseTab: (listener) => {
-      const wrappedListener = (_event: Electron.IpcRendererEvent, tabId: unknown) => {
-        if (typeof tabId !== "string") return;
-        listener(tabId);
+      const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
+        if (
+          typeof request !== "object" ||
+          request === null ||
+          typeof (request as { requestId?: unknown }).requestId !== "string" ||
+          typeof (request as { tabId?: unknown }).tabId !== "string"
+        ) {
+          return;
+        }
+        listener(request as { readonly requestId: string; readonly tabId: string });
       };
       ipcRenderer.on(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, wrappedListener);
     },
+    resolveCloseTab: (requestId, closed) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL, { requestId, closed }),
     onFindResult: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, findEvent: unknown) => {
         if (typeof findEvent !== "object" || findEvent === null) return;

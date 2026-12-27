@@ -48,6 +48,7 @@ import {
   DesktopPreviewPickedExtensionSourceSchema,
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
+  DesktopPreviewCloseTabResolutionInputSchema,
   DesktopPreviewTunnelAccessResolutionInputSchema,
   DesktopPortForwardInputSchema,
   DesktopPortForwardSchema,
@@ -94,8 +95,8 @@ export const installPreviewEventForwarding = Effect.fn(
   yield* manager.subscribeOpenLinks((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, event),
   );
-  yield* manager.subscribeCloseTabs((tabId) =>
-    electronWindow.sendAll(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, tabId),
+  yield* manager.subscribeCloseTabs((request) =>
+    electronWindow.sendAll(IpcChannels.PREVIEW_CLOSE_TAB_EVENT_CHANNEL, request),
   );
   yield* manager.subscribeFindResults((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, event),
@@ -562,6 +563,16 @@ export const pickExtensionSource = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const resolveCloseTab = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CLOSE_TAB_RESOLVE_CHANNEL,
+  payload: DesktopPreviewCloseTabResolutionInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.resolveCloseTab")(function* (input) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.resolveCloseTab(input);
+  }),
+});
+
 const resolveTunnelAccess = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_TUNNEL_ACCESS_RESOLVE_CHANNEL,
   payload: DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -771,6 +782,7 @@ export const methods = [
   clearCookies,
   clearCache,
   getPreviewConfig,
+  resolveCloseTab,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

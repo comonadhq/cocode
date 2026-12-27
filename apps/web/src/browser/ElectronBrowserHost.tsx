@@ -2,7 +2,11 @@ import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
 import { AuthPreviewOperateScope } from "@cocode/contracts/auth";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
-import type { DesktopPreviewBridge, DesktopPreviewOpenLinkEvent } from "@cocode/contracts/ipc";
+import type {
+  DesktopPreviewBridge,
+  DesktopPreviewCloseTabRequest,
+  DesktopPreviewOpenLinkEvent,
+} from "@cocode/contracts/ipc";
 import { FILL_PREVIEW_VIEWPORT } from "@cocode/contracts/preview";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
@@ -219,21 +223,31 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
   });
 }
 
-function closeTabInPreview(tabId: string): void {
+async function closeTabInPreview({
+  requestId,
+  tabId,
+}: DesktopPreviewCloseTabRequest): Promise<void> {
+  const preview = window.desktopBridge?.preview;
   const source = hostedBrowserSessions(
     readActivePreviewSessions(),
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
-  if (!source) return;
-  useRightPanelStore
-    .getState()
-    .closeSurfaces(source.threadRef, [`browser:${source.snapshot.tabId}`]);
-  void closePreviewSession({
+  if (!source) {
+    void preview?.resolveCloseTab?.(requestId, false);
+    return;
+  }
+  const result = await closePreviewSession({
     closePreview: (input) => runAtomCommand(appAtomRegistry, previewEnvironment.close, input),
     snapshot: source.snapshot,
     tabId: source.snapshot.tabId,
     threadRef: source.threadRef,
   });
+  if (result._tag === "Success") {
+    useRightPanelStore
+      .getState()
+      .closeSurfaces(source.threadRef, [`browser:${source.snapshot.tabId}`]);
+  }
+  void preview?.resolveCloseTab?.(requestId, result._tag === "Success");
 }
 
 /** App-lifetime listeners for the desktop preview bridge: annotation theme, agent pointer, links. */
@@ -246,7 +260,13 @@ export function startElectronBrowserHost(): () => void {
       useBrowserPointerStore.getState().apply(event);
     }),
     preview.onOpenLink(openLinkInPreview),
-    ...(preview.onCloseTab ? [preview.onCloseTab(closeTabInPreview)] : []),
+    ...(preview.onCloseTab
+      ? [
+          preview.onCloseTab((request) => {
+            void closeTabInPreview(request);
+          }),
+        ]
+      : []),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),

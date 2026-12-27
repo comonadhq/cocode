@@ -288,6 +288,9 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         const incognitoSession = {} as unknown as Session;
 
         let tabController: "human" | "agent" | "none" = "none";
+        let closeTabAck = true;
+        let pendingConnectGate: PromiseWithResolvers<void> | null = null;
+        let navEventListener: ((event: PreviewManager.PreviewNavigationEvent) => void) | undefined;
         const openedPages: Array<{ tabId?: string; url: string; awaitCreatedTab?: boolean }> = [];
         const navigatedExtensionPages: Array<{ tabId: string; url: string }> = [];
         const requestedCloseTabs: Array<string> = [];
@@ -382,6 +385,7 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
             requestCloseTab: (tabId: string) =>
               Effect.sync(() => {
                 requestedCloseTabs.push(tabId);
+                return closeTabAck;
               }),
             closeExtensionSessionTabs: (session: Session, extensionId?: string) =>
               Effect.sync(() => {
@@ -390,13 +394,23 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
                   ...(extensionId === undefined ? {} : { extensionId }),
                 });
               }),
-            subscribeNavigationEvents: () => Effect.void,
+            subscribeNavigationEvents: (
+              listener: (event: PreviewManager.PreviewNavigationEvent) => void,
+            ) =>
+              Effect.sync(() => {
+                navEventListener = listener;
+              }),
           } as unknown as PreviewManager.PreviewManager["Service"]),
           Layer.succeed(DesktopNativeMessaging.DesktopNativeMessaging, {
             connectPort: () =>
-              Effect.sync(() => ({
-                portId: `native-port-${++nextNativePortSeq}`,
-              })),
+              Effect.promise(async () => {
+                if (pendingConnectGate !== null) {
+                  await pendingConnectGate.promise;
+                }
+                return {
+                  portId: `native-port-${++nextNativePortSeq}`,
+                };
+              }),
             disconnectPort: (portId: string) =>
               Effect.sync(() => {
                 disconnectedNativePorts.push(portId);
@@ -534,15 +548,62 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           { tabId: "tab-work", url: `chrome-extension://${EXT_ID}/options.html` },
         ]);
 
-        // S3: chrome.tabs.remove routes through requestCloseTab so the renderer closes the preview session.
+        // S2: tab-created and tab-updated propagate the manager's active selection rather than
+        // hardcoding active: true for background tabs.
+        swSent.length = 0;
+        navEventListener?.({
+          kind: "tab-created",
+          session: workSession,
+          tabId: "tab-bg",
+          webContentsId: 404,
+          url: "https://bg.example/",
+          title: "Background",
+          active: false,
+          isMainFrame: true,
+        });
+        navEventListener?.({
+          kind: "tab-updated",
+          session: workSession,
+          tabId: "tab-bg",
+          webContentsId: 404,
+          url: "https://bg.example/next",
+          title: "Background Next",
+          active: false,
+          isMainFrame: true,
+        });
+        yield* Effect.yieldNow;
+        expect(swSent).toContainEqual({
+          channel: EXTENSION_EVENT_CHANNEL,
+          payload: expect.objectContaining({
+            api: "tabs",
+            event: "onCreated",
+            args: [expect.objectContaining({ id: 404, active: false })],
+          }),
+        });
+        expect(swSent).toContainEqual({
+          channel: EXTENSION_EVENT_CHANNEL,
+          payload: expect.objectContaining({
+            api: "tabs",
+            event: "onUpdated",
+            args: [404, expect.anything(), expect.objectContaining({ id: 404, active: false })],
+          }),
+        });
+
+        // S3: chrome.tabs.remove routes through requestCloseTab and surfaces failed closures.
+        closeTabAck = false;
+        const failedRemove = yield* Effect.promise(() =>
+          callHandler!({}, { api: "tabs", method: "remove", args: [101] }),
+        );
+        expect(failedRemove.ok).toBe(false);
+        closeTabAck = true;
         const removedTab = yield* Effect.promise(() =>
           callHandler!({}, { api: "tabs", method: "remove", args: [101] }),
         );
         expect(removedTab.ok).toBe(true);
-        expect(requestedCloseTabs).toEqual(["tab-work"]);
+        expect(requestedCloseTabs).toEqual(["tab-work", "tab-work"]);
 
         // S7: Persistent connectNative holds an MV3 worker task and releases/disconnects on port
-        // disconnect, worker stop, and Hard Stop.
+        // disconnect, worker stop (including in-flight connections), and Hard Stop.
         yield* host.syncLoadedExtensions({
           environmentId: "env-1",
           profileId: "work",
@@ -575,10 +636,33 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
         expect(activeSwTasks).toBe(0);
         expect(disconnectedNativePorts).toEqual(["native-port-1", "native-port-2"]);
 
-        const port3 = (yield* Effect.promise(() =>
+        // Pending connection invalidated by worker stop releases task immediately and disconnects
+        // the late-completing port once connectPort resolves.
+        pendingConnectGate = Promise.withResolvers<void>();
+        const pendingPortPromise = Promise.resolve(nativeConnect({}, "com.onepassword.host"));
+        yield* Effect.promise(() => Promise.resolve());
+        expect(activeSwTasks).toBe(1);
+        for (const listener of swStatusListeners) {
+          listener({ versionId: 7, runningStatus: "stopped" });
+        }
+        expect(activeSwTasks).toBe(0);
+        pendingConnectGate.resolve();
+        pendingConnectGate = null;
+        const cancelledPort = (yield* Effect.promise(() => pendingPortPromise)) as {
+          ok: boolean;
+          error?: string;
+        };
+        expect(cancelledPort.ok).toBe(false);
+        expect(disconnectedNativePorts).toEqual([
+          "native-port-1",
+          "native-port-2",
+          "native-port-3",
+        ]);
+
+        const port4 = (yield* Effect.promise(() =>
           Promise.resolve(nativeConnect({}, "com.onepassword.host")),
         )) as { ok: true; portId: string };
-        expect(port3).toEqual({ ok: true, portId: "native-port-3" });
+        expect(port4).toEqual({ ok: true, portId: "native-port-4" });
         expect(activeSwTasks).toBe(1);
 
         yield* host.openOptions({
@@ -604,8 +688,12 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           loaded: [],
         });
         expect(activeSwTasks).toBe(0);
-        expect(endedSwTasks).toBe(3);
-        expect(disconnectedNativePorts).toEqual(["native-port-1", "native-port-2"]);
+        expect(endedSwTasks).toBe(4);
+        expect(disconnectedNativePorts).toEqual([
+          "native-port-1",
+          "native-port-2",
+          "native-port-3",
+        ]);
         expect(killedBindings).toEqual(["env-1:work"]);
         expect(closedExtensionSessions).toEqual([{ session: workSession }]);
         expect(

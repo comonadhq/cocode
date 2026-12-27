@@ -1036,6 +1036,16 @@ export const DesktopPreviewTunnelAccessResolutionInputSchema = Schema.Struct({
   url: Schema.NullOr(Schema.String),
 });
 
+export interface DesktopPreviewCloseTabRequest {
+  readonly requestId: string;
+  readonly tabId: string;
+}
+
+export const DesktopPreviewCloseTabResolutionInputSchema = Schema.Struct({
+  requestId: Schema.String,
+  closed: Schema.Boolean,
+});
+
 /** A loopback port of another environment, reachable on this machine's 127.0.0.1. */
 export const DesktopPortForwardSchema = Schema.Struct({
   environmentId: EnvironmentId,
@@ -1684,7 +1694,8 @@ export interface DesktopPreviewBridge {
   onStateChange: (listener: (tabId: string, state: DesktopPreviewTabState) => void) => () => void;
   onPointerEvent: (listener: (event: DesktopPreviewPointerEvent) => void) => () => void;
   onOpenLink: (listener: (event: DesktopPreviewOpenLinkEvent) => void) => () => void;
-  onCloseTab?: (listener: (tabId: string) => void) => () => void;
+  onCloseTab?: (listener: (request: DesktopPreviewCloseTabRequest) => void) => () => void;
+  resolveCloseTab?: (requestId: string, closed: boolean) => Promise<void>;
   onFindResult: (listener: (event: DesktopPreviewFindResultEvent) => void) => () => void;
 }
 
