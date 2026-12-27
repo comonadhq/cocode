@@ -68,6 +68,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as BrowserImport from "../../preview/BrowserImport/BrowserImport.ts";
 import * as BrowserSession from "../../preview/BrowserSession.ts";
 import * as DesktopBrowserExtensions from "../../preview/DesktopBrowserExtensions.ts";
+import * as DesktopExtensionHost from "../../preview/DesktopExtensionHost.ts";
 import * as LoopbackTunnel from "../../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import { normalizeCaptureFailure } from "../../preview/captureErrors.ts";
@@ -96,6 +97,12 @@ export const installPreviewEventForwarding = Effect.fn(
   yield* manager.subscribeFindResults((event) =>
     electronWindow.sendAll(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, event),
   );
+  const extensionHost = yield* Effect.serviceOption(DesktopExtensionHost.DesktopExtensionHost);
+  if (Option.isSome(extensionHost)) {
+    yield* extensionHost.value.subscribeStateChanges((event) =>
+      electronWindow.sendAll(IpcChannels.PREVIEW_EXTENSION_STATE_CHANGE_CHANNEL, event),
+    );
+  }
   const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
   yield* tunnel.subscribeForwards((forwards) =>
     electronWindow.sendAll(IpcChannels.PORT_FORWARD_CHANGE_CHANNEL, forwards),

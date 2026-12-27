@@ -84,6 +84,8 @@ import * as AppleSpeech from "./speech/AppleSpeech.ts";
 import * as BrowserSession from "./preview/BrowserSession.ts";
 import * as DesktopBrowserExtensions from "./preview/DesktopBrowserExtensions.ts";
 import * as DesktopBrowserHost from "./preview/DesktopBrowserHost.ts";
+import * as DesktopExtensionHost from "./preview/DesktopExtensionHost.ts";
+import * as DesktopNativeMessaging from "./preview/DesktopNativeMessaging.ts";
 import * as LoopbackTunnel from "./preview/LoopbackTunnel.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PreviewPasskeys from "./preview/Passkeys.ts";
@@ -182,6 +184,8 @@ const layerDesktopServerExposure = DesktopServerExposure.layer.pipe(
 );
 
 const layerDesktopPreview = DesktopBrowserExtensions.layer.pipe(
+  Layer.provideMerge(DesktopExtensionHost.layer),
+  Layer.provideMerge(DesktopNativeMessaging.layer),
   Layer.provideMerge(PreviewManager.layer),
   Layer.provideMerge(LoopbackTunnel.layer),
   Layer.provideMerge(DesktopBrowserHost.layer),

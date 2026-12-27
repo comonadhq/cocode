@@ -122,6 +122,44 @@ export interface PreviewTabState {
   updatedAt: string;
 }
 
+export interface PreviewSessionTabSnapshot {
+  readonly tabId: string;
+  readonly webContentsId: number;
+  readonly webContents: Electron.WebContents;
+  readonly session: Session;
+  readonly active: boolean;
+  readonly index: number;
+  readonly url: string;
+  readonly title: string;
+  readonly status: "loading" | "complete";
+  readonly favIconUrl?: string;
+  readonly audible: boolean;
+  readonly audioMuted: boolean;
+  readonly controller: "human" | "agent" | "none";
+  readonly zoomFactor: number;
+}
+
+export interface PreviewNavigationEvent {
+  readonly kind:
+    | "before-navigate"
+    | "committed"
+    | "dom-ready"
+    | "completed"
+    | "error"
+    | "history-state-updated"
+    | "tab-activated"
+    | "tab-updated"
+    | "tab-created"
+    | "tab-removed";
+  readonly session: Session;
+  readonly tabId: string;
+  readonly webContentsId: number;
+  readonly url: string;
+  readonly title?: string;
+  readonly isMainFrame: boolean;
+  readonly errorDescription?: string;
+}
+
 const ZOOM_LEVELS: ReadonlyArray<number> = [
   0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
 ];
@@ -621,6 +659,43 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const recordingInputListenersRef = yield* Ref.make<ReadonlySet<RecordingInputListener>>(
     new Set(),
   );
+  const navigationEventListenersRef = yield* Ref.make<
+    ReadonlySet<(event: PreviewNavigationEvent) => void>
+  >(new Set());
+  const shownTabBySession = new WeakMap<Session, string>();
+  const allowedExtensionUrls = new Map<string, number>();
+  const EXTENSION_URL_ALLOW_TTL_MS = 15_000;
+
+  const emitNavigationEvent = (event: PreviewNavigationEvent): void => {
+    const listeners = Effect.runSyncWith(context)(Ref.get(navigationEventListenersRef));
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Isolate external navigation listeners.
+      }
+    }
+  };
+
+  const authorizeExtensionUrl = Effect.fn("PreviewManager.authorizeExtensionUrl")(function* (
+    url: string,
+  ) {
+    const now = yield* currentMillis;
+    for (const [key, expiresAt] of allowedExtensionUrls.entries()) {
+      if (expiresAt <= now) allowedExtensionUrls.delete(key);
+    }
+    allowedExtensionUrls.set(url, now + EXTENSION_URL_ALLOW_TTL_MS);
+  });
+
+  const isAuthorizedExtensionUrl = (url: string, now: number): boolean => {
+    const expiresAt = allowedExtensionUrls.get(url);
+    if (expiresAt === undefined) return false;
+    if (expiresAt <= now) {
+      allowedExtensionUrls.delete(url);
+      return false;
+    }
+    return true;
+  };
   const pickSessionsRef = yield* Ref.make<ReadonlyMap<string, PickSession>>(new Map());
   const controlSessionsRef = yield* SynchronizedRef.make<
     ReadonlyMap<number, BrowserControlSession>
@@ -1302,9 +1377,87 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (Option.isSome(next)) yield* emitIfCurrent(tabId, next.value);
     });
     const sync = () => runFork(syncState(true));
-    const syncNavigation = () => runFork(syncState(false, true));
-    const syncInPageNavigation = () => runFork(syncState(false));
-    const restoreRecordingCursor = () =>
+    const syncNavigation = () => {
+      runFork(syncState(false, true));
+      if (!wc.isDestroyed()) {
+        emitNavigationEvent({
+          kind: "committed",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+        emitNavigationEvent({
+          kind: "tab-updated",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+      }
+    };
+    const syncInPageNavigation = () => {
+      runFork(syncState(false));
+      if (!wc.isDestroyed()) {
+        emitNavigationEvent({
+          kind: "history-state-updated",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+        emitNavigationEvent({
+          kind: "tab-updated",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+      }
+    };
+    const syncStopLoading = () => {
+      runFork(syncState(true));
+      if (!wc.isDestroyed()) {
+        emitNavigationEvent({
+          kind: "completed",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+        emitNavigationEvent({
+          kind: "tab-updated",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+      }
+    };
+    const restoreRecordingCursor = () => {
+      if (!wc.isDestroyed()) {
+        emitNavigationEvent({
+          kind: "dom-ready",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+      }
       runFork(
         Effect.gen(function* () {
           const session = (yield* SynchronizedRef.get(frameCaptureSessionsRef)).get(tabId);
@@ -1319,11 +1472,32 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           }
         }),
       );
+    };
+    const guardExtensionEscape = (event: Electron.Event, targetUrl: string): void => {
+      const targetProtocol = URL.parse(targetUrl)?.protocol;
+      if (targetProtocol !== "chrome-extension:") return;
+      const currentOrigin = URL.parse(wc.getURL())?.origin;
+      const targetOrigin = URL.parse(targetUrl)?.origin;
+      if (currentOrigin !== undefined && currentOrigin === targetOrigin) return;
+      const now = Effect.runSyncWith(context)(currentMillis);
+      if (isAuthorizedExtensionUrl(targetUrl, now)) return;
+      event.preventDefault();
+    };
     const navigationStarted = (
       event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
     ) => {
       if (event.isMainFrame) leavingGuests.delete(wc.id);
       if (event.isMainFrame && !event.isSameDocument) cancelFaviconCapture();
+      if (!wc.isDestroyed()) {
+        emitNavigationEvent({
+          kind: "before-navigate",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: event.url,
+          isMainFrame: event.isMainFrame,
+        });
+      }
     };
     const unloadBlocked = (event: Electron.Event): void => {
       if (!leavingGuests.delete(wc.id)) return;
@@ -1728,6 +1902,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       attempt({ operation: "detachListeners", tabId, webContentsId: wc.id }, () => {
         cancelFaviconCapture();
         leavingGuests.delete(wc.id);
+        wc.off("will-navigate", guardExtensionEscape);
+        wc.off("will-redirect", guardExtensionEscape);
         wc.off("did-start-navigation", navigationStarted);
         wc.off("will-prevent-unload", unloadBlocked);
         wc.off("did-navigate", syncNavigation);
@@ -1735,7 +1911,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.off("page-title-updated", sync);
         wc.off("page-favicon-updated", faviconUpdated as never);
         wc.off("did-start-loading", sync);
-        wc.off("did-stop-loading", sync);
+        wc.off("did-stop-loading", syncStopLoading);
         wc.off("dom-ready", restoreRecordingCursor);
         wc.off("did-fail-load", failed as never);
         wc.off("audio-state-changed", audioStateChanged);
@@ -1752,6 +1928,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const install = Effect.fn("PreviewManager.installWebContentsListeners")(function* () {
       yield* attempt({ operation: "attachListeners", tabId, webContentsId: wc.id }, () => {
         wc.setIgnoreMenuShortcuts(true);
+        wc.on("will-navigate", guardExtensionEscape);
+        wc.on("will-redirect", guardExtensionEscape);
         wc.on("did-start-navigation", navigationStarted);
         wc.on("will-prevent-unload", unloadBlocked);
         wc.on("did-navigate", syncNavigation);
@@ -1759,7 +1937,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.on("page-title-updated", sync);
         wc.on("page-favicon-updated", faviconUpdated as never);
         wc.on("did-start-loading", sync);
-        wc.on("did-stop-loading", sync);
+        wc.on("did-stop-loading", syncStopLoading);
         wc.on("dom-ready", restoreRecordingCursor);
         wc.on("did-fail-load", failed as never);
         wc.on("audio-state-changed", audioStateChanged);
@@ -1935,6 +2113,20 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       browserHost.setCaptureDrawn(closedTab.serverTab, undefined);
     }
     if (closedTab.webContentsId != null) {
+      const closedWc = webContents.fromId(closedTab.webContentsId);
+      if (closedWc && !closedWc.isDestroyed() && closedWc.session != null) {
+        if (shownTabBySession.get(closedWc.session) === tabId) {
+          shownTabBySession.delete(closedWc.session);
+        }
+        emitNavigationEvent({
+          kind: "tab-removed",
+          session: closedWc.session,
+          tabId,
+          webContentsId: closedTab.webContentsId,
+          url: closedWc.getURL(),
+          isMainFrame: true,
+        });
+      }
       yield* Effect.all(
         [
           detachControlSession(closedTab.webContentsId, closedTab.serverTab),
@@ -2116,6 +2308,18 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       wc.send(ANNOTATION_THEME_CHANNEL, annotationTheme);
       wc.send(ANNOTATION_SEND_ENABLED_CHANNEL, annotationSendEnabled.get(tabId) === true);
     });
+    if (!wc.isDestroyed() && wc.session != null) {
+      shownTabBySession.set(wc.session, tabId);
+      emitNavigationEvent({
+        kind: "tab-created",
+        session: wc.session,
+        tabId,
+        webContentsId,
+        url: pendingUrl ?? wc.getURL(),
+        title: wc.getTitle(),
+        isMainFrame: true,
+      });
+    }
     const latestNavStatus = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.navStatus;
     if (
       pendingUrl &&
@@ -2259,9 +2463,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const navigate = Effect.fn("PreviewManager.navigate")(function* (tabId: string, rawUrl: string) {
-    const url = yield* attempt({ operation: "navigate.normalizeUrl", tabId }, () =>
-      normalizePreviewUrl(rawUrl),
-    );
+    const now = yield* currentMillis;
+    const url = isAuthorizedExtensionUrl(rawUrl, now)
+      ? rawUrl
+      : yield* attempt({ operation: "navigate.normalizeUrl", tabId }, () =>
+          normalizePreviewUrl(rawUrl),
+        );
     const updatedAt = yield* currentIso;
     const pending = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
       const current = tabs.get(tabId);
@@ -2777,7 +2984,23 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const setShown = Effect.fn("PreviewManager.setShown")(function* (tabId: string, shown: boolean) {
-    const serverTab = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.serverTab;
+    const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+    if (shown && tab?.webContentsId != null) {
+      const wc = webContents.fromId(tab.webContentsId);
+      if (wc && !wc.isDestroyed() && wc.session != null) {
+        shownTabBySession.set(wc.session, tabId);
+        emitNavigationEvent({
+          kind: "tab-activated",
+          session: wc.session,
+          tabId,
+          webContentsId: wc.id,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          isMainFrame: true,
+        });
+      }
+    }
+    const serverTab = tab?.serverTab;
     if (!serverTab) return;
     browserHost.setShown(serverTab, shown);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);
@@ -3924,6 +4147,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         Ref.set(pointerEventListenersRef, new Set()),
         Ref.set(openLinkListenersRef, new Set()),
         Ref.set(findResultListenersRef, new Set()),
+        Ref.set(navigationEventListenersRef, new Set()),
         Ref.set(recordingInputListenersRef, new Set()),
       ],
       { discard: true },
@@ -3932,17 +4156,101 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
 
   yield* Effect.addFinalizer(() => destroy().pipe(Effect.ignore));
 
+  const listSessionTabs = Effect.fn("PreviewManager.listSessionTabs")(function* (
+    targetSession: Session,
+  ) {
+    const tabs = yield* SynchronizedRef.get(tabsRef);
+    const preferredShownId = shownTabBySession.get(targetSession);
+    const entries: Array<PreviewSessionTabSnapshot> = [];
+    for (const tab of tabs.values()) {
+      if (tab.webContentsId == null) continue;
+      const wc = webContents.fromId(tab.webContentsId);
+      if (!wc || wc.isDestroyed() || wc.session !== targetSession) continue;
+      const url = tab.navStatus.kind === "Idle" ? wc.getURL() : tab.navStatus.url || wc.getURL();
+      const title =
+        tab.navStatus.kind === "Idle" ? wc.getTitle() : tab.navStatus.title || wc.getTitle();
+      entries.push({
+        tabId: tab.tabId,
+        webContentsId: wc.id,
+        webContents: wc,
+        session: targetSession,
+        active: false,
+        index: entries.length,
+        url,
+        title,
+        status: tab.navStatus.kind === "Loading" ? "loading" : "complete",
+        ...(tab.favicon?.dataUrl === undefined ? {} : { favIconUrl: tab.favicon.dataUrl }),
+        audible: tab.audible,
+        audioMuted: tab.audioMuted,
+        controller: tab.controller,
+        zoomFactor: tab.zoomFactor,
+      });
+    }
+    if (entries.length === 0) return entries;
+    const activeIndex =
+      preferredShownId !== undefined
+        ? entries.findIndex((entry) => entry.tabId === preferredShownId)
+        : -1;
+    const resolvedActiveIndex = activeIndex >= 0 ? activeIndex : entries.length - 1;
+    return entries.map((entry, idx) =>
+      idx === resolvedActiveIndex ? { ...entry, active: true } : entry,
+    );
+  });
+
+  const getTabSnapshot = Effect.fn("PreviewManager.getTabSnapshot")(function* (tabId: string) {
+    const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+    if (tab?.webContentsId == null) return undefined;
+    const wc = webContents.fromId(tab.webContentsId);
+    if (!wc || wc.isDestroyed()) return undefined;
+    const sessionTabs = yield* listSessionTabs(wc.session);
+    return sessionTabs.find((entry) => entry.tabId === tabId);
+  });
+
+  const openExtensionPage = Effect.fn("PreviewManager.openExtensionPage")(function* (input: {
+    readonly tabId?: string;
+    readonly url: string;
+    readonly background?: boolean;
+  }) {
+    yield* authorizeExtensionUrl(input.url);
+    const tabs = yield* SynchronizedRef.get(tabsRef);
+    const fallbackTabId =
+      input.tabId && tabs.has(input.tabId) ? input.tabId : ([...tabs.keys()][0] ?? "extension");
+    yield* emitOpenLink({
+      tabId: fallbackTabId,
+      url: input.url,
+      background: input.background === true,
+    });
+  });
+
+  const closeExtensionSessionTabs = Effect.fn("PreviewManager.closeExtensionSessionTabs")(
+    function* (targetSession: Session, extensionId?: string) {
+      const prefix =
+        extensionId === undefined ? "chrome-extension://" : `chrome-extension://${extensionId}/`;
+      const tabs = yield* listSessionTabs(targetSession);
+      for (const tab of tabs) {
+        if (tab.url.startsWith(prefix)) {
+          yield* closeTab(tab.tabId).pipe(Effect.ignore);
+        }
+      }
+    },
+  );
+
   return {
     cancelPickElement,
     captureScreenshot,
     closeTab,
+    closeExtensionSessionTabs,
     copyArtifactToClipboard,
     createTab,
     findInPage,
+    getMainWindow: Ref.get(mainWindowRef),
+    getTabSnapshot,
     goBack,
     goForward,
     hardReload,
+    listSessionTabs,
     navigate,
+    openExtensionPage,
     openPictureInPicture,
     openDevTools,
     closeDevTools,
@@ -3989,6 +4297,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     subscribeOpenLinks: (listener: OpenLinkListener) => subscribe(openLinkListenersRef, listener),
     subscribeFindResults: (listener: FindResultListener) =>
       subscribe(findResultListenersRef, listener),
+    subscribeNavigationEvents: (listener: (event: PreviewNavigationEvent) => void) =>
+      subscribe(navigationEventListenersRef, listener),
     subscribeRecordingInputs: (listener: RecordingInputListener) =>
       subscribe(recordingInputListenersRef, listener),
     subscribeStateChanges: (listener: Listener) => subscribe(listenersRef, listener),
@@ -4167,6 +4477,25 @@ export class PreviewManager extends Context.Service<
       namespace?: BrowserSession.BrowserSessionPartitionNamespace,
     ) => Effect.Effect<Session, PreviewManagerError>;
     readonly reloadSessionGuests: (targetSession: Session) => Effect.Effect<void>;
+    readonly listSessionTabs: (
+      targetSession: Session,
+    ) => Effect.Effect<ReadonlyArray<PreviewSessionTabSnapshot>>;
+    readonly getTabSnapshot: (
+      tabId: string,
+    ) => Effect.Effect<PreviewSessionTabSnapshot | undefined>;
+    readonly getMainWindow: Effect.Effect<Option.Option<BrowserWindow>>;
+    readonly openExtensionPage: (input: {
+      readonly tabId?: string;
+      readonly url: string;
+      readonly background?: boolean;
+    }) => Effect.Effect<void>;
+    readonly closeExtensionSessionTabs: (
+      targetSession: Session,
+      extensionId?: string,
+    ) => Effect.Effect<void>;
+    readonly subscribeNavigationEvents: (
+      listener: (event: PreviewNavigationEvent) => void,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly isBrowserPartition: (partition: string) => boolean;
     readonly createTab: (
       tabId: string,
@@ -4354,6 +4683,12 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       },
     ),
     reloadSessionGuests: operations.reloadSessionGuests,
+    listSessionTabs: operations.listSessionTabs,
+    getTabSnapshot: operations.getTabSnapshot,
+    getMainWindow: operations.getMainWindow,
+    openExtensionPage: operations.openExtensionPage,
+    closeExtensionSessionTabs: operations.closeExtensionSessionTabs,
+    subscribeNavigationEvents: operations.subscribeNavigationEvents,
     isBrowserPartition: browserSession.isPartition,
     createTab: operations.createTab,
     closeTab: operations.closeTab,

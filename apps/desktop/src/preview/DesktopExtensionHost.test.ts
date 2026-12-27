@@ -1,0 +1,479 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
+import type { InstalledBrowserExtension } from "@cocode/contracts/browserExtension";
+import type { DesktopPreviewExtensionStateChangeEvent } from "@cocode/contracts/ipc";
+import type { Session, WebContents } from "electron";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { describe, expect, vi } from "vite-plus/test";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopExtensionHost from "./DesktopExtensionHost.ts";
+import * as DesktopNativeMessaging from "./DesktopNativeMessaging.ts";
+import {
+  EXTENSION_CALL_CHANNEL,
+  EXTENSION_EVENT_CHANNEL,
+  type ExtensionCallRequest,
+  type ExtensionCallResponse,
+  type ExtensionEventMessage,
+  type ExtensionNativeEventMessage,
+  type ExtensionWorldBridge,
+} from "./ExtensionPreloadProtocol.ts";
+import { installExtensionWorld } from "./ExtensionWorld.ts";
+import * as PreviewManager from "./Manager.ts";
+
+const EXT_ID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
+const OTHER_EXT_ID = "cjpalhdlnbpafiamejdnhcphjbkeiagm";
+
+const sampleInstalled = (
+  overrides: Partial<InstalledBrowserExtension> = {},
+): InstalledBrowserExtension => ({
+  extensionId: EXT_ID,
+  name: "Vault Manager",
+  version: "2.0.0",
+  manifestVersion: 3,
+  sourceKind: "chrome-web-store",
+  artifactSha256: "a".repeat(64),
+  enabled: true,
+  permissions: ["storage", "tabs", "nativeMessaging"],
+  optionalPermissions: [],
+  hostPermissions: ["<all_urls>"],
+  installedAt: "2026-12-27T00:00:00.000Z",
+  action: {
+    hasAction: true,
+    defaultTitle: "Vault Manager",
+    defaultPopupPath: "popup.html#/vault",
+  },
+  optionsPagePath: "options.html#/prefs",
+  requestsNativeMessaging: true,
+  ...overrides,
+});
+
+describe("ExtensionWorld & DesktopExtensionHost pure rules", () => {
+  it("installs chrome and browser MV3 overlays while preserving native chrome.tabs.sendMessage", async () => {
+    const calls: Array<{ api: string; method: string; args: ReadonlyArray<unknown> }> = [];
+    const eventListeners: Array<(msg: ExtensionEventMessage) => void> = [];
+    const nativeListeners: Array<(msg: ExtensionNativeEventMessage) => void> = [];
+    const postedNative: Array<{ portId: string; message: unknown }> = [];
+
+    const bridge: ExtensionWorldBridge = {
+      call: async (api, method, args): Promise<ExtensionCallResponse> => {
+        calls.push({ api, method, args });
+        if (api === "tabs" && method === "query") {
+          return { ok: true, value: [{ id: 42, active: true, url: "https://app.example/login" }] };
+        }
+        if (api === "action" && method === "setBadgeText") {
+          return { ok: true, value: undefined };
+        }
+        if (api === "tabs" && method === "get") {
+          return { ok: false, error: "No tab with id: 99." };
+        }
+        return { ok: true, value: undefined };
+      },
+      onEvent: (listener) => {
+        eventListeners.push(listener);
+        return () => {};
+      },
+      connectNative: async () => ({ ok: true, portId: "port-1" }),
+      postNativeMessage: async (portId, message) => {
+        postedNative.push({ portId, message });
+        return { ok: true, value: undefined };
+      },
+      disconnectNative: () => {},
+      onNativeEvent: (listener) => {
+        nativeListeners.push(listener);
+        return () => {};
+      },
+    };
+
+    const nativeSendMessage = vi.fn(() => Promise.resolve({ filled: true }));
+    const fakeGlobal: Record<string, unknown> = {
+      chrome: {
+        tabs: { sendMessage: nativeSendMessage },
+        runtime: { id: EXT_ID },
+      },
+    };
+
+    installExtensionWorld(bridge, fakeGlobal);
+    const chrome = fakeGlobal["chrome"] as Record<
+      string,
+      Record<string, (...args: unknown[]) => unknown>
+    >;
+    expect(fakeGlobal["browser"]).toBe(chrome);
+    expect(chrome["tabs"]!["sendMessage"]).toBe(nativeSendMessage);
+
+    const queried = await (chrome["tabs"]!["query"]!({
+      active: true,
+      currentWindow: true,
+    }) as Promise<Array<{ id: number }>>);
+    expect(queried).toEqual([{ id: 42, active: true, url: "https://app.example/login" }]);
+
+    const callbackError = await new Promise<string | undefined>((resolve) => {
+      chrome["tabs"]!["get"]!(99, () => {
+        const lastError = (chrome["runtime"] as unknown as { lastError?: { message: string } })
+          .lastError;
+        resolve(lastError?.message);
+      });
+    });
+    expect(callbackError).toBe("No tab with id: 99.");
+
+    const port = chrome["runtime"]!["connectNative"]!("com.onepassword.host") as {
+      postMessage: (msg: unknown) => void;
+      onMessage: { addListener: (fn: (msg: unknown) => void) => void };
+      onDisconnect: { addListener: (fn: () => void) => void };
+    };
+    const nativeMessages: Array<unknown> = [];
+    let disconnectError: string | undefined;
+    port.onMessage.addListener((msg) => nativeMessages.push(msg));
+    port.onDisconnect.addListener(() => {
+      disconnectError = (chrome["runtime"] as unknown as { lastError?: { message: string } })
+        .lastError?.message;
+    });
+    port.postMessage({ hello: "1p" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(postedNative).toEqual([{ portId: "port-1", message: { hello: "1p" } }]);
+    nativeListeners.forEach((fn) =>
+      fn({ portId: "port-1", kind: "message", payload: { unlocked: true } }),
+    );
+    expect(nativeMessages).toEqual([{ unlocked: true }]);
+    nativeListeners.forEach((fn) =>
+      fn({ portId: "port-1", kind: "disconnect", error: "Host closed" }),
+    );
+    expect(disconnectError).toBe("Host closed");
+
+    const privacy = chrome["privacy"] as unknown as {
+      services: { autofillEnabled: { get: () => Promise<{ value: boolean }> } };
+    };
+    expect((await privacy.services.autofillEnabled.get()).value).toBe(false);
+  });
+
+  it("clamps anchored popup bounds inside display workArea and scales by zoom", () => {
+    const workArea = { x: 0, y: 25, width: 1440, height: 875 };
+    const mainWindowBounds = { x: 100, y: 50, width: 1200, height: 800 };
+
+    const anchored = DesktopExtensionHost.computeAnchoredPopupBounds({
+      anchor: { x: 1180, y: 40, width: 28, height: 28 },
+      mainWindowBounds,
+      workArea,
+      width: 380,
+      height: 520,
+      zoomFactor: 1.25,
+    });
+    expect(anchored.x).toBeGreaterThanOrEqual(workArea.x);
+    expect(anchored.x + anchored.width).toBeLessThanOrEqual(workArea.x + workArea.width);
+    expect(anchored.y).toBeGreaterThanOrEqual(workArea.y);
+    expect(anchored.y + anchored.height).toBeLessThanOrEqual(workArea.y + workArea.height);
+
+    const clampedSize = DesktopExtensionHost.computeAnchoredPopupBounds({
+      mainWindowBounds,
+      workArea,
+      width: 2000,
+      height: 50,
+    });
+    expect(clampedSize.width).toBe(800);
+    expect(clampedSize.height).toBe(120);
+  });
+
+  it("enforces same-extension and http(s) URL rules for extension tabs", () => {
+    expect(
+      DesktopExtensionHost.validateExtensionTargetUrl("https://1password.com/", EXT_ID),
+    ).toEqual({
+      ok: true,
+      url: "https://1password.com/",
+    });
+    expect(DesktopExtensionHost.validateExtensionTargetUrl("options.html#/vault", EXT_ID)).toEqual({
+      ok: true,
+      url: `chrome-extension://${EXT_ID}/options.html#/vault`,
+    });
+    expect(
+      DesktopExtensionHost.validateExtensionTargetUrl(
+        `chrome-extension://${OTHER_EXT_ID}/steal.html`,
+        EXT_ID,
+      ).ok,
+    ).toBe(false);
+    expect(DesktopExtensionHost.validateExtensionTargetUrl("javascript:alert(1)", EXT_ID).ok).toBe(
+      false,
+    );
+    expect(DesktopExtensionHost.validateExtensionTargetUrl("../escape.html", EXT_ID).ok).toBe(
+      false,
+    );
+  });
+});
+
+it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
+  it.effect(
+    "enforces session isolation, rejects agent-controlled and suspended triggers, dispatches SW actions, and cleans up on Hard Stop",
+    () =>
+      Effect.gen(function* () {
+        const swHandlers = new Map<
+          string,
+          (event: unknown, payload: ExtensionCallRequest) => Promise<ExtensionCallResponse>
+        >();
+        const swSent: Array<{ channel: string; payload: unknown }> = [];
+        const fakeSw = {
+          versionId: 7,
+          scope: `chrome-extension://${EXT_ID}/`,
+          isDestroyed: () => false,
+          send: (channel: string, payload: unknown) => {
+            swSent.push({ channel, payload });
+          },
+          startTask: () => ({ end: () => {} }),
+          ipc: {
+            handle: (
+              channel: string,
+              fn: (event: unknown, payload: ExtensionCallRequest) => Promise<ExtensionCallResponse>,
+            ) => {
+              swHandlers.set(channel, fn);
+            },
+            on: () => {},
+          },
+        };
+        const workSession = {
+          serviceWorkers: {
+            on: () => {},
+            getAllRunning: () => ({ 7: { scope: fakeSw.scope } }),
+            getWorkerFromVersionID: (id: number) => (id === 7 ? fakeSw : undefined),
+            startWorkerForScope: async () => fakeSw,
+          },
+        } as unknown as Session;
+        const incognitoSession = {} as unknown as Session;
+
+        let tabController: "human" | "agent" | "none" = "none";
+        const openedPages: Array<{ tabId?: string; url: string }> = [];
+        const closedExtensionSessions: Array<{ session: Session; extensionId?: string }> = [];
+        const killedBindings: Array<string> = [];
+        const stateEvents: Array<DesktopPreviewExtensionStateChangeEvent> = [];
+
+        const workTabWc = {
+          id: 101,
+          session: workSession,
+          getURL: () => "https://app.example/login",
+          getTitle: () => "Sign In",
+          isDestroyed: () => false,
+        } as unknown as WebContents;
+        const incogTabWc = {
+          id: 202,
+          session: incognitoSession,
+          getURL: () => "https://secret.example/",
+          getTitle: () => "Incognito",
+          isDestroyed: () => false,
+        } as unknown as WebContents;
+
+        const makeSnapshot = (
+          tabId: string,
+          wc: WebContents,
+          session: Session,
+        ): PreviewManager.PreviewSessionTabSnapshot => ({
+          tabId,
+          webContentsId: wc.id,
+          webContents: wc,
+          session,
+          active: true,
+          index: 0,
+          url: wc.getURL(),
+          title: wc.getTitle(),
+          status: "complete",
+          audible: false,
+          audioMuted: false,
+          controller: tabController,
+          zoomFactor: 1,
+        });
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            processArch: "arm64",
+            extensionPreloadPath: "",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+          Layer.succeed(PreviewManager.PreviewManager, {
+            listSessionTabs: (session: Session) =>
+              Effect.succeed(
+                session === workSession
+                  ? [makeSnapshot("tab-work", workTabWc, workSession)]
+                  : [makeSnapshot("tab-incog", incogTabWc, incognitoSession)],
+              ),
+            getTabSnapshot: (tabId: string) =>
+              Effect.succeed(
+                tabId === "tab-work" ? makeSnapshot("tab-work", workTabWc, workSession) : undefined,
+              ),
+            getMainWindow: Effect.succeedNone,
+            openExtensionPage: (input: { readonly tabId?: string; readonly url: string }) =>
+              Effect.sync(() => {
+                openedPages.push({
+                  ...(input.tabId ? { tabId: input.tabId } : {}),
+                  url: input.url,
+                });
+              }),
+            closeExtensionSessionTabs: (session: Session, extensionId?: string) =>
+              Effect.sync(() => {
+                closedExtensionSessions.push({
+                  session,
+                  ...(extensionId === undefined ? {} : { extensionId }),
+                });
+              }),
+            subscribeNavigationEvents: () => Effect.void,
+          } as unknown as PreviewManager.PreviewManager["Service"]),
+          Layer.succeed(DesktopNativeMessaging.DesktopNativeMessaging, {
+            killForBinding: (bindingKey: string) =>
+              Effect.sync(() => {
+                killedBindings.push(bindingKey);
+              }),
+            killForExtension: () => Effect.void,
+            killAll: Effect.void,
+            hasActiveActivity: () => false,
+          } as unknown as DesktopNativeMessaging.DesktopNativeMessaging["Service"]),
+        );
+
+        const host = yield* DesktopExtensionHost.make({ registerGlobalIpc: false }).pipe(
+          Effect.provide(deps),
+        );
+        yield* host.subscribeStateChanges((event) =>
+          Effect.sync(() => {
+            stateEvents.push(event);
+          }),
+        );
+
+        const actionOnlyExt = sampleInstalled({
+          action: { hasAction: true, defaultTitle: "Quick Fill" },
+        });
+        yield* host.syncLoadedExtensions({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          session: workSession,
+          suspended: false,
+          nativeMessagingEnabled: false,
+          installed: [actionOnlyExt],
+          loaded: [{ extensionId: EXT_ID, electronId: EXT_ID, directory: "/ext/vault" }],
+        });
+
+        const callHandler = swHandlers.get(EXTENSION_CALL_CHANNEL);
+        expect(callHandler).toBeDefined();
+        const tabQuery = yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            { api: "tabs", method: "query", args: [{ active: true, currentWindow: true }] },
+          ),
+        );
+        expect(tabQuery).toEqual({
+          ok: true,
+          value: [
+            expect.objectContaining({ id: 101, active: true, url: "https://app.example/login" }),
+          ],
+        });
+
+        yield* Effect.promise(() =>
+          callHandler!({}, { api: "action", method: "setBadgeText", args: [{ text: "3" }] }),
+        );
+        yield* Effect.promise(() =>
+          callHandler!(
+            {},
+            {
+              api: "contextMenus",
+              method: "create",
+              args: [{ id: "fill-pw", title: "Fill Password", contexts: ["editable"] }],
+            },
+          ),
+        );
+        const actions = yield* host.listActions({
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          installed: [actionOnlyExt],
+          suspended: false,
+          nativeMessagingEnabled: false,
+        });
+        expect(actions.actions[0]?.badgeText).toBe("3");
+
+        const workMenu = host.getContextMenuItemsForContents(workTabWc, {
+          isEditable: true,
+          selectionText: "",
+          linkURL: "",
+          srcURL: "",
+          pageURL: "https://app.example/login",
+          mediaType: "none",
+        } as unknown as Electron.ContextMenuParams);
+        expect(workMenu).toHaveLength(1);
+        expect(workMenu[0]?.label).toBe("Fill Password");
+
+        const incogMenu = host.getContextMenuItemsForContents(incogTabWc, {
+          isEditable: true,
+          selectionText: "",
+          linkURL: "",
+          srcURL: "",
+          pageURL: "https://secret.example/",
+          mediaType: "none",
+        } as unknown as Electron.ContextMenuParams);
+        expect(incogMenu).toEqual([]);
+
+        const dispatched = yield* host.triggerAction({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          extensionId: EXT_ID,
+        });
+        expect(dispatched).toEqual({ outcome: "clicked" });
+        expect(swSent.some((msg) => msg.channel === EXTENSION_EVENT_CHANNEL)).toBe(true);
+
+        tabController = "agent";
+        const agentErr = yield* host
+          .triggerAction({
+            environmentId: "env-1",
+            profileId: "work",
+            bindingKey: "env-1:work",
+            tabId: "tab-work",
+            extensionId: EXT_ID,
+          })
+          .pipe(Effect.flip);
+        expect(agentErr.reason).toBe("agent-controlled");
+
+        tabController = "none";
+        yield* host.openOptions({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          extensionId: EXT_ID,
+        });
+        expect(openedPages).toEqual([
+          { tabId: "tab-work", url: `chrome-extension://${EXT_ID}/options.html#/prefs` },
+        ]);
+
+        yield* host.syncLoadedExtensions({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          session: workSession,
+          suspended: true,
+          nativeMessagingEnabled: false,
+          installed: [actionOnlyExt],
+          loaded: [],
+        });
+        expect(killedBindings).toEqual(["env-1:work"]);
+        expect(closedExtensionSessions).toEqual([{ session: workSession }]);
+        expect(
+          host.getContextMenuItemsForContents(workTabWc, {
+            isEditable: true,
+            selectionText: "",
+            linkURL: "",
+            srcURL: "",
+            pageURL: "https://app.example/login",
+            mediaType: "none",
+          } as unknown as Electron.ContextMenuParams),
+        ).toEqual([]);
+
+        const suspendedErr = yield* host
+          .triggerAction({
+            environmentId: "env-1",
+            profileId: "work",
+            bindingKey: "env-1:work",
+            tabId: "tab-work",
+            extensionId: EXT_ID,
+          })
+          .pipe(Effect.flip);
+        expect(suspendedErr.reason).toBe("suspended");
+        expect(stateEvents.at(-1)?.suspended).toBe(true);
+      }).pipe(Effect.scoped),
+  );
+});

@@ -24,12 +24,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as BrowserSession from "./BrowserSession.ts";
+import * as DesktopExtensionHost from "./DesktopExtensionHost.ts";
 import * as PreviewManager from "./Manager.ts";
 
 interface LoadedDesktopExtension {
@@ -139,6 +141,9 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
   const managedPolicy = yield* DesktopManagedPolicy.DesktopManagedPolicy;
   const browserSession = yield* BrowserSession.BrowserSession;
   const previewManager = yield* PreviewManager.PreviewManager;
+  const extensionHost = Option.getOrUndefined(
+    yield* Effect.serviceOption(DesktopExtensionHost.DesktopExtensionHost),
+  );
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const reconcileGate = yield* Semaphore.make(1);
@@ -218,6 +223,14 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
 
     yield* reconcileGate.withPermit(
       Effect.gen(function* () {
+        if (extensionHost !== undefined) {
+          yield* extensionHost.attachSession({
+            environmentId,
+            profileId: resolvedProfileId,
+            bindingKey,
+            session,
+          });
+        }
         const desired = yield* store.enabledExtensionDirs(bindingKey, resolvedProfileId);
         const desiredById = new Map(desired.map((item) => [item.extensionId, item]));
         let loaded = loadedBySession.get(session);
@@ -284,6 +297,30 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
           loadErrorsByBinding.delete(bindingKey);
         } else {
           loadErrorsByBinding.set(bindingKey, errors);
+        }
+
+        if (extensionHost !== undefined) {
+          const state = yield* store
+            .getProfileState(bindingKey, resolvedProfileId, loadErrorsByBinding.get(bindingKey))
+            .pipe(Effect.catch(() => Effect.undefined));
+          if (state !== undefined) {
+            yield* extensionHost.syncLoadedExtensions({
+              environmentId,
+              profileId: resolvedProfileId,
+              bindingKey,
+              session,
+              suspended: state.suspended,
+              nativeMessagingEnabled: state.nativeMessagingEnabled,
+              installed: state.extensions,
+              loaded: [...loaded.entries()].map(([extensionId, entry]) => ({
+                extensionId,
+                electronId: entry.electronId,
+                directory: entry.directory,
+              })),
+              checkNativeMessagingGate: () =>
+                checkPolicy().pipe(Effect.andThen(checkNativeMessagingPolicy())),
+            });
+          }
         }
 
         if (unloadedOrReplaced) {
@@ -374,16 +411,25 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       "DesktopBrowserExtensions.setExtensionsNativeMessaging",
     )(function* ({ environmentId, profileId, enabled }) {
       const bindingKey = bindingKeyFor(environmentId, profileId);
-      return yield* store.setProfileNativeMessaging(
+      const state = yield* store.setProfileNativeMessaging(
         bindingKey,
         profileId,
         enabled,
         loadErrorsByBinding.get(bindingKey),
       );
+      if (extensionHost !== undefined) {
+        yield* extensionHost.updateProfileFlags({
+          bindingKey,
+          suspended: state.suspended,
+          nativeMessagingEnabled: state.nativeMessagingEnabled,
+        });
+      }
+      return state;
     }),
     listExtensionActions: Effect.fn("DesktopBrowserExtensions.listExtensionActions")(function* ({
       environmentId,
       profileId,
+      tabId,
     }) {
       const bindingKey = bindingKeyFor(environmentId, profileId);
       const state = yield* store.getProfileState(
@@ -391,6 +437,15 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
         profileId,
         loadErrorsByBinding.get(bindingKey),
       );
+      if (extensionHost !== undefined) {
+        return yield* extensionHost.listActions({
+          bindingKey,
+          ...(tabId === undefined ? {} : { tabId }),
+          installed: state.extensions,
+          suspended: state.suspended,
+          nativeMessagingEnabled: state.nativeMessagingEnabled,
+        });
+      }
       const actions: ReadonlyArray<BrowserExtensionRuntimeAction> = state.extensions
         .filter((ext) => ext.enabled)
         .map((ext) => ({
@@ -412,20 +467,52 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       };
     }),
     triggerExtensionAction: Effect.fn("DesktopBrowserExtensions.triggerExtensionAction")(
-      function* () {
-        return yield* new BrowserExtensionError({
-          reason: "runtime-error",
-          detail: "Desktop extension host is not yet initialized.",
+      function* ({ environmentId, profileId, tabId, extensionId, anchor }) {
+        yield* checkPolicy();
+        if (extensionHost === undefined) {
+          return yield* new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Desktop extension host is not initialized.",
+          });
+        }
+        yield* reconcileOpenSessionIfPresent(environmentId, profileId);
+        return yield* extensionHost.triggerAction({
+          environmentId,
+          profileId,
+          bindingKey: bindingKeyFor(environmentId, profileId),
+          tabId,
+          extensionId,
+          ...(anchor === undefined ? {} : { anchor }),
         });
       },
     ),
-    closeExtensionPopup: Effect.fn("DesktopBrowserExtensions.closeExtensionPopup")(function* () {
-      return yield* Effect.void;
-    }),
-    openExtensionOptions: Effect.fn("DesktopBrowserExtensions.openExtensionOptions")(function* () {
-      return yield* new BrowserExtensionError({
-        reason: "runtime-error",
-        detail: "Desktop extension host is not yet initialized.",
+    closeExtensionPopup: Effect.fn("DesktopBrowserExtensions.closeExtensionPopup")(
+      function* (input) {
+        if (extensionHost !== undefined) {
+          yield* extensionHost.closePopup(input?.popupId);
+        }
+      },
+    ),
+    openExtensionOptions: Effect.fn("DesktopBrowserExtensions.openExtensionOptions")(function* ({
+      environmentId,
+      profileId,
+      tabId,
+      extensionId,
+    }) {
+      yield* checkPolicy();
+      if (extensionHost === undefined) {
+        return yield* new BrowserExtensionError({
+          reason: "runtime-error",
+          detail: "Desktop extension host is not initialized.",
+        });
+      }
+      yield* reconcileOpenSessionIfPresent(environmentId, profileId);
+      yield* extensionHost.openOptions({
+        environmentId,
+        profileId,
+        bindingKey: bindingKeyFor(environmentId, profileId),
+        tabId,
+        extensionId,
       });
     }),
     uninstallExtension: Effect.fn("DesktopBrowserExtensions.uninstallExtension")(function* ({
