@@ -1680,6 +1680,10 @@
       "obligation": "V18-SELECTION"
     },
     {
+      "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+      "obligation": "V18-SELECTION"
+    },
+    {
       "path": "apps/server/src/orchestration-v2/StepRetention.ts",
       "obligation": "V18-SELECTION"
     },
