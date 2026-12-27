@@ -21,13 +21,19 @@ import {
 const VALID_EXT_ID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
 const OTHER_EXT_ID = "cjpalhdlnbpafiamejdnhcphjbkeiagm";
 
-function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
+function makeFakePopupFixture(
+  extensionId = VALID_EXT_ID,
+  options?: { readonly openAsFullTab?: boolean },
+) {
   const closedTargets: string[] = [];
   const childMethods: string[] = [];
+  const childCalls: Array<{ readonly method: string; readonly params?: Record<string, unknown> }> =
+    [];
   const childEmitter = new NodeEvents.EventEmitter();
   const childSession = {
-    async send(method: string) {
+    async send(method: string, params?: Record<string, unknown>) {
       childMethods.push(method);
+      childCalls.push({ method, ...(params === undefined ? {} : { params }) });
       if (method === "Runtime.evaluate") {
         return { result: { value: { w: 280, h: 180 } } };
       }
@@ -41,6 +47,7 @@ function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
     },
   };
 
+  let createdTabForAction = false;
   const browserCdpEmitter = new NodeEvents.EventEmitter();
   const browserCdp = Object.assign(browserCdpEmitter, {
     _connection: {
@@ -62,6 +69,16 @@ function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
                 url: "http://localhost:18999/",
                 browserContextId: "ctx-1",
               },
+              ...(createdTabForAction
+                ? [
+                    {
+                      targetId: "tab-target-2",
+                      type: "tab",
+                      url: `chrome-extension://${extensionId}/vault.html`,
+                      browserContextId: "ctx-1",
+                    },
+                  ]
+                : []),
             ],
           };
         }
@@ -70,6 +87,18 @@ function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
       if (method === "Target.setDiscoverTargets") return {};
       if (method === "Extensions.triggerAction") {
         queueMicrotask(() => {
+          if (options?.openAsFullTab) {
+            createdTabForAction = true;
+            browserCdpEmitter.emit("Target.targetCreated", {
+              targetInfo: {
+                targetId: "tab-page-target-2",
+                type: "page",
+                url: `chrome-extension://${extensionId}/vault.html`,
+                browserContextId: "ctx-1",
+              },
+            });
+            return;
+          }
           browserCdpEmitter.emit("Target.targetCreated", {
             targetInfo: {
               targetId: "popup-target-1",
@@ -114,6 +143,7 @@ function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
     url: () => "http://localhost:18999/",
     bringToFront: async () => {},
     context: () => ({
+      pages: () => [page],
       browser: () => ({
         newBrowserCDPSession: async () => browserCdp,
       }),
@@ -121,7 +151,7 @@ function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
     }),
   } as unknown as Page;
 
-  return { page, closedTargets, childMethods };
+  return { page, closedTargets, childMethods, childCalls };
 }
 
 describe("ServerExtensionPopups helpers", () => {
@@ -279,6 +309,83 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           }),
         );
         expect(fixture.closedTargets).toEqual(["popup-target-1"]);
+      }),
+  );
+
+  it.effect(
+    "forwards numeric modifier bitmasks sent by popup stream clients to CDP mouse, wheel, and key events",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeFakePopupFixture();
+        const popups = new ServerExtensionPopups();
+        const triggered = yield* Effect.promise(() =>
+          popups.triggerAction({
+            threadId: "thread-1",
+            tabId: "tab-1",
+            profileId: "default",
+            extensionId: VALID_EXT_ID,
+            page: fixture.page,
+          }),
+        );
+        expect(triggered.outcome).toBe("popup");
+        if (triggered.outcome !== "popup") return;
+
+        const viewer = yield* popups.attachViewer({
+          threadId: "thread-1",
+          tabId: "tab-1",
+          popupId: triggered.popup.popupId,
+          maxWidth: 800,
+          maxHeight: 600,
+          quality: 80,
+        });
+        yield* viewer.input({
+          type: "key",
+          action: "down",
+          key: "Tab",
+          code: "Tab",
+          keyCode: 9,
+          modifiers: 8,
+        });
+        yield* viewer.input({
+          type: "mouse",
+          action: "down",
+          x: 40,
+          y: 20,
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          modifiers: 4,
+        });
+
+        const keyDown = fixture.childCalls.find(
+          (call) => call.method === "Input.dispatchKeyEvent" && call.params?.["key"] === "Tab",
+        );
+        expect(keyDown?.params?.["modifiers"]).toBe(8);
+        const mouseDown = fixture.childCalls.find(
+          (call) =>
+            call.method === "Input.dispatchMouseEvent" && call.params?.["type"] === "mousePressed",
+        );
+        expect(mouseDown?.params?.["modifiers"]).toBe(4);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "does not capture or close an extension-created full tab opened during triggerAction",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeFakePopupFixture(VALID_EXT_ID, { openAsFullTab: true });
+        const popups = new ServerExtensionPopups();
+        const triggered = yield* Effect.promise(() =>
+          popups.triggerAction({
+            threadId: "thread-1",
+            tabId: "tab-1",
+            profileId: "default",
+            extensionId: VALID_EXT_ID,
+            page: fixture.page,
+          }),
+        );
+        expect(triggered).toEqual({ outcome: "clicked" });
+        expect(fixture.closedTargets).toEqual([]);
       }),
   );
 });

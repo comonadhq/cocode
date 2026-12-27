@@ -144,11 +144,18 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 const num = (value: unknown, fallback = 0): number =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-const modifiersOf = (message: Record<string, unknown>): number =>
-  (message["altKey"] ? 1 : 0) |
-  (message["ctrlKey"] ? 2 : 0) |
-  (message["metaKey"] ? 4 : 0) |
-  (message["shiftKey"] ? 8 : 0);
+const modifiersOf = (message: Record<string, unknown>): number => {
+  const bitmask = message["modifiers"];
+  if (typeof bitmask === "number" && Number.isFinite(bitmask)) {
+    return Math.trunc(bitmask) & 0xf;
+  }
+  return (
+    (message["altKey"] ? 1 : 0) |
+    (message["ctrlKey"] ? 2 : 0) |
+    (message["metaKey"] ? 4 : 0) |
+    (message["shiftKey"] ? 8 : 0)
+  );
+};
 
 const measurePopupSize = async (
   childCdp: RawCdpChildSession,
@@ -354,16 +361,92 @@ export class ServerExtensionPopups {
           readonly targetInfos: ReadonlyArray<TargetInfoLike>;
         };
         const existingTargetIds = new Set(beforeTargets.map((t) => t.targetId));
+        const beforeTabTargetIds = new Set(
+          beforeTargets.filter((t) => t.type === "tab").map((t) => t.targetId),
+        );
+        const beforePages = new Set(typeof context.pages === "function" ? context.pages() : []);
 
         await browserCdp.send("Target.setDiscoverTargets", { discover: true });
 
+        let settled = false;
         let resolvePopup!: (target: TargetInfoLike | null) => void;
         const popupPromise = new Promise<TargetInfoLike | null>((resolve) => {
-          resolvePopup = resolve;
+          resolvePopup = (target) => {
+            if (settled) return;
+            settled = true;
+            resolve(target);
+          };
         });
 
+        const inspectedTargetIds = new Set<string>();
+        const isBrowserTabPageTarget = async (candidate: TargetInfoLike): Promise<boolean> => {
+          const currentPages = typeof context.pages === "function" ? context.pages() : [];
+          for (const candidatePage of currentPages) {
+            if (beforePages.has(candidatePage)) continue;
+            if (candidatePage.url() === candidate.url) return true;
+            try {
+              const pageCdp = await context.newCDPSession(candidatePage);
+              try {
+                const res = (await pageCdp.send("Target.getTargetInfo")) as {
+                  readonly targetInfo: TargetInfoLike;
+                };
+                if (res.targetInfo.targetId === candidate.targetId) return true;
+              } finally {
+                await pageCdp.detach().catch(Function.constVoid);
+              }
+            } catch {
+              // Ignore closed or unattachable page.
+            }
+          }
+          const tabTargetsRes = (await browserCdp
+            .send("Target.getTargets", { filter: [{ type: "tab" }] })
+            .catch(() => ({ targetInfos: [] }))) as {
+            readonly targetInfos: ReadonlyArray<TargetInfoLike>;
+          };
+          for (const tabTarget of tabTargetsRes.targetInfos) {
+            if (beforeTabTargetIds.has(tabTarget.targetId)) continue;
+            if (
+              resolved.browserContextId !== undefined &&
+              tabTarget.browserContextId !== undefined &&
+              tabTarget.browserContextId !== resolved.browserContextId
+            ) {
+              continue;
+            }
+            if (tabTarget.url === candidate.url) return true;
+            try {
+              const { sessionId } = (await browserCdp.send("Target.attachToTarget", {
+                targetId: tabTarget.targetId,
+                flatten: true,
+              })) as { readonly sessionId: string };
+              const child = createChildCdpSession(browserCdp, sessionId);
+              let ownsCandidate = false;
+              if (child !== null) {
+                const onAttached = (ev: Record<string, unknown>) => {
+                  const info = asRecord(ev["targetInfo"]);
+                  if (info?.["targetId"] === candidate.targetId) ownsCandidate = true;
+                };
+                child.on("Target.attachedToTarget", onAttached);
+                await child
+                  .send("Target.setAutoAttach", {
+                    autoAttach: true,
+                    waitForDebuggerOnStart: false,
+                    flatten: true,
+                  })
+                  .catch(Function.constVoid);
+              }
+              await browserCdp
+                .send("Target.detachFromTarget", { sessionId })
+                .catch(Function.constVoid);
+              if (ownsCandidate) return true;
+            } catch {
+              // Ignore transient tab target inspection errors.
+            }
+          }
+          return false;
+        };
+
         const matchPopup = (info: TargetInfoLike | undefined) => {
-          if (!info) return;
+          if (settled || !info) return;
           if (existingTargetIds.has(info.targetId)) return;
           if (info.type !== "page") return;
           if (!info.url.startsWith(expectedPrefix)) return;
@@ -374,7 +457,17 @@ export class ServerExtensionPopups {
           ) {
             return;
           }
-          resolvePopup(info);
+          if (inspectedTargetIds.has(info.targetId)) return;
+          inspectedTargetIds.add(info.targetId);
+          void isBrowserTabPageTarget(info).then((isTab) => {
+            if (settled) return;
+            if (isTab) {
+              // Extension action ran onClicked -> chrome.tabs.create; leave the full tab alone.
+              resolvePopup(null);
+              return;
+            }
+            resolvePopup(info);
+          });
         };
 
         const onCreated = (ev: { readonly targetInfo: TargetInfoLike }) =>
