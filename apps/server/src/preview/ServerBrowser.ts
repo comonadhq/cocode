@@ -776,7 +776,13 @@ const make = Effect.gen(function* () {
   const persistentContextProfiles = new WeakMap<BrowserContext, string>();
   const inFlightNewPages = new WeakMap<
     BrowserContext,
-    { count: number; readonly arrived: Set<Page> }
+    {
+      count: number;
+      readonly arrived: Map<
+        Page,
+        { readonly threadId: string; readonly tabId: string } | undefined
+      >;
+    }
   >();
   const pendingStartupExtensionPages = new Map<string, Set<Page>>();
   const queueStartupExtensionPage = (profileId: string, page: Page) => {
@@ -807,7 +813,7 @@ const make = Effect.gen(function* () {
   const newManagedPage = async (context: BrowserContext): Promise<Page> => {
     let state = inFlightNewPages.get(context);
     if (state === undefined) {
-      state = { count: 0, arrived: new Set() };
+      state = { count: 0, arrived: new Map() };
       inFlightNewPages.set(context, state);
     }
     state.count += 1;
@@ -821,12 +827,15 @@ const make = Effect.gen(function* () {
       if (state.count <= 0) {
         inFlightNewPages.delete(context);
         const profileId = persistentContextProfiles.get(context);
-        const extras = [...state.arrived];
+        const extras = [...state.arrived.entries()];
         state.arrived.clear();
         if (profileId !== undefined) {
-          for (const extraPage of extras) {
+          for (const [extraPage, capturedTrigger] of extras) {
             if (!knownPages.has(extraPage) && !extraPage.isClosed()) {
-              void adoptExtensionCreatedPage(profileId, extraPage, { queueIfNoHost: true });
+              void adoptExtensionCreatedPage(profileId, extraPage, {
+                capturedTrigger,
+                queueIfNoHost: true,
+              });
             }
           }
         }
@@ -839,8 +848,34 @@ const make = Effect.gen(function* () {
   const tabs = new Map<string, ServerTab>();
   const pendingTabs = new Map<
     string,
-    { readonly agentId: string | null; promise?: Promise<ServerTab> }
+    {
+      readonly agentId: string | null;
+      readonly profileId?: string;
+      readonly eligibleForStartup?: boolean;
+      promise?: Promise<ServerTab>;
+    }
   >();
+  const hasPendingProfileHostTab = (profileId: string): boolean =>
+    [...pendingTabs.values()].some(
+      (pending) => pending.eligibleForStartup === true && pending.profileId === profileId,
+    );
+  const cleanupOrphanedStartupPages = (profileId: string) => {
+    if (hasPendingProfileHostTab(profileId)) return;
+    const hasLiveHost = [...tabs.values()].some(
+      (candidate) =>
+        !candidate.closing &&
+        !candidate.desktop &&
+        !candidate.isolatedContext &&
+        (candidate.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId,
+    );
+    if (hasLiveHost) return;
+    const queued = pendingStartupExtensionPages.get(profileId);
+    if (queued === undefined) return;
+    pendingStartupExtensionPages.delete(profileId);
+    for (const page of queued) {
+      void page.close().catch(Function.constVoid);
+    }
+  };
 
   const closedPendingTabs = new Set<string>();
   const adoptedPages = new Map<
@@ -878,12 +913,16 @@ const make = Effect.gen(function* () {
     onPersistentContextCreated: (profileId, context) => {
       persistentContextProfiles.set(context, profileId);
       context.on("page", (page) => {
+        const capturedTrigger = lastExtensionTriggerByProfile.get(profileId);
         const inFlight = inFlightNewPages.get(context);
         if (inFlight !== undefined && inFlight.count > 0) {
-          inFlight.arrived.add(page);
+          inFlight.arrived.set(page, capturedTrigger);
           return;
         }
-        void adoptExtensionCreatedPage(profileId, page);
+        void adoptExtensionCreatedPage(profileId, page, {
+          capturedTrigger,
+          queueIfNoHost: hasPendingProfileHostTab(profileId),
+        });
       });
       for (const startupPage of context.pages()) {
         if (!knownPages.has(startupPage) && !startupPage.isClosed()) {
@@ -2237,11 +2276,18 @@ const make = Effect.gen(function* () {
   const adoptExtensionCreatedPage = async (
     profileId: string,
     page: Page,
-    options?: { readonly queueIfNoHost?: boolean },
+    options?: {
+      readonly queueIfNoHost?: boolean;
+      readonly capturedTrigger?: { readonly threadId: string; readonly tabId: string } | undefined;
+    },
   ) => {
     // Pages opened by createTab, adoptPopup, or openExtensionOptions are already tracked.
     if (knownPages.has(page)) return;
     knownPages.add(page);
+    const capturedTrigger =
+      options && "capturedTrigger" in options
+        ? options.capturedTrigger
+        : lastExtensionTriggerByProfile.get(profileId);
     let queued = false;
     try {
       // Regular web window.open() popups belong to page.on("popup"), not extension tab adoption.
@@ -2269,9 +2315,8 @@ const make = Effect.gen(function* () {
         await page.close().catch(Function.constVoid);
         return;
       }
-      const triggered = lastExtensionTriggerByProfile.get(profileId);
-      const triggeredTab = triggered
-        ? tabs.get(tabKey(triggered.threadId, triggered.tabId))
+      const triggeredTab = capturedTrigger
+        ? tabs.get(tabKey(capturedTrigger.threadId, capturedTrigger.tabId))
         : undefined;
       const hostTab =
         triggeredTab !== undefined &&
@@ -2327,6 +2372,11 @@ const make = Effect.gen(function* () {
     if (pending?.promise) return pending.promise;
     const existing = tabs.get(key);
     if (existing) return Promise.resolve(existing);
+    const profileId = snapshot.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+    const eligibleForStartup =
+      !adoptedPages.has(key) &&
+      snapshot.profileId !== INCOGNITO_BROWSER_PROFILE_ID &&
+      !(snapshot.automationOwner !== undefined && snapshot.profileId === undefined);
     const opening = createTab(snapshot)
       .catch((cause: unknown) => {
         runFork(
@@ -2340,8 +2390,14 @@ const make = Effect.gen(function* () {
       .finally(() => {
         pendingTabs.delete(key);
         closedPendingTabs.delete(key);
+        if (eligibleForStartup) cleanupOrphanedStartupPages(profileId);
       });
-    pendingTabs.set(key, { agentId: snapshot.automationOwner ?? null, promise: opening });
+    pendingTabs.set(key, {
+      agentId: snapshot.automationOwner ?? null,
+      profileId,
+      eligibleForStartup,
+      promise: opening,
+    });
     return opening;
   };
 
@@ -4828,9 +4884,15 @@ const make = Effect.gen(function* () {
               if (pendingTabs.get(key)?.promise === tracked) {
                 pendingTabs.delete(key);
                 closedPendingTabs.delete(key);
+                if (!tab.isolatedContext) cleanupOrphanedStartupPages(profileId);
               }
             });
-            pendingTabs.set(key, { agentId: tab.control.agentId, promise: tracked });
+            pendingTabs.set(key, {
+              agentId: tab.control.agentId,
+              profileId,
+              eligibleForStartup: !tab.isolatedContext,
+              promise: tracked,
+            });
             dropTab(tab, false, true);
             reopenedTabs.push(
               tracked.catch((cause: unknown) => {
@@ -4994,7 +5056,6 @@ const make = Effect.gen(function* () {
     input: BrowserExtensionTriggerActionInput,
   ): Effect.fn.Return<BrowserExtensionTriggerActionResult, BrowserExtensionError> {
     const { tab, profileId } = yield* assertExtensionTabActionable(input);
-    recordExtensionTrigger(tab, profileId);
     return yield* Effect.tryPromise({
       try: () =>
         extensionPopups.triggerAction({
@@ -5003,6 +5064,7 @@ const make = Effect.gen(function* () {
           profileId,
           extensionId: input.extensionId,
           page: tab.page,
+          onExecute: () => recordExtensionTrigger(tab, profileId),
         }),
       catch: (cause) =>
         isBrowserExtensionError(cause)

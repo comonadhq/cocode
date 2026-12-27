@@ -78,6 +78,9 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
             context.addStartupPage(startupPage);
           }
           options.onPersistentContextCreated?.(profileId, context as unknown as BrowserContext);
+          const onCreated = nextPersistentContextHook;
+          nextPersistentContextHook = null;
+          onCreated?.(context);
         }
         return context as unknown as BrowserContext;
       },
@@ -444,6 +447,7 @@ let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
 let keyCopy = "";
 const nextStartupPages: Array<ReturnType<typeof makeContext>["page"]> = [];
+let nextPersistentContextHook: ((context: ReturnType<typeof makeContext>) => void) | null = null;
 let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
@@ -697,6 +701,7 @@ beforeEach(() => {
   pageCopy = "";
   keyCopy = "";
   nextStartupPages.length = 0;
+  nextPersistentContextHook = null;
   desktopTabs.clear();
   shownDesktopTabs.clear();
   threadProjects.clear();
@@ -4157,8 +4162,9 @@ it.effect(
         const extOrigin = `chrome-extension://${installed.extensionId}`;
 
         // S6: A verified extension startup page already present at persistent context launch is
-        // queued until the first host tab exists, and a concurrent extension page emitted while
-        // a managed newPage() is in flight is matched by identity rather than swallowed.
+        // queued until the first host tab exists, a verified onboarding page arriving between
+        // newManagedPage() and tabs.set() is also queued, and a concurrent extension page emitted
+        // during newManagedPage() is matched by identity rather than swallowed.
         const eventsSub = yield* manager.subscribeEvents;
         const startupOnboardingPage = makeContext(undefined, `${extOrigin}/onboarding.html`).page;
         nextStartupPages.push(startupOnboardingPage);
@@ -4181,6 +4187,50 @@ it.effect(
         );
         expect(startupAdopted.length).toBe(1);
         expect(startupOnboardingPage.isClosed()).toBe(false);
+
+        // S6: Verify a page emitted AFTER newManagedPage() resolves and BEFORE tabs.set() is queued
+        // and adopted once the first host tab registers.
+        const freshProfile = "work-mid-setup";
+        const stagedFresh = yield* browser.stageExtension({
+          profileId: freshProfile,
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installedFresh = yield* browser.installExtension({
+          profileId: freshProfile,
+          stagingToken: stagedFresh.stagingToken,
+        });
+        const freshExtOrigin = `chrome-extension://${installedFresh.extensionId}`;
+        const midSetupOnboardingPage = makeContext(
+          undefined,
+          `${freshExtOrigin}/mid-setup.html`,
+        ).page;
+        nextPersistentContextHook = (ctx) => {
+          const origSetViewport = ctx.page.setViewportSize;
+          ctx.page.setViewportSize = vi.fn(async (size) => {
+            midSetupOnboardingPage.context = () => ctx as never;
+            ctx.emit("page", midSetupOnboardingPage);
+            return origSetViewport(size);
+          });
+        };
+        const freshThread = ThreadId.make("thread-ext-mid-setup");
+        const freshTab = yield* browser.openPreview({
+          threadId: freshThread,
+          runtime: "server",
+          profileId: freshProfile,
+          url: "https://fresh-profile.test/",
+        });
+        const midSetupAdopted = yield* Stream.fromSubscription(eventsSub).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "opened" &&
+              event.threadId === freshThread &&
+              event.snapshot.openerTabId === freshTab.tabId,
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(midSetupAdopted.length).toBe(1);
+        expect(midSetupOnboardingPage.isClosed()).toBe(false);
 
         const tabOneContext = contexts[0]!;
         const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;
@@ -4208,11 +4258,23 @@ it.effect(
           extensionId: installed.extensionId,
         });
 
-        // Triggered concurrent page from the hijacked newPage() above + a fresh extension-created
-        // login page on the profile both associate with threadOne (not threadTwo).
-        const createdLoginPage = makeContext(undefined, "https://vault.example/unlock").page;
+        // S5: Arrival-time capture preserves Thread 1 ownership even if Thread 2 triggers an
+        // extension action while Thread 1's new page is still awaiting load.
+        const createdLoginPage = makeContext(undefined, "about:blank").page;
+        const loginLoadGate = Promise.withResolvers<void>();
+        createdLoginPage.waitForLoadState.mockImplementationOnce(async () => {
+          await loginLoadGate.promise;
+          createdLoginPage.commit("https://vault.example/unlock");
+        });
         createdLoginPage.context = () => tabOneContext as never;
         tabOneContext.emit("page", createdLoginPage);
+        yield* browser.openExtensionOptions({
+          threadId: threadTwo,
+          tabId: tabTwo.tabId,
+          extensionId: installed.extensionId,
+        });
+        loginLoadGate.resolve();
+
         const adoptedOpened = yield* Stream.fromSubscription(eventsSub).pipe(
           Stream.filter(
             (event) =>
@@ -4230,7 +4292,14 @@ it.effect(
           (session) => session.tabId !== tabOne.tabId && session.openerTabId === tabOne.tabId,
         );
         expect(optionsTab).toBeDefined();
-        expect(threadTwoAfter.map((s) => s.tabId)).toEqual([tabTwo.tabId]);
+        expect(threadTwoAfter.filter((s) => s.openerTabId === tabTwo.tabId)).toHaveLength(1);
+        expect(
+          threadTwoAfter.some(
+            (s) =>
+              (s.navStatus._tag === "Loading" || s.navStatus._tag === "Success") &&
+              s.navStatus.url === "https://vault.example/unlock",
+          ),
+        ).toBe(false);
         expect(concurrentExtPage.isClosed()).toBe(false);
         expect(createdLoginPage.isClosed()).toBe(false);
 

@@ -380,21 +380,48 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
   );
 
   it.effect(
-    "does not capture or close an extension-created full tab opened during triggerAction",
+    "does not capture or close an extension-created full tab opened during triggerAction and serializes onExecute per profile",
     () =>
       Effect.gen(function* () {
         const fixture = makeFakePopupFixture(VALID_EXT_ID, { openAsFullTab: true });
         const popups = new ServerExtensionPopups();
-        const triggered = yield* Effect.promise(() =>
-          popups.triggerAction({
-            threadId: "thread-1",
-            tabId: "tab-1",
-            profileId: "default",
-            extensionId: VALID_EXT_ID,
-            page: fixture.page,
-          }),
+        const order: Array<string> = [];
+        const firstGate = Promise.withResolvers<void>();
+        const origBringToFront = fixture.page.bringToFront;
+        let firstCall = true;
+        fixture.page.bringToFront = vi.fn(async () => {
+          if (firstCall) {
+            firstCall = false;
+            await firstGate.promise;
+          }
+          return origBringToFront?.();
+        });
+
+        const first = popups.triggerAction({
+          threadId: "thread-1",
+          tabId: "tab-1",
+          profileId: "work",
+          extensionId: VALID_EXT_ID,
+          page: fixture.page,
+          onExecute: () => order.push("first"),
+        });
+        const second = popups.triggerAction({
+          threadId: "thread-2",
+          tabId: "tab-2",
+          profileId: "work",
+          extensionId: VALID_EXT_ID,
+          page: fixture.page,
+          onExecute: () => order.push("second"),
+        });
+        yield* Effect.promise(() => Promise.resolve());
+        expect(order).toEqual(["first"]);
+        firstGate.resolve();
+        const [firstResult, secondResult] = yield* Effect.promise(() =>
+          Promise.all([first, second]),
         );
-        expect(triggered).toEqual({ outcome: "clicked" });
+        expect(firstResult).toEqual({ outcome: "clicked" });
+        expect(secondResult).toEqual({ outcome: "clicked" });
+        expect(order).toEqual(["first", "second"]);
         expect(fixture.closedTargets).toEqual([]);
       }),
   );

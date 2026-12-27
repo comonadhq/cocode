@@ -334,8 +334,10 @@ export class ServerExtensionPopups {
     readonly profileId: string;
     readonly extensionId: BrowserExtensionId;
     readonly page: Page;
+    readonly onExecute?: () => void;
   }): Promise<BrowserExtensionTriggerActionResult> {
     return this.runSerialized(input.profileId, async () => {
+      input.onExecute?.();
       // Clicking the same extension action while its popup is open toggles it closed.
       const existingSame = [...this.popups.values()].find(
         (popup) =>
