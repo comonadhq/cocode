@@ -55,7 +55,6 @@ import {
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
 import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import {
-  resolveCoCodeMcpToolId,
   resolveCoCodeMcpToolDefinition,
   type CoCodeMcpToolLogo,
   type CoCodeMcpToolPresentation,
@@ -103,8 +102,7 @@ import type { McpAppReference } from "@cocode/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   homeWidgetIdFromToolItem,
-  publishedAttachmentsFromToolItem,
-  THREAD_ATTACH_TOOL_NAME,
+  publishedAttachmentsTimelineFromToolItem,
   type PublishedAttachmentsPayload,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
@@ -208,19 +206,7 @@ export function publishedAttachmentsForTimeline(
   item: OrchestrationV2TurnItem,
 ): PublishedAttachments | undefined {
   if (item.type !== "dynamic_tool" || item.status !== "completed") return undefined;
-  const payload = publishedAttachmentsFromToolItem(item);
-  if (!payload) {
-    if (
-      !item.removedAttachments?.length ||
-      resolveCoCodeMcpToolId(item.toolName) !== THREAD_ATTACH_TOOL_NAME
-    )
-      return undefined;
-    return { attachments: [], removedAttachments: item.removedAttachments };
-  }
-  return {
-    ...payload,
-    ...(item.removedAttachments ? { removedAttachments: item.removedAttachments } : {}),
-  };
+  return publishedAttachmentsTimelineFromToolItem(item);
 }
 
 type RawThreadFeedEntry = (
@@ -2125,6 +2111,7 @@ function presentationRestart(
     previous.activeWorkStartedAt !== activeWorkStartedAt ||
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
+    previous.display.revealSourceId !== display.revealSourceId ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
     previous.display.windowsHost !== display.windowsHost ||
     previous.display.hasSubagents !== display.hasSubagents ||
@@ -2172,15 +2159,18 @@ function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
 function activityGroupForVisibility(
   entry: ThreadFeedActivityGroup,
   visibility: ToolCallVisibility,
+  revealSourceId: string | null | undefined,
 ): ThreadFeedActivityGroup | null {
   const cached = visibleActivityGroups.get(entry);
-  if (cached?.visibility === visibility) return cached.group;
-  const activities = entry.activities.filter((activity) =>
-    visibility === "zen"
-      ? zenKeepsActivity(activity)
-      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
-        // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
-        activity.projectedItem.item.deferredWork?.deferredTurn === true,
+  if (revealSourceId == null && cached?.visibility === visibility) return cached.group;
+  const activities = entry.activities.filter(
+    (activity) =>
+      activity.projectedItem.item.id === revealSourceId ||
+      (visibility === "zen"
+        ? zenKeepsActivity(activity)
+        : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
+          // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
+          activity.projectedItem.item.deferredWork?.deferredTurn === true),
   );
   const group =
     activities.length === 0
@@ -2188,7 +2178,7 @@ function activityGroupForVisibility(
       : activities.length === entry.activities.length
         ? entry
         : { ...entry, activities };
-  visibleActivityGroups.set(entry, { visibility, group });
+  if (revealSourceId == null) visibleActivityGroups.set(entry, { visibility, group });
   return group;
 }
 
@@ -2382,6 +2372,7 @@ export interface ThreadFeedDisplay {
     | ReadonlyArray<{ readonly id: ThreadId; readonly environmentId: EnvironmentId }>
     | undefined;
   readonly toolCallVisibility: ToolCallVisibility;
+  readonly revealSourceId?: string | null;
   readonly revealedMessageId: MessageId | null;
   /** Bare commands run in cmd or PowerShell, where `\` separates paths. */
   readonly windowsHost?: boolean;
@@ -2557,7 +2548,7 @@ export function deriveThreadFeedPresentation(
       toolCallVisibility !== "showAll" &&
       !(display.hasSubagents && isAgentGroup(entry))
     ) {
-      const shown = activityGroupForVisibility(entry, toolCallVisibility);
+      const shown = activityGroupForVisibility(entry, toolCallVisibility, display.revealSourceId);
       if (shown === null) continue;
       entry = shown;
     } else if (
@@ -2786,7 +2777,8 @@ export function deriveThreadFeedPresentation(
       entry.runId === activeRunId &&
       !staysOutOfFold(entry) &&
       entry.activities.every(
-        ({ status, workEntry }) =>
+        ({ status, workEntry, projectedItem }) =>
+          projectedItem.item.id !== display.revealSourceId &&
           status !== "failure" &&
           (workEntry.itemType === "reasoning" ||
             workEntryHiddenByToolCallVisibility(workEntry, "hideAll")),
@@ -2802,6 +2794,7 @@ export function deriveThreadFeedPresentation(
       ) {
         const activities = visibleEntry.activities.filter(
           (activity) =>
+            activity.projectedItem.item.id === display.revealSourceId ||
             !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
         );
         visibleEntry =

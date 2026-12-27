@@ -1,3 +1,4 @@
+import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import * as Schema from "effect/Schema";
 import {
   ChatAttachmentId,
@@ -188,6 +189,14 @@ export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,
 ): CompactToolOutput | undefined {
+  return compactOutput(value, toolName, false);
+}
+
+function compactOutput(
+  value: unknown,
+  toolName: string | null | undefined,
+  deletedPublication: boolean,
+): CompactToolOutput | undefined {
   const readsThread = resolveCoCodeMcpToolId(toolName) === "cocode_thread_read";
   const budget: ResultReadBudget = {
     // Thread-read pages can exceed the generic envelope budget before JSON escaping.
@@ -203,10 +212,14 @@ export function compactDynamicToolOutput(
       const files = readPublished(data.publishedAttachments);
       if (files._tag === "Some") {
         output.publishedAttachments = files.value;
-        if (typeof data.caption === "string" && data.caption.length <= 500)
-          output.caption = data.caption;
       }
     }
+    if (
+      (output.publishedAttachments || deletedPublication) &&
+      typeof data.caption === "string" &&
+      data.caption.length <= 500
+    )
+      output.caption = data.caption;
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
@@ -374,20 +387,42 @@ export function previewRecordingIdFromToolItem(item: {
   return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
 }
 
-export function publishedAttachmentsFromToolItem(item: {
+interface PublicationItem {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
-}): PublishedAttachmentsPayload | undefined {
+}
+
+export function publishedAttachmentsFromToolItem(
+  item: PublicationItem,
+): PublishedAttachmentsPayload | undefined {
+  return publicationPayload(item);
+}
+
+export function publishedAttachmentsTimelineFromToolItem(
+  item: PublicationItem & {
+    readonly removedAttachments?: ReadonlyArray<RemovedThreadAttachment> | undefined;
+  },
+) {
+  return publicationPayload(item, item.removedAttachments);
+}
+
+function publicationPayload(
+  item: PublicationItem,
+  removed?: ReadonlyArray<RemovedThreadAttachment>,
+) {
   if (
     item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
     resolveCoCodeMcpToolId(item.toolName) !== THREAD_ATTACH_TOOL_NAME
   )
     return undefined;
-  const output = compactDynamicToolOutput(item.output, item.toolName);
-  if (!output?.publishedAttachments || output.isError) return undefined;
+  const removedAttachments = removed?.filter(({ key }) => key.startsWith("attachment:"));
+  const output = compactOutput(item.output, item.toolName, !!removedAttachments?.length);
+  if (output?.isError || (!output?.publishedAttachments && !removedAttachments?.length))
+    return undefined;
   return {
-    attachments: output.publishedAttachments,
-    ...(output.caption === undefined ? {} : { caption: output.caption }),
+    attachments: output?.publishedAttachments ?? [],
+    ...(removedAttachments?.length ? { removedAttachments } : {}),
+    ...(output?.caption === undefined ? {} : { caption: output.caption }),
   };
 }
 

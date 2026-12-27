@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   commandIndicatesFailure,
   publishedAttachmentsFromToolItem,
+  publishedAttachmentsTimelineFromToolItem,
   omitToolOutputFile,
   compactDynamicToolOutput,
   compactCoCodeMcpToolOutput,
@@ -217,7 +218,27 @@ it("[control:attachments-published-count-law] preserves whole publications acros
   });
   const one = omitToolOutputFile(output, "a");
   expect(one).toEqual({ ...payload, publishedAttachments: pair.slice(1) });
-  expect(omitToolOutputFile(one, "b")).toEqual({ caption: "Notes" });
+  const deleted = omitToolOutputFile(one, "b");
+  expect(deleted).toEqual({ caption: "Notes" });
+  const removedAttachments = [{ key: "attachment:b", kind: "file" }];
+  for (const name of [toolName, "execute"]) {
+    const item = { toolName: name, output: deleted, removedAttachments };
+    expect(publishedAttachmentsFromToolItem(item)).toBeUndefined();
+    expect(publishedAttachmentsTimelineFromToolItem(item)).toEqual({
+      attachments: [],
+      caption: "Notes",
+      removedAttachments,
+    });
+    expect(
+      publishedAttachmentsTimelineFromToolItem({ ...item, output: { isError: true } }),
+    ).toBeUndefined();
+  }
+  expect(
+    publishedAttachmentsTimelineFromToolItem({
+      toolName: "execute",
+      removedAttachments: [{ key: "tool-image:0:other", kind: "image" }],
+    }),
+  ).toBeUndefined();
   for (const bad of [
     [],
     [file, {}],
