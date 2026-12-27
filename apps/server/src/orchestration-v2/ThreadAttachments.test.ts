@@ -868,7 +868,7 @@ it.effect("only the rows of the asked page are read beside the attachment index"
     yield* sql`
       UPDATE orchestration_v2_projection_turn_items
       SET payload_json = json_remove(payload_json, '$.id')
-      WHERE turn_item_id = 'three'
+      WHERE turn_item_id IN ('three', 'record')
     `;
     assert.equal(
       (yield* service.findThreadAttachment({ ...input, key: "attachment:page" }))?.entry.key,
@@ -877,7 +877,7 @@ it.effect("only the rows of the asked page are read beside the attachment index"
     yield* sql`
       UPDATE orchestration_v2_projection_turn_items
       SET payload_json = json_remove(payload_json, '$.id')
-      WHERE turn_item_id IN ('render', 'record')
+      WHERE turn_item_id = 'render'
     `;
     assert.equal(
       (yield* service.findThreadAttachment({ ...input, key: "attachment:a" }))?.entry.key,

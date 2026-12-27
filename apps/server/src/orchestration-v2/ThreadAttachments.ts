@@ -299,11 +299,20 @@ const make = Effect.gen(function* () {
 
   const readItems = Effect.fn("ThreadAttachments.readItems")(function* (
     itemIds: ReadonlyArray<TurnItemId>,
+    requiredSubstrings?: ReadonlyArray<string>,
   ) {
     if (itemIds.length === 0) return new Map<string, ReadonlyArray<ThreadAttachment>>();
     const rows = yield* sql<{ readonly payload: string }>`
       SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
       WHERE turn_item_id ${isOneOf(itemIds)}
+      ${
+        requiredSubstrings?.length
+          ? sql`AND EXISTS (
+        SELECT 1 FROM json_each(${encodeIds(requiredSubstrings)}) AS wanted
+        WHERE instr(payload_json, wanted.value) > 0
+      )`
+          : sql``
+      }
     `;
     const items = yield* Effect.forEach(rows, ({ payload }) => decodeItem(payload));
     return new Map(items.map((item) => [String(item.id), byKey(attachmentsOf(item))]));
@@ -526,14 +535,18 @@ const make = Effect.gen(function* () {
 
   const resolveItems = Effect.fn("ThreadAttachments.resolveItems")(function* (
     rows: ReadonlyArray<ListedAttachment>,
+    requiredSubstrings?: ReadonlyArray<string>,
   ) {
-    const items = yield* readItems([
-      ...new Set(
-        rows.flatMap(({ attachment, record }) =>
-          attachment === null && record._tag === "turn-item" ? [record.itemId] : [],
+    const items = yield* readItems(
+      [
+        ...new Set(
+          rows.flatMap(({ attachment, record }) =>
+            attachment === null && record._tag === "turn-item" ? [record.itemId] : [],
+          ),
         ),
-      ),
-    ]);
+      ],
+      requiredSubstrings,
+    );
     return rows.flatMap((row) => {
       const attachment = row.attachment ?? items.get(row.recordId)?.[row.position];
       return attachment === undefined ? [] : [{ ...row, attachment, kind: attachment.kind }];
@@ -608,19 +621,23 @@ const make = Effect.gen(function* () {
     listed.forEach(collect);
     if (remaining.size === 0) return found;
     const itemIds = new Set<string>();
-    let stored = false;
+    const storedAttachmentIds: string[] = [];
     for (const key of remaining) {
-      if (key.startsWith("attachment:")) stored = true;
+      if (key.startsWith("attachment:")) storedAttachmentIds.push(key.slice("attachment:".length));
       else if (key.startsWith("tool-image:"))
         itemIds.add(key.slice(key.indexOf(":", "tool-image:".length) + 1));
       else if (key.startsWith("saved-screenshot:"))
         itemIds.add(key.slice("saved-screenshot:".length));
     }
-    const candidates = listed.filter(
-      (row) =>
-        row.attachment === null && (itemIds.has(row.recordId) || (stored && row.kind !== "image")),
-    );
-    oncePerKey(yield* resolveItems(candidates)).forEach(collect);
+    const directCandidates: ListedAttachment[] = [];
+    const storedCandidates: ListedAttachment[] = [];
+    for (const row of listed) {
+      if (row.attachment !== null) continue;
+      if (itemIds.has(row.recordId)) directCandidates.push(row);
+      else if (storedAttachmentIds.length && row.kind !== "image") storedCandidates.push(row);
+    }
+    oncePerKey(yield* resolveItems(directCandidates)).forEach(collect);
+    oncePerKey(yield* resolveItems(storedCandidates, storedAttachmentIds)).forEach(collect);
     return found;
   }, readOnly);
 
