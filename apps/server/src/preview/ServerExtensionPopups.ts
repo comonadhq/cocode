@@ -157,6 +157,28 @@ const modifiersOf = (message: Record<string, unknown>): number => {
   );
 };
 
+// Linux/headless Chromium needs commands for Cmd editing shortcuts and Ctrl copy/cut.
+export const editingCommand = (key: string, modifiers: number) => {
+  const modifier = modifiers & 0b0111;
+  if (modifier !== 2 && modifier !== 4) return null;
+  const lower = key.toLowerCase();
+  const command =
+    lower === "c"
+      ? "copy"
+      : lower === "x"
+        ? "cut"
+        : modifier !== 4
+          ? null
+          : lower === "a"
+            ? "selectAll"
+            : lower === "z"
+              ? modifiers & 8
+                ? "redo"
+                : "undo"
+              : null;
+  return command ? { commands: [command] } : null;
+};
+
 const measurePopupSize = async (
   childCdp: RawCdpChildSession,
 ): Promise<{ readonly width: number; readonly height: number } | null> => {
@@ -876,6 +898,7 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
               code,
               modifiers,
               ...(text ? { text, unmodifiedText: text } : {}),
+              ...editingCommand(key, modifiers),
               windowsVirtualKeyCode: num(
                 message["keyCode"],
                 key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0,

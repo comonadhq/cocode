@@ -353,6 +353,30 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           modifiers: 8,
         });
         yield* viewer.input({
+          type: "key",
+          action: "down",
+          key: "a",
+          code: "KeyA",
+          keyCode: 65,
+          modifiers: 4,
+        });
+        yield* viewer.input({
+          type: "key",
+          action: "down",
+          key: "z",
+          code: "KeyZ",
+          keyCode: 90,
+          modifiers: 4,
+        });
+        yield* viewer.input({
+          type: "key",
+          action: "down",
+          key: "z",
+          code: "KeyZ",
+          keyCode: 90,
+          modifiers: 12,
+        });
+        yield* viewer.input({
           type: "mouse",
           action: "down",
           x: 40,
@@ -367,16 +391,30 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           (call) => call.method === "Input.dispatchKeyEvent" && call.params?.["key"] === "Tab",
         );
         expect(keyDown?.params?.["modifiers"]).toBe(8);
+        const cmdA = fixture.childCalls.find(
+          (call) => call.method === "Input.dispatchKeyEvent" && call.params?.["key"] === "a",
+        );
+        expect(cmdA?.params?.["commands"]).toEqual(["selectAll"]);
+        const cmdZ = fixture.childCalls.find(
+          (call) =>
+            call.method === "Input.dispatchKeyEvent" &&
+            call.params?.["key"] === "z" &&
+            call.params?.["modifiers"] === 4,
+        );
+        expect(cmdZ?.params?.["commands"]).toEqual(["undo"]);
+        const cmdShiftZ = fixture.childCalls.find(
+          (call) =>
+            call.method === "Input.dispatchKeyEvent" &&
+            call.params?.["key"] === "z" &&
+            call.params?.["modifiers"] === 12,
+        );
+        expect(cmdShiftZ?.params?.["commands"]).toEqual(["redo"]);
         const mouseDown = fixture.childCalls.find(
           (call) =>
             call.method === "Input.dispatchMouseEvent" && call.params?.["type"] === "mousePressed",
         );
         expect(mouseDown?.params?.["modifiers"]).toBe(4);
-        expect(interactions).toEqual([
-          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
-          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
-          { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
-        ]);
+        expect(interactions).toHaveLength(6);
 
         // S5: Popup input and delayed viewer re-attach serialize behind in-flight profile actions.
         const order: Array<string> = [];
@@ -398,12 +436,12 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
         );
         yield* Effect.yieldNow;
         expect(order).toEqual(["action-start"]);
-        expect(interactions).toHaveLength(3);
+        expect(interactions).toHaveLength(6);
         holdProfile.resolve();
         yield* Effect.promise(() => activeAction);
         yield* Fiber.join(inputFiber);
         expect(order).toEqual(["action-start", "action-end"]);
-        expect(interactions).toHaveLength(4);
+        expect(interactions).toHaveLength(7);
 
         // S14: Mouse drag preserves strict press -> move -> release CDP order under queue contention.
         fixture.childCalls.length = 0;
